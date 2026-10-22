@@ -1,0 +1,96 @@
+extends Node3D
+## An EDM / DJ stage set piece that builds ITSELF when spawned and is fully freed when dismissed
+## (queue_free, not just hidden). Lights pulse to a tempo so it feels alive. This is the template
+## for "Iris makes things appear" — any set piece is a scene like this you add_child / queue_free.
+
+var _t := 0.0
+var _beams: Array[SpotLight3D] = []
+var _emat: StandardMaterial3D
+
+func _ready() -> void:
+	_emat = _mk(Color(0.1, 0.9, 1.0), emit = Color(0.1, 0.9, 1.0), emit_e = 3.0)
+	_build()
+
+func _build() -> void:
+	# raised stage platform
+	var stage := MeshInstance3D.new()
+	var box := BoxMesh.new(); box.size = Vector3(6, 0.6, 3)
+	stage.mesh = box
+	stage.position = Vector3(0, 0.3, 0)
+	stage.material_override = _mk(Color(0.08, 0.08, 0.1), 0.4, metal = 0.6)
+	add_child(stage)
+	_static(stage, box, stage.position)
+
+	# DJ booth + two decks
+	var booth := MeshInstance3D.new()
+	var bb := BoxMesh.new(); bb.size = Vector3(2.4, 1.1, 0.8)
+	booth.mesh = bb
+	booth.position = Vector3(0, 1.15, -0.4)
+	booth.material_override = _mk(Color(0.05, 0.05, 0.07), 0.3, metal = 0.8)
+	add_child(booth)
+	for dx in [-0.6, 0.6]:
+		var deck := MeshInstance3D.new()
+		var dc := CylinderMesh.new(); dc.top_radius = 0.28; dc.bottom_radius = 0.28; dc.height = 0.06
+		deck.mesh = dc
+		deck.position = Vector3(dx, 1.74, -0.3)
+		deck.material_override = _emat
+		add_child(deck)
+
+	# speaker stacks
+	for sx in [-2.6, 2.6]:
+		for sy in range(3):
+			var sp := MeshInstance3D.new()
+			var sb := BoxMesh.new(); sb.size = Vector3(1.0, 0.9, 0.8)
+			sp.mesh = sb
+			sp.position = Vector3(sx, 0.95 + sy * 0.92, 0)
+			sp.material_override = _mk(Color(0.03, 0.03, 0.04), 0.5)
+			add_child(sp)
+			var cone := MeshInstance3D.new()
+			var cc := CylinderMesh.new(); cc.top_radius = 0.3; cc.bottom_radius = 0.22; cc.height = 0.08
+			cone.mesh = cc
+			cone.rotation_degrees = Vector3(90, 0, 0)
+			cone.position = Vector3(sx, 0.95 + sy * 0.92, 0.42)
+			cone.material_override = _mk(Color(0.1, 0.1, 0.12), 0.4, metal = 0.7)
+			add_child(cone)
+
+	# truss with moving/pulsing light beams
+	var truss := MeshInstance3D.new()
+	var tb := BoxMesh.new(); tb.size = Vector3(6.4, 0.2, 0.2)
+	truss.mesh = tb
+	truss.position = Vector3(0, 4.0, 0)
+	truss.material_override = _mk(Color(0.1, 0.1, 0.1), 0.5, metal = 0.8)
+	add_child(truss)
+	var cols := [Color(0.1, 0.9, 1.0), Color(1.0, 0.2, 0.7), Color(0.6, 0.3, 1.0), Color(0.2, 1.0, 0.5)]
+	for i in range(4):
+		var beam := SpotLight3D.new()
+		beam.position = Vector3(-2.4 + i * 1.6, 3.9, 0)
+		beam.rotation_degrees = Vector3(-70, 0, 0)
+		beam.light_color = cols[i]
+		beam.light_energy = 6.0
+		beam.spot_range = 12.0
+		beam.spot_angle = 18.0
+		add_child(beam)
+		_beams.append(beam)
+
+func _process(delta: float) -> void:
+	_t += delta
+	var beat := 0.5 + 0.5 * sin(_t * TAU * 2.0)   # ~120 bpm pulse
+	for i in range(_beams.size()):
+		var b := _beams[i]
+		b.light_energy = 2.0 + beat * 7.0
+		b.rotation_degrees.y = sin(_t * 0.8 + i) * 35.0
+	if _emat:
+		_emat.emission_energy_multiplier = 1.5 + beat * 4.0
+
+func _static(vis: Node3D, mesh: Mesh, at: Vector3) -> void:
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new(); cs.shape = mesh.create_trimesh_shape()
+	sb.add_child(cs); sb.position = at
+	add_child(sb)
+
+func _mk(base: Color, rough := 0.5, emit := Color.BLACK, emit_e := 0.0, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = base; m.roughness = rough; m.metallic = metal
+	if emit_e > 0.0:
+		m.emission_enabled = true; m.emission = emit; m.emission_energy_multiplier = emit_e
+	return m

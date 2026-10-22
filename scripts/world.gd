@@ -1,0 +1,252 @@
+extends Node3D
+## VR Iris — the temple. An open stone temple you stand in, the iris-eye hovering over a central dais,
+## a dusk sky and fireflies. Works in the headset (OpenXR) or as a flat preview/window on a monitor.
+## Stage 2+ (grab physics, avatars, full-body, multiplayer) builds on this.
+
+const AVATAR_PATH := "res://assets/iris_eye_body.glb"
+const EYE_HEIGHT := 1.6
+const AVATAR_SIZE := 0.7
+const COLUMN_COUNT := 12
+const RING_RADIUS := 7.0
+
+var _avatar: Node3D
+var _t := 0.0
+var _xr := false
+var _frames := 0
+var _preview := ""
+var spawn: Node
+
+func _ready() -> void:
+	_build_sky_and_light()
+	_build_temple()
+	_build_motes()
+	_avatar = _build_avatar()
+	spawn = Node.new(); spawn.set_script(load("res://scripts/spawn_manager.gd"))
+	spawn.name = "SpawnManager"
+	add_child(spawn)
+	_preview = OS.get_environment("IRIS_PREVIEW")
+	_start_xr()
+	if not _xr:
+		if _preview != "":
+			_build_preview_camera()          # headless still render
+		else:
+			_spawn_flat_player()             # mouse+keyboard walk-around (Parsec test)
+
+func _start_xr() -> void:
+	var iface := XRServer.find_interface("OpenXR")
+	if iface and iface.is_initialized():
+		var origin := XROrigin3D.new()
+		add_child(origin)
+		origin.position = Vector3(0, 0, 4.5)   # stand just inside the ring, facing the dais
+		var cam := XRCamera3D.new()
+		origin.add_child(cam)
+		for hand in [0, 1]:
+			var c := XRController3D.new()
+			c.tracker = "left_hand" if hand == 0 else "right_hand"
+			origin.add_child(c)
+			var m := MeshInstance3D.new()
+			var box := BoxMesh.new(); box.size = Vector3(0.05, 0.05, 0.12)
+			m.mesh = box
+			m.material_override = _mat(Color(0.85, 0.88, 0.95), 0.3, Color(0.3, 0.4, 0.6), 1.5)
+			c.add_child(m)
+		get_viewport().use_xr = true
+		_xr = true
+
+func _build_sky_and_light() -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	var sky := Sky.new()
+	var sm := ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(0.18, 0.13, 0.32)
+	sm.sky_horizon_color = Color(0.55, 0.35, 0.42)
+	sm.ground_bottom_color = Color(0.08, 0.06, 0.12)
+	sm.ground_horizon_color = Color(0.35, 0.25, 0.30)
+	sm.sun_angle_max = 30.0
+	sky.sky_material = sm
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.9
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.30, 0.20, 0.35)
+	env.fog_sun_scatter = 0.3
+	env.fog_density = 0.008
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.1
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ssao_enabled = false
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-18, 50, 0)   # low, warm dusk sun
+	sun.light_energy = 1.3
+	sun.light_color = Color(1.0, 0.82, 0.62)
+	sun.shadow_enabled = true
+	add_child(sun)
+
+func _stone(tint := 1.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.52, 0.49, 0.47) * tint
+	m.roughness = 0.85
+	m.metallic = 0.0
+	return m
+
+func _build_temple() -> void:
+	# circular stone platform
+	var base := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = RING_RADIUS + 2.0; cyl.bottom_radius = RING_RADIUS + 2.4; cyl.height = 0.4
+	base.mesh = cyl
+	base.position = Vector3(0, -0.2, 0)
+	base.material_override = _stone(0.95)
+	add_child(base)
+	_add_static_body(base, cyl)
+
+	# a few concentric step rings up to the dais
+	for i in range(3):
+		var step := MeshInstance3D.new()
+		var sc := CylinderMesh.new()
+		sc.top_radius = 2.2 - i * 0.5; sc.bottom_radius = 2.4 - i * 0.5; sc.height = 0.18
+		step.mesh = sc
+		step.position = Vector3(0, i * 0.18, 0)
+		step.material_override = _stone(1.0 + i * 0.03)
+		add_child(step)
+
+	# dais top (where the iris hovers)
+	var dais := MeshInstance3D.new()
+	var dc := CylinderMesh.new(); dc.top_radius = 0.9; dc.bottom_radius = 0.9; dc.height = 0.12
+	dais.mesh = dc
+	dais.position = Vector3(0, 0.54, 0)
+	var dm := _stone(1.1); dm.emission_enabled = true; dm.emission = Color(0.4, 0.3, 0.6); dm.emission_energy_multiplier = 0.15
+	dais.material_override = dm
+	add_child(dais)
+
+	# ring of columns with simple capitals + a connecting architrave
+	for i in range(COLUMN_COUNT):
+		var a := TAU * i / COLUMN_COUNT
+		var pos := Vector3(cos(a) * RING_RADIUS, 0, sin(a) * RING_RADIUS)
+		_column(pos)
+	# architrave ring (a thin torus-like band on top)
+	var band := MeshInstance3D.new()
+	var tm := TorusMesh.new(); tm.inner_radius = RING_RADIUS - 0.35; tm.outer_radius = RING_RADIUS + 0.35
+	band.mesh = tm
+	band.position = Vector3(0, 4.3, 0)
+	band.material_override = _stone(0.92)
+	add_child(band)
+
+func _column(pos: Vector3) -> void:
+	var col := MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = 0.28; cm.bottom_radius = 0.33; cm.height = 4.0
+	cm.radial_segments = 16
+	col.mesh = cm
+	col.position = pos + Vector3(0, 2.0, 0)
+	col.material_override = _stone(1.0)
+	add_child(col)
+	_add_static_body(col, cm, pos + Vector3(0, 2.0, 0))
+	for y in [0.1, 4.0]:   # base + capital
+		var cap := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(0.8, 0.2, 0.8)
+		cap.mesh = bm
+		cap.position = pos + Vector3(0, y, 0)
+		cap.material_override = _stone(0.95)
+		add_child(cap)
+
+func _add_static_body(vis: Node3D, mesh: Mesh, at := Vector3.ZERO) -> void:
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	cs.shape = mesh.create_trimesh_shape()
+	sb.add_child(cs)
+	sb.transform = vis.transform
+	add_child(sb)
+
+func _build_motes() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	var mote_mat := _mat(Color(1, 0.85, 0.45), 0.5, Color(1, 0.8, 0.4), 6.0)
+	for i in range(90):
+		var m := MeshInstance3D.new()
+		var s := SphereMesh.new(); s.radius = 0.022; s.height = 0.044
+		m.mesh = s
+		m.material_override = mote_mat
+		var r := rng.randf_range(1.0, RING_RADIUS)
+		var th := rng.randf_range(0, TAU)
+		m.position = Vector3(cos(th) * r, rng.randf_range(0.5, 4.5), sin(th) * r)
+		add_child(m)
+
+func _build_avatar() -> Node3D:
+	var scene: PackedScene = load(AVATAR_PATH)
+	var holder := Node3D.new()
+	add_child(holder)
+	holder.position = Vector3(0, EYE_HEIGHT + 0.3, 0)   # hovering over the dais
+	if scene == null:
+		push_warning("avatar GLB not imported yet")
+		return holder
+	var inst: Node3D = scene.instantiate()
+	holder.add_child(inst)
+	var aabb := _combined_aabb(inst)
+	var longest: float = max(aabb.size.x, max(aabb.size.y, aabb.size.z))
+	if longest > 0.0:
+		inst.scale = Vector3.ONE * (AVATAR_SIZE / longest)
+	inst.position = -aabb.get_center() * inst.scale
+	# soft key light on her so she reads against the sky
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.7, 0.6, 1.0); l.light_energy = 2.0; l.omni_range = 4.0
+	l.position = Vector3(0, 0.6, 0.8)
+	holder.add_child(l)
+	return holder
+
+func _combined_aabb(n: Node) -> AABB:
+	var out := AABB()
+	var first := true
+	for c in n.get_children():
+		if c is MeshInstance3D and c.mesh:
+			var a: AABB = (c as MeshInstance3D).mesh.get_aabb()
+			a = c.transform * a
+			if first: out = a; first = false
+			else: out = out.merge(a)
+		var child := _combined_aabb(c)
+		if child.size.length() > 0.0:
+			if first: out = child; first = false
+			else: out = out.merge(child)
+	return out
+
+func _spawn_flat_player() -> void:
+	var p := CharacterBody3D.new()
+	p.set_script(load("res://scripts/player_flat.gd"))
+	p.position = Vector3(0, 0.6, 4.8)   # just inside the column ring, facing the dais
+	add_child(p)
+
+func _build_preview_camera() -> void:
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.position = Vector3(0, EYE_HEIGHT + 0.2, 4.2)
+	cam.look_at(Vector3(0, EYE_HEIGHT, 0))
+	cam.current = true
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_G:
+		spawn.toggle("edm_stage")
+
+func _process(delta: float) -> void:
+	_t += delta
+	if _avatar:
+		_avatar.position.y = EYE_HEIGHT + 0.3 + sin(_t * 1.1) * 0.05
+		_avatar.rotation.y = sin(_t * 0.35) * 0.4
+	if _preview != "":
+		_frames += 1
+		if _frames == 25:
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(_preview)
+			print("PREVIEW SAVED ", _preview)
+			get_tree().quit()
+
+func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = base
+	m.roughness = rough
+	m.metallic = metal
+	if emit_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emit
+		m.emission_energy_multiplier = emit_e
+	return m
