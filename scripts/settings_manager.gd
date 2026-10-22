@@ -16,6 +16,7 @@ const DEFAULTS := {
 	"comfort": {"turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true},
 	"input": {"mouse_sens": 1.0, "invert_y": false},
+	"net": {"address": "", "port": 7777, "join_code": ""},
 }
 
 var _cfg := ConfigFile.new()

@@ -8,7 +8,7 @@ var _beams: Array[SpotLight3D] = []
 var _emat: StandardMaterial3D
 
 func _ready() -> void:
-	_emat = _mk(Color(0.1, 0.9, 1.0), emit = Color(0.1, 0.9, 1.0), emit_e = 3.0)
+	_emat = _mk(Color(0.1, 0.9, 1.0), 0.5, Color(0.1, 0.9, 1.0), 3.0)
 	_build()
 
 func _build() -> void:
@@ -17,7 +17,7 @@ func _build() -> void:
 	var box := BoxMesh.new(); box.size = Vector3(6, 0.6, 3)
 	stage.mesh = box
 	stage.position = Vector3(0, 0.3, 0)
-	stage.material_override = _mk(Color(0.08, 0.08, 0.1), 0.4, metal = 0.6)
+	stage.material_override = _mk(Color(0.08, 0.08, 0.1), 0.4, Color.BLACK, 0.0, 0.6)
 	add_child(stage)
 	_static(stage, box, stage.position)
 
@@ -26,7 +26,7 @@ func _build() -> void:
 	var bb := BoxMesh.new(); bb.size = Vector3(2.4, 1.1, 0.8)
 	booth.mesh = bb
 	booth.position = Vector3(0, 1.15, -0.4)
-	booth.material_override = _mk(Color(0.05, 0.05, 0.07), 0.3, metal = 0.8)
+	booth.material_override = _mk(Color(0.05, 0.05, 0.07), 0.3, Color.BLACK, 0.0, 0.8)
 	add_child(booth)
 	for dx in [-0.6, 0.6]:
 		var deck := MeshInstance3D.new()
@@ -50,7 +50,7 @@ func _build() -> void:
 			cone.mesh = cc
 			cone.rotation_degrees = Vector3(90, 0, 0)
 			cone.position = Vector3(sx, 0.95 + sy * 0.92, 0.42)
-			cone.material_override = _mk(Color(0.1, 0.1, 0.12), 0.4, metal = 0.7)
+			cone.material_override = _mk(Color(0.1, 0.1, 0.12), 0.4, Color.BLACK, 0.0, 0.7)
 			add_child(cone)
 
 	# truss with moving/pulsing light beams
@@ -58,7 +58,7 @@ func _build() -> void:
 	var tb := BoxMesh.new(); tb.size = Vector3(6.4, 0.2, 0.2)
 	truss.mesh = tb
 	truss.position = Vector3(0, 4.0, 0)
-	truss.material_override = _mk(Color(0.1, 0.1, 0.1), 0.5, metal = 0.8)
+	truss.material_override = _mk(Color(0.1, 0.1, 0.1), 0.5, Color.BLACK, 0.0, 0.8)
 	add_child(truss)
 	var cols := [Color(0.1, 0.9, 1.0), Color(1.0, 0.2, 0.7), Color(0.6, 0.3, 1.0), Color(0.2, 1.0, 0.5)]
 	for i in range(4):

@@ -1,0 +1,265 @@
+extends Node
+## Net — autoload. ENet multiplayer for the temple.
+##   Dedicated server:  VRIris --server [--port=7777]          (headless on iris-home, no local player)
+##   Client:            VRIris --join=HOST[:PORT] [--code=XXXX] (or the Multiplayer tab in Settings)
+## Model: every client is authoritative over its OWN rig. Clients send get_pose() ~20 Hz to the
+## server; the server relays to everyone else; peers draw a RemoteAvatar per player and interpolate.
+## Shared world state (EDM stage on/off) is server-authoritative: clients REQUEST, server decides.
+## Access: server holds user://server.cfg {join_code, allowed_names}. Wrong code / not on the
+## list ⇒ rejected + disconnected. Empty allowed_names = anyone with the code.
+## Iris joins later as just another (headless) client — same path as everyone.
+
+signal status_changed(text: String)
+signal roster_changed()
+
+const DEFAULT_PORT := 7777
+const MAX_PEERS := 16
+const SEND_HZ := 20.0
+const SERVER_CFG := "user://server.cfg"
+
+var world: Node                 ## set by world.gd
+var is_server := false
+var status := "offline"
+var names := {}                 ## peer_id -> display name (accepted players only)
+var stage_on := false
+var _remotes := {}              ## peer_id -> RemoteAvatar
+var _send_accum := 0.0
+var _cfg := ConfigFile.new()
+var _join_code := ""
+var _accepted := false          ## client: server said welcome
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected)
+	multiplayer.connection_failed.connect(func(): _set_status("couldn't reach the server"))
+	multiplayer.server_disconnected.connect(_on_server_gone)
+	if arg("nettest") != "": _self_test.call_deferred()
+
+## --nettest: headless smoke test for a client. Reports what it sees, toggles the stage, quits.
+func _self_test() -> void:
+	await get_tree().create_timer(3.0).timeout
+	for id in _remotes: print("[nettest] sees %s at %s" % [_remotes[id].display_name, _remotes[id]._head.global_position])
+	if arg("nettest") == "toggle": do_action("toggle_stage")
+	await get_tree().create_timer(2.0).timeout
+	print("[nettest] stage_on=%s names=%s remotes=%d" % [stage_on, names.values(), _remotes.size()])
+	get_tree().quit()
+
+## ---------- CLI ----------
+static func arg(name_: String) -> String:
+	for a in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if a == "--" + name_: return "1"
+		if a.begins_with("--" + name_ + "="): return a.split("=", true, 1)[1]
+	return ""
+
+## ---------- server ----------
+func start_server(port := DEFAULT_PORT) -> int:
+	if _cfg.load(SERVER_CFG) != OK or not _cfg.has_section_key("access", "join_code"):
+		_cfg.set_value("access", "join_code", _new_code())
+		_cfg.set_value("access", "allowed_names", PackedStringArray())
+		_cfg.save(SERVER_CFG)
+	_join_code = str(_cfg.get_value("access", "join_code"))
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_server(port, MAX_PEERS)
+	if err != OK:
+		_set_status("server failed to start on port %d (error %d)" % [port, err]); return err
+	multiplayer.multiplayer_peer = peer
+	is_server = true
+	_set_status("server up on UDP %d — join code %s — config %s" % [port, _join_code, ProjectSettings.globalize_path(SERVER_CFG)])
+	return OK
+
+func _new_code() -> String:
+	var abc := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O/1/I confusion
+	var rng := RandomNumberGenerator.new(); rng.randomize()
+	var c := ""
+	for i in 6: c += abc[rng.randi() % abc.length()]
+	return c
+
+func _allowed(name_: String) -> bool:
+	_cfg.load(SERVER_CFG)   # re-read so Zeke/I can edit the list live
+	var allow: PackedStringArray = _cfg.get_value("access", "allowed_names", PackedStringArray())
+	if allow.is_empty(): return true
+	for a in allow:
+		if a.to_lower() == name_.to_lower(): return true
+	return false
+
+## Server-side kick by display name (host tool; also used for rejects).
+func kick(name_or_id) -> bool:
+	for id in names.keys():
+		if id == name_or_id or str(names[id]).to_lower() == str(name_or_id).to_lower():
+			rejected.rpc_id(id, "removed by the host")
+			_drop_later(id)
+			return true
+	return false
+
+func _drop_later(id: int) -> void:
+	await get_tree().create_timer(0.5).timeout   # let the reason arrive first
+	if multiplayer.multiplayer_peer and id in multiplayer.get_peers():
+		multiplayer.multiplayer_peer.disconnect_peer(id)
+
+## ---------- client ----------
+func join(host: String, port := DEFAULT_PORT) -> int:
+	leave()
+	var peer := ENetMultiplayerPeer.new()
+	var err := peer.create_client(host, port)
+	if err != OK:
+		_set_status("couldn't start connecting (error %d)" % err); return err
+	multiplayer.multiplayer_peer = peer
+	_set_status("connecting to %s:%d…" % [host, port])
+	return OK
+
+func leave() -> void:
+	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_accepted = false
+	is_server = false
+	for id in _remotes.keys(): _remove_remote(id)
+	names.clear()
+	roster_changed.emit()
+	_set_status("offline")
+
+func online() -> bool:
+	return _accepted or is_server
+
+func _on_connected() -> void:
+	_set_status("connected — saying hello…")
+	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind())
+
+func _on_server_gone() -> void:
+	for id in _remotes.keys(): _remove_remote(id)
+	names.clear(); _accepted = false
+	roster_changed.emit()
+	_set_status("disconnected from the server")
+
+func _rig_kind() -> String:
+	return world.player.rig_kind if world and world.player else "none"
+
+## ---------- RPCs ----------
+@rpc("any_peer", "reliable")
+func hello(name_: String, code: String, kind: String) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	name_ = name_.strip_edges().left(24)
+	if code.strip_edges().to_upper() != _join_code:
+		print("[net] reject %d (%s): wrong join code" % [id, name_])
+		rejected.rpc_id(id, "wrong join code"); _drop_later(id); return
+	if not _allowed(name_):
+		print("[net] reject %d (%s): not on the allowed list" % [id, name_])
+		rejected.rpc_id(id, "not on the allowed list"); _drop_later(id); return
+	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
+		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
+	names[id] = name_
+	print("[net] welcome %d = %s (%s)" % [id, name_, kind])
+	welcome.rpc_id(id, names, stage_on)
+	for other in names.keys():
+		if other != id: player_joined.rpc_id(other, id, name_)
+	roster_changed.emit()
+
+@rpc("authority", "reliable")
+func welcome(roster: Dictionary, stage: bool) -> void:
+	_accepted = true
+	names = roster
+	for id in roster.keys():
+		if id != multiplayer.get_unique_id(): _ensure_remote(id, roster[id])
+	_apply_stage(stage)
+	roster_changed.emit()
+	_set_status("online — %d here" % roster.size())
+
+@rpc("authority", "reliable")
+func rejected(reason: String) -> void:
+	_set_status("the server said no: " + reason)
+
+@rpc("authority", "reliable")
+func player_joined(id: int, name_: String) -> void:
+	names[id] = name_
+	_ensure_remote(id, name_)
+	roster_changed.emit()
+	_set_status("online — %d here" % names.size())
+
+@rpc("authority", "reliable")
+func player_left(id: int) -> void:
+	names.erase(id)
+	_remove_remote(id)
+	roster_changed.emit()
+	_set_status("online — %d here" % names.size())
+
+@rpc("any_peer", "unreliable_ordered")
+func pose(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id): return
+	_ensure_remote(id, names[id]).set_target(h, l, r)   # the server keeps a copy too (Iris/spectating)
+	for other in names.keys():
+		if other != id: peer_pose.rpc_id(other, id, h, l, r)
+
+@rpc("authority", "unreliable_ordered")
+func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D) -> void:
+	if _remotes.has(id): _remotes[id].set_target(h, l, r)
+
+@rpc("any_peer", "reliable")
+func request_action(action: String) -> void:
+	if not is_server: return
+	if not names.has(multiplayer.get_remote_sender_id()): return
+	_server_do(action)
+
+@rpc("authority", "reliable")
+func set_stage(on: bool) -> void:
+	_apply_stage(on)
+
+## ---------- world actions ----------
+## Called by world.gd for local player actions. Online ⇒ ask the server; offline ⇒ just do it.
+func do_action(action: String) -> void:
+	if is_server: _server_do(action)
+	elif _accepted: request_action.rpc_id(1, action)
+	elif world: world.local_action(action)
+
+func _server_do(action: String) -> void:
+	if action == "toggle_stage":
+		stage_on = not stage_on
+		_apply_stage(stage_on)
+		set_stage.rpc(stage_on)
+
+func _apply_stage(on: bool) -> void:
+	stage_on = on
+	if world: world.set_stage(on)
+
+## ---------- peers ----------
+func _on_peer_connected(id: int) -> void:
+	if is_server: print("[net] peer %d connected (awaiting hello)" % id)
+
+func _on_peer_disconnected(id: int) -> void:
+	if is_server and names.has(id):
+		print("[net] %s left" % names[id])
+		names.erase(id)
+		_remove_remote(id)
+		player_left.rpc(id)
+		roster_changed.emit()
+
+func _ensure_remote(id: int, name_: String) -> Node3D:
+	if _remotes.has(id): return _remotes[id]
+	var a := Node3D.new()
+	a.set_script(load("res://scripts/remote_avatar.gd"))
+	a.name = "Remote_%d" % id
+	a.display_name = name_
+	(world if world else self).add_child(a)
+	_remotes[id] = a
+	return a
+
+func _remove_remote(id: int) -> void:
+	if _remotes.has(id):
+		_remotes[id].queue_free()
+		_remotes.erase(id)
+
+func _physics_process(delta: float) -> void:
+	if not _accepted or not world or not world.player: return
+	_send_accum += delta
+	if _send_accum < 1.0 / SEND_HZ: return
+	_send_accum = 0.0
+	var p: Dictionary = world.player.get_pose()
+	pose.rpc_id(1, p["head"], p["left"], p["right"])
+
+func _set_status(t: String) -> void:
+	status = t
+	print("[net] ", t)
+	status_changed.emit(t)

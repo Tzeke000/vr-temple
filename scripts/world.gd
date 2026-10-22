@@ -26,10 +26,14 @@ func _ready() -> void:
 	spawn.name = "SpawnManager"
 	add_child(spawn)
 	_preview = OS.get_environment("IRIS_PREVIEW")
+	Net.world = self
 	if _preview != "":
 		_build_preview_camera()              # headless still render
+	elif Net.arg("server") != "":
+		_start_dedicated_server()            # headless host on iris-home: no local player
 	else:
 		_spawn_player()                      # desktop or VR rig, same interface
+		_auto_join()
 
 ## Picks desktop vs VR (CLI flag > IRIS_MODE env > auto-detect) and spawns that rig.
 ## Both rigs expose the same interface, so everything else in the world is rig-agnostic.
@@ -55,8 +59,32 @@ func _spawn_player() -> void:
 	player.action_pressed.connect(_on_player_action)
 
 func _on_player_action(action: String) -> void:
+	Net.do_action(action)              # online → server decides; offline → local_action
+
+## Offline (single-player) path for player actions.
+func local_action(action: String) -> void:
 	if action == "toggle_stage":
+		set_stage(not spawn.is_active("edm_stage"))
+
+## Idempotent: the server broadcasts the desired state, every peer converges on it.
+func set_stage(on: bool) -> void:
+	if on != spawn.is_active("edm_stage"):
 		spawn.toggle("edm_stage")
+
+func _start_dedicated_server() -> void:
+	var port := int(Net.arg("port")) if Net.arg("port") != "" else Net.DEFAULT_PORT
+	if Net.start_server(port) != OK:
+		get_tree().quit(1)
+
+## --join=HOST[:PORT] [--code=XXXXXX] on the command line (handy for Parsec/testing).
+func _auto_join() -> void:
+	var j := Net.arg("join")
+	if j == "": return
+	if Net.arg("code") != "": Settings.set_value("net", "join_code", Net.arg("code"))
+	var host := j; var port := Net.DEFAULT_PORT
+	if ":" in j:
+		host = j.rsplit(":", true, 1)[0]; port = int(j.rsplit(":", true, 1)[1])
+	Net.join(host, port)
 
 func _build_sky_and_light() -> void:
 	var we := WorldEnvironment.new()

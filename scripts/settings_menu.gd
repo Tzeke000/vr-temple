@@ -33,6 +33,23 @@ func _ready() -> void:
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
 	_check(p, "Invert mouse Y", "input", "invert_y")
 
+	p = _page(tabs, "Online")
+	_text(p, "Server address", "net", "address")
+	_text(p, "Port", "net", "port")
+	_text(p, "Join code", "net", "join_code")
+	var btns := HBoxContainer.new(); p.add_child(btns)
+	var join_b := Button.new(); join_b.text = "Join"; btns.add_child(join_b)
+	var leave_b := Button.new(); leave_b.text = "Leave"; btns.add_child(leave_b)
+	join_b.pressed.connect(func():
+		Net.join(str(Settings.get_value("net", "address")).strip_edges(), int(str(Settings.get_value("net", "port")))))
+	leave_b.pressed.connect(func(): Net.leave())
+	var st := Label.new(); st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	st.text = "Status: " + Net.status; p.add_child(st)
+	Net.status_changed.connect(func(t: String): st.text = "Status: " + t)
+	var who := Label.new(); who.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; p.add_child(who)
+	var refresh := func(): who.text = "Here: " + ", ".join(Net.names.values().map(func(n): return str(n))) if not Net.names.is_empty() else ""
+	Net.roster_changed.connect(refresh); refresh.call()
+
 	p = _page(tabs, "Comfort")
 	_option(p, "Turning", "comfort", "turn_mode", ["snap", "smooth"])
 	_slider(p, "Snap angle (°)", "comfort", "snap_angle", 15, 90, 15)
