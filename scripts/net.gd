@@ -18,6 +18,20 @@ const DEFAULT_PORT := 7777
 const MAX_PEERS := 16
 const SEND_HZ := 20.0
 const SERVER_CFG := "user://server.cfg"
+## Encryption: DTLS with a PINNED self-signed cert. The cert (public) ships in every build at
+## CERT_PATH; the private key lives ONLY on the server at KEY_PATH (never in the project/build).
+## A client only completes the handshake with a server holding that key ⇒ no impostor server,
+## no sniffing of invite keys. CN must equal TLS_NAME.
+const CERT_PATH := "res://net/temple_server.crt"
+const KEY_PATH := "user://temple_server.key"
+const TLS_NAME := "iris-temple"
+const AUTH_TIMEOUT_S := 6.0
+const ALLOWED_ACTIONS := ["stage_on", "stage_off"]
+const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
+## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
+const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0]}
+var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
+var _strikes := {}              ## server: peer_id -> flood strikes
 
 var world: Node                 ## set by world.gd
 var is_server := false
@@ -49,6 +63,15 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(_on_connect_failed)
 	multiplayer.server_disconnected.connect(_on_server_gone)
 	if arg("nettest") != "": _self_test.call_deferred()
+	if arg("make-cert") != "":
+		make_cert(); get_tree().quit.call_deferred(); return
+	if arg("make-invite") != "":
+		make_invite(arg("make-invite"), arg("admin") != ""); get_tree().quit.call_deferred(); return
+	# a friend's download ships invite.txt next to the game: use it (in memory, never re-saved)
+	var inv_path := OS.get_executable_path().get_base_dir().path_join("invite.txt")
+	if FileAccess.file_exists(inv_path):
+		var k := FileAccess.get_file_as_string(inv_path).strip_edges()
+		if k != "": Settings.override.call_deferred("net", "join_code", k)
 
 ## --nettest: headless smoke test for a client. Reports what it sees, toggles the stage, quits.
 func _self_test() -> void:
@@ -105,10 +128,72 @@ func start_server(port := DEFAULT_PORT) -> int:
 	var err := peer.create_server(port, MAX_PEERS)
 	if err != OK:
 		_set_status("server failed to start on port %d (error %d)" % [port, err]); return err
+	var key := CryptoKey.new()
+	if key.load(KEY_PATH) != OK or not ResourceLoader.exists(CERT_PATH):
+		_set_status("REFUSING to start: no TLS key at %s or cert at %s (run --make-cert)" % [ProjectSettings.globalize_path(KEY_PATH), CERT_PATH])
+		peer.close(); return ERR_UNAUTHORIZED
+	var cert: X509Certificate = load(CERT_PATH)
+	err = peer.host.dtls_server_setup(TLSOptions.server(key, cert))
+	if err != OK:
+		_set_status("DTLS setup failed (%d)" % err); peer.close(); return err
 	multiplayer.multiplayer_peer = peer
+	_lock_down_multiplayer()
 	is_server = true
 	_set_status("server up on UDP %d — join code %s — config %s" % [port, _join_code, ProjectSettings.globalize_path(SERVER_CFG)])
 	return OK
+
+## SceneMultiplayer hardening (both ends): never decode Objects from the wire (that's how a
+## crafted packet would instantiate arbitrary classes), and no client-to-client relay — every
+## message goes through the server's checks.
+func _lock_down_multiplayer() -> void:
+	var sm := multiplayer as SceneMultiplayer
+	if sm:
+		sm.allow_object_decoding = false
+		sm.server_relay = false
+
+## Token bucket per peer per message kind. Returns false (and counts a strike) when flooding;
+## 3 strikes inside a session = kicked.
+func _rate_ok(id: int, kind: String) -> bool:
+	var spec: Array = RATES[kind]
+	var now := Time.get_ticks_msec() / 1000.0
+	var b: Dictionary = _buckets.get_or_add(id, {})
+	var st: Array = b.get(kind, [spec[1], now])
+	var tokens: float = min(spec[1], st[0] + (now - st[1]) * spec[0])
+	if tokens < 1.0:
+		b[kind] = [tokens, now]
+		_strikes[id] = _strikes.get(id, 0) + 1
+		if _strikes[id] == 200:      # ~sustained flood, not a hiccup
+			print("[net] SECURITY kick %d: flooding %s" % [id, kind])
+			rejected.rpc_id(id, "flooding"); _drop_later(id)
+		return false
+	b[kind] = [tokens - 1.0, now]
+	return true
+
+static func _xf_ok(t: Transform3D) -> bool:
+	return t.origin.is_finite() and t.basis.x.is_finite() and t.basis.y.is_finite() and t.basis.z.is_finite() \
+		and t.origin.length() < 300.0 and abs(t.basis.determinant()) > 0.01
+
+## --make-cert: create the server key (user://, server-only) + the public cert (res://net/).
+func make_cert() -> void:
+	var c := Crypto.new()
+	var key := c.generate_rsa(2048)
+	var cert := c.generate_self_signed_certificate(key, "CN=%s,O=Iris,C=US" % TLS_NAME, "20261022000000", "20361022000000")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://net"))
+	key.save(KEY_PATH); cert.save(CERT_PATH)
+	print("[net] cert -> %s ; PRIVATE key -> %s (server only, never ship)" % [ProjectSettings.globalize_path(CERT_PATH), ProjectSettings.globalize_path(KEY_PATH)])
+
+## --make-invite=NAME [--admin]: a personal, revocable key bound to NAME. Identity comes from the
+## invite (a guest can't claim to be someone else). Prints the key; writes invite.txt for their zip.
+func make_invite(name_: String, admin: bool) -> String:
+	_cfg.load(SERVER_CFG)
+	var key := _new_code() + "-" + _new_code() + "-" + _new_code()
+	_cfg.set_value("invites", key, {"name": name_.strip_edges().left(24), "admin": admin, "revoked": false, "made": Time.get_datetime_string_from_system()})
+	_cfg.save(SERVER_CFG)
+	var out := ProjectSettings.globalize_path("user://invites/%s/invite.txt" % name_.to_lower().replace(" ", "_"))
+	DirAccess.make_dir_recursive_absolute(out.get_base_dir())
+	var f := FileAccess.open(out, FileAccess.WRITE); f.store_line(key); f.close()
+	print("[net] invite for %s%s: %s -> %s" % [name_, " (host)" if admin else "", key, out])
+	return key
 
 func _new_code() -> String:
 	var abc := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O/1/I confusion
@@ -146,11 +231,20 @@ func join(host: String, port := DEFAULT_PORT) -> int:
 	_last_host = host; _last_port = port
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(host, port)
+	if err == OK: err = _secure_client(peer)
 	if err != OK:
 		_set_status("couldn't start connecting (error %d)" % err); return err
 	multiplayer.multiplayer_peer = peer
+	_lock_down_multiplayer()
 	_set_status("connecting to %s:%d…" % [host, port])
 	return OK
+
+## Pin the server: handshake succeeds only against the holder of the temple key (CN iris-temple).
+func _secure_client(peer: ENetMultiplayerPeer) -> int:
+	if not ResourceLoader.exists(CERT_PATH):
+		push_error("no pinned server cert in this build"); return ERR_UNAUTHORIZED
+	var cert: X509Certificate = load(CERT_PATH)
+	return peer.host.dtls_client_setup(TLS_NAME, TLSOptions.client(cert))
 
 func leave() -> void:
 	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
@@ -186,8 +280,9 @@ func _schedule_retry() -> void:
 	_retry_pending = false
 	if not _want_online or _refused: return
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(_last_host, _last_port) == OK:
+	if peer.create_client(_last_host, _last_port) == OK and _secure_client(peer) == OK:
 		multiplayer.multiplayer_peer = peer
+		_lock_down_multiplayer()
 	else:
 		_schedule_retry()
 
@@ -206,8 +301,23 @@ func _rig_kind() -> String:
 func hello(name_: String, code: String, kind: String, admin_code: String) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
+	if names.has(id) or not _rate_ok(id, "hello"): return
+	if code.length() > 64 or name_.length() > 64 or admin_code.length() > 64 or not kind in ALLOWED_KINDS:
+		print("[net] SECURITY reject %d: malformed hello" % id)
+		rejected.rpc_id(id, "bad request"); _drop_later(id); return
 	name_ = name_.strip_edges().left(24)
-	if code.strip_edges().to_upper() != _join_code:
+	code = code.strip_edges().to_upper()
+	# Personal invites (preferred): once any exist, the shared join code stops working.
+	_cfg.load(SERVER_CFG)
+	var invite_admin := false
+	if _cfg.has_section("invites"):
+		var inv = _cfg.get_value("invites", code, null) if _cfg.has_section_key("invites", code) else null
+		if inv == null or inv.get("revoked", false):
+			print("[net] reject %d (%s): invalid/revoked invite" % [id, name_])
+			rejected.rpc_id(id, "invite not valid"); _drop_later(id); return
+		name_ = str(inv.get("name", name_))          # identity comes from the invite, not the client
+		invite_admin = bool(inv.get("admin", false))
+	elif code != _join_code:
 		print("[net] reject %d (%s): wrong join code" % [id, name_])
 		rejected.rpc_id(id, "wrong join code"); _drop_later(id); return
 	if not _allowed(name_):
@@ -216,7 +326,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String) -> voi
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
-	var admin := admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code
+	var admin := invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code)
 	if admin: admins[id] = true
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin)
@@ -260,7 +370,8 @@ func player_left(id: int) -> void:
 func pose(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not names.has(id): return
+	if not names.has(id) or not _rate_ok(id, "pose"): return
+	if not (_xf_ok(h) and _xf_ok(l) and _xf_ok(r)): return
 	_ensure_remote(id, names[id]).set_target(h, l, r)   # the server keeps a copy too (Iris/spectating)
 	for other in names.keys():
 		if other != id: peer_pose.rpc_id(other, id, h, l, r)
@@ -273,7 +384,9 @@ func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 func request_action(action: String, data: Dictionary) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not names.has(id): return
+	if not names.has(id) or not _rate_ok(id, "action"): return
+	if not action in ALLOWED_ACTIONS or data.size() > 1: return
+	if data.has("head") and not (data["head"] is Transform3D and _xf_ok(data["head"])): return
 	_server_do(action, data, id)
 
 @rpc("authority", "reliable")
@@ -333,7 +446,8 @@ func voice_ctrl(packet: PackedByteArray) -> void:
 func _relay_voice(packet: PackedByteArray, reliable: bool) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not names.has(id) or packet.size() > 4000: return
+	if not names.has(id) or packet.size() > (900 if reliable else 1500): return
+	if not _rate_ok(id, "ctrl" if reliable else "voice"): return
 	for other in names.keys():
 		if other == id: continue
 		if reliable: peer_voice_ctrl.rpc_id(other, id, packet)
@@ -343,7 +457,7 @@ func _relay_voice(packet: PackedByteArray, reliable: bool) -> void:
 func voice_ctrl_to(target: int, packet: PackedByteArray) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if names.has(id) and names.has(target) and packet.size() < 4000:
+	if names.has(id) and names.has(target) and packet.size() < 900 and _rate_ok(id, "ctrl"):
 		peer_voice_ctrl.rpc_id(target, id, packet)
 
 @rpc("authority", "unreliable_ordered", "call_remote", 1)
@@ -364,6 +478,7 @@ func kick_player(id: int) -> void:
 func request_kick(target: int) -> void:
 	if not is_server: return
 	var who := multiplayer.get_remote_sender_id()
+	if not names.has(who) or not _rate_ok(who, "kick"): return
 	if not admins.has(who):
 		tell.rpc_id(who, "Only the host can remove people."); return
 	print("[net] %s kicked %s" % [names.get(who, who), names.get(target, target)])
@@ -382,7 +497,12 @@ func is_muted(id: int) -> bool:
 
 ## ---------- peers ----------
 func _on_peer_connected(id: int) -> void:
-	if is_server: print("[net] peer %d connected (awaiting hello)" % id)
+	if not is_server: return
+	print("[net] peer %d connected (awaiting hello)" % id)
+	await get_tree().create_timer(AUTH_TIMEOUT_S).timeout
+	if not names.has(id) and multiplayer.multiplayer_peer and id in multiplayer.get_peers():
+		print("[net] SECURITY drop %d: no valid hello within %ds" % [id, AUTH_TIMEOUT_S])
+		multiplayer.multiplayer_peer.disconnect_peer(id)
 
 func _on_peer_disconnected(id: int) -> void:
 	if is_server and names.has(id):
@@ -392,6 +512,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
+	_buckets.erase(id); _strikes.erase(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:
 	if _remotes.has(id): return _remotes[id]
