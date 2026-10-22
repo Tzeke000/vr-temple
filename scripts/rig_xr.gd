@@ -3,7 +3,7 @@ extends XROrigin3D
 ## multiplayer sync and nameplates never care which rig a person is using:
 ##   rig_kind, display_name, get_pose() -> {head, left, right} (global Transform3D)
 ## Movement via Godot XR Tools: left stick = smooth walk, right stick = snap turn,
-## real-world walking is collided by the PlayerBody. B/Y = summon/dismiss EDM stage.
+## real-world walking is collided by the PlayerBody. Press world buttons with your actual hands.
 ## LEFT menu button = settings panel (right-hand laser + trigger to click).
 
 signal action_pressed(action: String)
@@ -56,6 +56,7 @@ func _ready() -> void:
 	display_name = Settings.get_value("profile", "name")
 	_apply_settings()
 	Settings.changed.connect(func(_s, _k, _v): _apply_settings())
+	Net.notice.connect(show_notice)
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
 
@@ -74,12 +75,14 @@ func _controller(tracker: String) -> XRController3D:
 	mat.emission_enabled = true; mat.emission = Color(0.3, 0.4, 0.6); mat.emission_energy_multiplier = 1.5
 	m.material_override = mat
 	c.add_child(m)
+	# the hand's physical pressing volume (buttons in the world read these)
+	var pr := Node3D.new(); pr.set_script(load("res://scripts/hand_presser.gd"))
+	pr.controller = c
+	c.add_child(pr)
 	return c
 
 func _on_button(hand: String, b: String) -> void:
-	if b == "by_button":
-		action_pressed.emit("toggle_stage")
-	elif b == "menu_button" and hand == "left":
+	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 
 ## Opens the settings panel ~0.8 m in front of the head, upright, facing you.
@@ -104,3 +107,15 @@ func _apply_settings() -> void:
 
 func get_pose() -> Dictionary:
 	return {"head": camera.global_transform, "left": left.global_transform, "right": right.global_transform}
+
+## A short message floating in front of your eyes for a few seconds.
+var _notice: Label3D
+func show_notice(t: String) -> void:
+	if not _notice:
+		_notice = Label3D.new(); _notice.font_size = 40; _notice.pixel_size = 0.0012
+		_notice.outline_size = 8; _notice.modulate = Color(1, 0.85, 0.5); _notice.no_depth_test = true
+		_notice.position = Vector3(0, -0.12, -0.9)
+		camera.add_child(_notice)
+	_notice.text = t; _notice.visible = true
+	await get_tree().create_timer(3.5).timeout
+	if _notice and _notice.text == t: _notice.visible = false

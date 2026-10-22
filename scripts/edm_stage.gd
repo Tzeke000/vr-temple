@@ -7,9 +7,18 @@ var _t := 0.0
 var _beams: Array[SpotLight3D] = []
 var _emat: StandardMaterial3D
 
+## Footprint (local, incl. the stop pedestal) — world.gd keeps this clear of people + walls.
+const FOOTPRINT_MIN := Vector3(-3.4, 0.0, -1.6)
+const FOOTPRINT_MAX := Vector3(3.4, 4.3, 2.7)
+
 func _ready() -> void:
 	_emat = _mk(Color(0.1, 0.9, 1.0), 0.5, Color(0.1, 0.9, 1.0), 3.0)
 	_build()
+	# its own off-switch: a red button on a pedestal at the front-right corner, on the ground
+	var stop := Node3D.new(); stop.set_script(load("res://scripts/pedestal.gd"))
+	stop.label = "END STAGE"; stop.action = "stage_off"
+	stop.position = Vector3(2.4, 0, 2.3)
+	add_child(stop)
 
 func _build() -> void:
 	# raised stage platform

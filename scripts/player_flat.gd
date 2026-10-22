@@ -33,12 +33,12 @@ func _ready() -> void:
 	_cam.current = true
 	add_child(_cam)
 	# face the dais (-Z toward centre from the spawn at +Z)
-	_yaw = PI
+	_yaw = 0.0   # camera looks down -Z = toward the dais
 	_apply_look()
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  G = summon/dismiss EDM stage"
+	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = press the button you're looking at"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -54,6 +54,7 @@ func _ready() -> void:
 	menu.close_requested.connect(func(): set_menu(false))
 	display_name = Settings.get_value("profile", "name")
 	Settings.changed.connect(_on_setting)
+	Net.notice.connect(show_notice)
 
 func _capture(on: bool) -> void:
 	_captured = on
@@ -75,8 +76,39 @@ func _unhandled_input(e: InputEvent) -> void:
 			_capture(false)
 		elif e.keycode == KEY_F:
 			_capture(not _captured)
-		elif e.keycode == KEY_G and not e.echo:
-			action_pressed.emit("toggle_stage")
+		elif e.keycode == KEY_E and not e.echo:
+			_press_looked_at()
+
+## Desktop stand-in for a hand: press the pressable you're looking at, if it's within reach.
+func _press_looked_at() -> void:
+	var best: Node = null
+	var best_ang := deg_to_rad(18.0)
+	var eye := _cam.global_position
+	var look := -_cam.global_transform.basis.z
+	for btn in get_tree().get_nodes_in_group("pressable"):
+		var to: Vector3 = btn.global_position - eye
+		if to.length() > 2.3: continue
+		var ang := look.angle_to(to)
+		if ang < best_ang:
+			best_ang = ang
+			best = btn
+	if best: best.desktop_press()
+	else: show_notice("Get closer and look at the button.")
+
+var _notice: Label
+var _notice_t := 0.0
+func show_notice(t: String) -> void:
+	if not _notice:
+		_notice = Label.new(); _notice.add_theme_font_size_override("font_size", 22)
+		_notice.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+		_notice.position = Vector2(16, 60)
+		var l := CanvasLayer.new(); l.add_child(_notice); add_child(l)
+	_notice.text = t; _notice.visible = true; _notice_t = 3.5
+
+func _process(delta: float) -> void:
+	if _notice_t > 0.0:
+		_notice_t -= delta
+		if _notice_t <= 0.0: _notice.visible = false
 
 func _on_setting(section: String, key: String, value: Variant) -> void:
 	if section == "profile" and key == "name":

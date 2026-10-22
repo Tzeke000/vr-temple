@@ -11,6 +11,7 @@ extends Node
 
 signal status_changed(text: String)
 signal roster_changed()
+signal notice(text: String)     ## short message for the local player's HUD
 
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 16
@@ -22,6 +23,7 @@ var is_server := false
 var status := "offline"
 var names := {}                 ## peer_id -> display name (accepted players only)
 var stage_on := false
+var stage_xf := Transform3D()
 var _remotes := {}              ## peer_id -> RemoteAvatar
 var _send_accum := 0.0
 var _cfg := ConfigFile.new()
@@ -40,7 +42,7 @@ func _ready() -> void:
 func _self_test() -> void:
 	await get_tree().create_timer(3.0).timeout
 	for id in _remotes: print("[nettest] sees %s at %s" % [_remotes[id].display_name, _remotes[id]._head.global_position])
-	if arg("nettest") == "toggle": do_action("toggle_stage")
+	if arg("nettest") == "toggle": do_action("stage_on")
 	await get_tree().create_timer(2.0).timeout
 	print("[nettest] stage_on=%s names=%s remotes=%d" % [stage_on, names.values(), _remotes.size()])
 	get_tree().quit()
@@ -151,18 +153,18 @@ func hello(name_: String, code: String, kind: String) -> void:
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
 	print("[net] welcome %d = %s (%s)" % [id, name_, kind])
-	welcome.rpc_id(id, names, stage_on)
+	welcome.rpc_id(id, names, stage_on, stage_xf)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_)
 	roster_changed.emit()
 
 @rpc("authority", "reliable")
-func welcome(roster: Dictionary, stage: bool) -> void:
+func welcome(roster: Dictionary, stage: bool, sxf: Transform3D) -> void:
 	_accepted = true
 	names = roster
 	for id in roster.keys():
 		if id != multiplayer.get_unique_id(): _ensure_remote(id, roster[id])
-	_apply_stage(stage)
+	_apply_stage(stage, sxf)
 	roster_changed.emit()
 	_set_status("online — %d here" % roster.size())
 
@@ -198,31 +200,55 @@ func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 	if _remotes.has(id): _remotes[id].set_target(h, l, r)
 
 @rpc("any_peer", "reliable")
-func request_action(action: String) -> void:
+func request_action(action: String, data: Dictionary) -> void:
 	if not is_server: return
-	if not names.has(multiplayer.get_remote_sender_id()): return
-	_server_do(action)
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id): return
+	_server_do(action, data, id)
 
 @rpc("authority", "reliable")
-func set_stage(on: bool) -> void:
-	_apply_stage(on)
+func set_stage(on: bool, sxf: Transform3D) -> void:
+	_apply_stage(on, sxf)
+
+@rpc("authority", "reliable")
+func tell(text: String) -> void:
+	notice.emit(text)
 
 ## ---------- world actions ----------
-## Called by world.gd for local player actions. Online ⇒ ask the server; offline ⇒ just do it.
+## Called for local player actions. Online => ask the server; offline/host => decide here.
 func do_action(action: String) -> void:
-	if is_server: _server_do(action)
-	elif _accepted: request_action.rpc_id(1, action)
-	elif world: world.local_action(action)
+	var data := {}
+	if world and world.player: data["head"] = world.player.get_pose()["head"]
+	if _accepted: request_action.rpc_id(1, action, data)
+	else: _server_do(action, data, 0)
 
-func _server_do(action: String) -> void:
-	if action == "toggle_stage":
-		stage_on = not stage_on
-		_apply_stage(stage_on)
-		set_stage.rpc(stage_on)
+## The authority's decision (dedicated server, or this game when offline). sender 0 = local.
+func _server_do(action: String, data: Dictionary, sender: int) -> void:
+	match action:
+		"stage_on":
+			if stage_on or not world or not data.has("head"): return
+			await get_tree().physics_frame          # space queries are only safe in a physics step
+			if stage_on: return
+			var xf = world.find_stage_spot(data["head"])
+			if xf == null:
+				_notify(sender, "No room for the stage there - face a more open area and press again.")
+				return
+			_apply_stage(true, xf)
+			if is_server: set_stage.rpc(true, xf)
+		"stage_off":
+			if not stage_on: return
+			_apply_stage(false, stage_xf)
+			if is_server: set_stage.rpc(false, stage_xf)
 
-func _apply_stage(on: bool) -> void:
+func _notify(sender: int, text: String) -> void:
+	print("[net] notice -> %d: %s" % [sender, text])
+	if sender == 0: notice.emit(text)
+	elif is_server: tell.rpc_id(sender, text)
+
+func _apply_stage(on: bool, sxf: Transform3D) -> void:
 	stage_on = on
-	if world: world.set_stage(on)
+	stage_xf = sxf
+	if world: world.set_stage(on, sxf)
 
 ## ---------- peers ----------
 func _on_peer_connected(id: int) -> void:

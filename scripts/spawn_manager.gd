@@ -16,16 +16,17 @@ func toggle(piece_name: String) -> bool:
 	summon(piece_name)
 	return true
 
-func summon(piece_name: String) -> void:
+func summon(piece_name: String, xf = null) -> void:
 	if _active.has(piece_name) or not PIECES.has(piece_name):
 		return
 	var def = PIECES[piece_name]
 	var n := Node3D.new()
 	n.set_script(load(def.scene))
-	n.position = def.pos
+	if xf is Transform3D: n.transform = xf
+	else: n.position = def.pos
 	get_parent().add_child(n)
 	_active[piece_name] = n
-	print("SUMMON ", piece_name, " at ", def.pos)
+	print("SUMMON ", piece_name, " at ", n.position)
 
 func dismiss(piece_name: String) -> void:
 	if not _active.has(piece_name):

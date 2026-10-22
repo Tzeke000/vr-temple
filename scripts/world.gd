@@ -27,6 +27,7 @@ func _ready() -> void:
 	add_child(spawn)
 	_preview = OS.get_environment("IRIS_PREVIEW")
 	Net.world = self
+	_place_pedestal()
 	if _preview != "":
 		_build_preview_camera()              # headless still render
 	elif Net.arg("server") != "":
@@ -59,17 +60,99 @@ func _spawn_player() -> void:
 	player.action_pressed.connect(_on_player_action)
 
 func _on_player_action(action: String) -> void:
-	Net.do_action(action)              # online → server decides; offline → local_action
+	Net.do_action(action)              # online → server decides; offline → decided locally
 
-## Offline (single-player) path for player actions.
-func local_action(action: String) -> void:
-	if action == "toggle_stage":
-		set_stage(not spawn.is_active("edm_stage"))
+## ---------- EDM stage + its pedestal ----------
+## The pedestal stands near the spawn, label facing you. Pressing it spawns the stage in front of
+## whoever pressed (in a spot with nobody/nothing in it) and the pedestal vanishes; the stage's own
+## END STAGE button removes it and the pedestal returns once its spot is clear.
+const PEDESTAL_POS := Vector3(1.5, 0, 3.4)
+var _pedestal: Node3D
+var _pedestal_wanted := true
+var _pedestal_check := 0.0
+
+func _place_pedestal() -> void:
+	if _pedestal: return
+	_pedestal = Node3D.new(); _pedestal.set_script(load("res://scripts/pedestal.gd"))
+	_pedestal.name = "StagePedestal"
+	_pedestal.position = PEDESTAL_POS
+	_pedestal.rotation.y = atan2(0.0 - PEDESTAL_POS.x, 4.8 - PEDESTAL_POS.z)   # label faces the spawn
+	add_child(_pedestal)
+
+func _remove_pedestal() -> void:
+	if _pedestal:
+		_pedestal.queue_free(); _pedestal = null
 
 ## Idempotent: the server broadcasts the desired state, every peer converges on it.
-func set_stage(on: bool) -> void:
-	if on != spawn.is_active("edm_stage"):
-		spawn.toggle("edm_stage")
+func set_stage(on: bool, xf = null) -> void:
+	if on and not spawn.is_active("edm_stage"):
+		spawn.summon("edm_stage", xf)
+	elif not on and spawn.is_active("edm_stage"):
+		spawn.dismiss("edm_stage")
+	_pedestal_wanted = not on
+	if on: _remove_pedestal()
+
+## Everyone's current position (local player + every remote copy we're drawing).
+func people_positions() -> Array:
+	var out := []
+	if player: out.append(player.get_pose()["head"].origin)
+	for id in Net._remotes: out.append(Net._remotes[id]._head.global_position)
+	return out
+
+## Find a clear spot for the stage in front of `head`, facing them. Returns Transform3D or null.
+## Clear = no geometry in the footprint (columns, dais, pedestal…), nobody standing in it (+margin),
+## and level floor under all four corners. Prefers straight ahead, then fans out, nearest first.
+func find_stage_spot(head: Transform3D) -> Variant:
+	var stage_cls = load("res://scripts/edm_stage.gd")
+	var fmin: Vector3 = stage_cls.FOOTPRINT_MIN; var fmax: Vector3 = stage_cls.FOOTPRINT_MAX
+	var fwd := -head.basis.z; fwd.y = 0
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+	var me := Vector3(head.origin.x, 0, head.origin.z)
+	var space := get_world_3d().direct_space_state
+	var people := people_positions()
+	# "In front" wins over "close": try every distance straight-ish ahead before turning aside.
+	var candidates := []
+	for ring in [[0, 15, -15, 30, -30], [50, -50, 75, -75], [105, -105, 140, -140, 180]]:
+		for dist in [6.0, 7.5, 9.0, 11.0, 13.0, 15.0, 17.0, 19.0]:
+			for off in ring: candidates.append([dist, off])
+	for cand in candidates:
+		var dist: float = cand[0]
+		var off: float = cand[1]
+		var dir: Vector3 = fwd.rotated(Vector3.UP, deg_to_rad(float(off)))
+		var c: Vector3 = me + dir * float(dist)
+		var b := Basis.looking_at(dir, Vector3.UP)     # local +Z (stage front) faces back at the presser
+		var ground = _ground_y(space, c)
+		if ground == null: continue
+		var ok := true
+		for corner in [Vector3(fmin.x, 0, fmin.z), Vector3(fmax.x, 0, fmin.z), Vector3(fmin.x, 0, fmax.z), Vector3(fmax.x, 0, fmax.z)]:
+			var g = _ground_y(space, c + b * corner)
+			if g == null or abs(g - ground) > 0.08: ok = false; break
+		if not ok: continue
+		var xf := Transform3D(b, Vector3(c.x, ground, c.z))
+		if _footprint_blocked(space, xf, fmin, fmax): continue
+		var inv := xf.affine_inverse()
+		for p in people:
+			var l: Vector3 = inv * p
+			if l.x > fmin.x - 0.8 and l.x < fmax.x + 0.8 and l.z > fmin.z - 0.8 and l.z < fmax.z + 0.8:
+				ok = false; break
+		if ok: return xf
+	return null
+
+func _ground_y(space: PhysicsDirectSpaceState3D, at: Vector3) -> Variant:
+	var q := PhysicsRayQueryParameters3D.create(Vector3(at.x, 12, at.z), Vector3(at.x, -3, at.z))
+	var hit := space.intersect_ray(q)
+	if hit.is_empty(): return null
+	var y: float = hit.position.y
+	return y if y < 0.15 else null          # landed on a column/step/roof ⇒ not floor
+
+func _footprint_blocked(space: PhysicsDirectSpaceState3D, xf: Transform3D, fmin: Vector3, fmax: Vector3) -> bool:
+	var box := BoxShape3D.new()
+	box.size = Vector3(fmax.x - fmin.x + 0.4, fmax.y - 0.25, fmax.z - fmin.z + 0.4)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	var centre := Vector3((fmin.x + fmax.x) * 0.5, 0.25 + (fmax.y - 0.25) * 0.5, (fmin.z + fmax.z) * 0.5)
+	q.transform = xf * Transform3D(Basis(), centre)
+	return not space.intersect_shape(q, 1).is_empty()
 
 func _start_dedicated_server() -> void:
 	var port := int(Net.arg("port")) if Net.arg("port") != "" else Net.DEFAULT_PORT
@@ -137,6 +220,19 @@ func _build_temple() -> void:
 	add_child(base)
 	_add_static_body(base, cyl)
 
+	# open paved courtyard around the temple (room for set pieces; nobody walks off the edge)
+	var yard := MeshInstance3D.new()
+	var ym := CylinderMesh.new(); ym.top_radius = 45.0; ym.bottom_radius = 45.0; ym.height = 0.2; ym.radial_segments = 64
+	yard.mesh = ym
+	yard.position = Vector3(0, -0.12, 0)
+	var ymat := _stone(0.7); ymat.albedo_color = Color(0.36, 0.34, 0.36)
+	yard.material_override = ymat
+	add_child(yard)
+	var ysb := StaticBody3D.new(); var ycs := CollisionShape3D.new()
+	var ysh := CylinderShape3D.new(); ysh.radius = 45.0; ysh.height = 0.2
+	ycs.shape = ysh; ysb.add_child(ycs); ysb.position = yard.position
+	add_child(ysb)
+
 	# a few concentric step rings up to the dais
 	for i in range(3):
 		var step := MeshInstance3D.new()
@@ -146,6 +242,7 @@ func _build_temple() -> void:
 		step.position = Vector3(0, i * 0.18, 0)
 		step.material_override = _stone(1.0 + i * 0.03)
 		add_child(step)
+		_add_static_body(step, sc)
 
 	# dais top (where the iris hovers)
 	var dais := MeshInstance3D.new()
@@ -155,6 +252,7 @@ func _build_temple() -> void:
 	var dm := _stone(1.1); dm.emission_enabled = true; dm.emission = Color(0.4, 0.3, 0.6); dm.emission_energy_multiplier = 0.15
 	dais.material_override = dm
 	add_child(dais)
+	_add_static_body(dais, dc)
 
 	# ring of columns with simple capitals + a connecting architrave
 	for i in range(COLUMN_COUNT):
@@ -253,6 +351,15 @@ func _build_preview_camera() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	# pedestal comes back only when its spot is empty (never spawn it inside someone)
+	if _pedestal_wanted and _pedestal == null:
+		_pedestal_check -= delta
+		if _pedestal_check <= 0.0:
+			_pedestal_check = 0.3
+			var clear := true
+			for p in people_positions():
+				if Vector2(p.x - PEDESTAL_POS.x, p.z - PEDESTAL_POS.z).length() < 0.7: clear = false
+			if clear: _place_pedestal()
 	if _avatar:
 		_avatar.position.y = EYE_HEIGHT + 0.3 + sin(_t * 1.1) * 0.05
 		_avatar.rotation.y = sin(_t * 0.35) * 0.4
