@@ -1,4 +1,5 @@
 extends CharacterBody3D
+## Shares the player interface with rig_xr.gd: rig_kind, display_name, get_pose(), action_pressed.
 ## Flatscreen player — mouse+keyboard walk-around for Parsec testing before VR.
 ## WASD move, mouse look, Shift run, Space jump, Esc release mouse, F toggle.
 ## Built in code so no InputMap setup is needed (reads raw keys).
@@ -8,6 +9,11 @@ const RUN := 6.0
 const JUMP := 4.8
 const MOUSE_SENS := 0.0024
 const EYE_H := 1.70
+
+signal action_pressed(action: String)
+var rig_kind := "desktop"
+var display_name := "Zeke"
+var hud_note := ""
 
 var _yaw := 0.0
 var _pitch := 0.0
@@ -32,6 +38,8 @@ func _ready() -> void:
 	# a small HUD hint
 	var lbl := Label.new()
 	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse   ·   G = summon/dismiss EDM stage"
+	if hud_note != "":
+		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	var ci := CanvasLayer.new(); ci.add_child(lbl); add_child(ci)
@@ -52,6 +60,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			_capture(false)
 		elif e.keycode == KEY_F:
 			_capture(not _captured)
+		elif e.keycode == KEY_G and not e.echo:
+			action_pressed.emit("toggle_stage")
 
 func _apply_look() -> void:
 	rotation.y = _yaw
@@ -74,3 +84,11 @@ func _physics_process(delta: float) -> void:
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
 	move_and_slide()
+
+## Desktop players have no tracked hands — give them procedural ones held out in front,
+## so multiplayer peers still see two hands move with the head.
+func get_pose() -> Dictionary:
+	var head := _cam.global_transform
+	var l := head.translated_local(Vector3(-0.22, -0.35, -0.35))
+	var r := head.translated_local(Vector3(0.22, -0.35, -0.35))
+	return {"head": head, "left": l, "right": r}

@@ -15,6 +15,7 @@ var _xr := false
 var _frames := 0
 var _preview := ""
 var spawn: Node
+var player: Node   ## the local player rig (player_flat.gd or rig_xr.gd)
 
 func _ready() -> void:
 	_build_sky_and_light()
@@ -25,32 +26,37 @@ func _ready() -> void:
 	spawn.name = "SpawnManager"
 	add_child(spawn)
 	_preview = OS.get_environment("IRIS_PREVIEW")
-	_start_xr()
-	if not _xr:
-		if _preview != "":
-			_build_preview_camera()          # headless still render
-		else:
-			_spawn_flat_player()             # mouse+keyboard walk-around (Parsec test)
+	if _preview != "":
+		_build_preview_camera()              # headless still render
+	else:
+		_spawn_player()                      # desktop or VR rig, same interface
 
-func _start_xr() -> void:
-	var iface := XRServer.find_interface("OpenXR")
-	if iface and iface.is_initialized():
-		var origin := XROrigin3D.new()
-		add_child(origin)
-		origin.position = Vector3(0, 0, 4.5)   # stand just inside the ring, facing the dais
-		var cam := XRCamera3D.new()
-		origin.add_child(cam)
-		for hand in [0, 1]:
-			var c := XRController3D.new()
-			c.tracker = "left_hand" if hand == 0 else "right_hand"
-			origin.add_child(c)
-			var m := MeshInstance3D.new()
-			var box := BoxMesh.new(); box.size = Vector3(0.05, 0.05, 0.12)
-			m.mesh = box
-			m.material_override = _mat(Color(0.85, 0.88, 0.95), 0.3, Color(0.3, 0.4, 0.6), 1.5)
-			c.add_child(m)
+## Picks desktop vs VR (CLI flag > IRIS_MODE env > auto-detect) and spawns that rig.
+## Both rigs expose the same interface, so everything else in the world is rig-agnostic.
+func _spawn_player() -> void:
+	var picked := LaunchMode.pick()
+	print("[launch] ", picked[1])
+	if picked[0] == LaunchMode.VR:
+		var rig := XROrigin3D.new()
+		rig.set_script(load("res://scripts/rig_xr.gd"))
+		rig.position = Vector3(0, 0, 4.5)   # just inside the ring, facing the dais (-Z)
+		add_child(rig)
 		get_viewport().use_xr = true
 		_xr = true
+		player = rig
+	else:
+		var p := CharacterBody3D.new()
+		p.set_script(load("res://scripts/player_flat.gd"))
+		p.position = Vector3(0, 0.6, 4.8)
+		if picked[1].begins_with("VR was requested"):
+			p.hud_note = picked[1]
+		add_child(p)
+		player = p
+	player.action_pressed.connect(_on_player_action)
+
+func _on_player_action(action: String) -> void:
+	if action == "toggle_stage":
+		spawn.toggle("edm_stage")
 
 func _build_sky_and_light() -> void:
 	var we := WorldEnvironment.new()
@@ -210,22 +216,12 @@ func _combined_aabb(n: Node) -> AABB:
 			else: out = out.merge(child)
 	return out
 
-func _spawn_flat_player() -> void:
-	var p := CharacterBody3D.new()
-	p.set_script(load("res://scripts/player_flat.gd"))
-	p.position = Vector3(0, 0.6, 4.8)   # just inside the column ring, facing the dais
-	add_child(p)
-
 func _build_preview_camera() -> void:
 	var cam := Camera3D.new()
 	add_child(cam)
 	cam.position = Vector3(0, EYE_HEIGHT + 0.2, 4.2)
 	cam.look_at(Vector3(0, EYE_HEIGHT, 0))
 	cam.current = true
-
-func _unhandled_key_input(e: InputEvent) -> void:
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_G:
-		spawn.toggle("edm_stage")
 
 func _process(delta: float) -> void:
 	_t += delta
