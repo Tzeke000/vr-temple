@@ -67,6 +67,7 @@ func _ready() -> void:
 	_slider(p, "Smooth turn speed", "comfort", "smooth_turn_speed", 0.5, 5.0, 0.1)
 	_slider(p, "Move speed (m/s)", "comfort", "move_speed", 1.0, 6.0, 0.25)
 	_check(p, "Comfort vignette while moving", "comfort", "vignette")
+	_check(p, "Hands collide with my own body", "comfort", "self_collision")
 
 	p = _page(tabs, "Audio")
 	_slider(p, "Master", "audio", "master", 0, 1, 0.05)

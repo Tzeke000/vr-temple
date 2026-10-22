@@ -12,6 +12,9 @@ var _has_target := false
 var _tag: Label3D
 var _body: AnimatableBody3D        ## makes them solid: you bump into other people, not through them
 var _body_shape: CapsuleShape3D
+var hand_bodies: Array[AnimatableBody3D] = []   ## solid hands (layer REMOTE_HAND) — high-fives connect
+var hand_vel := [Vector3.ZERO, Vector3.ZERO]
+var _prev_hand := [Vector3.ZERO, Vector3.ZERO]
 var voice: AudioStreamPlayer3D     ## their voice lands here once voice chat exists (Voice bus)
 const SMOOTH := 14.0     # higher = snappier
 
@@ -47,7 +50,14 @@ func _ready() -> void:
 	cs.shape = _body_shape; _body.add_child(cs)
 	_body.top_level = true
 	add_child(_body)
-	for m in find_children("*", "MeshInstance3D", true, false): Solid.decor(m)   # covered by the capsule
+	for i in 2:
+		var hb := AnimatableBody3D.new(); hb.top_level = true; hb.sync_to_physics = false
+		hb.collision_layer = Layers.REMOTE_HAND; hb.collision_mask = 0
+		hb.add_to_group("remote_hand"); hb.set_meta("avatar", self); hb.set_meta("index", i)
+		var hcs := CollisionShape3D.new(); var hbs := BoxShape3D.new(); hbs.size = Vector3(0.09, 0.05, 0.15)
+		hcs.shape = hbs; hb.add_child(hcs)
+		add_child(hb); hand_bodies.append(hb)
+	for m in find_children("*", "MeshInstance3D", true, false): Solid.decor(m)   # covered by the capsule / hand bodies
 	visible = false
 
 func set_muted(on: bool) -> void:
@@ -67,6 +77,11 @@ func _process(delta: float) -> void:
 	_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)
 	_hands[0].global_transform = _hands[0].global_transform.interpolate_with(_tgt[1], k)
 	_hands[1].global_transform = _hands[1].global_transform.interpolate_with(_tgt[2], k)
+	for i in 2:
+		hand_bodies[i].global_transform = _hands[i].global_transform
+		var hp: Vector3 = _hands[i].global_position
+		if delta > 0.0: hand_vel[i] = hand_vel[i].lerp((hp - _prev_hand[i]) / delta, 0.5)
+		_prev_hand[i] = hp
 	# torso: hangs under the head, upright, turned with the head's yaw only
 	var fwd := -_head.global_transform.basis.z; fwd.y = 0
 	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.01 else 0.0

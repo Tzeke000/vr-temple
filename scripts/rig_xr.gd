@@ -20,6 +20,10 @@ var turn: Node
 var pointer: Node
 var vignette: Node
 var menu_panel: Node3D
+var self_body: AnimatableBody3D
+var _contacts := {}            # "hand|remote_id" -> true while touching
+var _prev_pos := {}
+var _hand_vel := {}
 
 func _ready() -> void:
 	camera = XRCamera3D.new()
@@ -54,6 +58,9 @@ func _ready() -> void:
 	menu_panel.visible = false
 	menu_panel.enabled = false
 	menu_panel.connect_scene_signal("close_requested", func(): set_menu(false))
+	self_body = AnimatableBody3D.new(); self_body.set_script(load("res://scripts/self_body.gd"))
+	self_body.camera = camera
+	add_child(self_body)
 	display_name = Settings.get_value("profile", "name")
 	_apply_settings()
 	Settings.changed.connect(func(_s, _k, _v): _apply_settings())
@@ -79,6 +86,8 @@ func _controller(tracker: String) -> XRController3D:
 	# tables and other people instead of passing through. Mesh + presser ride on it.
 	var ch: Node3D = load(XRT + "hands/collision_hand.gd").new()
 	ch.name = "CollisionHand"
+	ch.collision_layer = Layers.MY_HANDS
+	ch.collision_mask = Layers.HAND_MASK
 	c.add_child(ch)
 	ch.owner = self
 	ch.add_child(m)
@@ -111,6 +120,10 @@ func _apply_settings() -> void:
 	turn.smooth_turn_speed = float(Settings.get_value("comfort", "smooth_turn_speed"))
 	move.max_speed = float(Settings.get_value("comfort", "move_speed"))
 	vignette.visible = bool(Settings.get_value("comfort", "vignette"))
+	var selfc := bool(Settings.get_value("comfort", "self_collision"))
+	for h in [left, right]:
+		var ch = h.get_node_or_null("CollisionHand")
+		if ch: ch.collision_mask = Layers.HAND_MASK if selfc else (Layers.HAND_MASK & ~Layers.SELF_BODY)
 	display_name = Settings.get_value("profile", "name")
 
 func get_pose() -> Dictionary:
@@ -127,3 +140,26 @@ func show_notice(t: String) -> void:
 	_notice.text = t; _notice.visible = true
 	await get_tree().create_timer(3.5).timeout
 	if _notice and _notice.text == t: _notice.visible = false
+
+## Touch: when one of my hands meets another player's hand — high-five, fist-bump, a tap — I feel
+## a buzz and hear a slap whose loudness follows how hard we hit. They detect the same contact on
+## their side from their own view, so both people feel it. (Grabbing/holding hands = with avatars.)
+func _physics_process(delta: float) -> void:
+	for h in [left, right]:
+		var ch = h.get_node_or_null("CollisionHand")
+		if not ch: continue
+		var p: Vector3 = ch.global_position
+		if _prev_pos.has(h) and delta > 0.0: _hand_vel[h] = (p - _prev_pos[h]) / delta
+		_prev_pos[h] = p
+		for rh in get_tree().get_nodes_in_group("remote_hand"):
+			var key := "%s|%d" % [h.name, rh.get_instance_id()]
+			var d: float = p.distance_to(rh.global_position)
+			if d < 0.14 and not _contacts.has(key):
+				_contacts[key] = true
+				var rv: Vector3 = rh.get_meta("avatar").hand_vel[rh.get_meta("index")]
+				var speed: float = (_hand_vel.get(h, Vector3.ZERO) - rv).length()
+				var strength: float = clamp(speed / 2.5, 0.0, 1.0)
+				h.trigger_haptic_pulse("haptic", 0.0, 0.3 + 0.7 * strength, 0.05 + 0.1 * strength, 0.0)
+				if speed > 0.5: ClapSound.play_at(get_parent(), (p + rh.global_position) * 0.5, strength)
+			elif d > 0.2 and _contacts.has(key):
+				_contacts.erase(key)
