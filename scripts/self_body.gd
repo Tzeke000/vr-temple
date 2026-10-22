@@ -1,7 +1,7 @@
 extends AnimatableBody3D
 ## MY OWN body for VR (Boneworks-style "you are solid to yourself"): a torso and two legs hung
 ## under the headset that only MY hands collide with — so a hand can't sink into my own chest
-## or legs. Follows the head's position + yaw every physics step. Toggle: comfort/self_collision.
+## or legs. Follows the head's position + yaw every physics step. Always on — a fact of the game (Zeke 10-22).
 var camera: XRCamera3D
 var _torso: CollisionShape3D
 var _legs: Array[CollisionShape3D] = []

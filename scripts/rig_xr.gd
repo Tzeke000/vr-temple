@@ -120,10 +120,7 @@ func _apply_settings() -> void:
 	turn.smooth_turn_speed = float(Settings.get_value("comfort", "smooth_turn_speed"))
 	move.max_speed = float(Settings.get_value("comfort", "move_speed"))
 	vignette.visible = bool(Settings.get_value("comfort", "vignette"))
-	var selfc := bool(Settings.get_value("comfort", "self_collision"))
-	for h in [left, right]:
-		var ch = h.get_node_or_null("CollisionHand")
-		if ch: ch.collision_mask = Layers.HAND_MASK if selfc else (Layers.HAND_MASK & ~Layers.SELF_BODY)
+	# being solid to yourself is a FACT of the game (Zeke 10-22), not a setting — HAND_MASK always includes SELF_BODY
 	display_name = Settings.get_value("profile", "name")
 
 func get_pose() -> Dictionary:
