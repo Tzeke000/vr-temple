@@ -73,6 +73,9 @@ func _ready() -> void:
 	_slider(p, "Music", "audio", "music", 0, 1, 0.05)
 	_slider(p, "Effects", "audio", "sfx", 0, 1, 0.05)
 	_slider(p, "Voices", "audio", "voice", 0, 1, 0.05)
+	_check(p, "Microphone on", "audio", "mic_on")
+	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])
+	_slider(p, "Open-mic sensitivity", "audio", "vox_threshold", 0.01, 0.3, 0.01)
 
 	p = _page(tabs, "Graphics")
 	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)

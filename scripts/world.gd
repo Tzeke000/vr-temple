@@ -34,6 +34,7 @@ func _ready() -> void:
 		_start_dedicated_server()            # headless host on iris-home: no local player
 	else:
 		_spawn_player()                      # desktop or VR rig, same interface
+		Voice.start()
 		_auto_join()
 
 ## Picks desktop vs VR (CLI flag > IRIS_MODE env > auto-detect) and spawns that rig.
@@ -44,7 +45,9 @@ func _spawn_player() -> void:
 	if picked[0] == LaunchMode.VR:
 		var rig := XROrigin3D.new()
 		rig.set_script(load("res://scripts/rig_xr.gd"))
-		rig.position = Vector3(0, 0, 4.5)   # just inside the ring, facing the dais (-Z)
+		var rng := RandomNumberGenerator.new(); rng.randomize()
+		var a := rng.randf_range(-1.0, 1.0)
+		rig.position = Vector3(sin(a) * 1.2, 0, 4.5 + (1.0 - cos(a)) * 0.6)   # inside the ring, facing the dais
 		add_child(rig)
 		get_viewport().use_xr = true
 		_xr = true
@@ -52,7 +55,9 @@ func _spawn_player() -> void:
 	else:
 		var p := CharacterBody3D.new()
 		p.set_script(load("res://scripts/player_flat.gd"))
-		p.position = Vector3(0, 0.6, 4.8)
+		var rng := RandomNumberGenerator.new(); rng.randomize()
+		var a := rng.randf_range(-1.0, 1.0)            # spread arrivals along an arc so nobody stacks
+		p.position = Vector3(sin(a) * 1.2, 0.6, 4.8 + (1.0 - cos(a)) * 0.6)
 		if picked[1].begins_with("VR was requested"):
 			p.hud_note = picked[1]
 		add_child(p)
@@ -233,6 +238,9 @@ func _build_temple() -> void:
 	var ysh := CylinderShape3D.new(); ysh.radius = 45.0; ysh.height = 0.2
 	ycs.shape = ysh; ysb.add_child(ycs); ysb.position = yard.position
 	add_child(ysb)
+
+	# the temple ring echoes a little (stone columns + roof band); big indoor halls get HallReverb
+	Voice.make_reverb_zone(self, "TempleReverb", Vector3(RING_RADIUS * 2.0, 6.0, RING_RADIUS * 2.0), Vector3(0, 3.0, 0), 0.45)
 
 	# a few concentric step rings up to the dais
 	for i in range(3):

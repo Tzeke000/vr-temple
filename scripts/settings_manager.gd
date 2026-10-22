@@ -11,7 +11,8 @@ const BUSES := ["Music", "SFX", "Voice"]
 ## section -> key -> default
 const DEFAULTS := {
 	"profile": {"name": "Zeke", "height_m": 1.74},
-	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0},
+	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
+		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05},
 	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false},
 	"comfort": {"turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true},
@@ -68,6 +69,7 @@ func _apply_all() -> void:
 func _apply(section: String, key: String, v: Variant) -> void:
 	match section:
 		"audio":
+			if not key in ["master", "music", "sfx", "voice"]: return
 			var bus := "Master" if key == "master" else key.capitalize()
 			var idx := AudioServer.get_bus_index(bus)
 			if idx != -1:

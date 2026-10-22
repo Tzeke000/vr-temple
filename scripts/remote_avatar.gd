@@ -15,7 +15,9 @@ var _body_shape: CapsuleShape3D
 var hand_bodies: Array[AnimatableBody3D] = []   ## solid hands (layer REMOTE_HAND) — high-fives connect
 var hand_vel := [Vector3.ZERO, Vector3.ZERO]
 var _prev_hand := [Vector3.ZERO, Vector3.ZERO]
-var voice: AudioStreamPlayer3D     ## their voice lands here once voice chat exists (Voice bus)
+var voice: AudioStreamPlayer3D     ## their voice (Voice bus, positional)
+var _speaker: Node                 ## TwoVoipSpeaker decoding their Opus stream
+var _muted := false
 const SMOOTH := 14.0     # higher = snappier
 
 func _ready() -> void:
@@ -27,7 +29,17 @@ func _ready() -> void:
 	visor.mesh = vb; visor.position = Vector3(0, 0.02, -0.11)
 	visor.material_override = _mat(Color(0.2, 0.9, 1.0), Color(0.2, 0.9, 1.0), 2.5)
 	_head.add_child(visor)
-	voice = AudioStreamPlayer3D.new(); voice.bus = "Voice"; _head.add_child(voice)
+	voice = AudioStreamPlayer3D.new(); voice.name = "Voice"; voice.bus = "Voice"
+	voice.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	voice.unit_size = 3.0                         # full volume within ~3 m, then falls off
+	voice.max_distance = Voice.MAX_HEAR_M          # beyond this you can't hear them at all
+	voice.max_db = 6.0
+	voice.attenuation_filter_cutoff_hz = 6000.0    # far voices sound muffled, like real air
+	voice.attenuation_filter_db = -18.0
+	_head.add_child(voice)
+	_speaker = load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn").instantiate()
+	_speaker.audio_buffer_lag_time_target = 0.2   # ~200 ms jitter buffer (default 0.6 is laggy)
+	voice.add_child(_speaker)
 	var tag := Label3D.new()
 	_tag = tag
 	tag.text = display_name
@@ -49,6 +61,7 @@ func _ready() -> void:
 	_body_shape.radius = 0.25; _body_shape.height = 1.7
 	cs.shape = _body_shape; _body.add_child(cs)
 	_body.top_level = true
+	_body.collision_layer = 0       # spawn protection: ghost until we're not overlapping (see _process)
 	add_child(_body)
 	for i in 2:
 		var hb := AnimatableBody3D.new(); hb.top_level = true; hb.sync_to_physics = false
@@ -60,8 +73,24 @@ func _ready() -> void:
 	for m in find_children("*", "MeshInstance3D", true, false): Solid.decor(m)   # covered by the capsule / hand bodies
 	visible = false
 
+var _got_header := false
+func hear(packet: PackedByteArray) -> void:
+	if not _speaker or _muted or packet.size() < 3: return
+	var is_json := packet[0] == 123 and packet[packet.size() - 1] == 125
+	if is_json:
+		_got_header = true          # start / mid-stream header (or footer) — safe to feed
+	elif not _got_header:
+		return                      # joined mid-sentence: wait for the mid-stream header
+	_speaker.receive_audio_packet(packet)
+
+func voice_level() -> float:
+	var pb = _speaker.audio_stream_playback_opus if _speaker else null
+	return pb.get_chunk_max() if pb else 0.0
+
 func set_muted(on: bool) -> void:
+	_muted = on
 	if voice: voice.volume_db = -80.0 if on else 0.0
+	if on and _speaker: _speaker.external_end_stream()
 	if _tag: _tag.text = display_name + ("  (muted)" if on else "")
 
 func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
@@ -92,6 +121,12 @@ func _process(delta: float) -> void:
 	var h: float = clamp(hp.y - floor_y + 0.15, 0.6, 2.3)
 	if abs(_body_shape.height - h) > 0.05: _body_shape.height = h
 	_body.global_position = Vector3(hp.x, floor_y + h * 0.5, hp.z)
+	# Spawn protection: two solid people spawned in the same spot shove each other skyward forever.
+	# Stay a ghost until the local player is clear of us, then become solid for good.
+	if _body.collision_layer == 0:
+		var me = Net.world.player if Net.world else null
+		var mp: Vector3 = me.get_pose()["head"].origin if me else Vector3(9999, 0, 9999)
+		if Vector2(mp.x - hp.x, mp.z - hp.z).length() > 0.75: _body.collision_layer = Layers.WORLD
 
 func _mat(c: Color, emit := Color.BLACK, e := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.5

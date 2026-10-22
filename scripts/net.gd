@@ -12,6 +12,7 @@ extends Node
 signal status_changed(text: String)
 signal roster_changed()
 signal notice(text: String)     ## short message for the local player's HUD
+signal player_arrived(id: int)  ## another player appeared (joined after me)
 
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 16
@@ -53,6 +54,25 @@ func _ready() -> void:
 func _self_test() -> void:
 	await get_tree().create_timer(3.0).timeout
 	for id in _remotes: print("[nettest] sees %s at %s" % [_remotes[id].display_name, _remotes[id]._head.global_position])
+	if arg("nettest") == "listen":
+		var vb := AudioServer.get_bus_index("Voice")
+		var cap := AudioEffectCapture.new(); AudioServer.add_bus_effect(vb, cap)
+		await get_tree().create_timer(2.0).timeout
+		var fr := cap.get_buffer(cap.get_frames_available())
+		var peak := 0.0; var zc := 0; var prev := 0.0
+		for f in fr:
+			peak = max(peak, abs(f.x))
+			if (f.x > 0.0) != (prev > 0.0): zc += 1
+			prev = f.x
+		var secs := fr.size() / AudioServer.get_mix_rate()
+		print("[nettest] VOICE BUS: %.2fs captured, peak %.3f, ~%.0f Hz" % [secs, peak, (zc / 2.0) / max(secs, 0.001)])
+		for i in 30:
+			await get_tree().create_timer(0.1).timeout
+			for id in _remotes:
+				var pb = _remotes[id]._speaker.audio_stream_playback_opus if _remotes[id]._speaker else null
+				if pb and pb.queue_length_frames() > 0:
+					print("[nettest] HEARD %s: %d frames queued, peak %.2f" % [_remotes[id].display_name, pb.queue_length_frames(), pb.get_chunk_max()])
+					break
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "kick":
 		for id in names.keys():
@@ -225,6 +245,7 @@ func rejected(reason: String) -> void:
 func player_joined(id: int, name_: String) -> void:
 	names[id] = name_
 	_ensure_remote(id, name_)
+	player_arrived.emit(id)
 	roster_changed.emit()
 	_set_status("online — %d here" % names.size())
 
@@ -298,6 +319,40 @@ func _apply_stage(on: bool, sxf: Transform3D) -> void:
 	stage_on = on
 	stage_xf = sxf
 	if world: world.set_stage(on, sxf)
+
+## ---------- voice ----------
+## Voice rides channel 1 so a burst of audio never delays world state on channel 0.
+@rpc("any_peer", "unreliable_ordered", "call_remote", 1)
+func voice_up(packet: PackedByteArray) -> void:
+	_relay_voice(packet, false)
+
+@rpc("any_peer", "reliable", "call_remote", 1)
+func voice_ctrl(packet: PackedByteArray) -> void:
+	_relay_voice(packet, true)
+
+func _relay_voice(packet: PackedByteArray, reliable: bool) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or packet.size() > 4000: return
+	for other in names.keys():
+		if other == id: continue
+		if reliable: peer_voice_ctrl.rpc_id(other, id, packet)
+		else: peer_voice.rpc_id(other, id, packet)
+
+@rpc("any_peer", "reliable", "call_remote", 1)
+func voice_ctrl_to(target: int, packet: PackedByteArray) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if names.has(id) and names.has(target) and packet.size() < 4000:
+		peer_voice_ctrl.rpc_id(target, id, packet)
+
+@rpc("authority", "unreliable_ordered", "call_remote", 1)
+func peer_voice(id: int, packet: PackedByteArray) -> void:
+	if _remotes.has(id): _remotes[id].hear(packet)
+
+@rpc("authority", "reliable", "call_remote", 1)
+func peer_voice_ctrl(id: int, packet: PackedByteArray) -> void:
+	if _remotes.has(id): _remotes[id].hear(packet)
 
 ## ---------- moderation ----------
 ## Client: ask the server to remove a player (only works if we joined with the admin code).

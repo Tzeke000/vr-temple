@@ -67,6 +67,7 @@ func _ready() -> void:
 	Net.notice.connect(show_notice)
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
+	left.button_released.connect(func(b: String): if b == "ax_button": Voice.set_ptt(false))
 
 func _controller(tracker: String) -> XRController3D:
 	var c := XRController3D.new()
@@ -99,6 +100,8 @@ func _controller(tracker: String) -> XRController3D:
 	return c
 
 func _on_button(hand: String, b: String) -> void:
+	if b == "ax_button" and hand == "left":
+		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 

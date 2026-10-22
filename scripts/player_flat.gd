@@ -78,6 +78,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			_capture(not _captured)
 		elif e.keycode == KEY_E and not e.echo:
 			_press_looked_at()
+		elif e.keycode == KEY_V:
+			Voice.set_ptt(true)
+	elif e is InputEventKey and not e.pressed and e.keycode == KEY_V:
+		Voice.set_ptt(false)
 
 ## Desktop stand-in for a hand: press the pressable you're looking at, if it's within reach.
 func _press_looked_at() -> void:
