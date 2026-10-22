@@ -10,6 +10,8 @@ var _hands: Array[Node3D] = []
 var _tgt := [Transform3D(), Transform3D(), Transform3D()]
 var _has_target := false
 var _tag: Label3D
+var _body: AnimatableBody3D        ## makes them solid: you bump into other people, not through them
+var _body_shape: CapsuleShape3D
 var voice: AudioStreamPlayer3D     ## their voice lands here once voice chat exists (Voice bus)
 const SMOOTH := 14.0     # higher = snappier
 
@@ -39,6 +41,13 @@ func _ready() -> void:
 		var h := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3(0.07, 0.04, 0.12)
 		h.mesh = b; h.material_override = skin
 		add_child(h); _hands.append(h)
+	_body = AnimatableBody3D.new()
+	var cs := CollisionShape3D.new(); _body_shape = CapsuleShape3D.new()
+	_body_shape.radius = 0.25; _body_shape.height = 1.7
+	cs.shape = _body_shape; _body.add_child(cs)
+	_body.top_level = true
+	add_child(_body)
+	for m in find_children("*", "MeshInstance3D", true, false): Solid.decor(m)   # covered by the capsule
 	visible = false
 
 func set_muted(on: bool) -> void:
@@ -62,6 +71,12 @@ func _process(delta: float) -> void:
 	var fwd := -_head.global_transform.basis.z; fwd.y = 0
 	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.01 else 0.0
 	_torso.global_transform = Transform3D(Basis(Vector3.UP, yaw), _head.global_position + Vector3(0, -0.55, 0))
+	# body capsule: floor to just above the head (follows crouching), standing under the head
+	var hp := _head.global_position
+	var floor_y := hp.y - 1.7 if hp.y > 1.9 else 0.0
+	var h: float = clamp(hp.y - floor_y + 0.15, 0.6, 2.3)
+	if abs(_body_shape.height - h) > 0.05: _body_shape.height = h
+	_body.global_position = Vector3(hp.x, floor_y + h * 0.5, hp.z)
 
 func _mat(c: Color, emit := Color.BLACK, e := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.5

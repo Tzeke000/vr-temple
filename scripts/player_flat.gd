@@ -149,7 +149,19 @@ func _physics_process(delta: float) -> void:
 	var speed := RUN if (Input.is_key_pressed(KEY_SHIFT)) else WALK
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
+	_step_up(delta)
 	move_and_slide()
+
+## Climb small ledges (≤ 30 cm) instead of being stopped dead by them.
+const STEP_H := 0.3
+func _step_up(delta: float) -> void:
+	var horiz := Vector3(velocity.x, 0, velocity.z) * delta
+	if not is_on_floor() or horiz.length() < 0.0001: return
+	if not test_move(global_transform, horiz): return                 # nothing in the way
+	if test_move(global_transform, Vector3(0, STEP_H, 0)): return     # no headroom
+	var up := global_transform.translated(Vector3(0, STEP_H, 0))
+	if test_move(up, horiz): return                                    # a wall, not a ledge
+	global_position.y += STEP_H                                        # gravity settles us onto it
 
 ## Desktop players have no tracked hands — give them procedural ones held out in front,
 ## so multiplayer peers still see two hands move with the head.

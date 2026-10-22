@@ -41,6 +41,7 @@ func _ready() -> void:
 	# Right-hand laser pointer (trigger = click) for menus.
 	pointer = load(XRT + "functions/function_pointer.tscn").instantiate()
 	right.add_child(pointer)
+	for lm in pointer.find_children("*", "MeshInstance3D", true, false): Solid.decor(lm)   # a beam of light
 	# Comfort vignette: narrows the view while moving/turning (XR Tools auto mode).
 	vignette = load(XRT + "effects/vignette.tscn").instantiate()
 	camera.add_child(vignette)
@@ -74,11 +75,18 @@ func _controller(tracker: String) -> XRController3D:
 	mat.albedo_color = Color(0.85, 0.88, 0.95); mat.roughness = 0.3
 	mat.emission_enabled = true; mat.emission = Color(0.3, 0.4, 0.6); mat.emission_energy_multiplier = 1.5
 	m.material_override = mat
-	c.add_child(m)
+	# Collision hand (XR Tools): the visible hand follows the controller but STOPS at walls,
+	# tables and other people instead of passing through. Mesh + presser ride on it.
+	var ch: Node3D = load(XRT + "hands/collision_hand.gd").new()
+	ch.name = "CollisionHand"
+	c.add_child(ch)
+	ch.owner = self
+	ch.add_child(m)
+	Solid.decor(m)
 	# the hand's physical pressing volume (buttons in the world read these)
 	var pr := Node3D.new(); pr.set_script(load("res://scripts/hand_presser.gd"))
 	pr.controller = c
-	c.add_child(pr)
+	ch.add_child(pr)
 	return c
 
 func _on_button(hand: String, b: String) -> void:

@@ -32,6 +32,7 @@ func _ready() -> void:
 	var hm := StandardMaterial3D.new(); hm.albedo_color = Color(0.12, 0.12, 0.13); hm.metallic = 0.7; hm.roughness = 0.35
 	housing.material_override = hm
 	add_child(housing)
+	Solid.decor(housing)            # sits on the pedestal top, which is already solid
 	_cap = MeshInstance3D.new()
 	var cc := CylinderMesh.new(); cc.top_radius = cap_r - 0.004; cc.bottom_radius = cap_r; cc.height = CAP_H
 	_cap.mesh = cc; _cap.position.y = REST_Y
@@ -39,6 +40,7 @@ func _ready() -> void:
 	_cap_mat.emission_enabled = true; _cap_mat.emission = color; _cap_mat.emission_energy_multiplier = 0.4
 	_cap.material_override = _cap_mat
 	add_child(_cap)
+	Solid.decor(_cap)               # must NOT be solid: your hand has to sink into it
 
 func desktop_press() -> void:
 	if _cool > 0.0: return

@@ -243,7 +243,6 @@ func _build_temple() -> void:
 		step.position = Vector3(0, i * 0.18, 0)
 		step.material_override = _stone(1.0 + i * 0.03)
 		add_child(step)
-		_add_static_body(step, sc)
 
 	# dais top (where the iris hovers)
 	var dais := MeshInstance3D.new()
@@ -253,7 +252,13 @@ func _build_temple() -> void:
 	var dm := _stone(1.1); dm.emission_enabled = true; dm.emission = Color(0.4, 0.3, 0.6); dm.emission_energy_multiplier = 0.15
 	dais.material_override = dm
 	add_child(dais)
-	_add_static_body(dais, dc)
+	# ONE invisible gentle cone (≈22°) over steps + dais: solid, but you WALK up it (desktop and VR —
+	# XR Tools' body has no step-up, so stairs-as-ramp is the robust way). Visible steps sit on it.
+	var ramp := CylinderMesh.new(); ramp.top_radius = 0.9; ramp.bottom_radius = 2.4; ramp.height = 0.6
+	var rb := StaticBody3D.new(); var rcs := CollisionShape3D.new()
+	rcs.shape = ramp.create_convex_shape(); rb.add_child(rcs); rb.position = Vector3(0, 0.3, 0)
+	rb.name = "DaisRamp"
+	add_child(rb)
 
 	# ring of columns with simple capitals + a connecting architrave
 	for i in range(COLUMN_COUNT):
@@ -267,6 +272,7 @@ func _build_temple() -> void:
 	band.position = Vector3(0, 4.3, 0)
 	band.material_override = _stone(0.92)
 	add_child(band)
+	Solid.exact(band)
 
 func _column(pos: Vector3) -> void:
 	var col := MeshInstance3D.new()
@@ -284,6 +290,7 @@ func _column(pos: Vector3) -> void:
 		cap.position = pos + Vector3(0, y, 0)
 		cap.material_override = _stone(0.95)
 		add_child(cap)
+		Solid.box(cap)
 
 func _add_static_body(vis: Node3D, mesh: Mesh, at := Vector3.ZERO) -> void:
 	var sb := StaticBody3D.new()
@@ -305,6 +312,7 @@ func _build_motes() -> void:
 		var th := rng.randf_range(0, TAU)
 		m.position = Vector3(cos(th) * r, rng.randf_range(0.5, 4.5), sin(th) * r)
 		add_child(m)
+		Solid.decor(m)                      # fireflies: you walk through light
 
 func _build_avatar() -> Node3D:
 	var scene: PackedScene = load(AVATAR_PATH)
@@ -316,6 +324,11 @@ func _build_avatar() -> Node3D:
 		return holder
 	var inst: Node3D = scene.instantiate()
 	holder.add_child(inst)
+	# I'm solid too: a body that bobs/turns with me, so nobody walks through the eye
+	var me := AnimatableBody3D.new(); me.name = "IrisBody"
+	var mcs := CollisionShape3D.new(); var ms := SphereShape3D.new(); ms.radius = AVATAR_SIZE * 0.5
+	mcs.shape = ms; me.add_child(mcs); holder.add_child(me)
+	for mi in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)   # covered by the sphere
 	var aabb := _combined_aabb(inst)
 	var longest: float = max(aabb.size.x, max(aabb.size.y, aabb.size.z))
 	if longest > 0.0:

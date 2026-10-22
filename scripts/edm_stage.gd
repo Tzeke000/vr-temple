@@ -14,6 +14,10 @@ const FOOTPRINT_MAX := Vector3(3.4, 4.3, 2.7)
 func _ready() -> void:
 	_emat = _mk(Color(0.1, 0.9, 1.0), 0.5, Color(0.1, 0.9, 1.0), 3.0)
 	_build()
+	_build_stairs()
+	# everything you can see on the stage is solid (platform already has its own body)
+	for c in get_children():
+		if c is MeshInstance3D and not c.get_meta("solid", false): Solid.box(c)
 	# its own off-switch: a red button on a pedestal at the front-right corner, on the ground
 	var stop := Node3D.new(); stop.set_script(load("res://scripts/pedestal.gd"))
 	stop.label = "END STAGE"; stop.action = "stage_off"
@@ -29,6 +33,7 @@ func _build() -> void:
 	stage.material_override = _mk(Color(0.08, 0.08, 0.1), 0.4, Color.BLACK, 0.0, 0.6)
 	add_child(stage)
 	_static(stage, box, stage.position)
+	stage.set_meta("solid", true)
 
 	# DJ booth + two decks
 	var booth := MeshInstance3D.new()
@@ -90,6 +95,28 @@ func _process(delta: float) -> void:
 		b.rotation_degrees.y = sin(_t * 0.8 + i) * 35.0
 	if _emat:
 		_emat.emission_energy_multiplier = 1.5 + beat * 4.0
+
+## Stairs up onto the stage at the front-left (so the DJ can actually get to the decks).
+## Visible treads + one invisible wedge ramp you walk up, same trick as the dais.
+func _build_stairs() -> void:
+	var steps := 3
+	var x := -2.0
+	for i in steps:
+		var t := MeshInstance3D.new(); var tb := BoxMesh.new()
+		var h := 0.6 * (i + 1) / steps
+		tb.size = Vector3(1.0, h, 0.32)
+		t.mesh = tb; t.position = Vector3(x, h * 0.5, 1.5 + 0.32 * (steps - i) - 0.16)
+		t.material_override = _mk(Color(0.1, 0.1, 0.12), 0.5, Color.BLACK, 0.0, 0.5)
+		t.set_meta("solid", true)               # covered by the ramp below, no box per tread
+		add_child(t)
+	var wedge := ConvexPolygonShape3D.new()
+	var z0 := 1.5; var z1 := 1.5 + 0.32 * steps + 0.05
+	wedge.points = PackedVector3Array([
+		Vector3(x - 0.5, 0, z1), Vector3(x + 0.5, 0, z1),
+		Vector3(x - 0.5, 0, z0), Vector3(x + 0.5, 0, z0),
+		Vector3(x - 0.5, 0.6, z0), Vector3(x + 0.5, 0.6, z0)])
+	var sb := StaticBody3D.new(); var cs := CollisionShape3D.new(); cs.shape = wedge
+	sb.add_child(cs); add_child(sb)
 
 func _static(vis: Node3D, mesh: Mesh, at: Vector3) -> void:
 	var sb := StaticBody3D.new()
