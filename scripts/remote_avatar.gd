@@ -9,6 +9,8 @@ var _torso: Node3D
 var _hands: Array[Node3D] = []
 var _tgt := [Transform3D(), Transform3D(), Transform3D()]
 var _has_target := false
+var _tag: Label3D
+var voice: AudioStreamPlayer3D     ## their voice lands here once voice chat exists (Voice bus)
 const SMOOTH := 14.0     # higher = snappier
 
 func _ready() -> void:
@@ -20,7 +22,9 @@ func _ready() -> void:
 	visor.mesh = vb; visor.position = Vector3(0, 0.02, -0.11)
 	visor.material_override = _mat(Color(0.2, 0.9, 1.0), Color(0.2, 0.9, 1.0), 2.5)
 	_head.add_child(visor)
+	voice = AudioStreamPlayer3D.new(); voice.bus = "Voice"; _head.add_child(voice)
 	var tag := Label3D.new()
+	_tag = tag
 	tag.text = display_name
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.no_depth_test = true; tag.fixed_size = false
@@ -36,6 +40,10 @@ func _ready() -> void:
 		h.mesh = b; h.material_override = skin
 		add_child(h); _hands.append(h)
 	visible = false
+
+func set_muted(on: bool) -> void:
+	if voice: voice.volume_db = -80.0 if on else 0.0
+	if _tag: _tag.text = display_name + ("  (muted)" if on else "")
 
 func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 	_tgt = [h, l, r]

@@ -29,12 +29,23 @@ var _send_accum := 0.0
 var _cfg := ConfigFile.new()
 var _join_code := ""
 var _accepted := false          ## client: server said welcome
+var is_admin := false           ## client: server accepted our admin code (can kick)
+var admins := {}                ## server: peer_id -> true
+var muted := {}                 ## client-local: peer_id -> true (persists across their reconnects by name)
+var _admin_code := ""
+# reconnect (step 5): keep trying with backoff after a drop, unless we left or were refused
+var _want_online := false
+var _refused := false
+var _last_host := ""
+var _last_port := DEFAULT_PORT
+var _retry_delay := 2.0
+var _retry_pending := false
 
 func _ready() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _set_status("couldn't reach the server"))
+	multiplayer.connection_failed.connect(_on_connect_failed)
 	multiplayer.server_disconnected.connect(_on_server_gone)
 	if arg("nettest") != "": _self_test.call_deferred()
 
@@ -43,6 +54,11 @@ func _self_test() -> void:
 	await get_tree().create_timer(3.0).timeout
 	for id in _remotes: print("[nettest] sees %s at %s" % [_remotes[id].display_name, _remotes[id]._head.global_position])
 	if arg("nettest") == "toggle": do_action("stage_on")
+	if arg("nettest") == "kick":
+		for id in names.keys():
+			if id != multiplayer.get_unique_id(): print("[nettest] admin=%s kicking %s" % [is_admin, names[id]]); kick_player(id); break
+	var extra := float(arg("nettest-time")) if arg("nettest-time") != "" else 0.0
+	if extra > 0.0: await get_tree().create_timer(extra).timeout
 	await get_tree().create_timer(2.0).timeout
 	print("[nettest] stage_on=%s names=%s remotes=%d" % [stage_on, names.values(), _remotes.size()])
 	get_tree().quit()
@@ -60,7 +76,11 @@ func start_server(port := DEFAULT_PORT) -> int:
 		_cfg.set_value("access", "join_code", _new_code())
 		_cfg.set_value("access", "allowed_names", PackedStringArray())
 		_cfg.save(SERVER_CFG)
+	if not _cfg.has_section_key("access", "admin_code"):
+		_cfg.set_value("access", "admin_code", _new_code() + _new_code())
+		_cfg.save(SERVER_CFG)
 	_join_code = str(_cfg.get_value("access", "join_code"))
+	_admin_code = str(_cfg.get_value("access", "admin_code"))
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PEERS)
 	if err != OK:
@@ -102,6 +122,8 @@ func _drop_later(id: int) -> void:
 ## ---------- client ----------
 func join(host: String, port := DEFAULT_PORT) -> int:
 	leave()
+	_want_online = true; _refused = false
+	_last_host = host; _last_port = port
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(host, port)
 	if err != OK:
@@ -114,7 +136,9 @@ func leave() -> void:
 	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	_want_online = false
 	_accepted = false
+	is_admin = false
 	is_server = false
 	for id in _remotes.keys(): _remove_remote(id)
 	names.clear()
@@ -126,20 +150,40 @@ func online() -> bool:
 
 func _on_connected() -> void:
 	_set_status("connected — saying hello…")
-	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind())
+	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")))
+
+func _on_connect_failed() -> void:
+	_set_status("couldn't reach the server")
+	_schedule_retry()
+
+func _schedule_retry() -> void:
+	if not _want_online or _refused or _retry_pending or _last_host == "": return
+	_retry_pending = true
+	var wait := _retry_delay
+	_retry_delay = min(_retry_delay * 2.0, 30.0)
+	_set_status("connection lost - retrying in %ds…" % int(wait))
+	await get_tree().create_timer(wait).timeout
+	_retry_pending = false
+	if not _want_online or _refused: return
+	var peer := ENetMultiplayerPeer.new()
+	if peer.create_client(_last_host, _last_port) == OK:
+		multiplayer.multiplayer_peer = peer
+	else:
+		_schedule_retry()
 
 func _on_server_gone() -> void:
 	for id in _remotes.keys(): _remove_remote(id)
-	names.clear(); _accepted = false
+	names.clear(); _accepted = false; is_admin = false
 	roster_changed.emit()
 	_set_status("disconnected from the server")
+	_schedule_retry()
 
 func _rig_kind() -> String:
 	return world.player.rig_kind if world and world.player else "none"
 
 ## ---------- RPCs ----------
 @rpc("any_peer", "reliable")
-func hello(name_: String, code: String, kind: String) -> void:
+func hello(name_: String, code: String, kind: String, admin_code: String) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	name_ = name_.strip_edges().left(24)
@@ -152,15 +196,19 @@ func hello(name_: String, code: String, kind: String) -> void:
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
-	print("[net] welcome %d = %s (%s)" % [id, name_, kind])
-	welcome.rpc_id(id, names, stage_on, stage_xf)
+	var admin := admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code
+	if admin: admins[id] = true
+	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
+	welcome.rpc_id(id, names, stage_on, stage_xf, admin)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_)
 	roster_changed.emit()
 
 @rpc("authority", "reliable")
-func welcome(roster: Dictionary, stage: bool, sxf: Transform3D) -> void:
+func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool) -> void:
 	_accepted = true
+	is_admin = admin
+	_retry_delay = 2.0
 	names = roster
 	for id in roster.keys():
 		if id != multiplayer.get_unique_id(): _ensure_remote(id, roster[id])
@@ -170,6 +218,7 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D) -> void:
 
 @rpc("authority", "reliable")
 func rejected(reason: String) -> void:
+	_refused = true          # don't auto-reconnect into a door that just closed
 	_set_status("the server said no: " + reason)
 
 @rpc("authority", "reliable")
@@ -250,6 +299,32 @@ func _apply_stage(on: bool, sxf: Transform3D) -> void:
 	stage_xf = sxf
 	if world: world.set_stage(on, sxf)
 
+## ---------- moderation ----------
+## Client: ask the server to remove a player (only works if we joined with the admin code).
+func kick_player(id: int) -> void:
+	if is_server: kick(id)
+	elif _accepted: request_kick.rpc_id(1, id)
+
+@rpc("any_peer", "reliable")
+func request_kick(target: int) -> void:
+	if not is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if not admins.has(who):
+		tell.rpc_id(who, "Only the host can remove people."); return
+	print("[net] %s kicked %s" % [names.get(who, who), names.get(target, target)])
+	kick(target)
+
+## Client-local mute (their voice on our end). Remembered by NAME so it survives their reconnect.
+func set_muted(id: int, on: bool) -> void:
+	var key := str(names.get(id, id)).to_lower()
+	if on: muted[key] = true
+	else: muted.erase(key)
+	if _remotes.has(id): _remotes[id].set_muted(on)
+	roster_changed.emit()
+
+func is_muted(id: int) -> bool:
+	return muted.has(str(names.get(id, id)).to_lower())
+
 ## ---------- peers ----------
 func _on_peer_connected(id: int) -> void:
 	if is_server: print("[net] peer %d connected (awaiting hello)" % id)
@@ -258,6 +333,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if is_server and names.has(id):
 		print("[net] %s left" % names[id])
 		names.erase(id)
+		admins.erase(id)
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
@@ -270,6 +346,7 @@ func _ensure_remote(id: int, name_: String) -> Node3D:
 	a.display_name = name_
 	(world if world else self).add_child(a)
 	_remotes[id] = a
+	if is_muted(id): a.set_muted(true)
 	return a
 
 func _remove_remote(id: int) -> void:

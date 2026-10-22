@@ -16,7 +16,7 @@ const DEFAULTS := {
 	"comfort": {"turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true},
 	"input": {"mouse_sens": 1.0, "invert_y": false},
-	"net": {"address": "", "port": 7777, "join_code": ""},
+	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": ""},
 }
 
 var _cfg := ConfigFile.new()
@@ -41,6 +41,12 @@ func set_value(section: String, key: String, value: Variant) -> void:
 	_apply(section, key, value)
 	changed.emit(section, key, value)
 	_cfg.save(PATH)
+
+## In-memory only (CLI flags like --code/--admin): applies now, never written to disk.
+func override(section: String, key: String, value: Variant) -> void:
+	_cfg.set_value(section, key, value)
+	_apply(section, key, value)
+	changed.emit(section, key, value)
 
 func reset_section(section: String) -> void:
 	for key in DEFAULTS.get(section, {}):

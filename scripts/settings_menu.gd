@@ -46,9 +46,20 @@ func _ready() -> void:
 	var st := Label.new(); st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	st.text = "Status: " + Net.status; p.add_child(st)
 	Net.status_changed.connect(func(t: String): st.text = "Status: " + t)
-	var who := Label.new(); who.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; p.add_child(who)
-	var refresh := func(): who.text = "Here: " + ", ".join(Net.names.values().map(func(n): return str(n))) if not Net.names.is_empty() else ""
-	Net.roster_changed.connect(refresh); refresh.call()
+	_text(p, "Host code (optional)", "net", "admin_code")
+	var roster := VBoxContainer.new(); p.add_child(roster)
+	var rebuild := func():
+		for c in roster.get_children(): c.queue_free()
+		for id in Net.names.keys():
+			if id == multiplayer.get_unique_id(): continue
+			var row := HBoxContainer.new(); roster.add_child(row)
+			var nl := Label.new(); nl.text = str(Net.names[id]); nl.custom_minimum_size = Vector2(220, 0); row.add_child(nl)
+			var mb := CheckBox.new(); mb.text = "Mute"; mb.button_pressed = Net.is_muted(id); row.add_child(mb)
+			mb.toggled.connect(func(on: bool): Net.set_muted(id, on))
+			if Net.is_admin:
+				var kb := Button.new(); kb.text = "Remove"; row.add_child(kb)
+				kb.pressed.connect(func(): Net.kick_player(id))
+	Net.roster_changed.connect(rebuild); rebuild.call()
 
 	p = _page(tabs, "Comfort")
 	_option(p, "Turning", "comfort", "turn_mode", ["snap", "smooth"])

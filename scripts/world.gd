@@ -163,7 +163,8 @@ func _start_dedicated_server() -> void:
 func _auto_join() -> void:
 	var j := Net.arg("join")
 	if j == "": return
-	if Net.arg("code") != "": Settings.set_value("net", "join_code", Net.arg("code"))
+	if Net.arg("code") != "": Settings.override("net", "join_code", Net.arg("code"))
+	if Net.arg("admin") != "": Settings.override("net", "admin_code", Net.arg("admin"))
 	var host := j; var port := Net.DEFAULT_PORT
 	if ":" in j:
 		host = j.rsplit(":", true, 1)[0]; port = int(j.rsplit(":", true, 1)[1])
