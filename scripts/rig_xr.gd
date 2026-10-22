@@ -97,6 +97,14 @@ func _controller(tracker: String) -> XRController3D:
 	var pr := Node3D.new(); pr.set_script(load("res://scripts/hand_presser.gd"))
 	pr.controller = c
 	ch.add_child(pr)
+	# grab: grip to pick up (any loose object), second hand on it = two-handed; held objects keep
+	# colliding through the collision hand and weigh it down
+	var pick = load(XRT + "functions/function_pickup.tscn").instantiate()
+	pick.grab_distance = 0.12
+	pick.ranged_enable = true
+	pick.ranged_distance = 3.0
+	ch.add_child(pick)
+	for pm in pick.find_children("*", "MeshInstance3D", true, false): Solid.decor(pm)
 	return c
 
 func _on_button(hand: String, b: String) -> void:

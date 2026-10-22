@@ -1,0 +1,74 @@
+extends "res://addons/godot-xr-tools/objects/pickable.gd"
+## A real physics object (Jolt): grab with either hand (XR Tools; second hand = two-handed grab),
+## throw, stack, knock over. Mass comes from VOLUME × material DENSITY (the BONELAB way), so a cup
+## is light and a stone block is heavy — and heavy things feel heavy in the hand (collision hands
+## carry held weight). Multiplayer ownership is handled by the Props autoload.
+
+const DENSITY := {"wood": 600.0, "stone": 2400.0, "metal": 7800.0, "glass": 2500.0,
+	"ceramic": 2000.0, "plastic": 950.0, "rubber": 1100.0, "foam": 60.0}
+const FRICTION := {"wood": 0.6, "stone": 0.7, "metal": 0.4, "glass": 0.3, "ceramic": 0.5,
+	"plastic": 0.45, "rubber": 0.95, "foam": 0.8}
+const BOUNCE := {"rubber": 0.75, "foam": 0.2, "plastic": 0.25}
+
+var prop_id := ""
+var material_name := "wood"
+var shape_kind := "box"                  # box | sphere | cylinder
+var size := Vector3(0.2, 0.2, 0.2)       # box: full extents; sphere: x = radius; cylinder: x = radius, y = height
+var color := Color(0.6, 0.45, 0.3)
+var hollow := 0.0                        # 0 = solid; else the fraction of the solid volume that's material (mug ~0.35, ball shell ~0.07)
+# sync state (Props)
+var owner_peer := 1
+var desktop_held := false
+var _net_target: Transform3D
+var _has_net_target := false
+
+func _ready() -> void:
+	super._ready()
+	second_hand_grab = SecondHandGrab.SECOND          # two-handed grabs
+	release_mode = ReleaseMode.UNFROZEN
+	collision_layer = Layers.PROPS
+	collision_mask = Layers.PROP_MASK
+	picked_up_layer = Layers.HELD
+	continuous_cd = true                              # thrown things don't tunnel through walls
+	can_sleep = true
+	var mi := MeshInstance3D.new()
+	var cs := CollisionShape3D.new()
+	var vol := 0.0
+	match shape_kind:
+		"sphere":
+			var m := SphereMesh.new(); m.radius = size.x; m.height = size.x * 2.0
+			var s := SphereShape3D.new(); s.radius = size.x
+			mi.mesh = m; cs.shape = s; vol = 4.0 / 3.0 * PI * pow(size.x, 3)
+		"cylinder":
+			var m := CylinderMesh.new(); m.top_radius = size.x; m.bottom_radius = size.x; m.height = size.y
+			var s := CylinderShape3D.new(); s.radius = size.x; s.height = size.y
+			mi.mesh = m; cs.shape = s; vol = PI * size.x * size.x * size.y
+		_:
+			var m := BoxMesh.new(); m.size = size
+			var s := BoxShape3D.new(); s.size = size
+			mi.mesh = m; cs.shape = s; vol = size.x * size.y * size.z
+	if hollow > 0.0: vol *= hollow
+	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.02)
+	var pm := PhysicsMaterial.new()
+	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
+	physics_material_override = pm
+	var mat := StandardMaterial3D.new(); mat.albedo_color = color
+	mat.roughness = 0.2 if material_name in ["metal", "glass", "ceramic"] else 0.75
+	mat.metallic = 0.85 if material_name == "metal" else 0.0
+	if material_name == "glass":
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = 0.45
+	mi.material_override = mat
+	add_child(mi); add_child(cs)
+	Solid.decor(mi)      # the rigid body itself is the solid thing
+	picked_up.connect(func(_p): Props.local_grabbed(self))
+	dropped.connect(func(_p): Props.local_dropped(self))
+
+## Network follow (non-owners): glide to the owner's latest transform.
+func net_set(xf: Transform3D, lv: Vector3, av: Vector3) -> void:
+	_net_target = xf; _has_net_target = true
+	linear_velocity = lv; angular_velocity = av
+
+func _physics_process(delta: float) -> void:
+	if _has_net_target and owner_peer != Props.my_id() and not is_picked_up():
+		var k := 1.0 - exp(-18.0 * delta)
+		global_transform = global_transform.interpolate_with(_net_target, k)

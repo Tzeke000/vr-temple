@@ -7,8 +7,12 @@ class_name Layers
 ##   MY_HANDS    L18  my collision hands (XR Tools)
 ##   PLAYER_BODY L20  my locomotion body (XR Tools PlayerBody)
 const WORLD := 1
+const PROPS := 1 << 2           ## L3  loose physics objects (XR Tools "pickable" layer)
+const HELD := 1 << 16           ## L17 an object while held (XR Tools)
 const SELF_BODY := 1 << 10
 const REMOTE_HAND := 1 << 11
 const MY_HANDS := 1 << 17
 const PLAYER_BODY := 1 << 19
 const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND     # XR Tools default (L1-5 + L19) + self + remote hands
+## props bump into: the world, each other, players' locomotion bodies, my hands, other people's hands
+const PROP_MASK := WORLD | PROPS | PLAYER_BODY | MY_HANDS | REMOTE_HAND

@@ -28,6 +28,7 @@ func _ready() -> void:
 	_preview = OS.get_environment("IRIS_PREVIEW")
 	Net.world = self
 	_place_pedestal()
+	_build_playground()
 	if _preview != "":
 		_build_preview_camera()              # headless still render
 	elif Net.arg("server") != "":
@@ -403,3 +404,44 @@ func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal :
 		m.emission = emit
 		m.emission_energy_multiplier = emit_e
 	return m
+
+## ---------- physics playground (every loose thing is a real Jolt rigid body) ----------
+## Same layout on every peer ⇒ same prop ids ⇒ multiplayer ownership lines up.
+const TABLE_POS := Vector3(-2.6, 0, 3.0)
+func _build_playground() -> void:
+	var top_h := 0.76
+	var table := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(1.4, 0.08, 0.8)
+	table.mesh = tm; table.position = TABLE_POS + Vector3(0, top_h - 0.04, 0)
+	var wood := _mat(Color(0.36, 0.24, 0.15), 0.7)
+	table.material_override = wood; add_child(table); Solid.box(table)
+	for lx in [-0.62, 0.62]:
+		for lz in [-0.32, 0.32]:
+			var leg := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(0.07, top_h - 0.08, 0.07)
+			leg.mesh = lm; leg.position = TABLE_POS + Vector3(lx, (top_h - 0.08) * 0.5, lz)
+			leg.material_override = wood; add_child(leg); Solid.box(leg)
+	var n := [0]
+	var add := func(kind: String, mat: String, sz: Vector3, col: Color, at: Vector3, hollow := 0.0):
+		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+		p.prop_id = "p%d" % n[0]; n[0] += 1
+		p.shape_kind = kind; p.material_name = mat; p.size = sz; p.color = col; p.hollow = hollow
+		p.position = at
+		add_child(p); Props.register(p)
+	var t := TABLE_POS + Vector3(0, top_h, 0)
+	# on the table: cups, a bottle, a metal bar, small blocks
+	add.call("cylinder", "ceramic", Vector3(0.04, 0.10, 0), Color(0.92, 0.9, 0.86), t + Vector3(-0.5, 0.05, -0.15), 0.35)
+	add.call("cylinder", "ceramic", Vector3(0.04, 0.10, 0), Color(0.55, 0.7, 0.9), t + Vector3(-0.38, 0.05, -0.15), 0.35)
+	add.call("cylinder", "glass", Vector3(0.035, 0.26, 0), Color(0.4, 0.75, 0.5), t + Vector3(-0.2, 0.13, 0.1), 0.2)
+	add.call("box", "metal", Vector3(0.3, 0.03, 0.03), Color(0.7, 0.72, 0.75), t + Vector3(0.05, 0.016, -0.2))
+	for i in 4:
+		add.call("box", "wood", Vector3(0.08, 0.08, 0.08), Color.from_hsv(0.08 * i, 0.5, 0.8), t + Vector3(0.3 + i * 0.1, 0.04, 0.15))
+	# beside the table: crates to stack, a stone-block tower to knock down, balls
+	for i in 3:
+		add.call("box", "wood", Vector3(0.42, 0.42, 0.42), Color(0.55, 0.4, 0.25), TABLE_POS + Vector3(-1.4, 0.21 + i * 0.425, 0.6), 0.3)
+	for lvl in 6:
+		for j in 3:
+			var along := Vector3(0, 0, (j - 1) * 0.09) if lvl % 2 == 0 else Vector3((j - 1) * 0.09, 0, 0)
+			var sz := Vector3(0.27, 0.05, 0.085) if lvl % 2 == 0 else Vector3(0.085, 0.05, 0.27)
+			add.call("box", "stone", sz, Color(0.62, 0.6, 0.57), TABLE_POS + Vector3(1.3, 0.026 + lvl * 0.051, 0.7) + along)
+	add.call("sphere", "rubber", Vector3(0.11, 0, 0), Color(0.85, 0.15, 0.15), TABLE_POS + Vector3(0.9, 0.12, -0.7), 0.07)
+	add.call("sphere", "foam", Vector3(0.15, 0, 0), Color(0.95, 0.85, 0.2), TABLE_POS + Vector3(0.4, 0.16, -0.8))
+	add.call("sphere", "stone", Vector3(0.17, 0, 0), Color(0.45, 0.44, 0.42), TABLE_POS + Vector3(-0.4, 0.18, -0.8))

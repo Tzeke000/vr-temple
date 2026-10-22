@@ -23,6 +23,7 @@ var _captured := false
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
 func _ready() -> void:
+	collision_mask = Layers.WORLD | Layers.PROPS
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new(); cap.height = 1.7; cap.radius = 0.3
 	col.shape = cap
@@ -38,7 +39,7 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = press the button you're looking at"
+	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -71,13 +72,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		_apply_look()
 	elif e is InputEventMouseButton and e.pressed and not _captured:
 		_capture(true)
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _held:
+		desktop_release(true)                     # throw
 	elif e is InputEventKey and e.pressed:
 		if e.keycode == KEY_ESCAPE:
 			_capture(false)
 		elif e.keycode == KEY_F:
 			_capture(not _captured)
 		elif e.keycode == KEY_E and not e.echo:
-			_press_looked_at()
+			if _held: desktop_release(false)
+			elif not _grab_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
 	elif e is InputEventKey and not e.pressed and e.keycode == KEY_V:
@@ -155,6 +159,13 @@ func _physics_process(delta: float) -> void:
 	velocity.z = dir.z * speed
 	_step_up(delta)
 	move_and_slide()
+	_hold_step(delta)
+	# walking into loose objects shoves them (a CharacterBody doesn't push rigid bodies by itself)
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		var rb := c.get_collider() as RigidBody3D
+		if rb and rb != _held and not rb.freeze:
+			rb.apply_central_impulse(-c.get_normal() * clamp(velocity.length() * 0.25, 0.0, 3.0))
 
 ## Climb small ledges (≤ 30 cm) instead of being stopped dead by them.
 const STEP_H := 0.3
@@ -174,3 +185,39 @@ func get_pose() -> Dictionary:
 	var l := head.translated_local(Vector3(-0.22, -0.35, -0.35))
 	var r := head.translated_local(Vector3(0.22, -0.35, -0.35))
 	return {"head": head, "left": l, "right": r}
+
+# ---------- desktop grab: E picks up what you look at, E drops, left-click throws ----------
+## The held object stays a real rigid body pulled toward a point in front of you, so it still
+## collides (can't be pushed through walls) and heavy things lag behind like they should.
+var _held: RigidBody3D = null
+const HOLD_DIST := 1.1
+
+func _grab_looked_at() -> bool:
+	var from := _cam.global_position
+	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 2.6, Layers.PROPS)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or not hit.collider.has_method("net_set"): return false
+	_held = hit.collider
+	_held.set("desktop_held", true)
+	_held.freeze = false
+	Props.local_grabbed(_held)
+	return true
+
+func desktop_release(throw: bool) -> void:
+	if not _held: return
+	var p := _held
+	_held = null
+	p.set("desktop_held", false)
+	if throw:
+		p.apply_central_impulse(-_cam.global_transform.basis.z * clamp(9.0 * sqrt(p.mass), 0.5, 60.0))
+	Props.local_dropped(p)
+
+func _hold_step(delta: float) -> void:
+	if not _held: return
+	if not is_instance_valid(_held): _held = null; return
+	var target := _cam.global_position - _cam.global_transform.basis.z * HOLD_DIST
+	var to := target - _held.global_position
+	if to.length() > 2.5: desktop_release(false); return        # snagged on something: let go
+	var max_speed: float = clamp(12.0 / sqrt(max(_held.mass, 0.1)), 0.6, 12.0)   # heavy = slow
+	_held.linear_velocity = (to * 14.0).limit_length(max_speed)
+	_held.angular_velocity *= 0.85

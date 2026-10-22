@@ -19,6 +19,13 @@ XRToolsRumbleManager="*res://addons/godot-xr-tools/rumble/rumble_manager.gd"
 Settings="*res://scripts/settings_manager.gd"
 Net="*res://scripts/net.gd"
 Voice="*res://scripts/voice.gd"
+Props="*res://scripts/props.gd"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+common/physics_ticks_per_second=90
+common/max_physics_steps_per_frame=12
 
 [rendering]
 renderer/rendering_method="mobile"

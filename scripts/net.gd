@@ -97,6 +97,24 @@ func _self_test() -> void:
 					print("[nettest] HEARD %s: %d frames queued, peak %.2f" % [_remotes[id].display_name, pb.queue_length_frames(), pb.get_chunk_max()])
 					break
 	if arg("nettest") == "toggle": do_action("stage_on")
+	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
+		var cup = Props._props["p0"]
+		print("[nettest] grabbing p0 at %s (owner %d)" % [cup.global_position, cup.owner_peer])
+		cup.desktop_held = true; cup.freeze = false; Props.local_grabbed(cup)
+		var from: Vector3 = cup.global_position
+		for i in 60:
+			await get_tree().physics_frame
+			cup.global_position = from.lerp(from + Vector3(1.5, 0.3, 0), i / 59.0)
+			cup.linear_velocity = Vector3.ZERO
+		print("[nettest] carried p0 to %s (owner %d, me %d)" % [cup.global_position, cup.owner_peer, multiplayer.get_unique_id()])
+		cup.desktop_held = false; Props.local_dropped(cup)
+	if arg("nettest") == "watch":
+		var cup = Props._props["p0"]
+		var seen: Vector3 = cup.global_position
+		for i in 60:
+			await get_tree().create_timer(0.1).timeout
+			if cup.global_position.distance_to(seen) > 0.2:
+				print("[nettest] SAW p0 move to %s (owner %d)" % [cup.global_position, cup.owner_peer]); seen = cup.global_position
 	if arg("nettest") == "kick":
 		for id in names.keys():
 			if id != multiplayer.get_unique_id(): print("[nettest] admin=%s kicking %s" % [is_admin, names[id]]); kick_player(id); break
@@ -289,6 +307,7 @@ func _schedule_retry() -> void:
 func _on_server_gone() -> void:
 	for id in _remotes.keys(): _remove_remote(id)
 	names.clear(); _accepted = false; is_admin = false
+	Props.reset_owners()
 	roster_changed.emit()
 	_set_status("disconnected from the server")
 	_schedule_retry()
@@ -330,6 +349,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String) -> voi
 	if admin: admins[id] = true
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin)
+	Props.send_snapshot_to(id)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_)
 	roster_changed.emit()
@@ -338,6 +358,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String) -> voi
 func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool) -> void:
 	_accepted = true
 	is_admin = admin
+	Props.reset_owners()
 	_retry_delay = 2.0
 	names = roster
 	for id in roster.keys():
@@ -509,6 +530,7 @@ func _on_peer_disconnected(id: int) -> void:
 		print("[net] %s left" % names[id])
 		names.erase(id)
 		admins.erase(id)
+		Props.reclaim_from(id)
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
