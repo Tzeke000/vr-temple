@@ -71,12 +71,19 @@ func _ready() -> void:
 	Net.roster_changed.connect(rebuild); rebuild.call()
 
 	p = _page(tabs, "Comfort")
+	_option(p, "Moving (VR)", "comfort", "locomotion", ["smooth", "teleport"])
 	_option(p, "Turning", "comfort", "turn_mode", ["snap", "smooth"])
 	_slider(p, "Snap angle (°)", "comfort", "snap_angle", 15, 90, 15)
 	_slider(p, "Smooth turn speed", "comfort", "smooth_turn_speed", 0.5, 5.0, 0.1)
 	_slider(p, "Move speed (m/s)", "comfort", "move_speed", 1.0, 6.0, 0.25)
 	_check(p, "Comfort vignette while moving", "comfort", "vignette")
 	_slider(p, "Haptics (controller buzz)", "comfort", "haptics", 0.0, 1.0, 0.05)
+	var hrow := HFlowContainer.new(); p.add_child(hrow)
+	for spec in [["I'm sitting", "seated"], ["I'm standing", "standing"], ["Measure my height", "measure"]]:
+		var b := Button.new(); b.text = spec[0]; hrow.add_child(b)
+		b.pressed.connect(func():
+			var pl = Net.world.player if Net.world else null
+			if pl and pl.has_method("calibrate"): pl.calibrate(spec[1]))
 
 	p = _page(tabs, "Audio")
 	_slider(p, "Master", "audio", "master", 0, 1, 0.05)

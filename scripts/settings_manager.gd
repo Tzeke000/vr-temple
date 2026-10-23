@@ -14,7 +14,7 @@ const DEFAULTS := {
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
 		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05},
 	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0},
-	"comfort": {"haptics": 1.0, "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
+	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true},
 	"input": {"mouse_sens": 1.0, "invert_y": false},
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},

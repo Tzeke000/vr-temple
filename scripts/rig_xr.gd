@@ -53,6 +53,14 @@ func _ready() -> void:
 	add_child(climb); climb.owner = self
 	turn = load(XRT + "functions/movement_turn.tscn").instantiate()
 	right.add_child(turn)
+	# COMFORT PACK (research §1): teleport as an alternative to smooth walking (left trigger),
+	# jump on right A, and a fade-to-black when my head goes into a wall
+	teleport = load(XRT + "functions/function_teleport.tscn").instantiate()
+	left.add_child(teleport); teleport.owner = self
+	for tm in teleport.find_children("*", "MeshInstance3D", true, false): Solid.decor(tm)
+	var jump = load(XRT + "functions/movement_jump.tscn").instantiate()
+	jump.jump_button_action = "ax_button"
+	right.add_child(jump); jump.owner = self
 	# Right-hand laser pointer (trigger = click) for menus.
 	pointer = load(XRT + "functions/function_pointer.tscn").instantiate()
 	right.add_child(pointer)
@@ -83,6 +91,9 @@ func _ready() -> void:
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
 	left.button_released.connect(func(b: String): if b == "ax_button": Voice.set_ptt(false))
 	right.button_released.connect(func(b: String): if b == "trigger_click": Build.pen_up())
+
+var teleport: Node3D
+var _wall_fade: MeshInstance3D
 
 func _controller(tracker: String) -> XRController3D:
 	var c := XRController3D.new()
@@ -116,6 +127,10 @@ func _controller(tracker: String) -> XRController3D:
 	# colliding through the collision hand and weigh it down
 	var pick = load(XRT + "functions/function_pickup.tscn").instantiate()
 	pick.grab_distance = 0.12
+	# THROWING (research §2.5): a long average mixes the slow wind-up into the release ("throwing under water").
+	# 4 samples ≈ the last 45 ms at 90 Hz is the release itself; a small boost makes throws feel true.
+	pick.velocity_samples = 4; pick._velocity_averager = XRToolsVelocityAverager.new(4)
+	pick.impulse_factor = 1.15
 	pick.ranged_enable = true
 	pick.ranged_distance = 3.0
 	ch.add_child(pick)
@@ -160,6 +175,9 @@ func _apply_settings() -> void:
 	turn.step_turn_angle = float(Settings.get_value("comfort", "snap_angle"))
 	turn.smooth_turn_speed = float(Settings.get_value("comfort", "smooth_turn_speed"))
 	move.max_speed = float(Settings.get_value("comfort", "move_speed"))
+	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
+	move.enabled = not tele
+	if teleport: teleport.enabled = tele
 	vignette.visible = bool(Settings.get_value("comfort", "vignette"))
 	# being solid to yourself is a FACT of the game (Zeke 10-22), not a setting — HAND_MASK always includes SELF_BODY
 	display_name = Settings.get_value("profile", "name")
@@ -189,7 +207,10 @@ func _physics_process(delta: float) -> void:
 		var pk = h.find_child("FunctionPickup", true, false)
 		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D:
 			held_kg += pk.picked_up_object.mass
-	move.max_speed = float(Settings.get_value("comfort", "move_speed")) * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
+	move.max_speed = float(Settings.get_value("comfort", "move_speed"))
+	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
+	move.enabled = not tele
+	if teleport: teleport.enabled = tele * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
 	for h in [left, right]:
 		var ch = h.get_node_or_null("CollisionHand")
 		if not ch: continue
@@ -232,6 +253,33 @@ func _pen_tip() -> Vector3:
 	var q := PhysicsRayQueryParameters3D.create(t * Vector3(0, 0, -0.02), t * Vector3(0, 0, -0.09), Layers.WORLD | Layers.PROPS)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position + hit.normal * (Build.pen_width * 0.5 + 0.002) if not hit.is_empty() else tip
+
+## head inside a wall / column ⇒ fade to black (you can't peek through geometry, and it isn't sickening)
+func _fade_in_walls(delta: float) -> void:
+	if _wall_fade == null:
+		_wall_fade = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(0.6, 0.6); _wall_fade.mesh = q
+		var m := StandardMaterial3D.new(); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; m.albedo_color = Color(0, 0, 0, 0)
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.no_depth_test = true; m.render_priority = 127
+		_wall_fade.material_override = m; _wall_fade.position = Vector3(0, 0, -0.06); _wall_fade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		camera.add_child(_wall_fade); Solid.decor(_wall_fade)
+	var q := PhysicsShapeQueryParameters3D.new(); var sp := SphereShape3D.new(); sp.radius = 0.09
+	q.shape = sp; q.transform = Transform3D(Basis(), camera.global_position); q.collision_mask = Layers.WORLD
+	var inside := not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
+	var m: StandardMaterial3D = _wall_fade.material_override
+	m.albedo_color.a = move_toward(m.albedo_color.a, 1.0 if inside else 0.0, delta * 6.0)
+	_wall_fade.visible = m.albedo_color.a > 0.01
+
+## HEIGHT (Comfort tab): "I'm sitting" lifts my view to my standing height; "I'm standing" uses my real
+## height; "Measure me" sets my profile height from where my eyes are right now (eyes ≈ 93.5 % of height).
+func calibrate(mode: String) -> void:
+	match mode:
+		"seated": body.calibrate_player_height(); show_notice("Seated mode — your view is at your standing height")
+		"standing": body.player_height_offset = 0.0; show_notice("Standing — your real height")
+		"measure":
+			var h := snappedf(camera.position.y / 0.935, 0.01)
+			if h > 1.0 and h < 2.4:
+				Settings.set_value("profile", "height_m", h); show_notice("Your height: %.2f m" % h)
+			else: show_notice("Stand up straight and try again")
 
 ## SITTING in VR: B on the right controller. Your view drops to the seat (VRChat station style), walking
 ## is off until you press B again; your avatar sits for everyone.
