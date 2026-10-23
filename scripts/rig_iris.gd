@@ -663,6 +663,12 @@ func _handle(r: Dictionary) -> Dictionary:
 				var p = Props._props[pid]
 				out[pid] = [snappedf(p.global_position.y, 0.001), snappedf(p.global_transform.basis.y.y, 0.01), snappedf(p.linear_velocity.length(), 0.01), p.sleeping]
 			return {"ok": true, "props": out}
+		"place":                              # OFFLINE TESTS ONLY: drop a prop at a point
+			if Net.online(): return {"ok": false}
+			var p = Props._props.get(str(r.get("prop", "")))
+			if p == null: return {"ok": false}
+			p.global_position = _vec(r.get("at")); p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
+			return {"ok": true, "kg": p.mass}
 		"warp":                               # OFFLINE TESTS ONLY (no teleporting in a live world)
 			if Net.online(): return {"ok": false, "error": "no warping in a live world"}
 			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null}; return {"ok": true}

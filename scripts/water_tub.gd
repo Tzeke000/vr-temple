@@ -1,0 +1,93 @@
+extends Node3D
+## BUOYANCY TUB (Zeke 10-23: "a toy boat that you put on the water and it doesn't sink, versus a solid metal ball
+## that would"). A low tub of water; anything in it gets Archimedes: up-force = ρ·g·(submerged OUTER volume) at the
+## centre of the submerged part, plus water drag. Density does the rest — wood floats, a solid steel ball sinks,
+## a hollow metal shell floats (research §3: ~546 kg/m³), a glass floats until you pour water into it.
+## Applied by whoever SIMULATES the prop (server for things at rest, the holder/thrower otherwise) — no sync needed.
+
+const RHO := 1000.0
+const G := 9.81
+const INNER := Vector3(1.1, 0.42, 0.65)      # inner size (x, depth, z); the floor is the ground
+const LEVEL := 0.32                          # water surface height above the floor
+var _water: MeshInstance3D
+
+func _ready() -> void:
+	var tile := StandardMaterial3D.new(); tile.albedo_color = Color(0.85, 0.9, 0.92); tile.roughness = 0.35
+	var t := 0.05
+	for spec in [[Vector3(INNER.x + 2 * t, INNER.y, t), Vector3(0, INNER.y * 0.5, -(INNER.z + t) * 0.5)],
+			[Vector3(INNER.x + 2 * t, INNER.y, t), Vector3(0, INNER.y * 0.5, (INNER.z + t) * 0.5)],
+			[Vector3(t, INNER.y, INNER.z), Vector3(-(INNER.x + t) * 0.5, INNER.y * 0.5, 0)],
+			[Vector3(t, INNER.y, INNER.z), Vector3((INNER.x + t) * 0.5, INNER.y * 0.5, 0)]]:
+		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = spec[0]; mi.mesh = b; mi.position = spec[1]
+		mi.material_override = tile; add_child(mi); Solid.box(mi)
+	_water = MeshInstance3D.new(); var wm := BoxMesh.new(); wm.size = Vector3(INNER.x, LEVEL, INNER.z); _water.mesh = wm
+	_water.position = Vector3(0, LEVEL * 0.5, 0)
+	var m := StandardMaterial3D.new(); m.albedo_color = Color(0.35, 0.62, 0.85, 0.45); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.roughness = 0.04; m.metallic_specular = 0.8; _water.material_override = m
+	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(_water); Solid.decor(_water)
+	var sign_ := Label3D.new(); sign_.text = "WILL IT FLOAT?"; sign_.pixel_size = 0.002; sign_.font_size = 40; sign_.outline_size = 8
+	sign_.position = Vector3(0, 0.9, -(INNER.z * 0.5 + 0.1)); add_child(sign_)
+
+func _inside_xz(local: Vector3, margin: float) -> bool:
+	return abs(local.x) < INNER.x * 0.5 + margin and abs(local.z) < INNER.z * 0.5 + margin
+
+func _physics_process(delta: float) -> void:
+	var surf_y := global_position.y + LEVEL
+	for id in Props._props:
+		var p: RigidBody3D = Props._props[id]
+		if p.freeze or p.sleeping: continue                    # kinematic copies (someone else simulates it) / asleep
+		var l := to_local(p.global_position)
+		if not _inside_xz(l, 0.2) or p.global_position.y - 0.5 > surf_y: continue
+		var sub := _submerged(p, surf_y)                       # [volume m³, centre]
+		if sub[0] <= 0.0: continue
+		var frac: float = sub[0] / max(_outer_volume(p), 1e-6)
+		p.apply_force(Vector3(0, RHO * G * sub[0], 0), (sub[1] as Vector3) - p.global_position)
+		p.apply_central_force(-p.linear_velocity * (4.0 * frac * p.mass + 2.0 * sub[0] * RHO * 0.1))   # water drag
+		p.angular_velocity *= 1.0 - min(2.5 * frac * delta, 0.5)
+
+## outer volume (what displaces water) — NOT the material volume: a hollow ball displaces its whole sphere
+static func _outer_volume(p) -> float:
+	if not p.parts.is_empty():
+		var v := 0.0
+		for pt in p.parts:
+			var s: Vector3 = pt.s
+			match str(pt.k):
+				"ball": v += 4.0 / 3.0 * PI * pow(s.x, 3)
+				"cylinder": v += PI * s.x * s.x * s.y
+				_: v += s.x * s.y * s.z
+		return v
+	match p.shape_kind:
+		"sphere": return 4.0 / 3.0 * PI * pow(p.size.x, 3)
+		"cylinder": return PI * p.size.x * p.size.x * p.size.y
+	return p.size.x * p.size.y * p.size.z
+
+## submerged volume + its centre: exact for spheres, a 4×4×4 sample grid over the shape's box otherwise
+func _submerged(p, surf_y: float) -> Array:
+	if p.parts.is_empty() and p.shape_kind == "sphere":
+		var r: float = p.size.x; var cy: float = p.global_position.y
+		var h: float = clamp(surf_y - (cy - r), 0.0, 2.0 * r)
+		var v := PI * h * h * (3.0 * r - h) / 3.0
+		return [v, Vector3(p.global_position.x, cy - r + h * 0.5, p.global_position.z)]
+	if not p.parts.is_empty():                              # built/compound things: each part on its own (a boat's
+		var vtot := 0.0; var ctot := Vector3.ZERO               # mast must not count as submerged hull)
+		for pt in p.parts:
+			var s3: Vector3 = pt.s; var k := str(pt.k)
+			var e := Vector3(s3.x, s3.x, s3.x) if k == "ball" else (Vector3(s3.x, s3.y * 0.5, s3.x) if k == "cylinder" else s3 * 0.5)
+			var pv: float = 4.0 / 3.0 * PI * pow(s3.x, 3) if k == "ball" else (PI * s3.x * s3.x * s3.y if k == "cylinder" else s3.x * s3.y * s3.z)
+			var r := _sample(p.global_transform * (pt.o as Transform3D), e, pv, surf_y, 3)
+			vtot += r[0]; ctot += (r[1] as Vector3) * r[0]
+		return [vtot, ctot / vtot if vtot > 0.0 else Vector3.ZERO]
+	var half: Vector3 = (Vector3(p.size.x, p.size.y * 0.5, p.size.x) if p.shape_kind == "cylinder" else p.size * 0.5)
+	return _sample(p.global_transform, half, _outer_volume(p), surf_y, 4)
+
+## the fraction of a box (half-extents `half` in frame `xf`) under the surface, as volume + centre
+func _sample(xf: Transform3D, half: Vector3, vol: float, surf_y: float, n: int) -> Array:
+	var below := 0; var c := Vector3.ZERO
+	for i in n:
+		for j in n:
+			for k in n:
+				var lp := Vector3((i + 0.5) / n * 2.0 - 1.0, (j + 0.5) / n * 2.0 - 1.0, (k + 0.5) / n * 2.0 - 1.0) * half
+				var wp: Vector3 = xf * lp
+				if wp.y < surf_y and _inside_xz(to_local(wp), 0.0): below += 1; c += wp
+	if below == 0: return [0.0, Vector3.ZERO]
+	return [vol * float(below) / float(n * n * n), c / below]
