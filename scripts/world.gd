@@ -26,6 +26,11 @@ var daynight: Node
 var player: Node   ## the local player rig (player_flat.gd or rig_xr.gd)
 
 func _ready() -> void:
+	# headless (the dedicated server + my body) has no screen: don't spin the main loop flat out (load test
+	# 10-23: an uncapped headless loop burned 0.7–1.3 cores doing nothing). Physics still ticks at its own rate.
+	if DisplayServer.get_name() == "headless" and Net.arg("nettest") == "" and OS.get_environment("IRIS_NO_FPS_CAP") == "":
+		Engine.max_fps = 60 if Net.arg("server") != "" else 30
+	if Net.arg("perfstats") != "": _perfstats.call_deferred()
 	_build_sky_and_light()
 	_build_temple()
 	_build_motes()
@@ -490,6 +495,14 @@ func _build_easel() -> void:
 	canvas.mesh = cm; canvas.material_override = cmat; canvas.name = "Canvas"
 	canvas.position = at + Vector3(0, 1.16, -0.03); canvas.rotation.x = -0.12
 	add_child(canvas); Solid.box(canvas)
+
+func _perfstats() -> void:
+	while true:
+		await get_tree().create_timer(5.0).timeout
+		print("[perf] fps %.0f  process %.2f ms  physics %.2f ms  nodes %d  active bodies %d  pairs %d" % [Engine.get_frames_per_second(),
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
+			Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS)])
 
 func _build_playground() -> void:
 	var top_h := 0.76

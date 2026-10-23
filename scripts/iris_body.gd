@@ -25,6 +25,7 @@ var _t := 0.0
 var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
+var _headless := DisplayServer.get_name() == "headless"
 
 ## My colour — it follows my real mood (rig_iris reads my mood file), so you can see how I am.
 func set_glow(c: Color) -> void:
@@ -100,7 +101,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		if key == "L": tip_target = left
 		elif key == "R": tip_target = right
 		_simulate(a, root, out, seg, tip_target, delta)
-		_draw(a)
+		if not _headless: _draw(a)      # nobody looks at my cables on a headless body: skip the mesh rebuild
 		var p: Array = a.p
 		var tip_dir: Vector3 = ((p[N - 1] as Vector3) - (p[N - 2] as Vector3)).normalized()
 		var tb := Basis.looking_at(tip_dir, Vector3.UP if abs(tip_dir.y) < 0.95 else Vector3.FORWARD)

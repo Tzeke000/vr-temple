@@ -138,8 +138,10 @@ func _physics_process(delta: float) -> void:
 	if not (_has_net_target and owner_peer != Props.my_id() and not is_picked_up()): _play_t = -1.0; return
 	if _pb.size() >= 2:
 		var newest: float = _pb.back()[0]
-		if _play_t < 0.0 or abs(newest - NET_DELAY - _play_t) > 0.3: _play_t = newest - NET_DELAY
-		else: _play_t += delta + (newest - NET_DELAY - _play_t) * clamp(delta * 2.0, 0.0, 0.2)
+		var target: float = newest - NET_DELAY
+		if _play_t < 0.0 or abs(target - _play_t) > 0.25: _play_t = target
+		else: _play_t += delta * (0.5 if _play_t > newest - NET_DELAY * 0.3 else 1.0) + (target - _play_t) * clamp(delta * 2.0, 0.0, 0.2)
+		_play_t = min(_play_t, newest)
 		while _pb.size() > 2 and _pb[1][0] <= _play_t: _pb.pop_front()
 		var a: Array = _pb[0]; var b: Array = _pb[1]
 		var f: float = clamp((_play_t - a[0]) / max(b[0] - a[0], 0.001), 0.0, 1.0)

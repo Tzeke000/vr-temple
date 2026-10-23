@@ -87,7 +87,18 @@ func _ready() -> void:
 var _got_header := false
 ## Show them as their chosen VRM avatar at their real height ("" = keep the simple placeholder).
 var iris: Node3D = null            ## IrisBody when this remote is ME (the eye)
+## The dedicated server and my headless body never SEE avatars: no VRM bodies / eye-cables there (load test
+## 10-23: they cost the server ~1 core + 800 MB at 9 players). Capsule + hand colliders stay real.
+static func _draws() -> bool:
+	return not (Net.is_server or Net._rig_kind() == "bot" or DisplayServer.get_name() == "headless" and Net.arg("nettest") == "load")
+
 func set_look(avatar: String, height_m: float) -> void:
+	if not _draws():
+		_look_iris = avatar.begins_with("iris_eye")
+		if _look_iris:
+			for p in _prims: p.visible = false
+			_body.collision_layer = 0; _body.process_mode = Node.PROCESS_MODE_DISABLED
+		return
 	if avatar.begins_with("iris_eye"):
 		if body: body.queue_free(); body = null
 		if not iris:
@@ -137,6 +148,7 @@ func set_seat(on: bool, xf: Transform3D) -> void:
 	# a seated person's standing capsule would shove the chair they sit on: off while sitting
 	if not iris: _body.collision_layer = 0 if on else Layers.WORLD
 
+var _look_iris := false
 var _shared_wait := ""
 var _shared_h := 1.74
 func _on_blob_ready(hash: String) -> void:
@@ -215,8 +227,11 @@ func _playback() -> bool:
 	# advance at real speed; ease toward "DELAY behind the newest pose" (jitter-proof, no clock sync needed)
 	var newest: float = _buf.back()[0]
 	var dt := get_process_delta_time()
-	if _play_t < 0.0 or abs(newest - DELAY - _play_t) > 0.3: _play_t = newest - DELAY
-	else: _play_t += dt + (newest - DELAY - _play_t) * clamp(dt * 2.0, 0.0, 0.2)
+	var target: float = newest - DELAY
+	if _play_t < 0.0 or abs(target - _play_t) > 0.25: _play_t = target
+	else:   # starving (packets late) ⇒ slow down instead of running past the data; never overtake the newest pose
+		_play_t += dt * (0.5 if _play_t > newest - DELAY * 0.3 else 1.0) + (target - _play_t) * clamp(dt * 2.0, 0.0, 0.2)
+	_play_t = min(_play_t, newest)
 	var rt: float = _play_t
 	while _buf.size() > 2 and _buf[1][0] <= rt: _buf.pop_front()
 	var a: Array = _buf[0]; var b: Array = _buf[1]
@@ -298,7 +313,7 @@ func show_bubble(text: String) -> void:
 	_bubble_t = 3.0 + text.length() * 0.06
 
 func _physics_process(delta: float) -> void:
-	if Net.is_server and _has_target and not iris: _press_floor()
+	if Net.is_server and _has_target and not iris and not _look_iris: _press_floor()
 	if _bubble_t > 0.0:
 		_bubble_t -= delta
 		if _bubble_t <= 0.0 and _bubble: _bubble.visible = false

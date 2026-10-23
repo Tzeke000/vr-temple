@@ -233,19 +233,21 @@ func _self_test() -> void:
 			print("[nettest] FACE %s: mouth shapes %d (open %.2f at talk 0.3), blink shapes %d, blinks seen %d" % [aid, b._mouth.size(), mv, b._blink.size(), blinks])
 	if arg("nettest") == "mover":          # walk a smooth sine for the watcher
 		var pl = world.player; var t0 := Time.get_ticks_msec() / 1000.0
-		while Time.get_ticks_msec() / 1000.0 - t0 < 9.0:
+		while Time.get_ticks_msec() / 1000.0 - t0 < 20.0:
 			await get_tree().physics_frame
 			var t := Time.get_ticks_msec() / 1000.0 - t0
 			pl.global_position = Vector3(3.0 + 1.5 * sin(t * 1.3), 0.0, 6.0)
 	if arg("nettest") == "watchmove":      # how smooth does that look from here? (residual from the best-fit sine)
-		await get_tree().create_timer(2.0).timeout
+		await get_tree().create_timer(4.5).timeout      # past the walker's jump onto its path
 		var id: int = _remotes.keys()[0] if not _remotes.is_empty() else -1
 		if id >= 0:
-			var xs := []; var ts := []
+			var xs := []; var ts := []; var dbg := []
 			var t0 := Time.get_ticks_usec()
 			while Time.get_ticks_usec() - t0 < 4000000:
 				await get_tree().process_frame
 				xs.append(_remotes[id]._head.global_position.x); ts.append((Time.get_ticks_usec() - t0) / 1e6)
+				var ra = _remotes[id]
+				dbg.append([ts.back(), xs.back(), ra._play_t, ra._buf.back()[0] if not ra._buf.is_empty() else -1.0, ra._buf.size()])
 			# least squares x = c + s·sin(wt) + k·cos(wt), w = 1.3
 			var M := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]; var Y := [0.0, 0.0, 0.0]
 			for i in xs.size():
@@ -266,6 +268,7 @@ func _self_test() -> void:
 			var rg := []
 			for i in range(1, min(smp.size(), 40)): rg.append(snappedf((smp[i][2] - smp[i - 1][2]) * 1000.0, 1.0))
 			print("[nettest] MOVE arrival gaps (ms): %s" % [rg])
+			var fdbg := FileAccess.open("/tmp/move_dbg.json", FileAccess.WRITE); fdbg.store_string(JSON.stringify(dbg)); fdbg.close()
 			print("[nettest] MOVE %d frames, amplitude %.2f m (true 1.50), residual from a smooth sine %.1f mm RMS" % [xs.size(), Vector2(coef.y, coef.z).length(), sqrt(res / xs.size()) * 1000.0])
 	if arg("nettest") == "fingers":        # open vs closed hand: fingertips should come in toward the palm (below it)
 		for aid in ["kyle", "base_male", "seed_san"]:
@@ -284,6 +287,20 @@ func _self_test() -> void:
 				var palm_down: Vector3 = (g.basis * b.skel.get_bone_global_rest(b.skel.find_bone("RightHand")).basis.orthonormalized().inverse().inverse() * Vector3.DOWN)
 				res.append([snappedf(tip.distance_to(hand.origin), 0.001)])
 			print("[nettest] FINGERS %s: fingers %d bones, tip→wrist open %.3f m, closed %.3f m" % [aid, b._fingers.size(), res[0][0], res[1][0]])
+	if arg("nettest") == "load":           # a player wandering about (load test)
+		var pl = world.player; var rng := RandomNumberGenerator.new(); rng.randomize()
+		var t0 := Time.get_ticks_msec() / 1000.0; var tgt: Vector3 = pl.global_position
+		var host = (multiplayer.multiplayer_peer as ENetMultiplayerPeer).host
+		host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_DATA); host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA)
+		var dur := float(arg("nettest-time")) if arg("nettest-time") != "" else 30.0
+		while Time.get_ticks_msec() / 1000.0 - t0 < dur:
+			await get_tree().physics_frame
+			if pl.global_position.distance_to(tgt) < 0.5: tgt = Vector3(rng.randf_range(-12, 12), 0, rng.randf_range(-6, 16))
+			var d: Vector3 = (tgt - pl.global_position); d.y = 0
+			pl.global_position += d.normalized() * 3.0 / 90.0
+			pl._yaw = atan2(-d.x, -d.z); pl._apply_look()
+		var secs: float = Time.get_ticks_msec() / 1000.0 - t0
+		print("[nettest] LOAD client down %.1f KB/s up %.1f KB/s, sees %d players" % [host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_DATA) / 1024.0 / secs, host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA) / 1024.0 / secs, _remotes.size()])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
@@ -348,12 +365,24 @@ func start_server(port := DEFAULT_PORT) -> int:
 	multiplayer.multiplayer_peer = peer
 	_lock_down_multiplayer()
 	is_server = true
+	if arg("loadstats") != "": _loadstats.call_deferred()
 	_set_status("server up on UDP %d — join code %s — config %s" % [port, _join_code, ProjectSettings.globalize_path(SERVER_CFG)])
 	return OK
 
 ## SceneMultiplayer hardening (both ends): never decode Objects from the wire (that's how a
 ## crafted packet would instantiate arbitrary classes), and no client-to-client relay — every
 ## message goes through the server's checks.
+## --loadstats: every 5 s print the server's network + frame cost (load testing)
+func _loadstats() -> void:
+	var host = (multiplayer.multiplayer_peer as ENetMultiplayerPeer).host
+	while true:
+		await get_tree().create_timer(5.0).timeout
+		var rx: float = host.pop_statistic(ENetConnection.HOST_TOTAL_RECEIVED_DATA) / 1024.0 / 5.0
+		var tx: float = host.pop_statistic(ENetConnection.HOST_TOTAL_SENT_DATA) / 1024.0 / 5.0
+		print("[load] players %d  in %.1f KB/s  out %.1f KB/s  process %.2f ms  physics %.2f ms  bodies %d" % [names.size(), rx, tx,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)])
+
 func _lock_down_multiplayer() -> void:
 	var sm := multiplayer as SceneMultiplayer
 	if sm:
@@ -585,19 +614,21 @@ func player_left(id: int) -> void:
 	_set_status("online — %d here" % names.size())
 
 @rpc("any_peer", "unreliable_ordered")
-func pose(h: Transform3D, l: Transform3D, r: Transform3D, t: float, c: Vector4) -> void:
+func pose(pk: PackedByteArray) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "pose"): return
-	if not (_xf_ok(h) and _xf_ok(l) and _xf_ok(r)) or not is_finite(t) or not c.is_finite(): return
-	c = c.clamp(Vector4.ZERO, Vector4.ONE)
-	_ensure_remote(id, names[id]).push_pose(t, h, l, r, c)   # the server keeps a copy too (Iris/spectating)
+	var u := PosePack.unpack(pk)
+	if not u[0] or not (_xf_ok(u[1]) and _xf_ok(u[2]) and _xf_ok(u[3])): return
+	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5])   # the server keeps a copy too
 	for other in names.keys():
-		if other != id: peer_pose.rpc_id(other, id, h, l, r, t, c)
+		if other != id: peer_pose.rpc_id(other, id, pk)
 
 @rpc("authority", "unreliable_ordered")
-func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D, t: float, c: Vector4) -> void:
-	if _remotes.has(id): _remotes[id].push_pose(t, h, l, r, c)
+func peer_pose(id: int, pk: PackedByteArray) -> void:
+	if not _remotes.has(id): return
+	var u := PosePack.unpack(pk)
+	if u[0]: _remotes[id].push_pose(u[4], u[1], u[2], u[3], u[5])
 
 @rpc("any_peer", "reliable")
 func request_action(action: String, data: Dictionary) -> void:
@@ -901,7 +932,7 @@ func _physics_process(delta: float) -> void:
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
-	pose.rpc_id(1, p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)))
+	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15))))
 
 func _set_status(t: String) -> void:
 	status = t
