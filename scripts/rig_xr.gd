@@ -155,14 +155,30 @@ func _try_carry(i: int) -> void:
 	_carrying[i] = true; Net.carry_iris(true, i); haptic("L" if i == 0 else "R", 0.6, 0.12)
 
 func _carry_release(i: int) -> void:
+	if _drawing[i] != null:
+		var bw = _drawing[i]; _drawing[i] = null
+		if is_instance_valid(bw): bw.vr_release()
+		return
 	if not _carrying[i]: return
 	_carrying[i] = false
 	var palm: XRController3D = palm_l if i == 0 else palm_r
 	var pose := palm.get_pose()
 	Net.carry_iris(false, i, pose.linear_velocity if pose else Vector3.ZERO)
 
+## BOW: your free hand's grip on the string of a bow your OTHER hand holds = draw; let go = shoot
+var _drawing := [null, null]
+func _try_draw(i: int) -> bool:
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	var mine: XRController3D = left if i == 0 else right
+	for bw in get_tree().get_nodes_in_group("bow"):
+		if not bw.is_picked_up() or bw.get_picked_up_by_controller() == mine: continue
+		if bw.try_draw(palm): _drawing[i] = bw; return true
+	return false
+
 func _on_button(hand: String, b: String) -> void:
-	if b == "grip_click": _try_carry(0 if hand == "left" else 1)
+	if b == "grip_click":
+		var i := 0 if hand == "left" else 1
+		if not _try_draw(i): _try_carry(i)
 	if b == "ax_button" and hand == "left":
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
@@ -232,10 +248,10 @@ func _physics_process(delta: float) -> void:
 		var pk = h.find_child("FunctionPickup", true, false)
 		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D:
 			held_kg += pk.picked_up_object.mass
-	move.max_speed = float(Settings.get_value("comfort", "move_speed"))
+	move.max_speed = float(Settings.get_value("comfort", "move_speed")) * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
 	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
 	move.enabled = not tele
-	if teleport: teleport.enabled = tele * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
+	if teleport: teleport.enabled = tele
 	for h in [left, right]:
 		var ch = h.get_node_or_null("CollisionHand")
 		if not ch: continue

@@ -60,8 +60,12 @@ func _build_lane() -> void:
 	var sign_ := Label3D.new(); sign_.text = "SHOOTING RANGE\nknock 'em down — they pop back up"; sign_.pixel_size = 0.0025
 	sign_.font_size = 48; sign_.outline_size = 10; sign_.position = Vector3(0, 2.9, -16.25); add_child(sign_)
 
-## throwing balls on the bench (real props, ids stable on every peer)
+## throwing balls + two bows on the bench (real props, ids stable on every peer)
 func _props_on_bench() -> void:
+	for i in 2:
+		var bw := RigidBody3D.new(); bw.set_script(load("res://scripts/bow.gd")); bw.prop_id = "range_bow_%d" % i
+		bw.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.55 + i * 0.3, 0.96, 0.45))
+		add_child(bw); Props.register(bw)
 	for i in 4:
 		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
 		p.prop_id = "range_ball_%d" % i; p.shape_kind = "sphere"; p.material_name = "rubber"
@@ -166,6 +170,31 @@ func _refresh_board() -> void:
 	var lines := ["RANGE — hits"]
 	for n in names.slice(0, 6): lines.append("%s  %d" % [n, scores[n]])
 	_board.text = "\n".join(lines)
+
+## ---------- arrows: the shooter flies + judges its own; everyone else flies a copy for the look ----------
+func fire_arrow(from: Vector3, v: Vector3, ex: Array[RID] = []) -> void:
+	var Arrow = load("res://scripts/arrow.gd")
+	Arrow.make(self, from, v, true, ex)
+	if Net.online():
+		if Net.is_server: _arrow_down.rpc(from, v)
+		else: _arrow_up.rpc_id(1, from, v)
+	_trim_arrows()
+
+@rpc("any_peer", "unreliable_ordered")
+func _arrow_up(from: Vector3, v: Vector3) -> void:
+	if not Net.is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.names.has(id) or not Net._rate_ok(id, "action") or not from.is_finite() or not v.is_finite() or v.length() > 50.0: return
+	load("res://scripts/arrow.gd").make(self, from, v, false)         # the server flies it too (no judging)
+	for other in Net.names.keys(): if other != id: _arrow_down.rpc_id(other, from, v)
+
+@rpc("authority", "unreliable_ordered")
+func _arrow_down(from: Vector3, v: Vector3) -> void:
+	load("res://scripts/arrow.gd").make(self, from, v, false); _trim_arrows()
+
+func _trim_arrows() -> void:
+	var arrows := find_children("*", "Node3D", true, false).filter(func(n): return n.get_script() and str(n.get_script().resource_path).ends_with("arrow.gd"))
+	while arrows.size() > 40: arrows.pop_front().queue_free()
 
 ## ---------- Iris's laser ----------
 ## From `from` toward `at`: the first solid thing it meets. A target plate goes down (a fixed 2 N·s). Everyone sees it.

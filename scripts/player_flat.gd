@@ -96,6 +96,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed and _carrying_iris:
 		_carrying_iris = false                              # click while carrying her = a toss
 		Net.carry_iris(false, 2, -_cam.global_transform.basis.z * 6.0 * Strength.factor(self) + velocity * 0.5)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held and _held.has_method("desktop_draw_start"):
+		if e.pressed: _held.desktop_draw_start()                 # holding a BOW: hold to draw, release to shoot where you look
+		else: _held.desktop_fire(_cam.global_position, -_cam.global_transform.basis.z)
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held:
 		if e.pressed: _charging = true; _charge = 0.0          # hold to throw harder
 		elif _charging: _charging = false; desktop_release(true)

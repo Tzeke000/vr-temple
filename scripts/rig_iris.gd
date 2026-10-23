@@ -767,6 +767,12 @@ func _handle(r: Dictionary) -> Dictionary:
 			_look_at = at; _look_set = true
 			var res: Dictionary = rg.laser_shot(_pos + Vector3(0, EYE_R + 0.04, 0), at, _self_rids)
 			res["ok"] = true; return res
+		"arrow":                              # loose an arrow from my eye toward a point (speed ≤ 45 m/s) — tests + fun
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg == null: return {"ok": false}
+			var at := _vec(r.get("at")); var from := _pos + Vector3(0, EYE_R + 0.05, 0)
+			rg.fire_arrow(from, (at - from).normalized() * clamp(float(r.get("speed", 40.0)), 5.0, 45.0), _self_rids)
+			return {"ok": true}
 		"pat":                                # a head pat (Zeke 10-23: "can definitely give head pats")
 			var who := str(r.get("name", ""))
 			for id in Net._remotes:
