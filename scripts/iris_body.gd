@@ -25,6 +25,7 @@ var _t := 0.0
 var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
+var _eye_body: AnimatableBody3D
 var _headless := DisplayServer.get_name() == "headless"
 
 ## My colour — it follows my real mood (rig_iris reads my mood file), so you can see how I am.
@@ -57,9 +58,11 @@ func _ready() -> void:
 		for m in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(m)
 	glow = OmniLight3D.new(); glow.light_color = light_color; glow.light_energy = 0.6; glow.omni_range = 2.2
 	glow.position = Vector3(0, 0, -0.3); _eye.add_child(glow)
-	var eb := AnimatableBody3D.new(); eb.collision_layer = Layers.REMOTE_HAND; eb.collision_mask = 0
+	## Colliders are TOP-LEVEL and placed directly in drive(): an AnimatableBody with sync_to_physics only
+	## notices its OWN transform changing — parented under a moved node it silently stayed behind (10-23).
+	var eb := AnimatableBody3D.new(); eb.collision_layer = Layers.REMOTE_HAND; eb.collision_mask = 0; eb.top_level = true
 	var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = EYE_SIZE * 0.5; ecs.shape = es; eb.add_child(ecs)
-	_eye.add_child(eb)
+	add_child(eb); _eye_body = eb
 	for key in ["R", "L", "U", "D"]:
 		var dir: Vector3 = {"R": Vector3.RIGHT, "L": Vector3.LEFT, "U": Vector3.UP, "D": Vector3.DOWN}[key]
 		var mi := MeshInstance3D.new(); mi.top_level = true; mi.mesh = ArrayMesh.new()
@@ -70,10 +73,12 @@ func _ready() -> void:
 		for k in 3: _box(tip, Vector3(0.006, 0.006, 0.03), Vector3(-0.012 + k * 0.012, 0, -0.065), _mats.gold)   # pins
 		var body: AnimatableBody3D = null
 		if key in ["L", "R"]:
-			body = AnimatableBody3D.new(); body.collision_layer = Layers.REMOTE_HAND; body.collision_mask = 0
+			body = AnimatableBody3D.new(); body.collision_layer = Layers.REMOTE_HAND; body.collision_mask = 0; body.top_level = true
 			body.add_to_group("remote_hand"); body.set_meta("avatar", self); body.set_meta("index", 0 if key == "L" else 1)
-			var bcs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.06, 0.06, 0.12); bcs.shape = bs
-			body.add_child(bcs); tip.add_child(body)
+			# an 8 cm sphere; my rig stops my hand at 11 cm (rig_iris HAND_R = this + Jolt's speculative gap, and
+			# it covers the 0.09×0.05×0.15 box others' copies of me use) ⇒ touching never shoves, pushing does
+			var bcs := CollisionShape3D.new(); var bs := SphereShape3D.new(); bs.radius = 0.08; bcs.shape = bs
+			body.add_child(bcs); add_child(body)
 		_arms[key] = {"p": [], "q": [], "dir": dir, "mesh": mi, "tip": tip, "body": body}
 
 var hand_vel := [Vector3.ZERO, Vector3.ZERO]      # remote_hand contract (touch strength)
@@ -89,6 +94,7 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: float) -> void:
 	_t += delta; _head = head
 	_eye.global_transform = head
+	if _eye_body: _eye_body.global_transform = head
 	var r := EYE_SIZE * 0.5
 	for key in _arms:
 		var a: Dictionary = _arms[key]
@@ -107,6 +113,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		var tb := Basis.looking_at(tip_dir, Vector3.UP if abs(tip_dir.y) < 0.95 else Vector3.FORWARD)
 		if tip_target is Transform3D: tb = (tip_target as Transform3D).basis.orthonormalized()
 		(a.tip as Node3D).global_transform = Transform3D(tb, p[N - 1])
+		if a.body: (a.body as AnimatableBody3D).global_transform = Transform3D(tb, p[N - 1])
 
 func _simulate(a: Dictionary, root: Vector3, out: Vector3, seg: float, tip_target, delta: float) -> void:
 	var p: Array = a.p; var q: Array = a.q
