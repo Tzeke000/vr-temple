@@ -36,8 +36,8 @@ func _ready() -> void:
 	_build_torches()
 	_build_overgrowth()
 	var aroom := Node3D.new(); aroom.set_script(load("res://scripts/avatar_room.gd")); aroom.name = "AvatarRoom"
-	aroom.position = Vector3(-13.0, 0, 5.0)
-	aroom.rotation.y = atan2(SPAWN.x - aroom.position.x, SPAWN.z - aroom.position.z)   # opens toward the spawn
+	aroom.position = AVATAR_ROOM_POS
+	aroom.rotation.y = atan2(-aroom.position.x, -aroom.position.z)   # doorway faces the temple
 	add_child(aroom)
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
@@ -478,6 +478,7 @@ func _build_playground() -> void:
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
 const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple
+const AVATAR_ROOM_POS := Vector3(-40.0, -0.02, 4.0)   # own building outside the ring (west), door toward the temple
 func _in_gallery(p: Vector3) -> bool:
 	return abs(p.x - GALLERY_POS.x) < 3.6 and p.z > GALLERY_POS.z - 0.6 and p.z < GALLERY_POS.z + 5.6
 
@@ -498,7 +499,7 @@ func _build_overgrowth() -> void:
 	for i in 6500:
 		var r := RING_RADIUS + 3.4 + 40.0 * sqrt(rng.randf()); var a := rng.randf() * TAU
 		var gp := Vector3(cos(a) * r, -0.02, sin(a) * r)
-		if not _in_gallery(gp): pts.append(gp)
+		if not _in_gallery(gp) and Vector2(gp.x - AVATAR_ROOM_POS.x, gp.z - AVATAR_ROOM_POS.z).length() > 14.0: pts.append(gp)
 	# creeping in at the platform rim
 	for i in 900:
 		var r := rng.randf_range(RING_RADIUS + 1.2, RING_RADIUS + 2.4); var a := rng.randf() * TAU

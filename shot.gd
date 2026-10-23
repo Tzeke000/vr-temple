@@ -3,7 +3,7 @@ extends Node
 ## world.gd adds this node when --shot is given (export templates can't override the main scene).
 var w: Node
 func _ready() -> void:
-	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery", "physics", "avatar_room"])
+	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery", "physics", "avatar_room", "avatar_room_out"])
 	await get_tree().process_frame
 	var cam := Camera3D.new(); add_child(cam)
 	cam.current = true; cam.fov = 70
@@ -27,7 +27,10 @@ func _ready() -> void:
 				cam.global_position = pg.to_global(Vector3(0, 2.6, 6.5)); cam.look_at(pg.to_global(Vector3(0, 1.4, -1.5)), Vector3.UP)
 			"avatar_room":
 				var ar = w.get_node("AvatarRoom")
-				cam.global_position = ar.to_global(Vector3(0, 2.0, 3.2)); cam.look_at(ar.to_global(Vector3(0, 1.2, -3.5)), Vector3.UP)
+				cam.global_position = ar.to_global(Vector3(0, 2.0, 3.0)); cam.look_at(ar.to_global(Vector3(0, 1.2, -4.0)), Vector3.UP)
+			"avatar_room_out":
+				var ar2 = w.get_node("AvatarRoom")
+				cam.global_position = ar2.to_global(Vector3(6.0, 3.0, 16.0)); cam.look_at(ar2.to_global(Vector3(0, 2.0, 2.0)), Vector3.UP)
 			"gallery":
 				var gp: Vector3 = w.GALLERY_POS
 				cam.global_position = gp + Vector3(1.6, 1.6, 0.6); cam.look_at(gp + Vector3(-0.6, 1.5, 4.9), Vector3.UP)
