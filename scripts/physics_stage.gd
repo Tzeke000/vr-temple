@@ -63,6 +63,13 @@ func _ready() -> void:
 	for i in 4:
 		_prop("pp_throw_%d" % i, "sphere", "rubber", Vector3(0.037, 0, 0), Color(0.95, 0.95, 0.9), THROW_LINE + Vector3(-0.15 + i * 0.1, 0.75, 0.6), 0.0)
 	_button("RESET CANS", "reset_cans", THROW_LINE + Vector3(1.4, 0, 0.5))
+	# --- strength + weight: a scale to stand on (or load), and a boulder too heavy to lift ---
+	var sc := Node3D.new(); sc.set_script(load("res://scripts/weigh_scale.gd")); sc.position = Vector3(2.7, 0, 2.3)
+	add_child(sc)
+	var boulder := _prop("pp_boulder", "sphere", "stone", Vector3(0.24, 0, 0), Color(0.5, 0.48, 0.45), Vector3(2.7, 0.25, 0.9), 0.0)
+	var bl := Label3D.new(); bl.font_size = 30; bl.pixel_size = 0.0022; bl.outline_size = 8
+	bl.text = "BOULDER  %s\ntoo heavy to lift — drag it" % _kg(boulder.mass); bl.position = Vector3(2.7, 0.75, 1.25)
+	add_child(bl)
 	# --- climbing wall (VR: grab the holds with grip and pull yourself up) ---
 	_climb_wall(stone)
 

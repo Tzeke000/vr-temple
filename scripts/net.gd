@@ -132,6 +132,27 @@ func _self_test() -> void:
 			var sp: Dictionary = Build.pieces[id]; var n = Build._nodes.get(id)
 			print("[nettest] BUILD piece %s parts=%d fixed=%s colour=%s mat=%s kg=%.2f node=%s at %s" % [id, sp.parts.size(), sp.fixed, sp.parts[0].c, sp.parts[0].m, n.mass if n else -1.0, n != null, n.global_position if n else Vector3.ZERO])
 		for sid in Build.strokes: print("[nettest] BUILD stroke %s by %s pts=%d" % [sid.left(20), Build.strokes[sid].by, Build.strokes[sid].pts.size()])
+	if arg("nettest") == "strength":       # my lift capacity, the scale, a crate vs the boulder
+		var pl = world.player
+		print("[nettest] STRENGTH body %.1f kg factor %.2f one-hand %.1f kg two-hand %.1f kg" % [Strength.body_kg(pl), Strength.factor(pl), Strength.capacity(pl, 1), Strength.capacity(pl, 2)])
+		var sc = world.get_node("PhysicsPlayground").find_child("*", false, false)
+		for c in world.get_node("PhysicsPlayground").get_children():
+			if c.has_method("total_kg"): sc = c
+		pl.global_position = sc.global_position + Vector3(0, 0.15, 0)
+		await get_tree().create_timer(1.5).timeout
+		print("[nettest] STRENGTH scale reads %.1f kg with me on it (feet y %.2f)" % [sc.total_kg(), pl.global_position.y])
+		pl.global_position = sc.global_position + Vector3(0, 0.1, 2.5)
+		for pid in ["pp_crate_0", "pp_boulder"]:
+			var p = Props._props[pid]
+			pl.global_position = p.global_position + Vector3(0, 0.2, 1.2); pl._yaw = 0.0; pl._pitch = -0.3; pl._apply_look()
+			await get_tree().create_timer(0.3).timeout
+			pl._held = p; pl._heavy_told = false; p.desktop_held = true; p.freeze = false; Props.local_grabbed(p)
+			var y0: float = p.global_position.y
+			await get_tree().create_timer(2.0).timeout
+			var target: Vector3 = pl._cam.global_position - pl._cam.global_transform.basis.z * pl.HOLD_DIST
+			print("[nettest] STRENGTH held %s (%.1f kg): rose %.2f m, %.2f m from where my hands want it" % [pid, p.mass, p.global_position.y - y0, p.global_position.distance_to(target)])
+			pl.desktop_release(false)
+			await get_tree().create_timer(0.5).timeout
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]

@@ -166,6 +166,7 @@ func _physics_process(delta: float) -> void:
 	dir.y = 0
 	dir = dir.normalized()
 	var speed := RUN if (Input.is_key_pressed(KEY_SHIFT)) else WALK
+	if _held and is_instance_valid(_held): speed *= Strength.carry_slow(self, _held.mass)
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
 	_step_up(delta)
@@ -212,6 +213,7 @@ func get_pose() -> Dictionary:
 ## The held object stays a real rigid body pulled toward a point in front of you, so it still
 ## collides (can't be pushed through walls) and heavy things lag behind like they should.
 var _held: RigidBody3D = null
+var _heavy_told := false
 const HOLD_DIST := 1.1
 
 func _grab_looked_at() -> bool:
@@ -221,7 +223,7 @@ func _grab_looked_at() -> bool:
 	if hit.is_empty() or not hit.collider.has_method("net_set"): return false
 	if hit.collider.get("fixed"):
 		Build.select(hit.collider); show_notice("Selected %s (fixed — Z to unfix)" % hit.collider.prop_id); return true
-	_held = hit.collider
+	_held = hit.collider; _heavy_told = false
 	_held.set("desktop_held", true)
 	_held.freeze = false
 	Props.local_grabbed(_held)
@@ -233,7 +235,7 @@ func desktop_release(throw: bool) -> void:
 	_held = null
 	p.set("desktop_held", false)
 	if throw:
-		p.apply_central_impulse(-_cam.global_transform.basis.z * clamp(9.0 * sqrt(p.mass), 0.5, 60.0))
+		p.apply_central_impulse(-_cam.global_transform.basis.z * clamp(9.0 * sqrt(p.mass), 0.5, 60.0) * Strength.factor(self))
 	Props.local_dropped(p)
 
 func _hold_step(delta: float) -> void:
@@ -242,9 +244,15 @@ func _hold_step(delta: float) -> void:
 	var target := _cam.global_position - _cam.global_transform.basis.z * HOLD_DIST
 	var to := target - _held.global_position
 	if to.length() > 2.5: desktop_release(false); return        # snagged on something: let go
+	# Your arms are a force-limited spring (Strength): light things follow, heavy ones lag and sag,
+	# past what you can lift they stay on the ground and you DRAG them. Desktop = both hands.
 	var max_speed: float = clamp(12.0 / sqrt(max(_held.mass, 0.1)), 0.6, 12.0)   # heavy = slow
-	_held.linear_velocity = (to * 14.0).limit_length(max_speed)
+	var want_v := (to * 14.0).limit_length(max_speed)
+	var f: Vector3 = _held.mass * ((want_v - _held.linear_velocity) / max(delta, 0.001) * 0.5 + Vector3(0, Strength.G, 0))
+	_held.apply_central_force(f.limit_length(Strength.max_force(self, 2)))
 	_held.angular_velocity *= 0.85
+	if _held.mass > Strength.capacity(self, 2) * 1.3 and not _heavy_told:
+		_heavy_told = true; show_notice("%.0f kg — too heavy to lift. You can drag it." % _held.mass)
 
 # ---------- my own avatar (seen in mirrors; its fitted physique also blocks props) ----------
 var own_body: Node3D

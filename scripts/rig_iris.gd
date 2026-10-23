@@ -12,6 +12,7 @@ signal action_pressed(action: String)
 var rig_kind := "bot"
 var display_name := "Iris"
 const PORT := 7790
+const MY_LIFT_KG := 8.0            ## cable arms: strong enough for a cup, a ball, a plank — not a crate of stone
 const SPEED := 1.6           # m/s glide
 const HOVER := 1.75          # default eye height above the floor
 var body: Node3D             # IrisBody (local copy: physics + touch sensing)
@@ -128,6 +129,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			if p == null: return {"ok": false, "error": "no such prop"}
 			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
 			if hp.distance_to(p.global_position) > 0.6: return {"ok": false, "error": "too far — move my hand to it first (%.2f m)" % hp.distance_to(p.global_position)}
+			if p.mass > MY_LIFT_KG: return {"ok": false, "error": "%.1f kg — too heavy for my wires (I can lift %.0f kg)" % [p.mass, MY_LIFT_KG]}
 			p.desktop_held = true; p.freeze = false; Props.local_grabbed(p); _held[side] = p
 			return {"ok": true, "mass_kg": p.mass}
 		"release":

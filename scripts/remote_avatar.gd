@@ -206,6 +206,19 @@ func show_bubble(text: String) -> void:
 	_bubble_t = 3.0 + text.length() * 0.06
 
 func _physics_process(delta: float) -> void:
+	if Net.is_server and _has_target and not iris: _press_floor()
 	if _bubble_t > 0.0:
 		_bubble_t -= delta
 		if _bubble_t <= 0.0 and _bubble: _bubble.visible = false
+
+## SERVER (it simulates loose things at rest): this player's weight pushes down on the prop under their feet,
+## so a seesaw tips and a plank on a ball rolls when someone steps on it.
+func _press_floor() -> void:
+	var hp: Vector3 = _head.global_position
+	var q := PhysicsRayQueryParameters3D.create(hp, hp + Vector3(0, -2.4, 0), Layers.PROPS | Layers.WORLD)
+	q.exclude = [_body.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or not (hit.collider is RigidBody3D): return
+	var rb: RigidBody3D = hit.collider
+	if rb.freeze or hp.y - hit.position.y > 1.95: return          # not standing on it (jumping / reaching over)
+	rb.apply_force(Vector3(0, -Strength.avatar_kg(self) * Strength.G, 0), hit.position - rb.global_position)

@@ -66,6 +66,19 @@ func _ready() -> void:
 	Solid.decor(mi)      # the rigid body itself is the solid thing
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))
+	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
+
+## VR grab vs your strength: past two hands' capacity it slips out of your grip; past one hand's it needs
+## your second hand on it within a moment (BONELAB-style). Desktop holds are force-limited instead.
+func _weigh_grab() -> void:
+	var pl = Net.world.player if Net.world else null
+	if pl == null or pl.get("rig_kind") != "vr" or not is_picked_up(): return
+	if mass > Strength.capacity(pl, 2) * 1.3:
+		drop(); pl.show_notice("%.0f kg — too heavy to lift" % mass); return
+	if mass > Strength.capacity(pl, 1) * 1.3:
+		await get_tree().create_timer(0.8).timeout
+		if is_picked_up() and not (_grab_driver and _grab_driver.secondary):
+			drop(); pl.show_notice("%.0f kg — use both hands" % mass)
 
 ## A built piece: one rigid body, one mesh + collider per part, mass + centre of mass from the parts.
 func _build_parts() -> void:
@@ -101,6 +114,7 @@ func _build_parts() -> void:
 	enabled = not fixed
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))
+	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
 
 ## Network follow (non-owners): glide to the owner's latest transform.
 func net_set(xf: Transform3D, lv: Vector3, av: Vector3) -> void:

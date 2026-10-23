@@ -170,6 +170,13 @@ func show_notice(t: String) -> void:
 ## a buzz and hear a slap whose loudness follows how hard we hit. They detect the same contact on
 ## their side from their own view, so both people feel it. (Grabbing/holding hands = with avatars.)
 func _physics_process(delta: float) -> void:
+	# what I'm carrying slows me (Strength)
+	var held_kg := 0.0
+	for h in [left, right]:
+		var pk = h.find_child("FunctionPickup", true, false)
+		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D:
+			held_kg += pk.picked_up_object.mass
+	move.max_speed = float(Settings.get_value("comfort", "move_speed")) * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
 	for h in [left, right]:
 		var ch = h.get_node_or_null("CollisionHand")
 		if not ch: continue
