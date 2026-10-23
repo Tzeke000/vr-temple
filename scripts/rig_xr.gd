@@ -127,6 +127,8 @@ func _on_button(hand: String, b: String) -> void:
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
+	if b == "by_button" and hand == "right":
+		toggle_sit()
 	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
 		Build.pen_down(); Build.pen_move(_pen_tip())
 
@@ -219,6 +221,27 @@ func _pen_tip() -> Vector3:
 	var q := PhysicsRayQueryParameters3D.create(t * Vector3(0, 0, -0.02), t * Vector3(0, 0, -0.09), Layers.WORLD | Layers.PROPS)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position + hit.normal * (Build.pen_width * 0.5 + 0.002) if not hit.is_empty() else tip
+
+## SITTING in VR: B on the right controller. Your view drops to the seat (VRChat station style), walking
+## is off until you press B again; your avatar sits for everyone.
+var _sit = null
+var _sit_floor := 0.0
+var _sit_from := Vector3.ZERO
+func toggle_sit() -> void:
+	if _sit != null:
+		global_position = Seats.stand_point(_sit, _sit_floor) - Vector3(camera.position.x, 0, camera.position.z)
+		_sit = null; body.enabled = true; move.enabled = true
+		if own_body: own_body.seat = null
+		Net.send_sit(false, Transform3D()); show_notice("Stood up"); return
+	var f := -camera.global_transform.basis.z; f.y = 0; f = f.normalized() if f.length() > 0.01 else Vector3.FORWARD
+	var seat = Seats.find(get_world_3d().direct_space_state, camera.global_position, f * 0.55 + Vector3.DOWN, global_position.y)
+	if seat == null: show_notice("Nothing to sit on in front of you"); return
+	_sit = seat; _sit_floor = global_position.y; _sit_from = global_position
+	body.enabled = false; move.enabled = false
+	var want: Vector3 = seat.origin + Vector3(0, 0.8, 0) + seat.basis.z * 0.06
+	global_position += want - camera.global_position
+	if own_body: own_body.seat = seat; own_body.seat_floor = _sit_floor
+	Net.send_sit(true, seat); show_notice("Sitting — B to stand")
 
 func _process(delta: float) -> void:
 	if Build.drawing: Build.pen_move(_pen_tip())

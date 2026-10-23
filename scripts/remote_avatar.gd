@@ -114,7 +114,21 @@ func set_look(avatar: String, height_m: float) -> void:
 		body = Node3D.new(); body.set_script(load("res://scripts/avatar_body.gd")); body.top_level = true
 		add_child(body)
 	if body.setup(avatar, height_m):
+		body.seat = _seat; body.seat_floor = _seat_floor
 		for p in _prims: p.visible = false
+
+## sitting: their avatar sits on this seat (Net.peer_sit)
+var _seat = null
+var _seat_floor := 0.0
+func set_seat(on: bool, xf: Transform3D) -> void:
+	_seat = xf if on else null
+	if on:
+		var q := PhysicsRayQueryParameters3D.create(xf.origin + Vector3(0, -0.05, 0), xf.origin + Vector3(0, -1.2, 0), Layers.WORLD)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q) if is_inside_tree() else {}
+		_seat_floor = hit.position.y if not hit.is_empty() else xf.origin.y - 0.45
+	if body: body.seat = _seat; body.seat_floor = _seat_floor
+	# a seated person's standing capsule would shove the chair they sit on: off while sitting
+	if not iris: _body.collision_layer = 0 if on else Layers.WORLD
 
 var _shared_wait := ""
 var _shared_h := 1.74
@@ -183,7 +197,7 @@ func _process(delta: float) -> void:
 	_body.global_position = Vector3(hp.x, floor_y + h * 0.5, hp.z)
 	# Spawn protection: two solid people spawned in the same spot shove each other skyward forever.
 	# Stay a ghost until the local player is clear of us, then become solid for good.
-	if _body.collision_layer == 0:
+	if _body.collision_layer == 0 and _seat == null:
 		var me = Net.world.player if Net.world else null
 		var mp: Vector3 = me.get_pose()["head"].origin if me else Vector3(9999, 0, 9999)
 		if Vector2(mp.x - hp.x, mp.z - hp.z).length() > 0.75: _body.collision_layer = Layers.WORLD

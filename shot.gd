@@ -40,7 +40,7 @@ func _ready() -> void:
 				me.set_target(head, Transform3D(Basis(lx, lz.cross(lx), lz), hp + Vector3(-0.3, -0.45, 0.15)), Transform3D(Basis(lx, Vector3(0, 0, -1).cross(lx), Vector3(0, 0, -1)), hp + Vector3(0.38, 0.15, 0.3)))
 				pass
 				cam.global_position = hp + Vector3(0.2, 0.0, 2.4); cam.look_at(hp + Vector3(0, -0.15, 0), Vector3.UP)
-			"build":
+			"build", "sit":
 				# live building, done the way a player would: spawn → fix → resize → recolour → glue ⇒ a chair; then paint the canvas
 				var base: Vector3 = w.TABLE_POS + Vector3(-1.3, 0, 1.4)
 				var make := func(kind: String, at: Vector3, k: Vector3, hex: String, mat: String) -> String:
@@ -72,7 +72,20 @@ func _ready() -> void:
 				for i in 120: spiral.append(base + Vector3(0.9 + 0.25 * cos(i * 0.2), 0.8 + i * 0.008, 0.25 * sin(i * 0.2)))
 				Build.color = Color("#2e9bd6"); Build.pen_down(); for q in spiral: Build.pen_move(q)
 				Build.pen_up()
-				cam.global_position = base + Vector3(1.9, 1.5, 2.0); cam.look_at(base + Vector3(-0.6, 0.7, -0.6), Vector3.UP)
+				if spot == "sit":                       # someone sitting in the chair we just built
+					await get_tree().create_timer(1.0).timeout
+					var top: float = Build._nodes[seat].global_position.y + 0.03
+					var ra = Net._ensure_remote(950, "kyle"); ra.set_look("kyle", 1.74)
+					var sxf := Transform3D(Basis(), Vector3(Build._nodes[seat].global_position.x, top, Build._nodes[seat].global_position.z))
+					ra.set_seat(true, sxf)
+					var hp := sxf.origin + Vector3(0, 0.82, 0.05)
+					var pf := func(fingers: Vector3, palm_n: Vector3, at: Vector3) -> Transform3D:
+						var z := -fingers.normalized(); var x := (palm_n - z * palm_n.dot(z)).normalized()
+						return Transform3D(Basis(x, z.cross(x), z), at)
+					ra.set_target(Transform3D(Basis(), hp), pf.call(Vector3(0, -0.3, -1), Vector3.DOWN, sxf.origin + Vector3(-0.2, 0.18, -0.25)), pf.call(Vector3(0, -0.3, -1), Vector3.DOWN, sxf.origin + Vector3(0.2, 0.18, -0.25)))
+					cam.global_position = base + Vector3(-1.7, 0.95, -0.3); cam.look_at(base + Vector3(0, 0.6, 0), Vector3.UP)
+				else:
+					cam.global_position = base + Vector3(1.9, 1.5, 2.0); cam.look_at(base + Vector3(-0.6, 0.7, -0.6), Vector3.UP)
 			"barracks", "barracks_out":
 				var br: Node3D = w.get_node("BarracksRoom")
 				if spot == "barracks":     # from where my eye sits on his desk, looking at the far corner (like my camera)

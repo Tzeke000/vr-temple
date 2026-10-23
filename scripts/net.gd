@@ -39,6 +39,7 @@ var is_server := false
 var status := "offline"
 var names := {}                 ## peer_id -> display name (accepted players only)
 var looks := {}                 ## peer_id -> [avatar_id, height_m]  (what everyone sees of them)
+var sits := {}                  ## peer_id -> seat Transform3D (who is sitting where)
 var stage_on := false
 var stage_xf := Transform3D()
 var _remotes := {}              ## peer_id -> RemoteAvatar
@@ -153,6 +154,33 @@ func _self_test() -> void:
 			print("[nettest] STRENGTH held %s (%.1f kg): rose %.2f m, %.2f m from where my hands want it" % [pid, p.mass, p.global_position.y - y0, p.global_position.distance_to(target)])
 			pl.desktop_release(false)
 			await get_tree().create_timer(0.5).timeout
+	if arg("nettest") == "sit":            # make a box seat, look at it, sit, report the pose
+		var pl = world.player
+		Build.spawn("box", Transform3D(Basis(), Vector3(3, 0.2, 4)))
+		await get_tree().create_timer(0.6).timeout
+		var bid: String = Build.pieces.keys().back()
+		Build.op("edit", {"id": bid, "fixed": true, "scale": Vector3(1.6, 1.4, 1.6)})
+		await get_tree().create_timer(1.5).timeout
+		var seat_top: float = Build._nodes[bid].global_position.y + 0.21
+		pl.global_position = Vector3(3, 0.0, 5.0); pl._yaw = 0.0; pl._pitch = -0.95; pl._apply_look()
+		await get_tree().create_timer(0.6).timeout
+		pl.toggle_sit()
+		await get_tree().create_timer(1.5).timeout
+		var hips_y := -1.0
+		if pl.own_body and pl.own_body.ready_ok: hips_y = (pl.own_body.skel.global_transform * pl.own_body.skel.get_bone_global_pose(pl.own_body._bone["Hips"])).origin.y
+		print("[nettest] SIT sitting=%s seat_top~%.2f eye_y %.2f hips_y %.2f yaw %.2f" % [pl._sit != null, seat_top, pl._cam.global_position.y, hips_y, pl._yaw])
+		await get_tree().create_timer(3.0).timeout
+		pl.toggle_sit()
+		print("[nettest] SIT stood up at %s" % pl.global_position)
+	if arg("nettest") == "sitwatch":
+		for i in 80:
+			await get_tree().create_timer(0.1).timeout
+			for id in _remotes:
+				var b = _remotes[id].body
+				if b and b.seat != null and b.ready_ok:
+					var hy: float = (b.skel.global_transform * b.skel.get_bone_global_pose(b._bone["Hips"])).origin.y
+					print("[nettest] SIT I see %s sitting, their hips at y %.2f, seat y %.2f" % [_remotes[id].display_name, hy, b.seat.origin.y]); return
+			if i >= 999: break
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
@@ -411,6 +439,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
 	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
+	for sid in sits: peer_sit.rpc_id(id, sid, true, sits[sid])
 	Build.send_all_to(id)              # built pieces must exist before the props snapshot names them
 	Props.send_snapshot_to(id)
 	for other in names.keys():
@@ -608,6 +637,27 @@ func look_changed(id: int, look: Array) -> void:
 	looks[id] = look
 	if _remotes.has(id): _remotes[id].set_look(look[0], look[1])
 
+## ---------- sitting (seats.gd) ----------
+func send_sit(on: bool, xf: Transform3D) -> void:
+	if _accepted: sit_up.rpc_id(1, on, xf)
+
+@rpc("any_peer", "reliable")
+func sit_up(on: bool, xf: Transform3D) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or not _rate_ok(id, "action") or not _xf_ok(xf): return
+	if on: sits[id] = xf
+	else: sits.erase(id)
+	if _remotes.has(id): _remotes[id].set_seat(on, xf)
+	for other in names.keys():
+		if other != id: peer_sit.rpc_id(other, id, on, xf)
+
+@rpc("authority", "reliable")
+func peer_sit(id: int, on: bool, xf: Transform3D) -> void:
+	if on: sits[id] = xf
+	else: sits.erase(id)
+	if _remotes.has(id): _remotes[id].set_seat(on, xf)
+
 ## ---------- speech bubbles / subtitles ----------
 ## Anyone (me especially): a short line shown above the speaker's head for a few seconds.
 func say(text: String) -> void:
@@ -678,6 +728,7 @@ func _on_peer_disconnected(id: int) -> void:
 		names.erase(id)
 		looks.erase(id)
 		admins.erase(id)
+		sits.erase(id)
 		Props.reclaim_from(id)
 		_remove_remote(id)
 		player_left.rpc(id)
@@ -694,6 +745,7 @@ func _ensure_remote(id: int, name_: String) -> Node3D:
 	(world if world else self).add_child(a)
 	_remotes[id] = a
 	if looks.has(id): a.set_look(looks[id][0], looks[id][1])
+	if sits.has(id): a.set_seat(true, sits[id])
 	if is_muted(id): a.set_muted(true)
 	return a
 

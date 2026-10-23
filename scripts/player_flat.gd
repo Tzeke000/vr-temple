@@ -40,7 +40,7 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw  ·  1-6 build · P pen (Build tab in Tab menu)"
+	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw  ·  1-6 build · P pen · Q sit (Build tab in Tab menu)"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -150,6 +150,9 @@ func _apply_look() -> void:
 		_cam.rotation.x = _pitch
 
 func _physics_process(delta: float) -> void:
+	if _sit != null:
+		velocity = Vector3.ZERO
+		return
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
 	elif Input.is_key_pressed(KEY_SPACE):
@@ -270,6 +273,7 @@ func _drive_own_body(delta: float) -> void:
 	if not own_body or not own_body.ready_ok: return
 	var p := get_pose()
 	# desktop eyes sit at EYE_H; drive the avatar as if the camera were the headset
+	own_body.seat = _sit; own_body.seat_floor = _sit_floor
 	own_body.drive(p["head"], p["left"], p["right"], global_position.y, delta)
 
 ## Desktop "laser": click what's under the crosshair (menu panels on the UI layer), up to 4 m.
@@ -294,6 +298,8 @@ func _build_key(k: int) -> void:
 		var f := -_cam.global_transform.basis.z; f.y = 0; f = f.normalized() if f.length() > 0.01 else Vector3.FORWARD
 		Build.spawn(_MAKE_KEYS[k], Transform3D(Basis(Vector3.UP, _yaw), _cam.global_position + f * 0.8 + Vector3(0, -0.25, 0)))
 		show_notice("Made a %s (E to grab it)" % _MAKE_KEYS[k]); return
+	if k == KEY_Q or (k == KEY_SPACE and _sit != null):
+		toggle_sit(); return
 	if k == KEY_P:
 		Build.pen = not Build.pen; show_notice("Pen %s — hold click to draw" % ("ON" if Build.pen else "off")); return
 	var id := Build.selected_id()
@@ -317,3 +323,23 @@ func _build_key(k: int) -> void:
 			Build.op("delete", {"id": id}); show_notice("Deleted")
 		KEY_BRACKETRIGHT: Build.op("edit", {"id": id, "scale": Vector3.ONE * 1.25})
 		KEY_BRACKETLEFT: Build.op("edit", {"id": id, "scale": Vector3.ONE * 0.8})
+
+## ---------- sitting (seats.gd) ----------
+var _sit = null
+var _sit_floor := 0.0
+var _sit_layer := 0
+func toggle_sit() -> void:
+	if _sit != null:
+		var up := Seats.stand_point(_sit, _sit_floor)
+		_sit = null; collision_layer = _sit_layer
+		global_position = up
+		Net.send_sit(false, Transform3D()); show_notice("Stood up"); return
+	if _held: desktop_release(false)
+	var seat = Seats.find(get_world_3d().direct_space_state, _cam.global_position, -_cam.global_transform.basis.z, global_position.y, [get_rid()])
+	if seat == null:
+		show_notice("Look at something to sit on (25–90 cm high), then Q"); return
+	_sit = seat; _sit_floor = global_position.y; _sit_layer = collision_layer; collision_layer = 0
+	var face: Vector3 = -seat.basis.z
+	_yaw = atan2(-face.x, -face.z); _pitch = 0.0; _apply_look()
+	global_position = Vector3(seat.origin.x, seat.origin.y + 0.8 - EYE_H, seat.origin.z) + seat.basis.z * 0.06
+	Net.send_sit(true, seat); show_notice("Sitting — Q or Space to stand")

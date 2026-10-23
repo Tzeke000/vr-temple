@@ -29,6 +29,8 @@ var _arm_len := {}
 var _pole_dir := {}               ## smoothed elbow pole direction (body frame)
 var _eye_up := 0.07
 var is_self := false
+var seat = null                   ## Transform3D while sitting (origin = seat surface, basis = facing), else null
+var seat_floor := 0.0
 
 static func available() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -124,6 +126,72 @@ func _load_shared(hash: String) -> Node3D:
 	if doc.append_from_buffer(b, "", state) != OK: return null
 	return doc.generate_scene(state) as Node3D
 
+## head (with the neck's share) + hands + elbows — shared by standing and sitting
+func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delta: float, hips_h: float) -> void:
+	# head bone: the headset's rotation RELATIVE TO THE BODY, applied to the head's rest pose in WORLD
+	# space, then taken back into skeleton space. (The skeleton itself is turned — VRMs import facing
+	# +Z and are rotated 180° — so composing in skeleton space put the face on backwards. 10-23 bug.)
+	# The NECK takes NECK_SHARE of the turn (real necks do most of a nod and a good part of a turn —
+	# and a head that pivots alone swings a helmet's rim into the throat/shoulders: 10-23 clip test).
+	var S := skel.global_transform.basis.orthonormalized()
+	var B := global_transform.basis.orthonormalized()
+	var Q := (head.basis.orthonormalized() * B.inverse()).get_rotation_quaternion()
+	if _bone["Neck"] >= 0:
+		var Qn := Quaternion().slerp(Q, NECK_SHARE)
+		var ng := skel.get_bone_global_pose(_bone["Neck"])
+		var n_world := Basis(Qn) * (S * _rest_global(_bone["Neck"]).basis.orthonormalized())
+		skel.set_bone_global_pose(_bone["Neck"], Transform3D(S.inverse() * n_world, ng.origin))
+	var hg := skel.get_bone_global_pose(_bone["Head"])
+	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
+	var world_want := Basis(Q) * world_rest
+	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
+	# hands: the avatar's palm sits on the controller's PALM pose, hand bone rotated with it
+	for side in ["L", "R"]:
+		if not _hand_off.has(side): continue
+		var palm: Transform3D = left if side == "L" else right
+		var hb: Basis = palm.basis.orthonormalized() * _hand_off[side]
+		_t[side + "Hand"].global_transform = Transform3D(hb, palm.origin - hb * _palm_local[side])
+		# elbow pole (research §2.7): out, down, a little back; flare out overhead, out+down across the body
+		var sh: Vector3 = global_transform * (_shoulder_local[side] + Vector3(0, hips_h - _rest_hips * _scale, 0))
+		var rel: Vector3 = global_transform.basis.inverse() * (palm.origin - sh)      # body frame: x right, y up, z back
+		var side_v := Vector3(-1 if side == "L" else 1, 0, 0)
+		var L: float = max(_arm_len[side], 0.1)
+		var h: float = clamp(rel.y / L, -1.0, 1.0)
+		var c: float = clamp(-(rel.x * side_v.x) / (0.5 * L), 0.0, 1.0)
+		var ahead: float = clamp(-rel.z / L, 0.0, 1.0)
+		var pole := 0.5 * side_v + Vector3.DOWN + 0.6 * Vector3.BACK
+		pole += max(h, 0.0) * (1.2 * side_v - 0.8 * Vector3.DOWN)
+		pole += c * (0.6 * side_v + 0.3 * Vector3.DOWN)
+		pole += (1.0 - ahead) * 0.4 * Vector3.BACK
+		if h < 0.3 and pole.y > 0.0: pole.y = 0.0
+		var k := 1.0 - exp(-delta / 0.1)
+		_pole_dir[side] = (_pole_dir[side] as Vector3).lerp(pole.normalized(), k).normalized()
+		_t[("LElbow" if side == "L" else "RElbow")].global_position = sh + global_transform.basis * (_pole_dir[side] * (_upper_len[side] + 0.3))
+
+## SITTING: hips on the seat, thighs forward, shins down, feet on the floor; head + hands still tracked.
+func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, delta: float) -> void:
+	var st: Transform3D = seat
+	var face: Vector3 = -st.basis.z                                   # the way the sitter faces
+	_yaw = atan2(-face.x, -face.z)
+	var body := Basis(Vector3.UP, _yaw)
+	var hips_h: float = st.origin.y - seat_floor + 0.06 * _scale
+	global_transform = Transform3D(body, Vector3(st.origin.x, seat_floor, st.origin.z) - body * Vector3(0, 0, -0.04))
+	var hips_world := global_transform * Vector3(0, hips_h, 0)
+	var hp := skel.get_bone_pose_position(_bone["Hips"])
+	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
+	skel.set_bone_pose_position(_bone["Hips"], Vector3(hp.x, hips_skel.y, hp.z))
+	# this avatar's own thigh length (rest skeleton, world scale): the knee goes straight out from the hip,
+	# the foot drops under the knee (or as far down as the shin reaches)
+	var g := skel.global_transform
+	var thigh: float = (g * _rest_global(skel.find_bone("LeftUpperLeg"))).origin.distance_to((g * _rest_global(skel.find_bone("LeftLowerLeg"))).origin)
+	var shin: float = (g * _rest_global(skel.find_bone("LeftLowerLeg"))).origin.distance_to((g * _rest_global(skel.find_bone("LeftFoot"))).origin)
+	var ankle: float = max(hips_h - shin, 0.08 * _scale)
+	for sd in [["LFoot", "LKnee", -1.0], ["RFoot", "RKnee", 1.0]]:
+		var x: float = sd[2] * 0.11 * _scale
+		_t[sd[0]].global_position = global_transform * Vector3(x, ankle, -thigh * 1.02)
+		_t[sd[1]].global_position = global_transform * Vector3(x * 1.2, hips_h - 0.05, -thigh - 0.6)
+	_drive_upper(head, left, right, delta, hips_h)
+
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()
 
@@ -181,6 +249,8 @@ func _build_ik() -> void:
 ## head / left / right: global transforms of the headset and hands. floor_y: where their feet are.
 func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: float, delta: float) -> void:
 	if not ready_ok: return
+	if seat != null:
+		_drive_seated(head, left, right, delta); return
 	var fwd := -head.basis.z; fwd.y = 0
 	var head_yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.05 else _yaw
 	# body follows the head's yaw smoothly (turning your head a little doesn't spin your whole body)
@@ -197,45 +267,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var hp := skel.get_bone_pose_position(_bone["Hips"])
 	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
 	skel.set_bone_pose_position(_bone["Hips"], Vector3(hp.x, hips_skel.y, hp.z))
-	# head bone: the headset's rotation RELATIVE TO THE BODY, applied to the head's rest pose in WORLD
-	# space, then taken back into skeleton space. (The skeleton itself is turned — VRMs import facing
-	# +Z and are rotated 180° — so composing in skeleton space put the face on backwards. 10-23 bug.)
-	# The NECK takes NECK_SHARE of the turn (real necks do most of a nod and a good part of a turn —
-	# and a head that pivots alone swings a helmet's rim into the throat/shoulders: 10-23 clip test).
-	var S := skel.global_transform.basis.orthonormalized()
-	var B := global_transform.basis.orthonormalized()
-	var Q := (head.basis.orthonormalized() * B.inverse()).get_rotation_quaternion()
-	if _bone["Neck"] >= 0:
-		var Qn := Quaternion().slerp(Q, NECK_SHARE)
-		var ng := skel.get_bone_global_pose(_bone["Neck"])
-		var n_world := Basis(Qn) * (S * _rest_global(_bone["Neck"]).basis.orthonormalized())
-		skel.set_bone_global_pose(_bone["Neck"], Transform3D(S.inverse() * n_world, ng.origin))
-	var hg := skel.get_bone_global_pose(_bone["Head"])
-	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
-	var world_want := Basis(Q) * world_rest
-	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
-	# hands: the avatar's palm sits on the controller's PALM pose, hand bone rotated with it
-	for side in ["L", "R"]:
-		if not _hand_off.has(side): continue
-		var palm: Transform3D = left if side == "L" else right
-		var hb: Basis = palm.basis.orthonormalized() * _hand_off[side]
-		_t[side + "Hand"].global_transform = Transform3D(hb, palm.origin - hb * _palm_local[side])
-		# elbow pole (research §2.7): out, down, a little back; flare out overhead, out+down across the body
-		var sh: Vector3 = global_transform * (_shoulder_local[side] + Vector3(0, hips_h - _rest_hips * _scale, 0))
-		var rel: Vector3 = global_transform.basis.inverse() * (palm.origin - sh)      # body frame: x right, y up, z back
-		var side_v := Vector3(-1 if side == "L" else 1, 0, 0)
-		var L: float = max(_arm_len[side], 0.1)
-		var h: float = clamp(rel.y / L, -1.0, 1.0)
-		var c: float = clamp(-(rel.x * side_v.x) / (0.5 * L), 0.0, 1.0)
-		var ahead: float = clamp(-rel.z / L, 0.0, 1.0)
-		var pole := 0.5 * side_v + Vector3.DOWN + 0.6 * Vector3.BACK
-		pole += max(h, 0.0) * (1.2 * side_v - 0.8 * Vector3.DOWN)
-		pole += c * (0.6 * side_v + 0.3 * Vector3.DOWN)
-		pole += (1.0 - ahead) * 0.4 * Vector3.BACK
-		if h < 0.3 and pole.y > 0.0: pole.y = 0.0
-		var k := 1.0 - exp(-delta / 0.1)
-		_pole_dir[side] = (_pole_dir[side] as Vector3).lerp(pole.normalized(), k).normalized()
-		_t[("LElbow" if side == "L" else "RElbow")].global_position = sh + global_transform.basis * (_pole_dir[side] * (_upper_len[side] + 0.3))
+	_drive_upper(head, left, right, delta, hips_h)
 	_t["LFoot"].global_position = global_transform * Vector3(-0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["RFoot"].global_position = global_transform * Vector3(0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["LKnee"].global_position = global_transform * Vector3(-0.12, hips_h * 0.5, -0.6)
