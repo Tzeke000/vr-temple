@@ -186,8 +186,12 @@ func _step_up(delta: float) -> void:
 ## so multiplayer peers still see two hands move with the head.
 func get_pose() -> Dictionary:
 	var head := _cam.global_transform
-	var l := head.translated_local(Vector3(-0.22, -0.35, -0.35))
-	var r := head.translated_local(Vector3(0.22, -0.35, -0.35))
+	# relaxed arms at the sides (yaw only — looking down doesn't swing them up); right hand goes to
+	# whatever I'm holding
+	var body := Transform3D(Basis(Vector3.UP, _yaw), head.origin)
+	var l := body * Transform3D(Basis(), Vector3(-0.26, -0.72, 0.02))
+	var r := body * Transform3D(Basis(), Vector3(0.26, -0.72, 0.02))
+	if _held and is_instance_valid(_held): r = Transform3D(body.basis, _held.global_position)
 	return {"head": head, "left": l, "right": r}
 
 # ---------- desktop grab: E picks up what you look at, E drops, left-click throws ----------

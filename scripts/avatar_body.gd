@@ -51,16 +51,37 @@ func setup(id: String, height_m: float) -> bool:
 	_rest_hips = _rest_global(_bone["Hips"]).origin.y
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
-	for m in model.find_children("*", "MeshInstance3D", true, false):
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		m.layers = 2 if is_self else 4      # mirror.gd VIS_SELF (mirror-only) / VIS_AVATARS
-		Solid.decor(m)
+	_route_layers()
 	_build_ik()
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
 	add_child(physique)
 	physique.fit(skel, model, is_self)
 	ready_ok = true
 	return true
+
+## godot-vrm head hiding (import option BothLayersWithShadow, first-person layer 8 / third-person 16):
+## each head mesh comes as FULL (16) + "(Headless)" (8) + "(Shadow)" shadow-only (8).
+## Me:     headless copy → my eyes (layer 8, mirrors skip it) so I see my body but not inside my head;
+##         full mesh → mirrors only (layer 2), no shadow; the Shadow copy gives my shadow its head.
+## Others: full mesh → everyone (layer 4); their headless/shadow copies hidden.
+func _route_layers() -> void:
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		Solid.decor(m)
+		var L: int = m.layers
+		var first := (L & 8) != 0; var third := (L & 16) != 0
+		if not first and not third: third = true; first = true      # unannotated: treat as both
+		if is_self:
+			if third and not first:
+				m.layers = 2; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			elif first and not third:
+				m.layers = 8                                           # keeps its own shadow setting
+			else:
+				m.layers = 2 | 8
+		else:
+			if first and not third:
+				m.visible = false
+			else:
+				m.layers = 4; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()

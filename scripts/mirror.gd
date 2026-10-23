@@ -11,6 +11,7 @@ const MODE_NAMES := ["MIRROR: OFF", "MIRROR: AVATARS", "MIRROR: EVERYTHING"]
 const VIS_WORLD := 1
 const VIS_SELF := 2           ## my own avatar (mirror-only)
 const VIS_AVATARS := 4        ## other people's avatars
+const VIS_FIRST_PERSON := 8   ## my head-less first-person body (my eyes only, never mirrors)
 const W := 1.6
 const H := 2.1
 var mode := Mode.AVATARS
@@ -71,7 +72,7 @@ func set_mode(m: int) -> void:
 	mode = m
 	_label.text = MODE_NAMES[mode]
 	_glass.material_override = _dark if mode == Mode.OFF else _mat
-	_cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else 0xFFFFF
+	_cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else (0xFFFFF & ~VIS_FIRST_PERSON)
 	_cam.environment = _bg_env if mode == Mode.AVATARS else null
 
 func _apply_quality() -> void:
