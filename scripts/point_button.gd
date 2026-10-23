@@ -42,4 +42,5 @@ func pointer_event(e) -> void:
 
 ## desktop click / VR trigger
 func point_press() -> void:
+	Haptics.click()
 	pressed.emit()

@@ -78,6 +78,7 @@ func _ready() -> void:
 	_apply_settings()
 	Settings.changed.connect(func(_s, _k, _v): _apply_settings())
 	Net.notice.connect(show_notice)
+	XrSession.setup.call_deferred(self)
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
 	left.button_released.connect(func(b: String): if b == "ax_button": Voice.set_ptt(false))
@@ -119,6 +120,9 @@ func _controller(tracker: String) -> XRController3D:
 	pick.ranged_distance = 3.0
 	ch.add_child(pick)
 	pick.owner = self                 # XR Tools' finders only see owned nodes (climbing needs to find it)
+	var sd := "L" if tracker == "left_hand" else "R"
+	pick.has_picked_up.connect(func(what): Haptics.grab(sd, what.mass if what is RigidBody3D else 2.0))
+	pick.has_dropped.connect(func(): Haptics.release(sd))
 	for pm in pick.find_children("*", "MeshInstance3D", true, false): Solid.decor(pm)
 	return c
 
@@ -131,6 +135,13 @@ func _on_button(hand: String, b: String) -> void:
 		toggle_sit()
 	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
 		Build.pen_down(); Build.pen_move(_pen_tip())
+
+## one haptic pulse on a hand, scaled by the Haptics comfort setting (Haptics.gd builds the vocabulary)
+func haptic(side: String, amp: float, secs: float, freq := 0.0) -> void:
+	var k := float(Settings.get_value("comfort", "haptics"))
+	if k <= 0.0: return
+	var c: XRController3D = left if side == "L" else right
+	if c: c.trigger_haptic_pulse("haptic", freq, clamp(amp * k, 0.0, 1.0), secs, 0.0)
 
 ## Opens the settings panel ~0.8 m in front of the head, upright, facing you.
 func set_menu(on: bool) -> void:

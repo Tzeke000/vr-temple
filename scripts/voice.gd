@@ -105,6 +105,13 @@ func level() -> float:
 	if not (active and mic and mic.opusencoder): return 0.0
 	return mic.opusencoder.get_peak() if (talking or speaking()) else 0.0
 
+## headset taken off / system menu: stop sending my mic until the game has focus again
+var _suspended := false
+func set_suspended(on: bool) -> void:
+	_suspended = on
+	if mic: mic.set_process(not on and not (_test_tone or _feed_only))
+	if on and _ptt: _ptt.button_pressed = false
+
 func stop_speaking() -> void:
 	_feed = PackedFloat32Array(); _feed_pos = 0
 

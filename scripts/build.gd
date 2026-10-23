@@ -105,6 +105,7 @@ func _online() -> bool:
 ## ---------------------------------------------------------------- client API (UI, rigs, me)
 ## All local actions go through here: online ⇒ ask the server; offline ⇒ just do it.
 func op(name_: String, data: Dictionary) -> void:
+	if name_ in ["spawn", "glue", "split", "copy", "delete"] or (name_ == "edit" and data.has("fixed")): Haptics.build()
 	if Net.is_server: _server_op(name_, data, 1, "server"); return
 	if _online(): request.rpc_id(1, name_, data)
 	else: _server_op(name_, data, 0, _me_name())

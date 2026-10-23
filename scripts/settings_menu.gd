@@ -70,6 +70,7 @@ func _ready() -> void:
 	_slider(p, "Smooth turn speed", "comfort", "smooth_turn_speed", 0.5, 5.0, 0.1)
 	_slider(p, "Move speed (m/s)", "comfort", "move_speed", 1.0, 6.0, 0.25)
 	_check(p, "Comfort vignette while moving", "comfort", "vignette")
+	_slider(p, "Haptics (controller buzz)", "comfort", "haptics", 0.0, 1.0, 0.05)
 
 	p = _page(tabs, "Audio")
 	_slider(p, "Master", "audio", "master", 0, 1, 0.05)
@@ -87,6 +88,7 @@ func _ready() -> void:
 	_check(p, "VSync", "graphics", "vsync")
 	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")
 	_option(p, "Mirror quality", "graphics", "mirror_quality", ["low", "medium", "high"])
+	_slider(p, "VR refresh cap (Hz)", "graphics", "vr_hz", 72.0, 120.0, 1.0)
 
 	_build_page(_page(tabs, "Build"))
 

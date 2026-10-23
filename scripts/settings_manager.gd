@@ -13,8 +13,8 @@ const DEFAULTS := {
 	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle", "avatar_public": "base_male", "strength": 1.0},
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
 		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05},
-	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium"},
-	"comfort": {"turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
+	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0},
+	"comfort": {"haptics": 1.0, "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true},
 	"input": {"mouse_sens": 1.0, "invert_y": false},
 	"social": {"speech_bubbles": false, "share_avatar": true},
@@ -83,7 +83,7 @@ func _apply(section: String, key: String, v: Variant) -> void:
 				"msaa": vp.msaa_3d = int(v) as Viewport.MSAA   # 0 off, 1 2x, 2 4x, 3 8x
 				"max_fps": Engine.max_fps = int(v)
 				"vsync":
-					if DisplayServer.get_name() != "headless":
+					if DisplayServer.get_name() != "headless" and not vp.use_xr:      # in VR OpenXR paces frames
 						DisplayServer.window_set_vsync_mode(
 							DisplayServer.VSYNC_ENABLED if v else DisplayServer.VSYNC_DISABLED)
 				"fullscreen":

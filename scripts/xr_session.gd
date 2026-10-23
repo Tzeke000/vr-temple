@@ -1,0 +1,35 @@
+class_name XrSession
+## VR FRAME PACING + SESSION HYGIENE (research 10-23 §0 / §1.4, Godot "A better XR start script"):
+##  · ask the headset for its refresh rate (Settings graphics/vr_hz cap) and run PHYSICS at the same rate —
+##    a mismatch makes held things and the body judder (physics ticks ≠ frames)
+##  · VSync OFF in VR: OpenXR paces frames; a 60 Hz desktop mirror would otherwise throttle the headset
+##  · foveated rendering actually ON: Mobile/Forward+ need viewport.vrs_mode = VRS_XR, and glow disables it
+##  · headset off / system menu ⇒ stop transmitting my mic; recenter ⇒ re-centre on the head
+
+static func setup(rig: Node3D) -> void:
+	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+	if xr == null or not xr.is_initialized(): return
+	var vp := rig.get_viewport()
+	vp.vrs_mode = Viewport.VRS_XR
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	for we in rig.get_tree().root.find_children("*", "WorldEnvironment", true, false):
+		if we.environment: we.environment.glow_enabled = false          # glow turns foveation off
+	xr.session_begun.connect(func(): _match_refresh(xr))
+	if xr.get_session_state() >= OpenXRInterface.SESSION_STATE_READY: _match_refresh(xr)
+	xr.session_visible.connect(func(): Voice.set_suspended(true))       # headset off / system menu
+	xr.session_focussed.connect(func(): Voice.set_suspended(false))
+	xr.pose_recentered.connect(func(): XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true))
+	print("[xr] foveation via VRS_XR, vsync off, glow off; refresh %s" % xr.display_refresh_rate)
+
+static func _match_refresh(xr: OpenXRInterface) -> void:
+	var cap := float(Settings.get_value("graphics", "vr_hz"))
+	var rates: Array = xr.get_available_display_refresh_rates()
+	var best := 0.0
+	for r in rates:
+		if float(r) <= cap + 0.5 and float(r) > best: best = float(r)
+	if best <= 0.0 and not rates.is_empty(): best = float(rates.min())
+	if best > 0.0: xr.display_refresh_rate = best
+	var hz: float = xr.display_refresh_rate if xr.display_refresh_rate > 1.0 else 90.0
+	Engine.physics_ticks_per_second = int(round(hz))
+	Engine.max_physics_steps_per_frame = 3
+	print("[xr] headset %.0f Hz (offered %s) → physics %d Hz" % [hz, rates, Engine.physics_ticks_per_second])
