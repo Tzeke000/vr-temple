@@ -826,6 +826,10 @@ func _handle(r: Dictionary) -> Dictionary:
 				var err: String = DJ.go_live_wav(path)
 				return {"ok": err == "", "error": err, "status": DJ.status()}
 			if op == "stop": DJ.stop()
+			if op == "decks":                 # the stage decks: {"deck":0,"do":"next|play|cue|vol+|tempo+…"} / {"xfade":x}
+				var dk = get_tree().get_first_node_in_group("dj_decks")
+				if dk == null: return {"ok": false, "error": "no decks — the EDM stage isn't up"}
+				return {"ok": true, "decks": dk.command(r)}
 			return {"ok": true, "status": DJ.status()}
 		"pa":                                 # the mic + speaker: who's on it
 			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null

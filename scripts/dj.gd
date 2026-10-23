@@ -79,6 +79,30 @@ func go_live_wav(path: String) -> String:
 	print("[dj] ON AIR — %s (%.0f s)" % [path.get_file(), _wav_total / float(_wav_rate)])
 	return ""
 
+## ON AIR from the DECKS (dj_decks.gd plays on DJMix; we stream its capture)
+func go_live_mix() -> String:
+	if on_air: stop()
+	_encoder().set_process(false)
+	if _cap: _cap.clear_buffer()
+	_ptt.button_pressed = true
+	on_air = true; source = "mix"
+	print("[dj] ON AIR — decks")
+	return ""
+
+func _pump_mix() -> void:
+	var e := _enc
+	var n: int = e.opusencoder.get_required_input_chunk_size()
+	var ratio := AudioServer.get_mix_rate() / AudioServer.get_input_mix_rate()
+	var need := int(ceil(n * ratio))
+	while _cap and _cap.get_frames_available() >= need:
+		var src := _cap.get_buffer(need)
+		var chunk := PackedVector2Array(); chunk.resize(n)
+		for k in n: chunk[k] = src[min(int(k * ratio), need - 1)]
+		e.opusencoder.process_chunk(chunk)
+		e.processvox(e.opusencoder.get_peak(), 0.0, e.opusencoder.get_current_chunk())
+		e.processtalkstreamends(true)
+		if e.currentlytalking: e.processopuschunk()
+
 func stop() -> void:
 	if not on_air: return
 	on_air = false
@@ -94,6 +118,7 @@ func stop() -> void:
 
 func _process(delta: float) -> void:
 	if on_air and source == "wav": _pump_wav(delta)
+	elif on_air and source == "mix": _pump_mix()
 
 func _pump_wav(delta: float) -> void:
 	var e := _enc
@@ -140,8 +165,12 @@ func _on_player_arrived(id: int) -> void:
 func _server_ok(who: int, packet: PackedByteArray) -> bool:
 	if not Net.names.has(who) or packet.size() > 4000: return false
 	if dj_peer != 0 and dj_peer != who and Net.names.has(dj_peer): return false     # one DJ at a time
-	dj_peer = who
+	if dj_peer != who: dj_peer = who; _dj_is.rpc(who)
 	return true
+
+@rpc("authority", "reliable")
+func _dj_is(peer: int) -> void:
+	current_dj = peer
 
 @rpc("any_peer", "unreliable_ordered", "call_remote", 1)
 func _up(packet: PackedByteArray) -> void:
@@ -156,7 +185,7 @@ func _ctrl_up(packet: PackedByteArray) -> void:
 	var who := multiplayer.get_remote_sender_id()
 	if not _server_ok(who, packet) or not Net._rate_ok(who, "ctrl"): return
 	var txt := packet.get_string_from_ascii()
-	if "talkingtimeend" in txt: dj_peer = 0                          # the footer: they've gone off air
+	if "talkingtimeend" in txt: dj_peer = 0; _dj_is.rpc(0)          # the footer: they've gone off air
 	for other in Net.names.keys(): if other != who: _ctrl_down.rpc_id(other, who, packet)
 
 @rpc("any_peer", "reliable", "call_remote", 1)
@@ -221,7 +250,14 @@ var _an_idx := -1
 var _kick_mean := 0.0
 var kick := 0.0           # 0..1, jumps on kick drums, decays
 var level := 0.0          # 0..1 overall loudness
+var current_dj := 0      # who's on air (the server tells everyone)
+var _cap: AudioEffectCapture
 func _ready() -> void:
+	# the decks' bus: the DJ hears it directly, and its capture is what goes on air (source "mix")
+	if AudioServer.get_bus_index("DJMix") == -1:
+		AudioServer.add_bus(); var di := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(di, "DJMix"); AudioServer.set_bus_send(di, "Master")
+		_cap = AudioEffectCapture.new(); _cap.buffer_length = 0.5; AudioServer.add_bus_effect(di, _cap)
 	var bi := AudioServer.get_bus_index("Music")
 	if bi == -1: return
 	var a := AudioEffectSpectrumAnalyzer.new(); a.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_1024; a.buffer_length = 0.1

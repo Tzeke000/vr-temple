@@ -67,6 +67,8 @@ func _build() -> void:
 			cone.material_override = _mk(Color(0.1, 0.1, 0.12), 0.4, Color.BLACK, 0.0, 0.7)
 			add_child(cone)
 
+	# the decks (play tracks, crossfade, go on air)
+	var dk := Node3D.new(); dk.set_script(load("res://scripts/dj_decks.gd")); dk.name = "Decks"; add_child(dk)
 	# the DJ stream plays from the top of each stack (dj.gd finds these markers)
 	for sx in [-2.6, 2.6]:
 		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.8, 0.3); mk.add_to_group("dj_speaker"); add_child(mk)
