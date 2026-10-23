@@ -125,11 +125,16 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var hp := skel.get_bone_pose_position(_bone["Hips"])
 	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
 	skel.set_bone_pose_position(_bone["Hips"], Vector3(hp.x, hips_skel.y, hp.z))
-	# head bone = headset rotation relative to the body
+	# head bone: the headset's rotation RELATIVE TO THE BODY, applied to the head's rest pose in WORLD
+	# space, then taken back into skeleton space. (The skeleton itself is turned — VRMs import facing
+	# +Z and are rotated 180° — so composing in skeleton space put the face on backwards. 10-23 bug.)
 	var hg := skel.get_bone_global_pose(_bone["Head"])
-	var rest_b := _rest_global(_bone["Head"]).basis
-	var rel := (skel.global_transform.basis.orthonormalized().inverse() * head.basis.orthonormalized())
-	skel.set_bone_global_pose(_bone["Head"], Transform3D(rel * rest_b, hg.origin))
+	var S := skel.global_transform.basis.orthonormalized()
+	var B := global_transform.basis.orthonormalized()
+	var H := head.basis.orthonormalized()
+	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
+	var world_want := (H * B.inverse()) * world_rest
+	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
 	# limb targets
 	_t["LHand"].global_transform = left
 	_t["RHand"].global_transform = right

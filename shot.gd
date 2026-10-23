@@ -14,6 +14,7 @@ func _ready() -> void:
 				var m = w.get_node("Mirror")
 				var n: Vector3 = m.global_transform.basis.z
 				w.player.global_position = m._glass.global_position + n * 1.6 - Vector3(0, m._glass.global_position.y, 0)
+				w.player._yaw = atan2(n.x, n.z); w.player._apply_look()          # face the glass
 				cam.global_position = m._glass.global_position + n * 2.6 + Vector3(0, 0.2, 0) + m.global_transform.basis.x * 0.9
 				cam.look_at(m._glass.global_position, Vector3.UP)
 			"stage":
@@ -30,7 +31,8 @@ func _ready() -> void:
 					var ra = Net._ensure_remote(900 + i, ids[i])
 					ra.set_look(ids[i], 1.74)
 					var base := Vector3(-2.5 + i * 1.0, 0, -3.5)
-					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), Transform3D(Basis(), base + Vector3(-0.3, 1.0, 0.25)), Transform3D(Basis(), base + Vector3(0.3, 1.45 if i % 2 == 0 else 1.0, 0.35)))
+					# they face +Z (toward the camera) ⇒ THEIR left hand is at +X
+					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), Transform3D(Basis(), base + Vector3(0.28, 0.98, 0.08)), Transform3D(Basis(), base + Vector3(-0.3, 1.5 if i % 2 == 0 else 0.98, 0.3 if i % 2 == 0 else 0.08)))
 				cam.global_position = Vector3(0, 1.6, 0.8); cam.look_at(Vector3(0, 1.0, -3.5), Vector3.UP)
 			_:
 				cam.global_position = Vector3(6.5, 2.6, 9.5); cam.look_at(Vector3(0, 1.4, 0), Vector3.UP)
