@@ -74,7 +74,7 @@ def cutter_outline(pts, y0=-0.21, y1=-0.055):
     n = len(pts)
     for i in range(n): bm.faces.new((f[i], b_[i], b_[(i + 1) % n], f[(i + 1) % n]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); return ob
-eye_r = [(0.0095, 0.000), (0.070, 0.011), (0.081, 0.003), (0.067, -0.012), (0.030, -0.017), (0.0145, -0.045), (0.0135, -0.32)]
+eye_r = [(0.0095, 0.003), (0.072, 0.006), (0.074, -0.014), (0.026, -0.016), (0.0145, -0.040), (0.0135, -0.085), (0.045, -0.24), (0.06, -0.32)]   # rectangular eyes; opening widens toward the chin
 nose = [(-0.0095, -0.050), (-0.005, -0.058), (0.005, -0.058), (0.0095, -0.050)]
 outline = eye_r + [(-x, z) for x, z in reversed(eye_r)] + nose
 cutters = [cutter_outline(outline),
@@ -99,29 +99,29 @@ def trim_ring(z_at, scale_xy, name):
 # --- crest holder + horsehair fan (front → back over the crown) ---
 crest_me = bpy.data.meshes.new("CrestMesh"); crest = bpy.data.objects.new("Crest", crest_me); bpy.context.collection.objects.link(crest)
 bm = bmesh.new()
-HOLD = 0.028
+HOLD = 0.018
 def shell_top(t):
-    ang = math.radians(-22 + 70 * t)
+    ang = math.radians(-70 + 175 * t)
     rr = R * 1.06
-    base = Vector((0, math.sin(ang) * rr * 1.13, math.cos(ang) * rr + 0.008))
+    base = Vector((0, math.sin(ang) * rr * 1.13, math.cos(ang) * rr - 0.004))
     out = Vector((0, math.sin(ang), math.cos(ang))).normalized()
     return base, out
 def arc(t):
     base, out = shell_top(t)
-    return base + out * HOLD, out
+    h = 0.06 + 0.075 * math.sin(math.pi * min(1.0, t * 1.15)) ** 0.7
+    if t > 0.85: h *= 1.0 + (t - 0.85) * 3.0                   # long tail down the back (Zeke liked v2's)
+    return base + out * HOLD, out, h
 def crest_pt(t, u, side):
-    base, out = arc(t)
-    d = (out * 0.3 + Vector((0, 0, 1)) * 0.7).normalized()
-    zt = 0.285 + 0.01 * math.sin(math.pi * t)                 # tops roughly level, like the real one
-    h = max(0.05, (zt - base.z) / d.z)
-    p = base + d * h * u
-    p.y += (t - 0.5) * 0.025 * u                                 # brush fans a little front + back
-    p.x = side * (0.009 + 0.032 * u ** 0.6)
+    base, out, h = arc(t)
+    p = base + out * h * u
+    p.y += 0.05 * (u ** 1.6) * (0.3 + t)                        # combed back
+    p.z -= 0.03 * (u ** 2.0) * t * t
+    p.x = side * (0.009 + 0.028 * u ** 0.75) * (1.0 - 0.5 * abs(2 * t - 1) ** 3)
     return p
 # raised metal holder the crest sits on
 hb = bmesh.new(); prev = None
 for i in range(25):
-    t = i / 24; b0, o = shell_top(t); b0 = b0 - o * 0.01; b1 = b0 + o * (HOLD + 0.012)
+    t = 0.03 + 0.8 * i / 24; b0, o = shell_top(t); b0 = b0 - o * 0.01; b1 = b0 + o * (HOLD + 0.012)
     q = [hb.verts.new(b0 + Vector((-0.007, 0, 0))), hb.verts.new(b0 + Vector((0.007, 0, 0))),
          hb.verts.new(b1 + Vector((0.007, 0, 0))), hb.verts.new(b1 + Vector((-0.007, 0, 0)))]
     if prev:
