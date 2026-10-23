@@ -52,6 +52,10 @@ func _ready() -> void:
 	aroom.position = AVATAR_ROOM_POS
 	aroom.rotation.y = atan2(-aroom.position.x, -aroom.position.z)   # doorway faces the temple
 	add_child(aroom)
+	var barr := Node3D.new(); barr.set_script(load("res://scripts/barracks_room.gd")); barr.name = "BarracksRoom"
+	barr.position = BARRACKS_POS
+	barr.rotation.y = atan2(-barr.position.x, -barr.position.z)     # entry wall faces the temple
+	add_child(barr)
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
 	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn
@@ -527,7 +531,8 @@ func _build_playground() -> void:
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
 const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple
-const AVATAR_ROOM_POS := Vector3(-40.0, -0.02, 4.0)   # own building outside the ring (west), door toward the temple
+const AVATAR_ROOM_POS := Vector3(-40.0, -0.02, 4.0)
+const BARRACKS_POS := Vector3(40.0, -0.02, 4.0)        # Zeke's barracks room (east, mirror of the avatar room)   # own building outside the ring (west), door toward the temple
 func _in_gallery(p: Vector3) -> bool:
 	return abs(p.x - GALLERY_POS.x) < 3.6 and p.z > GALLERY_POS.z - 0.6 and p.z < GALLERY_POS.z + 5.6
 
@@ -548,7 +553,8 @@ func _build_overgrowth() -> void:
 	for i in 6500:
 		var r := RING_RADIUS + 3.4 + 40.0 * sqrt(rng.randf()); var a := rng.randf() * TAU
 		var gp := Vector3(cos(a) * r, -0.02, sin(a) * r)
-		if not _in_gallery(gp) and Vector2(gp.x - AVATAR_ROOM_POS.x, gp.z - AVATAR_ROOM_POS.z).length() > 14.0: pts.append(gp)
+		if not _in_gallery(gp) and Vector2(gp.x - AVATAR_ROOM_POS.x, gp.z - AVATAR_ROOM_POS.z).length() > 14.0 \
+			and Vector2(gp.x - BARRACKS_POS.x, gp.z - BARRACKS_POS.z).length() > 4.5: pts.append(gp)
 	# creeping in at the platform rim
 	for i in 900:
 		var r := rng.randf_range(RING_RADIUS + 1.2, RING_RADIUS + 2.4); var a := rng.randf() * TAU

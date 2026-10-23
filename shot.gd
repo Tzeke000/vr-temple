@@ -73,6 +73,13 @@ func _ready() -> void:
 				Build.color = Color("#2e9bd6"); Build.pen_down(); for q in spiral: Build.pen_move(q)
 				Build.pen_up()
 				cam.global_position = base + Vector3(1.9, 1.5, 2.0); cam.look_at(base + Vector3(-0.6, 0.7, -0.6), Vector3.UP)
+			"barracks", "barracks_out":
+				var br: Node3D = w.get_node("BarracksRoom")
+				if spot == "barracks":     # from where my eye sits on his desk, looking at the far corner (like my camera)
+					cam.global_position = br.to_global(Vector3(-1.4, 1.0, -0.5)); cam.look_at(br.to_global(Vector3(1.8, 0.95, -2.0)), Vector3.UP)
+					cam.fov = 78
+				else:
+					cam.global_position = br.to_global(Vector3(-0.4, 1.6, 6.5)); cam.look_at(br.to_global(Vector3(0, 1.0, 0)), Vector3.UP)
 			"crystal":
 				cam.global_position = Vector3(2.6, 2.4, 5.0); cam.look_at(Vector3(0, 2.6, 0), Vector3.UP)
 			"night":
