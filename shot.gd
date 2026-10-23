@@ -114,6 +114,14 @@ func _ready() -> void:
 						pf2.call(Vector3.UP, -Vector3.BACK, base + Vector3(-0.3, 1.25, 0.25)))
 					ra.curl = Vector4(1.0, 1.0, 0.0, 0.0)
 				cam.global_position = Vector3(0, 1.3, 9.6); cam.look_at(Vector3(0, 1.2, 8.0), Vector3.UP)
+			"eyes":                      # faces turned away a little: do the eyes find the camera?
+				for i in 2:
+					var aid: String = ["base_male", "sendagaya_shino"][i]
+					var ra = Net._ensure_remote(970 + i, aid); ra.set_look(aid, 1.74)
+					var base := Vector3(-0.35 + i * 0.7, 0, 8.0)
+					var hp := base + Vector3(0, 1.62, 0)
+					ra.set_target(Transform3D(Basis(Vector3.UP, PI + (0.35 if i == 0 else -0.35)), hp), Transform3D(Basis(), base + Vector3(0.25, 0.9, 0)), Transform3D(Basis(), base + Vector3(-0.25, 0.9, 0)))
+				cam.global_position = Vector3(0, 1.6, 9.3); cam.look_at(Vector3(0, 1.58, 8.0), Vector3.UP); cam.fov = 40
 			"avatars":
 				var ids := ["kyle", "anna", "bruno", "seed_san", "jennifer", "base_male"]
 				var pf := func(fingers: Vector3, palm_n: Vector3, at: Vector3) -> Transform3D:

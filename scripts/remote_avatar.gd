@@ -233,7 +233,10 @@ func _playback() -> bool:
 
 func _process(delta: float) -> void:
 	if iris: iris.set_talk(voice_level())
-	if body: body.talk_level = voice_level(); body.curl = body.curl.lerp(curl, clamp(delta * 15.0, 0.0, 1.0))
+	if body:
+		body.talk_level = voice_level(); body.curl = body.curl.lerp(curl, clamp(delta * 15.0, 0.0, 1.0))
+		var cam := get_viewport().get_camera_3d()
+		body.eye_target = cam.global_position if cam and cam.global_position.distance_to(_head.global_position) < 4.0 else null
 	_aim_voice(delta)
 	if not _has_target: return
 	if not _playback():

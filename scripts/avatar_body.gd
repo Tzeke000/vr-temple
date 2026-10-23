@@ -31,6 +31,8 @@ var _eye_up := 0.07
 var is_self := false
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)   ## finger curl: (left grip, left trigger, right grip, right trigger) 0..1
 var _fingers := []                ## [bone, rest_rotation, curl_axis_local, max_angle, side, which]  which: 0 grip, 1 trigger, 2 thumb
+var eye_target = null            ## world point their eyes should rest on (someone near them), or null
+var _eye_dir := Vector3.ZERO
 var talk_level := 0.0            ## 0..1 how loud this person is talking right now (drives the mouth)
 var _mouth := []                  ## [MeshInstance3D, blend index] — the "aa" / open-mouth shape(s)
 var _blink := []                  ## [MeshInstance3D, blend index] — eyes-closed shape(s)
@@ -155,6 +157,7 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
 	var world_want := Basis(Q) * world_rest
 	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
+	_aim_eyes(head, S)
 	# hands: the avatar's palm sits on the controller's PALM pose, hand bone rotated with it
 	for side in ["L", "R"]:
 		if not _hand_off.has(side): continue
@@ -201,6 +204,26 @@ func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, del
 		_t[sd[0]].global_position = global_transform * Vector3(x, ankle, -thigh * 1.02)
 		_t[sd[1]].global_position = global_transform * Vector3(x * 1.2, hips_h - 0.05, -thigh - 0.6)
 	_drive_upper(head, left, right, delta, hips_h)
+
+## EYES: they look at whoever is near and in front of them (the eyes move, the head stays the headset's),
+## clamped like real eyes (±25° side, ±15° up/down), with a soft lag so they don't snap.
+func _aim_eyes(head: Transform3D, S: Basis) -> void:
+	var fwd: Vector3 = -head.basis.z.normalized()
+	var want := fwd
+	if eye_target != null:
+		var d: Vector3 = (eye_target as Vector3) - head.origin
+		if d.length() > 0.05 and d.normalized().dot(fwd) > 0.5: want = d.normalized()
+	_eye_dir = want if _eye_dir == Vector3.ZERO else _eye_dir.lerp(want, 0.15).normalized()
+	var up: Vector3 = head.basis.y.normalized(); var right: Vector3 = fwd.cross(up).normalized()
+	var yaw: float = clamp(atan2(_eye_dir.dot(right), _eye_dir.dot(fwd)), deg_to_rad(-25), deg_to_rad(25))
+	var pitch: float = clamp(asin(clamp(_eye_dir.dot(up), -1.0, 1.0)), deg_to_rad(-15), deg_to_rad(15))
+	var q := Basis(up, -yaw) * Basis(right, pitch)
+	for nm in ["LeftEye", "RightEye"]:
+		var e := skel.find_bone(nm)
+		if e < 0: continue
+		skel.set_bone_pose_rotation(e, skel.get_bone_rest(e).basis.get_rotation_quaternion())
+		var eg := skel.get_bone_global_pose(e)
+		skel.set_bone_global_pose(e, Transform3D(S.inverse() * (q * (S * eg.basis.orthonormalized())), eg.origin))
 
 ## FINGERS (research #2): curl follows the controller — trigger bends the index finger, grip the other three,
 ## both together close the thumb. The curl axis per bone comes from the rest pose (finger direction × palm
