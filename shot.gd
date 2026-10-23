@@ -3,7 +3,7 @@ extends Node
 ## world.gd adds this node when --shot is given (export templates can't override the main scene).
 var w: Node
 func _ready() -> void:
-	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery", "physics"])
+	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery", "physics", "avatar_room"])
 	await get_tree().process_frame
 	var cam := Camera3D.new(); add_child(cam)
 	cam.current = true; cam.fov = 70
@@ -25,6 +25,9 @@ func _ready() -> void:
 			"physics":
 				var pg = w.get_node("PhysicsPlayground")
 				cam.global_position = pg.to_global(Vector3(0, 2.6, 6.5)); cam.look_at(pg.to_global(Vector3(0, 1.4, -1.5)), Vector3.UP)
+			"avatar_room":
+				var ar = w.get_node("AvatarRoom")
+				cam.global_position = ar.to_global(Vector3(0, 2.0, 3.2)); cam.look_at(ar.to_global(Vector3(0, 1.2, -3.5)), Vector3.UP)
 			"gallery":
 				var gp: Vector3 = w.GALLERY_POS
 				cam.global_position = gp + Vector3(1.6, 1.6, 0.6); cam.look_at(gp + Vector3(-0.6, 1.5, 4.9), Vector3.UP)

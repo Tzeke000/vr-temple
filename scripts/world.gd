@@ -35,6 +35,10 @@ func _ready() -> void:
 	_build_playground()
 	_build_torches()
 	_build_overgrowth()
+	var aroom := Node3D.new(); aroom.set_script(load("res://scripts/avatar_room.gd")); aroom.name = "AvatarRoom"
+	aroom.position = Vector3(-13.0, 0, 5.0)
+	aroom.rotation.y = atan2(SPAWN.x - aroom.position.x, SPAWN.z - aroom.position.z)   # opens toward the spawn
+	add_child(aroom)
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
 	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn

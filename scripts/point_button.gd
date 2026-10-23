@@ -7,6 +7,7 @@ var label_text := "BUTTON"
 var size := Vector2(0.26, 0.11)
 var active := false: set = set_active
 var _mat: StandardMaterial3D
+var _label: Label3D
 var _hover := false
 
 func _ready() -> void:
@@ -17,11 +18,14 @@ func _ready() -> void:
 	mi.mesh = bm; _mat = StandardMaterial3D.new(); _mat.roughness = 0.4
 	mi.material_override = _mat; add_child(mi); Solid.decor(mi)
 	var l := Label3D.new(); l.text = label_text; l.font_size = 40; l.pixel_size = 0.0016; l.outline_size = 6
-	l.position = Vector3(0, 0, 0.016); add_child(l)
+	l.position = Vector3(0, 0, 0.016); add_child(l); _label = l
 	_refresh()
 
 func set_active(on: bool) -> void:
 	active = on; if _mat: _refresh()
+
+func _process(_d: float) -> void:
+	if _label and _label.text != label_text: _label.text = label_text
 
 func _refresh() -> void:
 	var c := Color(0.25, 0.55, 1.0) if active else Color(0.16, 0.15, 0.2)
