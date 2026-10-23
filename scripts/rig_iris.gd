@@ -213,17 +213,23 @@ func _blocker_at(at: Vector3, shape: SphereShape3D, mask: int, excl: Array[RID],
 		return true
 	return false
 
-## people keep a bubble around their heads; walking into mine moves me (and where I was going)
+## people keep a bubble around their heads. Walking into mine nudges me SIDEWAYS (never up over their heads —
+## two bubbles pushing straight up ratcheted both of us to 11 m in the first MP test) and does NOT rewrite where
+## I'm going: when they've passed, I drift back. If my target is inside someone's bubble I stop at its edge.
 func _keep_bubble(pos: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
 	var r := CLOSE_M if _close else PERSONAL_M
 	for id in Net._remotes:
 		var hp: Vector3 = Net._remotes[id]._head.global_position
 		var d := pos - hp
 		if d.length() >= r: continue
-		var out := (d.normalized() if d.length() > 0.01 else Vector3.UP) * (r - d.length())
-		var np := _slide(pos, out, _eye_shape, space, false, [], "eye")
-		_target += np - pos
-		pos = np
+		var flat := Vector3(d.x, 0, d.z)
+		if flat.length() < 0.05: flat = (get_pose()["head"].basis.z * Vector3(1, 0, 1))       # straight above/below: back off
+		if flat.length() < 0.01: flat = Vector3.BACK
+		flat = flat.normalized()
+		# the smallest sideways step that gets my eye back to the bubble's edge (vertical offset kept)
+		var need: float = sqrt(max(r * r - d.y * d.y, 0.0)) - Vector2(d.x, d.z).length()
+		if need <= 0.0: continue
+		pos = _slide(pos, flat * min(need, 0.08), _eye_shape, space, false, [], "eye")
 	return pos
 
 ## hover over whatever is under me (floor, dais, table, a head)
@@ -256,7 +262,8 @@ func _pushed_by_hands() -> Vector3:
 	for rh in get_tree().get_nodes_in_group("remote_hand"):
 		if rh.get_meta("avatar") == body: continue
 		var d: Vector3 = _pos - rh.global_position
-		var pen: float = EYE_R + 0.06 - d.length()
+		var pen: float = 0.36 - d.length()     # a hand RESTING on my 0.21 m eye collider is in this zone (a VR palm, or a
+		                                       # bot hand padded to 0.32) ⇒ leaning on me moves me; VR controllers go deeper
 		if pen > 0.0: out += (d.normalized() if d.length() > 0.01 else Vector3.UP) * pen
 	return out.limit_length(0.05)
 
@@ -402,12 +409,12 @@ func _sense_touch() -> void:
 		for part in parts:
 			var key := "%d|%s" % [rh.get_instance_id(), part]
 			var d: float = rh.global_position.distance_to(parts[part])
-			if d < (0.3 if part == "eye" else 0.15):
+			if d < (0.36 if part == "eye" else 0.15):         # eye: the same zone that moves me (_pushed_by_hands)
 				if not _touching.has(key):
 					_touching[key] = true
 					var who = rh.get_meta("avatar")
 					_events.append({"type": "touch", "part": part, "by": str(who.display_name) if who and "display_name" in who else "someone", "t": Time.get_unix_time_from_system()})
-			elif _touching.has(key): _touching.erase(key)
+			elif _touching.has(key) and d > (0.42 if part == "eye" else 0.2): _touching.erase(key)   # hysteresis: one touch, not a flicker
 	if _events.size() > 50: _events = _events.slice(-50)
 
 # ---------- control socket ----------

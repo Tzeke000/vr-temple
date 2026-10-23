@@ -85,6 +85,7 @@ func _ready() -> void:
 	visible = false
 
 var _got_header := false
+var _iris_eye_col: AnimatableBody3D = null
 ## Show them as their chosen VRM avatar at their real height ("" = keep the simple placeholder).
 var iris: Node3D = null            ## IrisBody when this remote is ME (the eye)
 ## The dedicated server and my headless body never SEE avatars: no VRM bodies / eye-cables there (load test
@@ -98,6 +99,11 @@ func set_look(avatar: String, height_m: float) -> void:
 		if _look_iris:
 			for p in _prims: p.visible = false
 			_body.collision_layer = 0; _body.process_mode = Node.PROCESS_MODE_DISABLED
+			if not _iris_eye_col:     # my eye is solid on the server + other bots too (pushes resting things when I push on purpose)
+				_iris_eye_col = AnimatableBody3D.new(); _iris_eye_col.top_level = true
+				_iris_eye_col.collision_layer = Layers.REMOTE_HAND; _iris_eye_col.collision_mask = 0
+				var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = 0.21; ecs.shape = es
+				_iris_eye_col.add_child(ecs); add_child(_iris_eye_col)
 		return
 	if avatar.begins_with("iris_eye"):
 		if body: body.queue_free(); body = null
@@ -259,6 +265,7 @@ func _process(delta: float) -> void:
 		_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)
 		_hands[0].global_transform = _hands[0].global_transform.interpolate_with(_tgt[1], k)
 		_hands[1].global_transform = _hands[1].global_transform.interpolate_with(_tgt[2], k)
+	if _iris_eye_col: _iris_eye_col.global_transform = _head.global_transform
 	for i in 2:
 		hand_bodies[i].global_transform = _hands[i].global_transform
 		var hp: Vector3 = _hands[i].global_position
