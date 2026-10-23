@@ -695,6 +695,46 @@ func _apply_stage(on: bool, sxf: Transform3D) -> void:
 	stage_xf = sxf
 	if world: world.set_stage(on, sxf)
 
+## ---------- carrying Iris (Zeke 10-23: "people should be able to pick you up if you want them to") ----------
+## A player grips Iris's eye (VR grip near it / desktop E on it) → server → Iris's own body decides (her allow
+## list) and follows the hands holding her; if she says no, the server tells the player. hand: 0 L, 1 R, 2 desktop.
+signal carry_event(by: int, on: bool, hand: int, vel: Vector3)
+
+func iris_peer() -> int:
+	for id in names: if str(names[id]) == "Iris": return id
+	return 0
+
+func carry_iris(on: bool, hand: int, vel := Vector3.ZERO) -> void:
+	if not _accepted: return
+	carry_up.rpc_id(1, on, hand, vel)
+
+@rpc("any_peer", "reliable")
+func carry_up(on: bool, hand: int, vel: Vector3) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or not _rate_ok(id, "action"): return
+	if hand < 0 or hand > 2 or not vel.is_finite() or vel.length() > 30.0: return
+	var ip := iris_peer()
+	if ip == 0 or ip == id: return
+	carry_down.rpc_id(ip, id, on, hand, vel)
+
+@rpc("authority", "reliable")
+func carry_down(by: int, on: bool, hand: int, vel: Vector3) -> void:
+	carry_event.emit(by, on, hand, vel)
+
+@rpc("any_peer", "reliable")
+func carry_reply(to: int, text: String) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if str(names.get(id, "")) != "Iris" or not names.has(to) or not _rate_ok(id, "action"): return
+	tell.rpc_id(to, text.left(160))
+
+## the Iris remote nearest a point (clients: to grab her)
+func iris_remote():
+	for id in _remotes:
+		if _remotes[id].iris != null or _remotes[id].get("_look_iris"): return _remotes[id]
+	return null
+
 ## ---------- voice ----------
 ## Voice rides channel 1 so a burst of audio never delays world state on channel 0.
 @rpc("any_peer", "unreliable_ordered", "call_remote", 1)

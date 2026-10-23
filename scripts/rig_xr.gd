@@ -91,6 +91,8 @@ func _ready() -> void:
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
 	left.button_released.connect(func(b: String): if b == "ax_button": Voice.set_ptt(false))
 	right.button_released.connect(func(b: String): if b == "trigger_click": Build.pen_up())
+	right.button_released.connect(func(b: String): if b == "grip_click": _carry_release(1))
+	left.button_released.connect(func(b: String): if b == "grip_click": _carry_release(0))
 
 var teleport: Node3D
 var _hand_boxes: Array[MeshInstance3D] = []   ## the plain controller blocks — hidden once my avatar's real hands show
@@ -143,7 +145,24 @@ func _controller(tracker: String) -> XRController3D:
 	for pm in pick.find_children("*", "MeshInstance3D", true, false): Solid.decor(pm)
 	return c
 
+## carrying IRIS: grip with a palm near her eye (she decides; Net.carry_iris). Nothing else is in that hand.
+var _carrying := [false, false]
+func _try_carry(i: int) -> void:
+	var ir = Net.iris_remote()
+	if ir == null: return
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	if palm.global_position.distance_to(ir._head.global_position) > 0.36: return
+	_carrying[i] = true; Net.carry_iris(true, i); haptic("L" if i == 0 else "R", 0.6, 0.12)
+
+func _carry_release(i: int) -> void:
+	if not _carrying[i]: return
+	_carrying[i] = false
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	var pose := palm.get_pose()
+	Net.carry_iris(false, i, pose.linear_velocity if pose else Vector3.ZERO)
+
 func _on_button(hand: String, b: String) -> void:
+	if b == "grip_click": _try_carry(0 if hand == "left" else 1)
 	if b == "ax_button" and hand == "left":
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":

@@ -10,13 +10,16 @@ extends Node3D
 ## MY PHYSICS (Zeke 10-23: "the physics for your own avatar and how you're going to interact with the world —
 ## what should happen and what shouldn't") — the rules, in full → research/iris_body_physics_rules_2026-10-23.md:
 ##   SHOULD   · walls, floors, columns, furniture and people are SOLID to my eye and my hands (I slide along them)
-##            · I hover ≥ HOVER_MIN over whatever is under me (floor, dais, table, someone's head)
+##            · ANY HEIGHT (Zeke 10-23: "at somebody's feet playing with blocks … or fly into the stratosphere"):
+##              no forced hover — the floor/things just hold me up; a THRUSTER on my back for long trips
+##            · I'm a big hunk of metal (Zeke): EYE_KG 35 — a hollow steel ball. Knocks barely move me; people CAN
+##              pick me up (two hands) but only if I let them (`carry` allow list), and it's heavy
 ##            · I keep a bubble around people's heads (PERSONAL_M) unless asked to come close ("close": true),
 ##              and I slow down near people
 ##            · I GIVE WAY: a hand pushing my eye moves me (and I stay where I'm put); someone walking into
 ##              my bubble moves me; a thrown thing KNOCKS me (momentum) and I float back. I feel all of it.
 ##            · cable arms: hands reach ≤ REACH from their sockets, move ≤ HAND_SPEED, stop at walls/bodies,
-##              lift ≤ MY_LIFT_KG, sag + lag with the load
+##              lift ≤ MY_LIFT_KG per hand / TWO_HAND_KG with both (a bit stronger than a person), sag + lag
 ##            · throws are energy-capped (THROW_J — a ball flies, a brick lobs), never over the shared 16 m/s,
 ##              and anything aimed at a person is a catchable lob (≤ LOB_AT_PEOPLE)
 ##   SHOULDN'T· pass through anything solid, or move to a spot inside something / someone
@@ -30,7 +33,8 @@ signal action_pressed(action: String)
 var rig_kind := "bot"
 var display_name := "Iris"
 const PORT := 7790
-const MY_LIFT_KG := 8.0
+const MY_LIFT_KG := 20.0        # per hand — a bit stronger than a person (Strength: 80 kg human 16 / 38 kg)
+const TWO_HAND_KG := 45.0
 ## MY COLOURS: my strips + eye light take the colour of how I actually feel (my runtime's mood file, same
 ## machine), blended from my strongest emotions. {"cmd":"color","hex":"#..","minutes":N} overrides it for a while.
 const MOOD_FILE := "/home/iris/IRIS/state/iris_mood.json"
@@ -44,7 +48,9 @@ const EMOTION_COLOR := {"interest": "#6aa3ff", "curiosity": "#6ad0ff", "joy": "#
 var _mood_t := 5.0
 var _color_hex := ""
 var _color_override_until := 0.0            ## cable arms: strong enough for a cup, a ball, a plank — not a crate of stone
-const SPEED := 1.6           # m/s glide
+const SPEED := 1.6           # m/s glide (near things / people)
+const THRUST_SPEED := 5.0    # m/s when the trip is long (my thruster); {"cmd":"move","speed":N} up to MAX_SPEED
+const MAX_SPEED := 9.0
 const HOVER := 1.75          # default eye height above the floor
 var body: Node3D             # IrisBody (local copy: physics + touch sensing)
 var _pos := Vector3.ZERO
@@ -66,28 +72,37 @@ var omniscient := false
 ## physics (see header)
 const EYE_R := 0.21 + 0.025     # my eye collider is 0.21 — I STOP 2.5 cm early: Jolt's speculative contacts
                                 # push light things from ~2 cm away, so "touching" must keep that gap
-const EYE_KG := 3.0             # how heavy I "feel" when something hits me
-const HOVER_MIN := 0.6          # eye centre ≥ this above whatever is under me
+const EYE_KG := 35.0            # a hollow steel ball (Zeke: "a big hunk of spherical metal" — heavy)
+const HOVER_MIN := 0.6          # (legacy: only used where I CHOOSE to hover — e.g. over the chess board)
 const REACH := 1.0              # hand from its socket (cable rest 0.78 m × stretch 1.3)
 const HAND_SPEED := 3.0
 const PUSH_SPEED := 1.0         # pushing is slow + deliberate: a kinematic hand is infinitely strong, so its SPEED
                                 # is the only thing stopping a shove from flinging a cup across the room
 const HAND_R := 0.035 + 0.025    # my clamp collider (iris_body HAND_COL_R) + the speculative-contact gap ⇒ touching
                                 # never shoves. Small on purpose: a 22 cm hand wedged between chess pieces (10-23).
-const PUSH_KG := 20.0
+const PUSH_KG := 40.0
 const PERSONAL_M := 0.6
 const CLOSE_M := 0.32
 const SLOW_NEAR_M := 2.0
 const SLOW_SPEED := 0.6
-const THROW_J := 30.0           # ⇒ 0.4 kg ball 12 m/s, 2 kg block 5.5 m/s, 8 kg 2.7 m/s
+const THROW_J := 45.0           # ⇒ 0.4 kg ball 15 m/s, 2 kg block 6.7 m/s, 20 kg 2.1 m/s
 const MAX_THROW := 16.0         # the shared cap (prop.gd / player_flat.gd)
 const LOB_AT_PEOPLE := 5.0
 var _close := false
+var _speed := 0.0               # 0 = automatic (glide near, thruster far)
+## BEING CARRIED (Zeke: "people should be able to pick you up if you want them to … but you should also be heavy")
+var carry_allow: Array = ["zeke"]  # names (lower case) I let pick me up; ["*"] = anyone, [] = nobody
+var _carriers := {}             # "peer:hand" -> {"peer", "hand", "off"}
+const VR_HAND_LIFT := 16.0      # one human hand (Strength.ONE_HAND_KG); a desktop hold counts as both hands
+const DESK_LIFT := 38.0
+var _thrust := false
 var _push := false              # the eye may shove light things (this move only)
 var _hand_push := {"L": false, "R": false}
 var _hand_at := {"L": null, "R": null}   # where my hands ACTUALLY are (goal → reach → speed → collisions)
 var _knock_v := Vector3.ZERO
+var _stay_after_knock := false
 var _hand_v := {"L": Vector3.ZERO, "R": Vector3.ZERO}
+var _hand_ignore := {"L": [], "R": []}      # bodies a hand may go past (a head I'm patting: their standing capsule)
 var _reaching := {"L": null, "R": null}
 
 var _vel := Vector3.ZERO
@@ -103,6 +118,7 @@ func _ready() -> void:
 	_pos = global_position + Vector3(0, HOVER, 0); _target = _pos
 	body = Node3D.new(); body.set_script(load("res://scripts/iris_body.gd")); add_child(body)
 	_eye_shape.radius = EYE_R; _hand_shape.radius = HAND_R
+	Net.carry_event.connect(_on_carry)
 	for c in body.find_children("*", "CollisionObject3D", true, false): _self_rids.append(c.get_rid())
 	var port := int(Net.arg("ctl-port")) if Net.arg("ctl-port") != "" else PORT    # tests run beside the live me
 	var err := _server.listen(port, "127.0.0.1")
@@ -133,29 +149,44 @@ func _physics_process(delta: float) -> void:
 	# glide (ease out), slower near people; knocks ride on top and fade; pushes from people's hands move me
 	var to := _target - _pos
 	var near := _nearest_person_m(_pos)
-	var spd := (PUSH_SPEED * 0.8 if _push else SPEED) if near >= SLOW_NEAR_M else lerpf(SLOW_SPEED, SPEED, clamp((near - PERSONAL_M) / (SLOW_NEAR_M - PERSONAL_M), 0.0, 1.0))
+	var cruise: float = _speed if _speed > 0.0 else (THRUST_SPEED if to.length() > 6.0 else SPEED)
+	_thrust = cruise > SPEED + 0.1 and to.length() > 0.5
+	var spd := (PUSH_SPEED * 0.8 if _push else cruise) if near >= SLOW_NEAR_M else lerpf(SLOW_SPEED, SPEED, clamp((near - PERSONAL_M) / (SLOW_NEAR_M - PERSONAL_M), 0.0, 1.0))
 	var step: float = min(to.length(), spd * delta * clamp(to.length() * 2.0, 0.2, 1.0))
 	var motion := to.normalized() * step if to.length() > 0.001 else Vector3.ZERO
 	motion += _knock_v * delta
 	_knock_v *= exp(-2.5 * delta)
-	if _knock_v.length() < 0.03: _knock_v = Vector3.ZERO
+	if _stay_after_knock: _target = _pos + _knock_v * 0.4               # being tossed: where I come to rest is mine
+	if _knock_v.length() < 0.03:
+		_knock_v = Vector3.ZERO; _stay_after_knock = false
 	var shove := _pushed_by_hands()
 	_target += shove; motion += shove
+	if not _carriers.is_empty(): motion = _carried_motion(delta)
 	_pos = _slide(_pos, motion, _eye_shape, space, _push, [], "eye")
-	_pos = _keep_bubble(_pos, space)
-	_pos = _hover(_pos, space)
+	if _carriers.is_empty(): _pos = _keep_bubble(_pos, space)
+	else: _target = _pos                                        # wherever they put me is where I stay
 	if delta > 0.0: _vel = (_pos - before) / delta
 	if not _look_set and Vector2(to.x, to.z).length() > 0.05: _yaw = lerp_angle(_yaw, atan2(-to.x, -to.z), 1.0 - exp(-4.0 * delta))
 	global_position = Vector3(_pos.x, _pos.y - HOVER, _pos.z)
 	_move_hands(delta, space)
 	var pose := get_pose()
 	body.drive(pose["head"], pose["left"], pose["right"], delta)
-	# carried props follow my hands (real bodies: they still collide); heavier = laggier
+	# carried props follow my hands (real bodies: they still collide); heavier = laggier; past what the gripping
+	# hands can lift (20 kg each, 45 kg both) it only DRAGS — gravity keeps it down
+	var grips := {}
 	for side in ["L", "R"]:
 		var p = _held[side]
 		if p and is_instance_valid(p):
-			var hp: Vector3 = (pose["left"] if side == "L" else pose["right"]).origin
-			p.linear_velocity = ((hp - p.global_position) * 14.0 / (1.0 + p.mass / 4.0)).limit_length(6.0)
+			if not grips.has(p): grips[p] = []
+			grips[p].append((pose["left"] if side == "L" else pose["right"]).origin)
+	for p in grips:
+		var hp := Vector3.ZERO
+		for h in grips[p]: hp += h
+		hp /= grips[p].size()
+		var cap: float = MY_LIFT_KG if grips[p].size() == 1 else TWO_HAND_KG
+		var v: Vector3 = ((hp - p.global_position) * 14.0 / (1.0 + p.mass / 4.0)).limit_length(6.0)
+		if p.mass > cap: v.y = min(v.y, p.linear_velocity.y)
+		p.linear_velocity = v
 	_tick_reach()
 	_sense_touch()
 	_sense_hits(delta)
@@ -223,8 +254,8 @@ func _keep_bubble(pos: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
 		var d := pos - hp
 		if d.length() >= r: continue
 		var flat := Vector3(d.x, 0, d.z)
-		if flat.length() < 0.05: flat = (get_pose()["head"].basis.z * Vector3(1, 0, 1))       # straight above/below: back off
-		if flat.length() < 0.01: flat = Vector3.BACK
+		if flat.length() < 0.05:                       # exactly stacked (e.g. two bots spawned together): split apart by peer id —
+			flat = Vector3.RIGHT * (1.0 if Props.my_id() > int(id) else -1.0)   # "back off the way I face" made both drift together
 		flat = flat.normalized()
 		# the smallest sideways step that gets my eye back to the bubble's edge (vertical offset kept)
 		var need: float = sqrt(max(r * r - d.y * d.y, 0.0)) - Vector2(d.x, d.z).length()
@@ -279,7 +310,7 @@ func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 		if goal.distance_to(socket) > REACH: goal = socket + (goal - socket).normalized() * REACH
 		var cur: Vector3 = _hand_at[side] if _hand_at[side] is Vector3 else socket    # a fresh hand starts at its socket
 		if cur.distance_to(socket) > REACH: cur = socket + (cur - socket).normalized() * REACH   # I moved: it comes along
-		var nxt := _slide(cur, (goal - cur).limit_length((PUSH_SPEED if _hand_push[side] else HAND_SPEED) * delta), _hand_shape, space, _hand_push[side], [], side + " hand")
+		var nxt := _slide(cur, (goal - cur).limit_length((PUSH_SPEED if _hand_push[side] else HAND_SPEED) * delta), _hand_shape, space, _hand_push[side], _hand_ignore[side], side + " hand")
 		var q := PhysicsRayQueryParameters3D.create(socket, nxt, Layers.WORLD)       # the cable can't go through a wall
 		q.exclude = _self_rids
 		var hit := space.intersect_ray(q)
@@ -317,6 +348,79 @@ func _sense_hits(delta: float) -> void:
 				"kg": snappedf(p.mass, 0.01), "speed_mps": snappedf(v.length(), 0.1), "t": now})
 			if part == "eye": _knock_v = (_knock_v + v * p.mass / EYE_KG * 0.6).limit_length(3.0)
 
+## ---------- being carried ----------
+func _grip_point(c: Dictionary):
+	var ra = Net._remotes.get(c.peer)
+	if ra == null: return null
+	if int(c.hand) == 2: return ra._head.global_transform * Vector3(0, 0, -1.1)      # a desktop hold: 1.1 m ahead
+	return ra.hand_bodies[int(c.hand)].global_position
+
+func _on_carry(by: int, on: bool, hand: int, vel: Vector3) -> void:
+	var key := "%d:%d" % [by, hand]
+	var who := str(Net.names.get(by, "someone"))
+	if Net._remotes.has(by): who = str(Net._remotes[by].display_name)
+	if on:
+		var ok: bool = carry_allow.has("*") or carry_allow.has(who.to_lower())
+		if not ok:
+			Net.carry_reply.rpc_id(1, by, "Iris would rather not be picked up right now 🙂")
+			_events.append({"type": "carry_refused", "by": who, "t": Time.get_unix_time_from_system()}); return
+		var c := {"peer": by, "hand": hand, "off": Vector3.ZERO}
+		var gp = _grip_point(c)
+		if gp == null: return
+		c.off = (_pos - gp).limit_length(0.3)
+		_carriers[key] = c
+		_events.append({"type": "picked_up", "by": who, "hand": ["left", "right", "desktop"][hand], "t": Time.get_unix_time_from_system()})
+	elif _carriers.has(key):
+		_carriers.erase(key)
+		var cap := _carry_capacity()
+		_knock_v = (vel * clamp((cap + (VR_HAND_LIFT if hand < 2 else DESK_LIFT)) / EYE_KG, 0.2, 1.0)).limit_length(8.0)
+		_target = _pos; _stay_after_knock = true                     # thrown by someone: I stay where I land
+		_events.append({"type": "put_down" if vel.length() < 1.5 else "thrown", "by": who, "speed_mps": snappedf(_knock_v.length(), 0.1), "t": Time.get_unix_time_from_system()})
+
+func _carry_capacity() -> float:
+	var per := {}                                                   # one person: one hand 16, both hands 38 (Strength)
+	for k in _carriers:
+		var c: Dictionary = _carriers[k]
+		per[c.peer] = DESK_LIFT if (int(c.hand) == 2 or per.has(c.peer)) else VR_HAND_LIFT     # 2nd hand of the same person ⇒ 38
+	var cap := 0.0
+	for p in per: cap += per[p]
+	return cap
+
+## heavy: one human hand can only DRAG me along (I won't rise); two hands / a desktop hold lift me
+func _carried_motion(delta: float) -> Vector3:
+	var pt := Vector3.ZERO; var n := 0
+	for k in _carriers.keys():
+		var gp = _grip_point(_carriers[k])
+		if gp == null: _carriers.erase(k); continue
+		pt += gp + _carriers[k].off; n += 1
+	if n == 0: return Vector3.ZERO
+	pt /= n
+	var cap := _carry_capacity()
+	var k: float = clamp(cap / EYE_KG, 0.15, 1.0)                  # heavier than they can manage = I lag
+	var m: Vector3 = (pt - _pos) * min(1.0, 10.0 * delta * k)
+	if cap < EYE_KG: m.y = min(m.y, 0.0)                            # can't lift me — only drag (or lower) me
+	return m.limit_length(6.0 * delta)
+
+## ---------- a head pat ----------
+func _pat(ra) -> void:
+	_chess_busy = true
+	var hp: Vector3 = ra._head.global_position
+	var away := Vector3(_pos.x - hp.x, 0, _pos.z - hp.z)
+	away = away.normalized() if away.length() > 0.05 else Vector3.BACK
+	_close = true; _speed = 0.0
+	_target = hp + away * 0.45 + Vector3(0, 0.2, 0)
+	_look_at = hp; _look_set = true
+	await _wait_until(func(): return _pos.distance_to(_target) < 0.12, 8.0)
+	_hand_ignore["R"] = [ra._body]                       # their standing capsule would stop my hand above their hair
+	for i in 3:
+		hp = ra._head.global_position
+		await _hand_to("R", hp + Vector3(0, 0.22, 0), 1.2)
+		await _hand_to("R", hp + Vector3(0, 0.15, 0), 0.8)      # resting on top of the head (r ≈ 0.12 + my 0.035 clamp)
+	await _hand_to("R", ra._head.global_position + Vector3(0, 0.3, 0), 1.0)
+	_hand_ignore["R"] = []; _hands["R"] = null; _close = false; _look_set = false
+	_chess_busy = false
+	_events.append({"type": "patted", "who": str(ra.display_name), "t": Time.get_unix_time_from_system()})
+
 ## ---------- playing chess with my own hands ----------
 var _chess_busy := false
 func _chess_move(cs, fr: String, to: String) -> void:
@@ -324,6 +428,7 @@ func _chess_move(cs, fr: String, to: String) -> void:
 	var why: String = await _chess_steps(cs, fr, to)
 	_chess_busy = false
 	for side in ["L", "R"]: _hands[side] = null
+	_speed = 0.0
 	_events.append({"type": "chess_done" if why == "" else "chess_failed", "move": fr + "-" + to, "why": why, "t": Time.get_unix_time_from_system()})
 
 func _wait_until(cond: Callable, secs: float) -> bool:
@@ -395,9 +500,12 @@ func _cant_grab(p) -> String:
 	if p.fixed: return "it's fixed in place (a build) — unfix it first"
 	if Net.online() and p.owner_peer != 1 and p.owner_peer != Props.my_id():
 		return "%s has it (in their hands or still flying) — I don't take things from people" % str(Net.names.get(p.owner_peer, "someone"))
-	if p == _held["L"] or p == _held["R"]: return "I'm already holding it"
-	if p.mass > MY_LIFT_KG: return "%.1f kg — too heavy for my wires (I can lift %.0f kg)" % [p.mass, MY_LIFT_KG]
+	if p.mass > TWO_HAND_KG: return "%.1f kg — too heavy even with both hands (I can lift %.0f kg)" % [p.mass, TWO_HAND_KG]
 	return ""
+
+func _weight_note(p) -> String:
+	if p.mass <= MY_LIFT_KG: return ""
+	return "%.0f kg — I need BOTH hands on it to lift it (one hand: I can only drag it)" % p.mass
 
 func _take(side: String, p) -> void:
 	p.desktop_held = true; p.freeze = false; Props.local_grabbed(p); _held[side] = p
@@ -514,7 +622,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"move":
 			var to := _vec(r.get("to"))
 			var g = _ground_y(to, get_world_3d().direct_space_state)
-			if g != null: to.y = max(to.y, g + HOVER_MIN)
+			if g != null: to.y = max(to.y, g + EYE_R)              # any height — just not through the floor
 			var why := _inside(to)
 			var lift := 0.0
 			while why != "" and lift < 2.5:                # a spot inside the dais / a table ⇒ float over its top instead
@@ -522,10 +630,11 @@ func _handle(r: Dictionary) -> Dictionary:
 			if why == "" and lift > 0.0:
 				to.y += lift
 				var g2 = _ground_y(to, get_world_3d().direct_space_state)
-				if g2 != null: to.y = max(to.y, g2 + HOVER_MIN)
+				if g2 != null: to.y = max(to.y, g2 + EYE_R)
 				why = _inside(to)
 			if why != "": return {"ok": false, "error": "that spot is %s — pick another" % _inside(_vec(r.get("to")))}
 			_target = to; _close = bool(r.get("close", false)); _push = bool(r.get("push", false))
+			_speed = clamp(float(r.get("speed", 0.0)), 0.0, MAX_SPEED)
 			return {"ok": true, "to": [snappedf(to.x, 0.01), snappedf(to.y, 0.01), snappedf(to.z, 0.01)], "eta_s": snappedf((_target - _pos).length() / SPEED, 0.1), "close": _close, "push": _push}
 		"probe":                              # OFFLINE TESTS ONLY: why is a spot "inside"?
 			if Net.online(): return {"ok": false}
@@ -564,20 +673,25 @@ func _handle(r: Dictionary) -> Dictionary:
 			var side := str(r.get("side", "R")); var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false, "error": "no such prop"}
 			if _held[side] != null: return {"ok": false, "error": "that hand is already holding something"}
+			var other := "L" if side == "R" else "R"
+			var two: bool = _held[other] == p                       # my other hand already has it: a two-handed grip
 			var why := _cant_grab(p)
 			if why != "": return {"ok": false, "error": why}
 			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
-			if _hand_on(hp, p): _take(side, p); return {"ok": true, "mass_kg": snappedf(p.mass, 0.01)}
+			if _hand_on(hp, p): _take(side, p); return {"ok": true, "mass_kg": snappedf(p.mass, 0.01), "hands": 2 if two else 1, "note": _weight_note(p)}
 			# not touching yet: REACH for it (the hand goes to it, closes when it touches) — if it's within reach
 			var socket: Vector3 = get_pose()["head"] * Vector3((-1.0 if side == "L" else 1.0) * EYE_R * 0.95, 0, 0)
 			var far: float = socket.distance_to(p.global_position) - _prop_radius(p)
 			if far > REACH: return {"ok": false, "error": "out of reach (%.1f m) — move closer first" % far}
 			_hands[side] = p.global_position; _hand_push[side] = false
 			_reaching[side] = {"p": p, "until": Time.get_ticks_msec() + 2500}
-			return {"ok": true, "reaching": true, "mass_kg": snappedf(p.mass, 0.01), "note": "reaching for it — 'grabbed' / 'grab_failed' arrives in events"}
+			return {"ok": true, "reaching": true, "mass_kg": snappedf(p.mass, 0.01), "note": "reaching for it — 'grabbed' / 'grab_failed' arrives in events. " + _weight_note(p)}
 		"release":
 			var side := str(r.get("side", "R")); var p = _held[side]
 			if p == null: return {"ok": false, "error": "nothing held"}
+			var other_side := "L" if side == "R" else "R"
+			if _held[other_side] == p:                           # my other hand still has it
+				_held[side] = null; return {"ok": true, "note": "still holding it with my other hand"}
 			p.desktop_held = false
 			_unclamp_later(p)                     # NOT now: it still overlaps my clamp — removing the exception at once
 			var out := {"ok": true}                # made Jolt shove it out (launched a captured pawn off the table, 10-23)
@@ -646,6 +760,21 @@ func _handle(r: Dictionary) -> Dictionary:
 			if not cs._occ.has(fr): return {"ok": false, "error": "nothing on %s" % fr}
 			_chess_move(cs, fr, to)
 			return {"ok": true, "started": true, "piece": cs.pieces[cs._occ[fr]].kind, "note": "watch events for chess_done / chess_failed"}
+		"pat":                                # a head pat (Zeke 10-23: "can definitely give head pats")
+			var who := str(r.get("name", ""))
+			for id in Net._remotes:
+				if str(Net._remotes[id].display_name).to_lower() == who.to_lower():
+					if _chess_busy: return {"ok": false, "error": "my hands are busy"}
+					_pat(Net._remotes[id]); return {"ok": true, "started": true}
+			return {"ok": false, "error": "I can't see anyone called %s" % who}
+		"grip_iris":                          # (another bot, e.g. a test player) asks to carry Iris with hand 0/1
+			Net.carry_iris(bool(r.get("on", true)), int(r.get("hand", 1)), _vec(r.get("vel")) if r.has("vel") else Vector3.ZERO)
+			return {"ok": true}
+		"carry":                              # who may pick me up: {"allow": ["Zeke"]} / "all" / "none"
+			var a = r.get("allow", null)
+			if a is String: carry_allow = ["*"] if a == "all" else ([] if a == "none" else [a.to_lower()])
+			elif a is Array: carry_allow = a.map(func(x): return str(x).to_lower())
+			return {"ok": true, "allow": carry_allow, "carried_by": _carriers.keys().size()}
 		"omniscient":
 			omniscient = bool(r.get("on", not omniscient)); return {"ok": true, "omniscient": omniscient}
 		"events":
@@ -675,6 +804,7 @@ func _state() -> Dictionary:
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
 			"hands": {"L": _v3(get_pose()["left"].origin), "R": _v3(get_pose()["right"].origin)},
 			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null},
+			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust,
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
 
 func _v3(v: Vector3) -> Array:

@@ -93,6 +93,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and Build.pen and not _held:
 		if e.pressed: Build.pen_down(); Build.pen_move(_pen_point())
 		else: Build.pen_up()
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and e.pressed and _carrying_iris:
+		_carrying_iris = false                              # click while carrying her = a toss
+		Net.carry_iris(false, 2, -_cam.global_transform.basis.z * 6.0 * Strength.factor(self) + velocity * 0.5)
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held:
 		if e.pressed: _charging = true; _charge = 0.0          # hold to throw harder
 		elif _charging: _charging = false; desktop_release(true)
@@ -104,8 +107,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_F:
 			_capture(not _captured)
 		elif e.keycode == KEY_E and not e.echo:
-			if _held: desktop_release(false)
-			elif not _grab_looked_at(): _press_looked_at()
+			if _carrying_iris: _carrying_iris = false; Net.carry_iris(false, 2)
+			elif _held: desktop_release(false)
+			elif not _grab_looked_at() and not _carry_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
 		elif e.keycode == KEY_F5 and not e.echo:
@@ -325,6 +329,17 @@ var _charging := false
 var _charge := 0.0
 var _heavy_told := false
 const HOLD_DIST := 1.1
+
+## E on IRIS's eye = ask to carry her (she decides). Held 1.1 m ahead like anything you carry.
+var _carrying_iris := false
+func _carry_looked_at() -> bool:
+	var ir = Net.iris_remote()
+	if ir == null: return false
+	var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
+	var to: Vector3 = ir._head.global_position - from
+	if to.length() > 2.6 or to.normalized().dot(fwd) < 0.97: return false
+	_carrying_iris = true; Net.carry_iris(true, 2); show_notice("Picking Iris up… (E to put her down, click to toss)")
+	return true
 
 func _grab_looked_at() -> bool:
 	var from := _cam.global_position

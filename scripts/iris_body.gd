@@ -27,6 +27,14 @@ var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
 var _eye_body: AnimatableBody3D
+## THRUSTER on my back (Zeke 10-23: "you also have four arms and a thruster behind you"): a nozzle that glows
+## and throws a flame when I move fast — worked out from my own motion, so every peer sees it with no new packets
+var _nozzle: Node3D
+var _flame: MeshInstance3D
+var _flame_mat: StandardMaterial3D
+var _flame_light: OmniLight3D
+var _prev_head := Vector3.INF
+var _thrust := 0.0
 var _headless := DisplayServer.get_name() == "headless"
 
 ## My colour — it follows my real mood (rig_iris reads my mood file), so you can see how I am.
@@ -57,6 +65,7 @@ func _ready() -> void:
 		if longest > 0.0: inst.scale = Vector3.ONE * (EYE_SIZE / longest)
 		inst.position = -aabb.get_center() * inst.scale
 		for m in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(m)
+	_build_thruster()
 	glow = OmniLight3D.new(); glow.light_color = light_color; glow.light_energy = 0.6; glow.omni_range = 2.2
 	glow.position = Vector3(0, 0, -0.3); _eye.add_child(glow)
 	## Colliders are TOP-LEVEL and placed directly in drive(): an AnimatableBody with sync_to_physics only
@@ -86,6 +95,37 @@ func _ready() -> void:
 var hand_vel := [Vector3.ZERO, Vector3.ZERO]      # remote_hand contract (touch strength)
 var display_name := "Iris"
 
+func _build_thruster() -> void:
+	_nozzle = Node3D.new(); _nozzle.position = Vector3(0, 0, EYE_SIZE * 0.5 - 0.01); _eye.add_child(_nozzle)    # back = +Z
+	var cone := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.035; cm.bottom_radius = 0.06; cm.height = 0.08
+	cone.mesh = cm; cone.rotation_degrees = Vector3(90, 0, 0); cone.position = Vector3(0, 0, 0.03)
+	cone.material_override = _mats.gun; _nozzle.add_child(cone); Solid.decor(cone)
+	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.045; tm.outer_radius = 0.06
+	ring.mesh = tm; ring.rotation_degrees = Vector3(90, 0, 0); ring.position = Vector3(0, 0, 0.07)
+	ring.material_override = _mats.copper; _nozzle.add_child(ring); Solid.decor(ring)
+	_flame = MeshInstance3D.new(); var fm := CylinderMesh.new(); fm.top_radius = 0.05; fm.bottom_radius = 0.0; fm.height = 0.4
+	_flame.mesh = fm; _flame.rotation_degrees = Vector3(90, 0, 0); _flame.position = Vector3(0, 0, 0.27)
+	_flame_mat = StandardMaterial3D.new(); _flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; _flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_flame_mat.albedo_color = Color(0.45, 0.7, 1.0, 0.0); _flame_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_flame.material_override = _flame_mat; _flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_flame.visible = false; _nozzle.add_child(_flame); Solid.decor(_flame)
+	_flame_light = OmniLight3D.new(); _flame_light.light_color = Color(0.5, 0.75, 1.0); _flame_light.light_energy = 0.0
+	_flame_light.omni_range = 1.6; _flame_light.position = Vector3(0, 0, 0.2); _nozzle.add_child(_flame_light)
+
+func _tick_thruster(head: Transform3D, delta: float) -> void:
+	if delta <= 0.0 or _headless: return
+	var spd := 0.0
+	if _prev_head != Vector3.INF: spd = head.origin.distance_to(_prev_head) / delta
+	_prev_head = head.origin
+	var want: float = clamp((spd - 1.8) / 3.0, 0.0, 1.0)
+	_thrust = lerpf(_thrust, want, clamp(delta * 6.0, 0.0, 1.0))
+	_flame.visible = _thrust > 0.02
+	var flick := 0.85 + 0.15 * sin(_t * 47.0) * sin(_t * 31.0)
+	_flame.scale = Vector3(1.0, 0.3 + 1.7 * _thrust * flick, 1.0)      # the cone's height is its local Y
+	_flame_mat.albedo_color = Color(0.45, 0.7, 1.0, 0.75 * _thrust)
+	_flame_light.light_energy = 2.5 * _thrust * flick
+
 func _m(c: Color, metal: float, rough: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.metallic = metal; m.roughness = rough; return m
 
@@ -97,6 +137,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 	_t += delta; _head = head
 	_eye.global_transform = head
 	if _eye_body: _eye_body.global_transform = head
+	if _nozzle: _tick_thruster(head, delta)
 	var r := EYE_SIZE * 0.5
 	for key in _arms:
 		var a: Dictionary = _arms[key]
