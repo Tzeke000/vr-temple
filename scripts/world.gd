@@ -45,6 +45,7 @@ func _ready() -> void:
 	add_child(daynight)
 	_place_pedestal()
 	_build_playground()
+	_build_easel()
 	_build_torches()
 	_build_overgrowth()
 	var aroom := Node3D.new(); aroom.set_script(load("res://scripts/avatar_room.gd")); aroom.name = "AvatarRoom"
@@ -466,6 +467,26 @@ func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal :
 ## ---------- physics playground (every loose thing is a real Jolt rigid body) ----------
 ## Same layout on every peer ⇒ same prop ids ⇒ multiplayer ownership lines up.
 const TABLE_POS := Vector3(-6.5, 0, 7.5)
+## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.
+func _build_easel() -> void:
+	var at := TABLE_POS + Vector3(-2.3, 0, -1.9)
+	var wood := PBR.mat("wood", 1.0)
+	for lx in [-0.32, 0.32]:
+		var leg := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(0.045, 1.75, 0.045)
+		leg.mesh = lm; leg.material_override = wood; leg.position = at + Vector3(lx, 0.86, 0.06); leg.rotation.x = -0.12
+		add_child(leg); Solid.box(leg)
+	var back := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.04, 1.6, 0.04)
+	back.mesh = bm; back.material_override = wood; back.position = at + Vector3(0, 0.78, 0.42); back.rotation.x = 0.35
+	add_child(back); Solid.box(back)
+	var shelf := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(0.9, 0.035, 0.08)
+	shelf.mesh = sm; shelf.material_override = wood; shelf.position = at + Vector3(0, 0.78, 0.0)
+	add_child(shelf); Solid.box(shelf)
+	var canvas := MeshInstance3D.new(); var cm := BoxMesh.new(); cm.size = Vector3(0.9, 0.7, 0.025)
+	var cmat := StandardMaterial3D.new(); cmat.albedo_color = Color(0.96, 0.95, 0.91); cmat.roughness = 0.95
+	canvas.mesh = cm; canvas.material_override = cmat; canvas.name = "Canvas"
+	canvas.position = at + Vector3(0, 1.16, -0.03); canvas.rotation.x = -0.12
+	add_child(canvas); Solid.box(canvas)
+
 func _build_playground() -> void:
 	var top_h := 0.76
 	var table := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(1.4, 0.08, 0.8)

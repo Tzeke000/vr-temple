@@ -81,6 +81,7 @@ func _ready() -> void:
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
 	left.button_released.connect(func(b: String): if b == "ax_button": Voice.set_ptt(false))
+	right.button_released.connect(func(b: String): if b == "trigger_click": Build.pen_up())
 
 func _controller(tracker: String) -> XRController3D:
 	var c := XRController3D.new()
@@ -126,6 +127,8 @@ func _on_button(hand: String, b: String) -> void:
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
+	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
+		Build.pen_down(); Build.pen_move(_pen_tip())
 
 ## Opens the settings panel ~0.8 m in front of the head, upright, facing you.
 func set_menu(on: bool) -> void:
@@ -202,6 +205,15 @@ func _rebuild_own_body() -> void:
 		self_body.process_mode = Node.PROCESS_MODE_DISABLED; self_body.collision_layer = 0
 		print("[body] my physical body: ", own_body.physique.describe())
 
+## pen tip 6 cm past the right controller; snaps onto a surface it touches (paint the canvas, a wall…)
+func _pen_tip() -> Vector3:
+	var t := right.global_transform
+	var tip := t * Vector3(0, 0, -0.06)
+	var q := PhysicsRayQueryParameters3D.create(t * Vector3(0, 0, -0.02), t * Vector3(0, 0, -0.09), Layers.WORLD | Layers.PROPS)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.position + hit.normal * (Build.pen_width * 0.5 + 0.002) if not hit.is_empty() else tip
+
 func _process(delta: float) -> void:
+	if Build.drawing: Build.pen_move(_pen_tip())
 	if own_body and own_body.ready_ok:
 		own_body.drive(camera.global_transform, palm_l.global_transform, palm_r.global_transform, global_position.y, delta)

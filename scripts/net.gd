@@ -30,7 +30,7 @@ const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "m
 const HOST_ONLY := ["make_day", "make_night"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
-const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0]}
+const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0]}
 var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
 var _strikes := {}              ## server: peer_id -> flood strikes
 
@@ -109,6 +109,29 @@ func _self_test() -> void:
 					found = true
 			if found: break
 		for id in _remotes: print("[nettest] final look of %s: %s body=%s" % [_remotes[id].display_name, looks.get(id, ["?"])[0].left(14), _remotes[id].body.avatar_id.left(14) if _remotes[id].body else "none"])
+	if arg("nettest") == "build":          # make, recolour, glue, fix, draw — then report
+		var at := Transform3D(Basis(), Vector3(3, 1.2, 4))
+		Build.spawn("plank", at); Build.spawn("beam", at.translated(Vector3(0.2, -0.3, 0)))
+		await get_tree().create_timer(1.0).timeout
+		var ids := Build.pieces.keys(); ids.sort()
+		print("[nettest] BUILD made %s" % [ids])
+		if ids.size() >= 2:
+			Build.op("edit", {"id": ids[0], "c": "#2e9bd6", "m": "metal"})
+			await get_tree().create_timer(0.5).timeout
+			Build.op("glue", {"a": ids[0], "b": ids[1]})
+			await get_tree().create_timer(0.5).timeout
+			Build.op("edit", {"id": ids[0], "fixed": true})
+		Build.pen_down()
+		for i in 40: Build.pen_move(Vector3(2 + i * 0.02, 1.5 + sin(i * 0.3) * 0.1, 4)); await get_tree().process_frame
+		Build.pen_up()
+		await get_tree().create_timer(1.0).timeout
+	if arg("nettest") == "buildwatch":
+		await get_tree().create_timer(float(arg("nettest-time")) if arg("nettest-time") != "" else 3.0).timeout
+	if arg("nettest") in ["build", "buildwatch"]:
+		for id in Build.pieces:
+			var sp: Dictionary = Build.pieces[id]; var n = Build._nodes.get(id)
+			print("[nettest] BUILD piece %s parts=%d fixed=%s colour=%s mat=%s kg=%.2f node=%s at %s" % [id, sp.parts.size(), sp.fixed, sp.parts[0].c, sp.parts[0].m, n.mass if n else -1.0, n != null, n.global_position if n else Vector3.ZERO])
+		for sid in Build.strokes: print("[nettest] BUILD stroke %s by %s pts=%d" % [sid.left(20), Build.strokes[sid].by, Build.strokes[sid].pts.size()])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
@@ -367,6 +390,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
 	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
+	Build.send_all_to(id)              # built pieces must exist before the props snapshot names them
 	Props.send_snapshot_to(id)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])

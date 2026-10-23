@@ -22,11 +22,14 @@ func register(p: Node) -> void:
 	_props[p.prop_id] = p
 	_apply_owner(p, 1)
 
+func unregister(id: String) -> void:
+	_props.erase(id); _still.erase(id)
+
 func _apply_owner(p: Node, peer: int) -> void:
 	p.owner_peer = peer
 	if p.is_picked_up() or p.get("desktop_held"): return
 	p.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-	p.freeze = _online() and peer != my_id()
+	p.freeze = (_online() and peer != my_id()) or p.get("fixed") == true
 
 ## Joined / left a server: the server owns everything again.
 func reset_owners() -> void:
@@ -35,6 +38,7 @@ func reset_owners() -> void:
 # ---------- local grab / drop ----------
 func local_grabbed(p: Node) -> void:
 	_still.erase(p.prop_id)
+	if str(p.prop_id).begins_with("b"): Build.select(p)
 	if not _online() or Net.is_server or p.owner_peer == my_id(): 
 		p.owner_peer = my_id() if _online() else 1
 		return

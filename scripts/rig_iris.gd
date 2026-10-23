@@ -149,6 +149,21 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
 		"hush":
 			Voice.stop_speaking(); return {"ok": true}
+		"build":                              # live building: op = spawn|edit|delete|copy|glue|split|unstroke|clear_strokes
+			var o := str(r.get("op", "")); var d: Dictionary = r.get("data", {}) if r.get("data") is Dictionary else {}
+			if o == "spawn":
+				var at: Vector3 = _vec(d["at"]) if d.has("at") else _pos + (-get_pose()["head"].basis.z).normalized() * 0.6
+				d = {"kind": str(d.get("kind", "box")), "xf": Build.xf_to(Transform3D(Basis(), at)), "c": str(d.get("color", "#6aa3ff")), "m": str(d.get("material", "wood"))}
+			Build.op(o, d)
+			return {"ok": true, "pieces": Build.pieces.size()}
+		"draw":                               # a stroke through points (air, or on a surface)
+			var pts := PackedVector3Array()
+			for a in r.get("points", []): pts.append(_vec(a))
+			if pts.size() < 2: return {"ok": false, "error": "need 2+ points"}
+			var sid := "iris_%d" % Time.get_ticks_msec()
+			for i in range(0, pts.size(), 200):
+				Build.op("stroke", {"sid": sid, "pts": pts.slice(i, i + 200), "c": str(r.get("color", "#6aa3ff")), "w": float(r.get("width", 0.012))})
+			return {"ok": true, "sid": sid, "points": pts.size()}
 		"action":
 			Net.do_action(str(r.get("name", "")))
 			return {"ok": true}
@@ -180,7 +195,7 @@ func _state() -> Dictionary:
 	return {"ok": true, "me": [snappedf(me.x, 0.01), snappedf(me.y, 0.01), snappedf(me.z, 0.01)], "online": Net.online(), "admin": Net.is_admin,
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
-		"people": people, "props_near": near.slice(0, 12), "stage_on": Net.stage_on, "events_pending": _events.size()}
+		"people": people, "props_near": near.slice(0, 12), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "events_pending": _events.size()}
 
 ## In my field of view, in range, and not hidden behind walls/columns (props/people don't block).
 func _can_see(at: Vector3) -> bool:
@@ -196,3 +211,15 @@ func _can_see(at: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(head.origin, at, Layers.WORLD)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.is_empty() or hit.position.distance_to(at) < 0.4
+
+func _builds_near(me: Vector3) -> Array:
+	var out := []
+	for id in Build._nodes:
+		var n = Build._nodes[id]
+		if not is_instance_valid(n): continue
+		var d: float = n.global_position.distance_to(me)
+		if d < 6.0 and (d < 1.0 or _can_see(n.global_position)):
+			var spec: Dictionary = Build.pieces.get(id, {})
+			out.append({"id": id, "parts": spec.get("parts", []).size(), "fixed": spec.get("fixed", false), "by": spec.get("by", "?"), "kg": snappedf(n.mass, 0.1), "at": [snappedf(n.global_position.x, 0.01), snappedf(n.global_position.y, 0.01), snappedf(n.global_position.z, 0.01)], "dist_m": snappedf(d, 0.01)})
+	out.sort_custom(func(a, b): return a.dist_m < b.dist_m)
+	return out.slice(0, 16)

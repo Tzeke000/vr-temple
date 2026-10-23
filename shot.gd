@@ -40,6 +40,39 @@ func _ready() -> void:
 				me.set_target(head, Transform3D(Basis(lx, lz.cross(lx), lz), hp + Vector3(-0.3, -0.45, 0.15)), Transform3D(Basis(lx, Vector3(0, 0, -1).cross(lx), Vector3(0, 0, -1)), hp + Vector3(0.38, 0.15, 0.3)))
 				pass
 				cam.global_position = hp + Vector3(0.2, 0.0, 2.4); cam.look_at(hp + Vector3(0, -0.15, 0), Vector3.UP)
+			"build":
+				# live building, done the way a player would: spawn → fix → resize → recolour → glue ⇒ a chair; then paint the canvas
+				var base: Vector3 = w.TABLE_POS + Vector3(-1.3, 0, 1.4)
+				var make := func(kind: String, at: Vector3, k: Vector3, hex: String, mat: String) -> String:
+					var before := Build.pieces.keys()
+					Build.color = Color(hex); Build.material = mat
+					Build.spawn(kind, Transform3D(Basis(), base + at))
+					var id := ""
+					for x in Build.pieces.keys(): if not x in before: id = x
+					Build.op("edit", {"id": id, "fixed": true})
+					Build.op("edit", {"id": id, "scale": k})
+					return id
+				var seat: String = make.call("plank", Vector3(0, 0.47, 0), Vector3(0.75, 1.3, 2.25), "#c8955a", "wood")
+				for c in [Vector3(-0.19, 0.225, -0.19), Vector3(0.19, 0.225, -0.19), Vector3(-0.19, 0.225, 0.19), Vector3(0.19, 0.225, 0.19)]:
+					Build.op("glue", {"a": seat, "b": make.call("beam", c, Vector3(1, 0.75, 1), "#6b4423", "wood")})
+				Build.op("glue", {"a": seat, "b": make.call("panel", Vector3(0, 0.72, 0.21), Vector3(0.75, 0.75, 1.5), "#d23c3c", "wood")})
+				Build.op("edit", {"id": seat, "fixed": false})                 # let it stand on its own legs
+				var cv: Node3D = w.get_node("Canvas")
+				var cx := cv.global_transform
+				var face := cx * Vector3(0, 0, 0.014) - cx.origin                # canvas front (+Z side)
+				var heart := PackedVector3Array()
+				for i in 60:
+					var t := TAU * i / 59.0
+					var hx := 16.0 * pow(sin(t), 3); var hy := 13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t)
+					heart.append(cx * Vector3(hx * 0.012, hy * 0.012 + 0.03, 0.0) + face * 1.4)
+				Build.color = Color("#d23c3c"); Build.pen_width = 0.012
+				Build.pen_down(); for q in heart: Build.pen_move(q)
+				Build.pen_up()
+				var spiral := PackedVector3Array()
+				for i in 120: spiral.append(base + Vector3(0.9 + 0.25 * cos(i * 0.2), 0.8 + i * 0.008, 0.25 * sin(i * 0.2)))
+				Build.color = Color("#2e9bd6"); Build.pen_down(); for q in spiral: Build.pen_move(q)
+				Build.pen_up()
+				cam.global_position = base + Vector3(1.9, 1.5, 2.0); cam.look_at(base + Vector3(-0.6, 0.7, -0.6), Vector3.UP)
 			"crystal":
 				cam.global_position = Vector3(2.6, 2.4, 5.0); cam.look_at(Vector3(0, 2.6, 0), Vector3.UP)
 			"night":

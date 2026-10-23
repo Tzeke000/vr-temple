@@ -87,6 +87,8 @@ func _ready() -> void:
 	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")
 	_option(p, "Mirror quality", "graphics", "mirror_quality", ["low", "medium", "high"])
 
+	_build_page(_page(tabs, "Build"))
+
 	p = _page(tabs, "Credits")
 	var cr := RichTextLabel.new(); cr.custom_minimum_size = Vector2(500, 280)
 	cr.scroll_active = true
@@ -149,3 +151,103 @@ func _text(parent: Control, label: String, s: String, k: String) -> void:
 	e.text_submitted.connect(func(t: String): Settings.set_value(s, k, t.strip_edges()))
 	e.focus_exited.connect(func(): Settings.set_value(s, k, e.text.strip_edges()))
 	h.add_child(e)
+
+## ---------- Build tab (live building: see build.gd) ----------
+var _sel_label: Label
+var _fix_btn: Button
+func _build_page(p: VBoxContainer) -> void:
+	p.add_theme_constant_override("separation", 6)
+	var make := HFlowContainer.new(); p.add_child(make)
+	var l := Label.new(); l.text = "Make:"; make.add_child(l)
+	for k in ["box", "plank", "beam", "panel", "cylinder", "ball"]:
+		make.add_child(_btn(k.capitalize(), func(): _spawn(k)))
+	var cols := HFlowContainer.new(); p.add_child(cols)
+	for hex in Build.PALETTE:
+		var b := Button.new(); b.custom_minimum_size = Vector2(30, 26)
+		var sb := StyleBoxFlat.new(); sb.bg_color = Color(hex); sb.set_corner_radius_all(5)
+		for st in ["normal", "hover", "pressed"]: b.add_theme_stylebox_override(st, sb)
+		b.pressed.connect(func():
+			Build.color = Color(hex)
+			if Build.selected_id() != "": Build.op("edit", {"id": Build.selected_id(), "c": hex}))
+		cols.add_child(b)
+	var mrow := _row(p, "Material")
+	var ob := OptionButton.new()
+	for m in Build.MATERIALS: ob.add_item(m)
+	ob.item_selected.connect(func(i):
+		Build.material = Build.MATERIALS[i]
+		if Build.selected_id() != "": Build.op("edit", {"id": Build.selected_id(), "m": Build.MATERIALS[i]}))
+	mrow.add_child(ob)
+	_sel_label = Label.new(); p.add_child(_sel_label)
+	var acts := HFlowContainer.new(); p.add_child(acts)
+	acts.add_child(_btn("Pick nearest", func(): _pick_nearest()))
+	acts.add_child(_btn("Bigger", func(): _edit({"scale": Vector3.ONE * 1.25})))
+	acts.add_child(_btn("Smaller", func(): _edit({"scale": Vector3.ONE * 0.8})))
+	acts.add_child(_btn("Longer", func(): _edit({"scale": Vector3(1.0, 1.0, 1.0) + _long_axis() * 0.25})))
+	acts.add_child(_btn("Shorter", func(): _edit({"scale": Vector3(1.0, 1.0, 1.0) - _long_axis() * 0.2})))
+	_fix_btn = _btn("Fix in place", func(): _toggle_fix()); acts.add_child(_fix_btn)
+	acts.add_child(_btn("Glue to nearest", func():
+		var b := Build.nearest_to_selected()
+		if b != "": Build.op("glue", {"a": Build.selected_id(), "b": b})))
+	acts.add_child(_btn("Split", func(): _edit_op("split")))
+	acts.add_child(_btn("Copy", func(): _edit_op("copy")))
+	acts.add_child(_btn("Delete", func(): _edit_op("delete")))
+	var pen := HFlowContainer.new(); p.add_child(pen)
+	var pc := CheckButton.new(); pc.text = "Pen (draw in the air or on anything)"; pc.button_pressed = Build.pen
+	pc.toggled.connect(func(on): Build.pen = on); pen.add_child(pc)
+	pen.add_child(_btn("Thin", func(): Build.pen_width = 0.006))
+	pen.add_child(_btn("Medium", func(): Build.pen_width = 0.012))
+	pen.add_child(_btn("Thick", func(): Build.pen_width = 0.03))
+	pen.add_child(_btn("Undo stroke", func(): Build.op("unstroke", {})))
+	pen.add_child(_btn("Clear my drawings", func(): Build.op("clear_strokes", {})))
+	var help := Label.new(); help.add_theme_font_size_override("font_size", 12)
+	help.text = "Desktop: 1-6 make · E grab/select · Z fix/unfix · G glue · C copy · X delete · [ ] size · P pen (hold click)\nVR: grab to select · pen on ⇒ right trigger draws"
+	p.add_child(help)
+	Build.changed.connect(_refresh_sel); _refresh_sel()
+
+func _btn(t: String, f: Callable) -> Button:
+	var b := Button.new(); b.text = t; b.pressed.connect(f); return b
+
+func _refresh_sel() -> void:
+	if not _sel_label: return
+	var id := Build.selected_id()
+	if id == "": _sel_label.text = "Selected: nothing (grab a piece, or Pick nearest)"; _fix_btn.text = "Fix in place"; return
+	var spec: Dictionary = Build.pieces.get(id, {})
+	var parts: int = spec.get("parts", []).size()
+	_sel_label.text = "Selected: %s — %d part%s, %.1f kg%s" % [id, parts, "" if parts == 1 else "s", Build.selected.mass, " (fixed)" if spec.get("fixed", false) else ""]
+	_fix_btn.text = "Unfix" if spec.get("fixed", false) else "Fix in place"
+
+func _player_head() -> Transform3D:
+	var pl = Net.world.player if Net.world else null
+	return pl.get_pose()["head"] if pl else Transform3D()
+
+func _spawn(kind: String) -> void:
+	var h := _player_head(); var f := -h.basis.z; f.y = 0
+	f = f.normalized() if f.length() > 0.01 else Vector3.FORWARD
+	Build.spawn(kind, Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.z)), h.origin + f * 0.7 + Vector3(0, -0.2, 0)))
+
+func _pick_nearest() -> void:
+	var pl = Net.world.player if Net.world else null
+	if pl == null: return
+	Build.select_nearest(pl.get_pose()["right"].origin, 1.5) or Build.select_nearest(_player_head().origin, 2.5)
+
+func _edit(d: Dictionary) -> void:
+	if Build.selected_id() == "": return
+	d["id"] = Build.selected_id(); Build.op("edit", d)
+
+func _edit_op(name_: String) -> void:
+	if Build.selected_id() == "": return
+	Build.op(name_, {"id": Build.selected_id()})
+
+func _toggle_fix() -> void:
+	var id := Build.selected_id()
+	if id == "": return
+	Build.op("edit", {"id": id, "fixed": not Build.pieces.get(id, {}).get("fixed", false)})
+
+## the selected piece's longest axis (piece frame) — what Longer/Shorter stretch
+func _long_axis() -> Vector3:
+	var spec: Dictionary = Build.pieces.get(Build.selected_id(), {})
+	if spec.is_empty() or spec.parts.size() != 1: return Vector3(0, 1, 0)
+	var sz := Vector3(spec.parts[0].s[0], spec.parts[0].s[1], spec.parts[0].s[2])
+	if spec.parts[0].k == "cylinder": return Vector3(0, 1, 0)
+	if sz.x >= sz.y and sz.x >= sz.z: return Vector3(1, 0, 0)
+	return Vector3(0, 1, 0) if sz.y >= sz.z else Vector3(0, 0, 1)

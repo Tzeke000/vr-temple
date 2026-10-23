@@ -16,6 +16,8 @@ var shape_kind := "box"                  # box | sphere | cylinder
 var size := Vector3(0.2, 0.2, 0.2)       # box: full extents; sphere: x = radius; cylinder: x = radius, y = height
 var color := Color(0.6, 0.45, 0.3)
 var hollow := 0.0                        # 0 = solid; else the fraction of the solid volume that's material (mug ~0.35, ball shell ~0.07)
+var parts: Array = []                    # BUILT pieces (Build): [{k, s:Vector3, c:Color, m, o:Transform3D}] glued into one body
+var fixed := false                       # BUILT pieces: anchored in place (can't be grabbed until unfixed)
 # sync state (Props)
 var owner_peer := 1
 var desktop_held := false
@@ -31,6 +33,8 @@ func _ready() -> void:
 	picked_up_layer = Layers.HELD
 	continuous_cd = true                              # thrown things don't tunnel through walls
 	can_sleep = true
+	if not parts.is_empty():
+		_build_parts(); return
 	var mi := MeshInstance3D.new()
 	var cs := CollisionShape3D.new()
 	var vol := 0.0
@@ -60,6 +64,41 @@ func _ready() -> void:
 	mi.material_override = mat
 	add_child(mi); add_child(cs)
 	Solid.decor(mi)      # the rigid body itself is the solid thing
+	picked_up.connect(func(_p): Props.local_grabbed(self))
+	dropped.connect(func(_p): Props.local_dropped(self))
+
+## A built piece: one rigid body, one mesh + collider per part, mass + centre of mass from the parts.
+func _build_parts() -> void:
+	var total := 0.0; var com := Vector3.ZERO
+	var fr := 0.0; var bo := 0.0
+	for pt in parts:
+		var mi := MeshInstance3D.new(); var cs := CollisionShape3D.new()
+		var sz: Vector3 = pt.s; var vol := 0.0
+		match str(pt.k):
+			"ball":
+				var m := SphereMesh.new(); m.radius = sz.x; m.height = sz.x * 2.0
+				var sh := SphereShape3D.new(); sh.radius = sz.x; mi.mesh = m; cs.shape = sh; vol = 4.0 / 3.0 * PI * pow(sz.x, 3)
+			"cylinder":
+				var m := CylinderMesh.new(); m.top_radius = sz.x; m.bottom_radius = sz.x; m.height = sz.y
+				var sh := CylinderShape3D.new(); sh.radius = sz.x; sh.height = sz.y; mi.mesh = m; cs.shape = sh; vol = PI * sz.x * sz.x * sz.y
+			_:
+				var m := BoxMesh.new(); m.size = sz
+				var sh := BoxShape3D.new(); sh.size = sz; mi.mesh = m; cs.shape = sh; vol = sz.x * sz.y * sz.z
+		var mname := str(pt.m)
+		var mat: StandardMaterial3D = Build.piece_mat(mname, pt.c)
+		mi.material_override = mat
+		mi.transform = pt.o; cs.transform = pt.o
+		add_child(mi); add_child(cs); Solid.decor(mi)
+		var kg: float = vol * DENSITY.get(mname, 800.0)
+		total += kg; com += pt.o.origin * kg
+		fr += FRICTION.get(mname, 0.6) * kg; bo += BOUNCE.get(mname, 0.05) * kg
+	mass = max(total, 0.02)
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = com / max(total, 0.0001)
+	var pm := PhysicsMaterial.new(); pm.friction = fr / max(total, 0.0001); pm.bounce = bo / max(total, 0.0001)
+	physics_material_override = pm
+	material_name = str(parts[0].m)
+	enabled = not fixed
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))
 

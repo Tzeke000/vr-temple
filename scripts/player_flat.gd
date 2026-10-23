@@ -40,7 +40,7 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw"
+	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw  ·  1-6 build · P pen (Build tab in Tab menu)"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -75,6 +75,9 @@ func _unhandled_input(e: InputEvent) -> void:
 		_apply_look()
 	elif e is InputEventMouseButton and e.pressed and not _captured:
 		_capture(true)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and Build.pen and not _held:
+		if e.pressed: Build.pen_down(); Build.pen_move(_pen_point())
+		else: Build.pen_up()
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _held:
 		desktop_release(true)                     # throw
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _captured:
@@ -89,6 +92,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif not _grab_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
+		elif not e.echo: _build_key(e.keycode)
 	elif e is InputEventKey and not e.pressed and e.keycode == KEY_V:
 		Voice.set_ptt(false)
 
@@ -120,6 +124,7 @@ func show_notice(t: String) -> void:
 
 func _process(delta: float) -> void:
 	_drive_own_body(delta)
+	if Build.drawing: Build.pen_move(_pen_point())
 	if _notice_t > 0.0:
 		_notice_t -= delta
 		if _notice_t <= 0.0: _notice.visible = false
@@ -214,6 +219,8 @@ func _grab_looked_at() -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 2.6, Layers.PROPS)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty() or not hit.collider.has_method("net_set"): return false
+	if hit.collider.get("fixed"):
+		Build.select(hit.collider); show_notice("Selected %s (fixed — Z to unfix)" % hit.collider.prop_id); return true
 	_held = hit.collider
 	_held.set("desktop_held", true)
 	_held.freeze = false
@@ -263,3 +270,42 @@ func _click_pointable() -> void:
 	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 4.0, Layers.UI)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty() and hit.collider.has_method("point_press"): hit.collider.point_press()
+
+## ---------- live building (build.gd) ----------
+## pen tip: ON the surface under the crosshair (so you can paint a canvas/wall), else 1 m out in the air
+func _pen_point() -> Vector3:
+	var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * 3.0, Layers.WORLD | Layers.PROPS)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty(): return hit.position + hit.normal * (Build.pen_width * 0.5 + 0.002)
+	return from + fwd * 1.0
+
+const _MAKE_KEYS := {KEY_1: "box", KEY_2: "plank", KEY_3: "beam", KEY_4: "panel", KEY_5: "cylinder", KEY_6: "ball"}
+func _build_key(k: int) -> void:
+	if _MAKE_KEYS.has(k):
+		var f := -_cam.global_transform.basis.z; f.y = 0; f = f.normalized() if f.length() > 0.01 else Vector3.FORWARD
+		Build.spawn(_MAKE_KEYS[k], Transform3D(Basis(Vector3.UP, _yaw), _cam.global_position + f * 0.8 + Vector3(0, -0.25, 0)))
+		show_notice("Made a %s (E to grab it)" % _MAKE_KEYS[k]); return
+	if k == KEY_P:
+		Build.pen = not Build.pen; show_notice("Pen %s — hold click to draw" % ("ON" if Build.pen else "off")); return
+	var id := Build.selected_id()
+	if id == "":
+		if k in [KEY_Z, KEY_G, KEY_C, KEY_X, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]: show_notice("Nothing selected — grab a piece (E) first")
+		return
+	match k:
+		KEY_Z:
+			var fx: bool = not Build.pieces.get(id, {}).get("fixed", false)
+			if _held and _held == Build.selected: desktop_release(false)
+			Build.op("edit", {"id": id, "fixed": fx}); show_notice("Fixed in place" if fx else "Unfixed")
+		KEY_G:
+			var b := Build.nearest_to_selected()
+			if b == "": show_notice("Nothing close enough to glue to")
+			else:
+				if _held: desktop_release(false)
+				Build.op("glue", {"a": id, "b": b}); show_notice("Glued %s to %s" % [b, id])
+		KEY_C: Build.op("copy", {"id": id}); show_notice("Copied")
+		KEY_X:
+			if _held: desktop_release(false)
+			Build.op("delete", {"id": id}); show_notice("Deleted")
+		KEY_BRACKETRIGHT: Build.op("edit", {"id": id, "scale": Vector3.ONE * 1.25})
+		KEY_BRACKETLEFT: Build.op("edit", {"id": id, "scale": Vector3.ONE * 0.8})
