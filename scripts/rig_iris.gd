@@ -818,6 +818,15 @@ func _handle(r: Dictionary) -> Dictionary:
 					var n2: int = s2.grab("iris:" + side, hp)
 					if n2 > 0: _slimed[side] = s2; return {"ok": true, "slime": s2.blob_id, "particles": n2}
 			return {"ok": false, "error": "no slime at that hand — move it into the slime first"}
+		"dj":                                 # put music on air for everyone: op=play path=/…wav | stop | status
+			var op := str(r.get("op", "status"))
+			if op == "play":
+				var path := str(r.get("path", ""))
+				if not (path.begins_with("/tmp/iris_vr_music/") or path.begins_with("/tmp/iris_vr_voice/")) or ".." in path: return {"ok": false, "error": "music lives in /tmp/iris_vr_music/"}
+				var err: String = DJ.go_live_wav(path)
+				return {"ok": err == "", "error": err, "status": DJ.status()}
+			if op == "stop": DJ.stop()
+			return {"ok": true, "status": DJ.status()}
 		"pa":                                 # the mic + speaker: who's on it
 			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
 			return {"ok": pa != null, "pa": pa.status() if pa else {}}

@@ -94,6 +94,7 @@ func _ready() -> void:
 	_check(p, "Show speech bubbles", "social", "speech_bubbles")
 	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])
 	_slider(p, "Open-mic sensitivity", "audio", "vox_threshold", 0.01, 0.3, 0.01)
+	_dj_row(p)
 
 	p = _page(tabs, "Graphics")
 	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)
@@ -151,6 +152,22 @@ func _check(parent: Control, label: String, s: String, k: String) -> void:
 	c.button_pressed = bool(Settings.get_value(s, k))
 	c.toggled.connect(func(on: bool): Settings.set_value(s, k, on))
 	parent.add_child(c)
+
+## DJ LINE-IN: pick the input your music plays into (a loopback like VB-Cable / Stereo Mix, or your interface),
+## then ON AIR streams it to everyone through the temple speakers. Your voice mic pauses while you're on air.
+func _dj_row(parent: Control) -> void:
+	var h := _row(parent, "DJ line-in")
+	var o := OptionButton.new()
+	var devs := AudioServer.get_input_device_list()
+	for d in devs: o.add_item(d)
+	o.selected = max(devs.find(str(Settings.get_value("audio", "dj_device"))), 0)
+	o.item_selected.connect(func(i: int): Settings.set_value("audio", "dj_device", devs[i]))
+	h.add_child(o)
+	var b := Button.new(); b.toggle_mode = true; b.text = "ON AIR"; b.button_pressed = DJ.on_air
+	b.toggled.connect(func(on: bool):
+		if on: DJ.go_live_line(devs[o.selected])
+		else: DJ.stop())
+	h.add_child(b)
 
 func _option(parent: Control, label: String, s: String, k: String, items: Array, by_index := false) -> void:
 	var h := _row(parent, label)

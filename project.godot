@@ -26,6 +26,7 @@ AvatarShare="*res://scripts/avatar_share.gd"
 Build="*res://scripts/build.gd"
 Water="*res://scripts/water.gd"
 Slimes="*res://scripts/slimes.gd"
+DJ="*res://scripts/dj.gd"
 
 [editor_plugins]
 

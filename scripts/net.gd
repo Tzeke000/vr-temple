@@ -89,7 +89,7 @@ func _self_test() -> void:
 			if arg("block") != "" and str(names.get(id, "")) == arg("block"): set_blocked(id, true)
 			if arg("mute") != "" and str(names.get(id, "")) == arg("mute"): set_muted(id, true)
 			if arg("vol") != "" and str(names.get(id, "")) == arg("vol").get_slice(":", 0): set_volume(id, float(arg("vol").get_slice(":", 1)))
-		var vb := AudioServer.get_bus_index("Voice")
+		var vb := AudioServer.get_bus_index(arg("bus") if arg("bus") != "" else "Voice")
 		var cap := AudioEffectCapture.new(); cap.buffer_length = 3.0; AudioServer.add_bus_effect(vb, cap)
 		await get_tree().create_timer(2.5).timeout
 		var fr := cap.get_buffer(cap.get_frames_available())
