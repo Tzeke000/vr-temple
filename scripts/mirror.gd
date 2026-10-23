@@ -101,6 +101,11 @@ func _process(_d: float) -> void:
 	var c := viewer.global_position if viewer else Vector3.ZERO
 	var d := (c - p0).dot(n) if viewer else -1.0
 	if active and (d < 0.05 or c.distance_to(p0) > 14.0): active = false   # behind it or far away: don't render
+	if active:                                                # looking away from it: don't render either
+		var seen := false
+		for corner in [Vector3(-W, -H, 0), Vector3(W, -H, 0), Vector3(-W, H, 0), Vector3(W, H, 0), Vector3.ZERO]:
+			if viewer.is_position_in_frustum(_glass.global_transform * (corner * 0.5)): seen = true; break
+		active = seen
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if not active: return
 	var mx := global_transform.basis.x.normalized(); var my := global_transform.basis.y.normalized()

@@ -98,6 +98,9 @@ func setup(id: String, height_m: float) -> bool:
 ##         full mesh → mirrors only (layer 2), no shadow; the Shadow copy gives my shadow its head.
 ## Others: full mesh → everyone (layer 4); their headless/shadow copies hidden.
 func _route_layers() -> void:
+	if not is_self:                                    # performance: other people's avatars fade out past 90 m
+		for mi in model.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_end = 90.0; mi.visibility_range_end_margin = 10.0
 	for m in model.find_children("*", "MeshInstance3D", true, false):
 		Solid.decor(m)
 		var L: int = m.layers

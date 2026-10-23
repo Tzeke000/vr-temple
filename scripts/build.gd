@@ -361,6 +361,7 @@ func _redraw_stroke(sid: String) -> void:
 		var m := StandardMaterial3D.new(); m.albedo_color = s.c; m.roughness = 0.6
 		mi.material_override = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 70.0; mi.visibility_range_end_margin = 8.0
 	var pts: PackedVector3Array = s.pts
 	if pts.size() < 2:
 		var sm := SphereMesh.new(); sm.radius = s.w * 0.5; sm.height = s.w; mi.mesh = sm

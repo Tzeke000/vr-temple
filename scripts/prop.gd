@@ -62,6 +62,7 @@ func _ready() -> void:
 	if material_name == "glass":
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = 0.45
 	mi.material_override = mat
+	mi.visibility_range_end = 50.0; mi.visibility_range_end_margin = 5.0   # performance (research §5): small things vanish far off
 	add_child(mi); add_child(cs)
 	Solid.decor(mi)      # the rigid body itself is the solid thing
 	picked_up.connect(func(_p): Props.local_grabbed(self))
@@ -100,6 +101,7 @@ func _build_parts() -> void:
 		var mname := str(pt.m)
 		var mat: StandardMaterial3D = Build.piece_mat(mname, pt.c)
 		mi.material_override = mat
+		mi.visibility_range_end = 80.0; mi.visibility_range_end_margin = 8.0
 		mi.transform = pt.o; cs.transform = pt.o
 		add_child(mi); add_child(cs); Solid.decor(mi)
 		var kg: float = vol * DENSITY.get(mname, 800.0)
