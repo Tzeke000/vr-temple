@@ -3,7 +3,7 @@ Made by Iris & Zeke.
 
 AVATARS
 - "Jimmy", "OldMoustache", "Kate", "Jennifer", "Olivia", "Kyle", "Bruno", "Anna" — 100Avatars by Polygonal Mind (opensourceavatars.com), CC0 1.0 (originally CC-BY 4.0).
-- "Sakurada Fumiriya", "Sendagaya Shino", "Base Male" — VRoid Project / pixiv Inc., CC0.
+- "Sendagaya Shino", "Base Male" — VRoid Project / pixiv Inc., CC0.
 - "Seed-san" © VirtualCast, Inc. — VRM Public License 1.0 (https://vrm.dev/licenses/1.0/), provided "as is" without warranty. https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san
 - "VRM1_Constraint_Twist_Sample" © 2022 pixiv Inc. — VRM Public License 1.0.
 

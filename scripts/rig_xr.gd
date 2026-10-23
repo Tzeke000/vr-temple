@@ -21,6 +21,7 @@ var pointer: Node
 var vignette: Node
 var menu_panel: Node3D
 var self_body: AnimatableBody3D
+var own_body: Node3D            ## my own avatar (hidden for now) — its fitted physique is my solid body
 var _contacts := {}            # "hand|remote_id" -> true while touching
 var _prev_pos := {}
 var _hand_vel := {}
@@ -61,6 +62,8 @@ func _ready() -> void:
 	self_body = AnimatableBody3D.new(); self_body.set_script(load("res://scripts/self_body.gd"))
 	self_body.camera = camera
 	add_child(self_body)
+	_rebuild_own_body()
+	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m"]: _rebuild_own_body())
 	display_name = Settings.get_value("profile", "name")
 	_apply_settings()
 	Settings.changed.connect(func(_s, _k, _v): _apply_settings())
@@ -171,3 +174,25 @@ func _physics_process(delta: float) -> void:
 				if speed > 0.5: ClapSound.play_at(get_parent(), (p + rh.global_position) * 0.5, strength)
 			elif d > 0.2 and _contacts.has(key):
 				_contacts.erase(key)
+
+## My own avatar, fitted into a physical body (BONELAB-style). Not drawn yet (needs first-person head
+## hiding / a mirror) — but its segments are real: my hands stop on my own chest and legs, props
+## bounce off my arms and legs. Falls back to the generic self_body when no avatar is chosen.
+func _rebuild_own_body() -> void:
+	if own_body: own_body.queue_free(); own_body = null
+	var aid := str(Settings.get_value("profile", "avatar"))
+	if aid == "":
+		self_body.process_mode = Node.PROCESS_MODE_INHERIT; self_body.collision_layer = Layers.SELF_BODY
+		return
+	own_body = Node3D.new(); own_body.set_script(load("res://scripts/avatar_body.gd"))
+	own_body.top_level = true; own_body.is_self = true; own_body.visible = false
+	add_child(own_body)
+	if own_body.setup(aid, float(Settings.get_value("profile", "height_m"))):
+		self_body.process_mode = Node.PROCESS_MODE_DISABLED; self_body.collision_layer = 0
+		print("[body] my physical body: ", own_body.physique.describe())
+
+func _process(delta: float) -> void:
+	if own_body and own_body.ready_ok:
+		var lh = left.get_node_or_null("CollisionHand"); var rh = right.get_node_or_null("CollisionHand")
+		own_body.drive(camera.global_transform, lh.global_transform if lh else left.global_transform,
+			rh.global_transform if rh else right.global_transform, global_position.y, delta)

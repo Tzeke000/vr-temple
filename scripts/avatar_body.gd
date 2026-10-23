@@ -19,6 +19,8 @@ var _scale := 1.0
 var _yaw := 0.0
 var _bone := {}
 var ready_ok := false
+var physique: Node3D              ## AvatarPhysique (fitted collision + mass)
+var is_self := false
 
 static func available() -> PackedStringArray:
 	var out := PackedStringArray()
@@ -53,6 +55,9 @@ func setup(id: String, height_m: float) -> bool:
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		Solid.decor(m)
 	_build_ik()
+	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
+	add_child(physique)
+	physique.fit(skel, model, is_self)
 	ready_ok = true
 	return true
 
