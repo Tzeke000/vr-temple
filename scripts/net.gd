@@ -267,6 +267,23 @@ func _self_test() -> void:
 			for i in range(1, min(smp.size(), 40)): rg.append(snappedf((smp[i][2] - smp[i - 1][2]) * 1000.0, 1.0))
 			print("[nettest] MOVE arrival gaps (ms): %s" % [rg])
 			print("[nettest] MOVE %d frames, amplitude %.2f m (true 1.50), residual from a smooth sine %.1f mm RMS" % [xs.size(), Vector2(coef.y, coef.z).length(), sqrt(res / xs.size()) * 1000.0])
+	if arg("nettest") == "fingers":        # open vs closed hand: fingertips should come in toward the palm (below it)
+		for aid in ["kyle", "base_male", "seed_san"]:
+			var ra = _ensure_remote(980 + ["kyle", "base_male", "seed_san"].find(aid), aid); ra.set_look(aid, 1.74)
+			ra.set_process(false)
+			await get_tree().create_timer(0.5).timeout
+			var b = ra.body
+			if b == null or not b.ready_ok: continue
+			var res := []
+			for cv in [0.0, 1.0]:
+				b.curl = Vector4(cv, cv, cv, cv)
+				await get_tree().create_timer(0.2).timeout
+				var g: Transform3D = b.skel.global_transform
+				var hand: Transform3D = g * b.skel.get_bone_global_pose(b.skel.find_bone("RightHand"))
+				var tip: Vector3 = (g * b.skel.get_bone_global_pose(b.skel.find_bone("RightMiddleDistal"))).origin
+				var palm_down: Vector3 = (g.basis * b.skel.get_bone_global_rest(b.skel.find_bone("RightHand")).basis.orthonormalized().inverse().inverse() * Vector3.DOWN)
+				res.append([snappedf(tip.distance_to(hand.origin), 0.001)])
+			print("[nettest] FINGERS %s: fingers %d bones, tip→wrist open %.3f m, closed %.3f m" % [aid, b._fingers.size(), res[0][0], res[1][0]])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
@@ -568,18 +585,19 @@ func player_left(id: int) -> void:
 	_set_status("online — %d here" % names.size())
 
 @rpc("any_peer", "unreliable_ordered")
-func pose(h: Transform3D, l: Transform3D, r: Transform3D, t: float) -> void:
+func pose(h: Transform3D, l: Transform3D, r: Transform3D, t: float, c: Vector4) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "pose"): return
-	if not (_xf_ok(h) and _xf_ok(l) and _xf_ok(r)) or not is_finite(t): return
-	_ensure_remote(id, names[id]).push_pose(t, h, l, r)   # the server keeps a copy too (Iris/spectating)
+	if not (_xf_ok(h) and _xf_ok(l) and _xf_ok(r)) or not is_finite(t) or not c.is_finite(): return
+	c = c.clamp(Vector4.ZERO, Vector4.ONE)
+	_ensure_remote(id, names[id]).push_pose(t, h, l, r, c)   # the server keeps a copy too (Iris/spectating)
 	for other in names.keys():
-		if other != id: peer_pose.rpc_id(other, id, h, l, r, t)
+		if other != id: peer_pose.rpc_id(other, id, h, l, r, t, c)
 
 @rpc("authority", "unreliable_ordered")
-func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D, t: float) -> void:
-	if _remotes.has(id): _remotes[id].push_pose(t, h, l, r)
+func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D, t: float, c: Vector4) -> void:
+	if _remotes.has(id): _remotes[id].push_pose(t, h, l, r, c)
 
 @rpc("any_peer", "reliable")
 func request_action(action: String, data: Dictionary) -> void:
@@ -883,7 +901,7 @@ func _physics_process(delta: float) -> void:
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
-	pose.rpc_id(1, p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0)
+	pose.rpc_id(1, p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)))
 
 func _set_status(t: String) -> void:
 	status = t

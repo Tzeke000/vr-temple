@@ -200,7 +200,9 @@ var _log_samples := Net.arg("nettest") == "watchmove"
 var samples := []
 var _buf := []                  ## [[sender_t, head, left, right], …] oldest first
 var _play_t := -1.0             ## my playback clock, in the SENDER's time, kept DELAY behind their newest pose
-func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D) -> void:
+var curl := Vector4(0.15, 0.15, 0.15, 0.15)
+func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15)) -> void:
+	curl = c
 	var now := Time.get_ticks_msec() / 1000.0
 	if not _buf.is_empty() and t <= _buf.back()[0]: return    # out of order
 	_buf.append([t, h, l, r])
@@ -231,7 +233,7 @@ func _playback() -> bool:
 
 func _process(delta: float) -> void:
 	if iris: iris.set_talk(voice_level())
-	if body: body.talk_level = voice_level()
+	if body: body.talk_level = voice_level(); body.curl = body.curl.lerp(curl, clamp(delta * 15.0, 0.0, 1.0))
 	_aim_voice(delta)
 	if not _has_target: return
 	if not _playback():

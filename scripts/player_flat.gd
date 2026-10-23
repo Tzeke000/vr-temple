@@ -196,6 +196,11 @@ func _step_up(delta: float) -> void:
 
 ## Desktop players have no tracked hands — give them procedural ones held out in front,
 ## so multiplayer peers still see two hands move with the head.
+## desktop hands: a fist around what I'm holding, relaxed otherwise
+func curl() -> Vector4:
+	var r := 0.9 if (_held and is_instance_valid(_held)) else 0.15
+	return Vector4(0.15, 0.15, r, r)
+
 func get_pose() -> Dictionary:
 	var head := _cam.global_transform
 	# relaxed arms at the sides (yaw only — looking down doesn't swing them up); right hand goes to
@@ -276,6 +281,7 @@ func _drive_own_body(delta: float) -> void:
 	# desktop eyes sit at EYE_H; drive the avatar as if the camera were the headset
 	own_body.seat = _sit; own_body.seat_floor = _sit_floor
 	own_body.talk_level = Voice.level()
+	own_body.curl = curl()
 	own_body.drive(p["head"], p["left"], p["right"], global_position.y, delta)
 
 ## Desktop "laser": click what's under the crosshair (menu panels on the UI layer), up to 4 m.

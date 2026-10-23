@@ -29,6 +29,8 @@ var _arm_len := {}
 var _pole_dir := {}               ## smoothed elbow pole direction (body frame)
 var _eye_up := 0.07
 var is_self := false
+var curl := Vector4(0.15, 0.15, 0.15, 0.15)   ## finger curl: (left grip, left trigger, right grip, right trigger) 0..1
+var _fingers := []                ## [bone, rest_rotation, curl_axis_local, max_angle, side, which]  which: 0 grip, 1 trigger, 2 thumb
 var talk_level := 0.0            ## 0..1 how loud this person is talking right now (drives the mouth)
 var _mouth := []                  ## [MeshInstance3D, blend index] — the "aa" / open-mouth shape(s)
 var _blink := []                  ## [MeshInstance3D, blend index] — eyes-closed shape(s)
@@ -81,6 +83,7 @@ func setup(id: String, height_m: float) -> bool:
 	_build_ik()
 	_calibrate_hands()
 	_find_face()
+	_find_fingers()
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
 	add_child(physique)
 	physique.fit(skel, model, is_self)
@@ -199,6 +202,36 @@ func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, del
 		_t[sd[1]].global_position = global_transform * Vector3(x * 1.2, hips_h - 0.05, -thigh - 0.6)
 	_drive_upper(head, left, right, delta, hips_h)
 
+## FINGERS (research #2): curl follows the controller — trigger bends the index finger, grip the other three,
+## both together close the thumb. The curl axis per bone comes from the rest pose (finger direction × palm
+## normal, palms face −Y in the T-pose), so it works for any humanoid rig.
+func _find_fingers() -> void:
+	_fingers.clear()
+	var angles := {"Metacarpal": 25.0, "Proximal": 70.0, "Intermediate": 95.0, "Distal": 65.0}
+	for side in ["Left", "Right"]:
+		for f in ["Thumb", "Index", "Middle", "Ring", "Little"]:
+			var chain := ["Metacarpal", "Proximal", "Distal"] if f == "Thumb" else ["Proximal", "Intermediate", "Distal"]
+			for k in chain.size():
+				var b := skel.find_bone(side + f + chain[k])
+				if b < 0: continue
+				var nxt := skel.find_bone(side + f + chain[k + 1]) if k + 1 < chain.size() else -1
+				var p0 := _rest_global(b).origin
+				var dir: Vector3 = (_rest_global(nxt).origin - p0) if nxt >= 0 else (p0 - _rest_global(skel.get_bone_parent(b)).origin)
+				if dir.length() < 1e-5: continue
+				var axis_g: Vector3 = dir.normalized().cross(Vector3.DOWN)
+				if axis_g.length() < 1e-4: continue
+				var axis_l: Vector3 = (_rest_global(b).basis.orthonormalized().inverse() * axis_g).normalized()
+				var which := 2 if f == "Thumb" else (1 if f == "Index" else 0)
+				var ang: float = angles[chain[k]] * (0.6 if f == "Thumb" else 1.0)
+				_fingers.append([b, skel.get_bone_rest(b).basis.get_rotation_quaternion(), axis_l, deg_to_rad(ang), 0 if side == "Left" else 1, which])
+
+func _pose_fingers() -> void:
+	for fd in _fingers:
+		var g: float = curl.x if fd[4] == 0 else curl.z
+		var t: float = curl.y if fd[4] == 0 else curl.w
+		var c: float = g if fd[5] == 0 else (t if fd[5] == 1 else min(g, max(t, g * 0.6)))
+		skel.set_bone_pose_rotation(fd[0], fd[1] * Quaternion(fd[2], fd[3] * clamp(c, 0.0, 1.0)))
+
 ## FACE: the mouth opens with the voice (VRChat-style "aa" lip flap) and the eyes blink every few seconds.
 ## Shape names differ per avatar family: VRoid (Fcl_MTH_A / Fcl_EYE_Close), VRChat (vrc.v_aa / vrc.blink), others.
 func _find_face() -> void:
@@ -227,7 +260,7 @@ func _face(delta: float) -> void:
 	for b in _blink: if is_instance_valid(b[0]): b[0].set_blend_shape_value(b[1], v)
 
 func _process(delta: float) -> void:
-	if ready_ok: _face(delta)
+	if ready_ok: _face(delta); _pose_fingers()
 
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()
