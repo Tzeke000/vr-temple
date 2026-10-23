@@ -16,7 +16,7 @@ var _buttons := {}
 func _ready() -> void:
 	var stone := PBR.mat("sandstone", 2.0, Color(0.82, 0.78, 0.74))
 	var marble := PBR.mat("marble", 1.0)
-	var ids := AvatarBodyList.ids()
+	var ids := AvatarBodyList.ids() + AvatarBodyList.private_ids()     # my private ones show only on MY PC
 	var n := ids.size()
 	RADIUS = max(5.0, n * ARC_PER_AVATAR / ARC)
 	_build_room(stone)
@@ -32,7 +32,8 @@ func _ready() -> void:
 		var top := MeshInstance3D.new(); var tm := CylinderMesh.new(); tm.top_radius = 0.5; tm.bottom_radius = 0.5; tm.height = 0.04
 		top.mesh = tm; top.position.y = 0.32; top.material_override = marble; plinth.add_child(top); Solid.decor(top)
 		_show_avatar(plinth, ids[i])
-		var tag := Label3D.new(); tag.text = ids[i].replace("_", " ").capitalize(); tag.font_size = 40; tag.pixel_size = 0.0025
+		var nice: String = ids[i].trim_prefix("my:").replace("_", " ").capitalize() + ("  (yours)" if AvatarBodyList.is_private(ids[i]) else "")
+		var tag := Label3D.new(); tag.text = nice; tag.font_size = 40; tag.pixel_size = 0.0025
 		tag.outline_size = 8; tag.position = Vector3(0, 0.55, 0.62); plinth.add_child(tag)
 		var btn := StaticBody3D.new(); btn.set_script(load("res://scripts/point_button.gd"))
 		btn.label_text = "WEAR"; btn.size = Vector2(0.34, 0.13); btn.position = Vector3(0, 0.95, 0.75)
@@ -75,9 +76,14 @@ func _block(size: Vector3, at: Vector3, m: Material) -> MeshInstance3D:
 	return mi
 
 func _show_avatar(plinth: Node3D, id: String) -> void:
-	var ps: PackedScene = load("res://avatars/%s/%s.vrm" % [id, id])
-	if ps == null: return
-	var m: Node3D = ps.instantiate()
+	var m: Node3D = null
+	if AvatarBodyList.is_private(id):
+		var doc := GLTFDocument.new(); var st := GLTFState.new()
+		if doc.append_from_file(AvatarBodyList.private_path(id), st) == OK: m = doc.generate_scene(st) as Node3D
+	else:
+		var ps: PackedScene = load("res://avatars/%s/%s.vrm" % [id, id])
+		if ps: m = ps.instantiate()
+	if m == null: return
 	plinth.add_child(m)
 	m.position.y = 0.34
 	# VRMs import facing +Z; the plinth's +Z faces the visitors, so no turn needed. Hide first-person copies.

@@ -286,7 +286,7 @@ func online() -> bool:
 
 func _on_connected() -> void:
 	_set_status("connected — saying hello…")
-	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")), str(Settings.get_value("profile", "avatar")), float(Settings.get_value("profile", "height_m")))
+	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")), _public_avatar(), float(Settings.get_value("profile", "height_m")))
 
 func _on_connect_failed() -> void:
 	_set_status("couldn't reach the server")
@@ -506,7 +506,11 @@ func _clean_look(avatar: String, h: float) -> Array:
 
 ## Changed avatar/height in Settings while online.
 func send_look() -> void:
-	if _accepted: update_look.rpc_id(1, str(Settings.get_value("profile", "avatar")), float(Settings.get_value("profile", "height_m")))
+	if _accepted: update_look.rpc_id(1, _public_avatar(), float(Settings.get_value("profile", "height_m")))
+
+## Private (bought) avatars never leave this PC: others are told my public fallback instead.
+func _public_avatar() -> String:
+	return AvatarBodyList.public_for(str(Settings.get_value("profile", "avatar")), str(Settings.get_value("profile", "avatar_public")))
 
 @rpc("any_peer", "reliable")
 func update_look(avatar: String, height_m: float) -> void:

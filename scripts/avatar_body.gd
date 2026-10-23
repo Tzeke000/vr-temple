@@ -38,10 +38,14 @@ static func available() -> PackedStringArray:
 func setup(id: String, height_m: float) -> bool:
 	if model: model.queue_free(); model = null; ready_ok = false
 	avatar_id = id; user_height = clamp(height_m, 1.0, 2.3)
-	var path := AVATAR_DIR % [id, id]
-	if not ResourceLoader.exists(path): return false
-	var ps: PackedScene = load(path)
-	model = ps.instantiate()
+	if AvatarBodyList.is_private(id):
+		model = _load_private(id)                    # runtime glTF import from the player's own PC
+		if model == null: return false
+	else:
+		var path := AVATAR_DIR % [id, id]
+		if not ResourceLoader.exists(path): return false
+		var ps: PackedScene = load(path)
+		model = ps.instantiate()
 	add_child(model)
 	var sks := model.find_children("*", "Skeleton3D", true, false)
 	if sks.is_empty(): return false
@@ -80,7 +84,11 @@ func _route_layers() -> void:
 		Solid.decor(m)
 		var L: int = m.layers
 		var first := (L & 8) != 0; var third := (L & 16) != 0
-		if not first and not third: third = true; first = true      # unannotated: treat as both
+		if not first and not third:
+			# unannotated (private glTF): a helmet/head mesh is third-person-only, everything else both
+			var nm := str(m.name).to_lower()
+			if "helmet" in nm or "head" in nm or "hair" in nm: third = true
+			else: third = true; first = true
 		if is_self:
 			if third and not first:
 				m.layers = 2; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -93,6 +101,16 @@ func _route_layers() -> void:
 				m.visible = false
 			else:
 				m.layers = 4; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## Bring-your-own avatar: glTF/GLB with Godot-humanoid bone names, imported at runtime.
+## (godot-vrm registers its extension at editor import only, so private .vrm files load as plain glTF.)
+func _load_private(id: String) -> Node3D:
+	var path := AvatarBodyList.private_path(id)
+	if path == "": return null
+	var doc := GLTFDocument.new(); var state := GLTFState.new()
+	if doc.append_from_file(path, state) != OK: return null
+	var scene: Node = doc.generate_scene(state)
+	return scene as Node3D
 
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()

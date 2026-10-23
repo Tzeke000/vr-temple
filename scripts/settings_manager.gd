@@ -10,7 +10,7 @@ const BUSES := ["Music", "SFX", "Voice"]
 
 ## section -> key -> default
 const DEFAULTS := {
-	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle"},
+	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle", "avatar_public": "base_male"},
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
 		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05},
 	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium"},
@@ -92,5 +92,5 @@ func _apply(section: String, key: String, v: Variant) -> void:
 		"profile":
 			if key == "height_m" and has_node("/root/XRToolsUserSettings"):
 				get_node("/root/XRToolsUserSettings").player_height = float(v)
-			if key in ["avatar", "height_m"] and has_node("/root/Net"):
+			if key in ["avatar", "height_m", "avatar_public"] and has_node("/root/Net"):
 				get_node("/root/Net").send_look()

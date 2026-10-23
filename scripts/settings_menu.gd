@@ -30,7 +30,8 @@ func _ready() -> void:
 	var p := _page(tabs, "You")
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
-	_option(p, "Avatar", "profile", "avatar", Array(AvatarBodyList.ids()))
+	_option(p, "Avatar", "profile", "avatar", Array(AvatarBodyList.ids()) + Array(AvatarBodyList.private_ids()))
+	_option(p, "Others see me as", "profile", "avatar_public", Array(AvatarBodyList.ids()))
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
 	_check(p, "Invert mouse Y", "input", "invert_y")
 
