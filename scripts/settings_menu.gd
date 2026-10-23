@@ -102,6 +102,7 @@ func _ready() -> void:
 	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")
 	_option(p, "Mirror quality", "graphics", "mirror_quality", ["low", "medium", "high"])
 	_slider(p, "VR refresh cap (Hz)", "graphics", "vr_hz", 72.0, 120.0, 1.0)
+	_slider(p, "Field of view (desktop, °)", "graphics", "fov", 60.0, 120.0, 1.0)
 
 	_build_page(_page(tabs, "Build"))
 

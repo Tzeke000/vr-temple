@@ -5,7 +5,7 @@ extends CharacterBody3D
 ## Built in code so no InputMap setup is needed (reads raw keys).
 
 const WALK := 3.2
-const RUN := 6.0
+const RUN := 4.5          # crossplay: VR walks 3 m/s — desktop sprint no longer doubles it
 const JUMP := 4.8
 const MOUSE_SENS := 0.0024   # × Settings input/mouse_sens
 const EYE_H := 1.70
@@ -20,6 +20,8 @@ var _yaw := 0.0
 var _pitch := 0.0
 var _cam: Camera3D
 var _captured := false
+var _coyote := 0.0
+var _jump_queued := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
 func _ready() -> void:
@@ -40,12 +42,22 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw  ·  1-6 build · P pen · Q sit · Space at a wall = climb"
+	lbl.text = "WASD move · Shift run · Space jump · C crouch · Tab menu (Build tab: 1-6, P pen) · Esc free mouse"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	var ci := CanvasLayer.new(); ci.add_child(lbl); add_child(ci)
+	# CROSSHAIR + what E / Q / Space would do here (crossplay research #3)
+	_dot = ColorRect.new(); _dot.size = Vector2(6, 6); _dot.color = Color(1, 1, 1, 0.75)
+	_dot.set_anchors_preset(Control.PRESET_CENTER); _dot.position = -_dot.size * 0.5
+	var cc := Control.new(); cc.set_anchors_preset(Control.PRESET_FULL_RECT); cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cc.add_child(_dot); ci.add_child(cc)
+	_prompt = Label.new(); _prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt.set_anchors_preset(Control.PRESET_CENTER); _prompt.position = Vector2(-160, 18); _prompt.size = Vector2(320, 30)
+	_prompt.add_theme_color_override("font_color", Color(1, 0.95, 0.8)); _prompt.add_theme_constant_override("outline_size", 4)
+	_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8)); cc.add_child(_prompt)
+	_apply_fov()
 	# Settings overlay (Tab). Same Control the VR panel uses.
 	_menu_layer = CanvasLayer.new(); _menu_layer.layer = 10
 	var menu: Control = load("res://scenes/settings_menu.tscn").instantiate()
@@ -78,8 +90,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and Build.pen and not _held:
 		if e.pressed: Build.pen_down(); Build.pen_move(_pen_point())
 		else: Build.pen_up()
-	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _held:
-		desktop_release(true)                     # throw
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held:
+		if e.pressed: _charging = true; _charge = 0.0          # hold to throw harder
+		elif _charging: _charging = false; desktop_release(true)
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _captured:
 		_click_pointable()
 	elif e is InputEventKey and e.pressed:
@@ -92,6 +105,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif not _grab_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
+		elif e.keycode == KEY_SPACE and not e.echo and _sit == null and not _climbing:
+			_jump_queued = 0.15                      # jump on PRESS, with a short grace window
 		elif not e.echo: _build_key(e.keycode)
 	elif e is InputEventKey and not e.pressed and e.keycode == KEY_V:
 		Voice.set_ptt(false)
@@ -124,12 +139,58 @@ func show_notice(t: String) -> void:
 
 func _process(delta: float) -> void:
 	_drive_own_body(delta)
+	if _prompt: _update_prompt(delta)
+	if _charging: _charge = min(_charge + delta / 0.6, 1.0)
 	if Build.drawing: Build.pen_move(_pen_point())
 	if _notice_t > 0.0:
 		_notice_t -= delta
 		if _notice_t <= 0.0: _notice.visible = false
 
+var _dot: ColorRect
+var _prompt: Label
+var _prompt_t := 0.0
+## what the crosshair is on, and the key that would act on it
+func _update_prompt(delta: float) -> void:
+	_prompt_t -= delta
+	if _prompt_t > 0.0: return
+	_prompt_t = 0.08
+	var txt := ""
+	if _held and is_instance_valid(_held):
+		txt = "click: throw (hold to throw harder) · E: drop" + ("  · Z: fix here" if str(_held.get("prop_id")).begins_with("b") else "")
+	elif _sit != null: txt = "Q / Space: stand up"
+	elif _climbing: txt = "Space/W up · S down · Shift let go"
+	else:
+		var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
+		var space := get_world_3d().direct_space_state
+		var q := PhysicsRayQueryParameters3D.create(from, from + fwd * 2.6, Layers.PROPS | Layers.UI | Layers.WORLD | Layers.CLIMBABLE)
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			var c = hit.collider
+			if c.has_method("point_press"): txt = "click: press"
+			elif c.has_method("net_set"):
+				var kg: float = c.mass
+				if c.get("fixed"): txt = "E: select (fixed)"
+				elif kg > Strength.capacity(self, 2) * 1.3: txt = "E: drag  (%.0f kg — too heavy to lift)" % kg
+				else: txt = "E: grab  (%s)" % (("%.0f g" % (kg * 1000.0)) if kg < 1.0 else ("%.1f kg" % kg))
+			elif c is CollisionObject3D and (c.collision_layer & Layers.CLIMBABLE) != 0 and hit.position.distance_to(from) < 1.4: txt = "Space: climb"
+			elif Seats.find(space, from, fwd, global_position.y, [get_rid()]) != null: txt = "Q: sit"
+		if txt == "":
+			for btn in get_tree().get_nodes_in_group("pressable"):
+				var to: Vector3 = btn.global_position - from
+				if to.length() < 2.3 and fwd.angle_to(to) < deg_to_rad(18.0): txt = "E: press"; break
+	_prompt.text = txt
+	_dot.color = Color(1, 0.85, 0.4, 0.95) if txt != "" else Color(1, 1, 1, 0.6)
+
+## FOV in HORIZONTAL degrees like most PC games (Godot's camera fov is vertical by default)
+func _apply_fov() -> void:
+	var h: float = deg_to_rad(float(Settings.get_value("graphics", "fov")))
+	var vp := get_viewport().get_visible_rect().size
+	var aspect: float = vp.x / max(vp.y, 1.0)
+	_cam.fov = rad_to_deg(2.0 * atan(tan(h * 0.5) / aspect))
+
 func _on_setting(section: String, key: String, value: Variant) -> void:
+	if section == "graphics" and key == "fov": _apply_fov()
 	if section == "profile" and key == "name":
 		display_name = value
 
@@ -154,10 +215,16 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	if _climb_step(delta): return
+	if is_on_floor(): _coyote = 0.12
+	else: _coyote -= delta
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
-	elif Input.is_key_pressed(KEY_SPACE):
-		velocity.y = JUMP
+	if _jump_queued > 0.0:
+		_jump_queued -= delta
+		if _coyote > 0.0: velocity.y = JUMP; _coyote = 0.0; _jump_queued = 0.0
+	# crouch (C or Ctrl, held): eyes drop to ~1.15 m; the avatar crouches with them for everyone
+	var crouch := Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL)
+	_cam.position.y = move_toward(_cam.position.y, 1.15 if crouch else EYE_H, delta * 4.0)
 	var dir := Vector3.ZERO
 	if _menu_layer.visible:
 		velocity.x = 0; velocity.z = 0
@@ -171,8 +238,12 @@ func _physics_process(delta: float) -> void:
 	dir = dir.normalized()
 	var speed := RUN if (Input.is_key_pressed(KEY_SHIFT)) else WALK
 	if _held and is_instance_valid(_held): speed *= Strength.carry_slow(self, _held.mass)
-	velocity.x = dir.x * speed
-	velocity.z = dir.z * speed
+	if Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL): speed *= 0.5
+	# accelerate / brake instead of instant start-stop (crossplay research #4)
+	var want := Vector3(dir.x * speed, 0, dir.z * speed)
+	var acc: float = (14.0 if want.length() > 0.1 else 18.0) if is_on_floor() else 3.0
+	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, acc * delta)
+	velocity.x = hv.x; velocity.z = hv.z
 	_step_up(delta)
 	move_and_slide()
 	_hold_step(delta)
@@ -222,6 +293,9 @@ func get_pose() -> Dictionary:
 ## The held object stays a real rigid body pulled toward a point in front of you, so it still
 ## collides (can't be pushed through walls) and heavy things lag behind like they should.
 var _held: RigidBody3D = null
+const MAX_THROW := 16.0          ## m/s — the same cap VR throws get (prop.gd)
+var _charging := false
+var _charge := 0.0
 var _heavy_told := false
 const HOLD_DIST := 1.1
 
@@ -244,7 +318,10 @@ func desktop_release(throw: bool) -> void:
 	_held = null
 	p.set("desktop_held", false)
 	if throw:
-		p.apply_central_impulse(-_cam.global_transform.basis.z * clamp(9.0 * sqrt(p.mass), 0.5, 60.0) * Strength.factor(self))
+		# release speed: a quick tap lobs, a full 0.6 s charge throws hard; light things don't fly off at 90 m/s
+		# any more and nobody (desktop or VR) out-throws MAX_THROW (crossplay fairness)
+		var spd: float = min(lerpf(3.0, 13.0, _charge) * Strength.factor(self) / sqrt(max(p.mass, 0.35)) * 0.8, MAX_THROW)
+		p.linear_velocity = -_cam.global_transform.basis.z * spd + velocity * 0.5
 	Props.local_dropped(p)
 
 func _hold_step(delta: float) -> void:

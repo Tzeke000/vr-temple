@@ -81,6 +81,11 @@ func _weigh_grab() -> void:
 		if is_picked_up() and not (_grab_driver and _grab_driver.secondary):
 			drop(); pl.show_notice("%.0f kg — use both hands" % mass)
 
+## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
+const MAX_THROW := 16.0
+func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3) -> void:
+	super.let_go(by, p_linear_velocity.limit_length(MAX_THROW), p_angular_velocity.limit_length(30.0))
+
 ## A built piece: one rigid body, one mesh + collider per part, mass + centre of mass from the parts.
 func _build_parts() -> void:
 	var total := 0.0; var com := Vector3.ZERO
