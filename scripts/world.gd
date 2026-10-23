@@ -31,6 +31,9 @@ func _ready() -> void:
 	_build_playground()
 	_build_torches()
 	_build_overgrowth()
+	var gallery := Node3D.new(); gallery.set_script(load("res://scripts/gallery.gd")); gallery.name = "Gallery"
+	gallery.position = GALLERY_POS
+	add_child(gallery)
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
 	mirror.position = Vector3(3.6, 0, 5.4)
 	mirror.rotation.y = atan2(0.0 - 3.6, 4.8 - 5.4)    # glass faces the spawn
@@ -458,6 +461,10 @@ func _build_playground() -> void:
 	add.call("sphere", "stone", Vector3(0.17, 0, 0), Color(0.45, 0.44, 0.42), TABLE_POS + Vector3(-0.4, 0.18, -0.8))
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
+const GALLERY_POS := Vector3(0, -0.02, 12.0)   # behind the spawn, doorway facing the temple
+func _in_gallery(p: Vector3) -> bool:
+	return abs(p.x - GALLERY_POS.x) < 3.6 and p.z > GALLERY_POS.z - 0.6 and p.z < GALLERY_POS.z + 5.6
+
 func _build_torches() -> void:
 	for i in COLUMN_COUNT:
 		if i % 2 == 1: continue                                   # every other column
@@ -474,7 +481,8 @@ func _build_overgrowth() -> void:
 	# the open courtyard: thicker the farther from the temple (nature taking the open ground back)
 	for i in 2600:
 		var r := 9.7 + 13.0 * sqrt(rng.randf()); var a := rng.randf() * TAU
-		pts.append(Vector3(cos(a) * r, -0.02, sin(a) * r))
+		var gp := Vector3(cos(a) * r, -0.02, sin(a) * r)
+		if not _in_gallery(gp): pts.append(gp)
 	# creeping in at the platform rim
 	for i in 260:
 		var r := rng.randf_range(8.6, 9.3); var a := rng.randf() * TAU
