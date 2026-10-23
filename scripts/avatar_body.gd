@@ -42,6 +42,9 @@ func setup(id: String, height_m: float) -> bool:
 	if AvatarBodyList.is_private(id):
 		model = _load_private(id)                    # runtime glTF import from the player's own PC
 		if model == null: return false
+	elif AvatarShare.is_shared(id):
+		model = _load_shared(AvatarShare.parse(id)[0])   # someone else's own avatar, held in memory only
+		if model == null: return false
 	else:
 		var path := AVATAR_DIR % [id, id]
 		if not ResourceLoader.exists(path): return false
@@ -112,6 +115,14 @@ func _load_private(id: String) -> Node3D:
 	if doc.append_from_file(path, state) != OK: return null
 	var scene: Node = doc.generate_scene(state)
 	return scene as Node3D
+
+## Another player's own avatar, streamed by AvatarShare (validated, sha256-checked, never on disk).
+func _load_shared(hash: String) -> Node3D:
+	var b := AvatarShare.blob(hash)
+	if b.is_empty(): return null
+	var doc := GLTFDocument.new(); var state := GLTFState.new()
+	if doc.append_from_buffer(b, "", state) != OK: return null
+	return doc.generate_scene(state) as Node3D
 
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()

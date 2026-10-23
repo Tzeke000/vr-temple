@@ -94,11 +94,30 @@ func set_look(avatar: String, height_m: float) -> void:
 		if body: body.queue_free(); body = null
 		for p in _prims: p.visible = true
 		return
+	_shared_wait = ""
+	if AvatarShare.is_shared(avatar):
+		var pr := AvatarShare.parse(avatar)
+		if pr[0] == "" or not AvatarShare.has_blob(pr[0]):
+			if pr[0] != "":
+				_shared_wait = avatar; _shared_h = height_m
+				if not AvatarShare.blob_ready.is_connected(_on_blob_ready): AvatarShare.blob_ready.connect(_on_blob_ready)
+				AvatarShare.want(pr[0])
+			avatar = pr[1]                                  # their fallback until the download lands
+			if avatar == "":
+				if body: body.queue_free(); body = null
+				for p in _prims: p.visible = true
+				return
+	if body and body.avatar_id == avatar and is_equal_approx(body.user_height, clamp(height_m, 1.0, 2.3)): return
 	if not body:
 		body = Node3D.new(); body.set_script(load("res://scripts/avatar_body.gd")); body.top_level = true
 		add_child(body)
 	if body.setup(avatar, height_m):
 		for p in _prims: p.visible = false
+
+var _shared_wait := ""
+var _shared_h := 1.74
+func _on_blob_ready(hash: String) -> void:
+	if _shared_wait != "" and AvatarShare.parse(_shared_wait)[0] == hash: set_look(_shared_wait, _shared_h)
 
 func hear(packet: PackedByteArray) -> void:
 	if not _speaker or _muted or packet.size() < 3: return

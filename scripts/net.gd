@@ -98,6 +98,17 @@ func _self_test() -> void:
 				if pb and pb.queue_length_frames() > 0:
 					print("[nettest] HEARD %s: %d frames queued, peak %.2f" % [_remotes[id].display_name, pb.queue_length_frames(), pb.get_chunk_max()])
 					break
+	if arg("nettest") == "shared":         # wait for someone's streamed avatar to land + build
+		var found := false
+		for i in 300:
+			await get_tree().create_timer(0.1).timeout
+			for id in _remotes:
+				var b = _remotes[id].body
+				if b and AvatarShare.is_shared(b.avatar_id) and b.ready_ok:
+					print("[nettest] SHARED avatar of %s built after %.1fs (look %s…)" % [_remotes[id].display_name, i / 10.0, b.avatar_id.left(14)])
+					found = true
+			if found: break
+		for id in _remotes: print("[nettest] final look of %s: %s body=%s" % [_remotes[id].display_name, looks.get(id, ["?"])[0].left(14), _remotes[id].body.avatar_id.left(14) if _remotes[id].body else "none"])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
@@ -326,7 +337,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if names.has(id) or not _rate_ok(id, "hello"): return
-	if code.length() > 64 or name_.length() > 64 or admin_code.length() > 64 or not kind in ALLOWED_KINDS:
+	if code.length() > 64 or name_.length() > 64 or admin_code.length() > 64 or avatar.length() > 128 or not kind in ALLOWED_KINDS:
 		print("[net] SECURITY reject %d: malformed hello" % id)
 		rejected.rpc_id(id, "bad request"); _drop_later(id); return
 	name_ = name_.strip_edges().left(24)
@@ -511,22 +522,33 @@ func peer_voice_ctrl(id: int, packet: PackedByteArray) -> void:
 func _clean_look(avatar: String, h: float, id := 0) -> Array:
 	# "iris_eye" is MY body — only the peer whose INVITE name is Iris may wear it
 	if avatar == "iris_eye": return ["iris_eye" if (id != 0 and str(names.get(id, "")) == "Iris") else "", 1.7]
+	h = clamp(h if is_finite(h) else 1.7, 1.0, 2.3)
+	if AvatarShare.is_shared(avatar):
+		# someone's own avatar, shared VRChat-style (avatar_share.gd): only its uploader may wear it
+		var pr := AvatarShare.parse(avatar)
+		var fb: String = pr[1] if pr[1] in AvatarBodyList.ids() else ""
+		if pr[0] == "": return [fb, h]
+		if is_server and id != 0 and not AvatarShare.server_on_look(id, avatar, str(names.get(id, ""))): return [fb, h]
+		return ["u:%s:%s" % [pr[0], fb], h]
 	var ok := avatar in AvatarBodyList.ids()
-	return [avatar if ok else "", clamp(h if is_finite(h) else 1.7, 1.0, 2.3)]
+	return [avatar if ok else "", h]
 
 ## Changed avatar/height in Settings while online.
 func send_look() -> void:
 	if _accepted: update_look.rpc_id(1, _public_avatar(), float(Settings.get_value("profile", "height_m")))
 
-## Private (bought) avatars never leave this PC: others are told my public fallback instead.
+## Private (bought) avatars: shared VRChat-style through the server (memory-only on friends' PCs,
+## see avatar_share.gd) unless social/share_avatar is off — then others get my public fallback.
 func _public_avatar() -> String:
-	return AvatarBodyList.public_for(str(Settings.get_value("profile", "avatar")), str(Settings.get_value("profile", "avatar_public")))
+	var mine := str(Settings.get_value("profile", "avatar")); var fb := str(Settings.get_value("profile", "avatar_public"))
+	if AvatarBodyList.is_private(mine): return AvatarShare.look_for(mine, fb)
+	return AvatarBodyList.public_for(mine, fb)
 
 @rpc("any_peer", "reliable")
 func update_look(avatar: String, height_m: float) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not names.has(id) or not _rate_ok(id, "action") or avatar.length() > 64: return
+	if not names.has(id) or not _rate_ok(id, "action") or avatar.length() > 128: return
 	looks[id] = _clean_look(avatar, height_m, id)
 	if _remotes.has(id): _remotes[id].set_look(looks[id][0], looks[id][1])
 	for other in names.keys():
@@ -612,6 +634,7 @@ func _on_peer_disconnected(id: int) -> void:
 		player_left.rpc(id)
 		roster_changed.emit()
 	_buckets.erase(id); _strikes.erase(id)
+	if is_server: AvatarShare.server_peer_gone(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:
 	if _remotes.has(id): return _remotes[id]

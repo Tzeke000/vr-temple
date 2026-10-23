@@ -20,6 +20,7 @@ Settings="*res://scripts/settings_manager.gd"
 Net="*res://scripts/net.gd"
 Voice="*res://scripts/voice.gd"
 Props="*res://scripts/props.gd"
+AvatarShare="*res://scripts/avatar_share.gd"
 
 [editor_plugins]
 
