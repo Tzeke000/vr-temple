@@ -36,12 +36,13 @@ func _ready() -> void:
 				for i in ids.size():
 					var ra = Net._ensure_remote(900 + i, ids[i])
 					ra.set_look(ids[i], 1.74)
-					var base := Vector3(-2.5 + i * 1.0, 0, -3.5)
+					var base := Vector3(-2.5 + i * 1.0, 0, 8.0)          # on flat floor (the dais slope is r 4.8 now)
 					# facing +Z (toward the camera): THEIR left is +X; left arm relaxed, right waving / relaxed
 					var lh: Transform3D = pf.call(Vector3.DOWN, Vector3.LEFT, base + Vector3(0.24, 0.92, 0.0))
-					var rh: Transform3D = pf.call(Vector3.UP, Vector3.BACK, base + Vector3(-0.38, 1.72, 0.15)) if i % 2 == 0 else pf.call(Vector3.DOWN, Vector3.RIGHT, base + Vector3(-0.24, 0.92, 0.0))
+					# RIGHT hand: OpenXR X = −palm normal ⇒ pass the negated palm normal
+					var rh: Transform3D = pf.call(Vector3.UP, -Vector3.BACK, base + Vector3(-0.38, 1.72, 0.15)) if i % 2 == 0 else pf.call(Vector3.DOWN, -Vector3.RIGHT, base + Vector3(-0.24, 0.92, 0.0))
 					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), lh, rh)
-				cam.global_position = Vector3(0, 1.4, -0.9); cam.look_at(Vector3(0, 1.0, -3.5), Vector3.UP)
+				cam.global_position = Vector3(0, 1.4, 11.4); cam.look_at(Vector3(0, 1.0, 8.0), Vector3.UP)
 			_:
 				cam.global_position = Vector3(20.0, 8.0, 40.0); cam.look_at(Vector3(0, 3.0, 0), Vector3.UP)
 		for i in 45: await get_tree().process_frame

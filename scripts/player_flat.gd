@@ -192,12 +192,14 @@ func get_pose() -> Dictionary:
 	# whatever I'm holding
 	var body := Transform3D(Basis(Vector3.UP, _yaw), head.origin)
 	var B := body.basis
-	# relaxed arms: fingers point down (−Z = down ⇒ z = up), palms face the thighs (left palm → +X side)
-	var lz := B.y; var lx := B.x; var rx := -B.x
+	# relaxed arms: fingers point down (−Z = down ⇒ z = up), palms face the thighs.
+	# OpenXR grip_surface: X = palm normal for the LEFT hand, X = −palm normal for the RIGHT hand.
+	# left palm faces +X (toward the body) ⇒ X = +B.x ; right palm faces −X ⇒ X = −(−B.x) = +B.x
+	var lz := B.y; var lx := B.x; var rx := B.x
 	var l := Transform3D(Basis(lx, lz.cross(lx), lz), body * Vector3(-0.24, -0.78, 0.0))
 	var r := Transform3D(Basis(rx, lz.cross(rx), lz), body * Vector3(0.24, -0.78, 0.0))
 	if _held and is_instance_valid(_held):
-		var fz := B.z; var fx := -B.x          # holding: fingers forward, palm facing left (inward)
+		var fz := B.z; var fx := B.x           # holding: fingers forward, palm inward (−X) ⇒ right-hand X = +B.x
 		r = Transform3D(Basis(fx, fz.cross(fx), fz), _held.global_position)
 	return {"head": head, "left": l, "right": r}
 
