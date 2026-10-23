@@ -26,7 +26,7 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0]}
@@ -109,8 +109,11 @@ func _self_test() -> void:
 			cup.linear_velocity = Vector3.ZERO
 		print("[nettest] carried p0 to %s (owner %d, me %d)" % [cup.global_position, cup.owner_peer, multiplayer.get_unique_id()])
 		cup.desktop_held = false; Props.local_dropped(cup)
+	if arg("nettest") == "drop":
+		do_action("drop_test")
+		print("[nettest] asked server for drop_test")
 	if arg("nettest") == "watch":
-		var cup = Props._props["p0"]
+		var cup = Props._props[arg("watch-id") if arg("watch-id") != "" else "p0"]
 		var seen: Vector3 = cup.global_position
 		for i in 60:
 			await get_tree().create_timer(0.1).timeout
@@ -447,6 +450,9 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 			if not stage_on: return
 			_apply_stage(false, stage_xf)
 			if is_server: set_stage.rpc(false, stage_xf)
+		"drop_test", "reset_cans":
+			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
+			if ps: ps.call(action)
 
 func _notify(sender: int, text: String) -> void:
 	print("[net] notice -> %d: %s" % [sender, text])

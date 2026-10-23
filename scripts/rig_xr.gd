@@ -49,6 +49,8 @@ func _ready() -> void:
 	move = load(XRT + "functions/movement_direct.tscn").instantiate()
 	move.strafe = true
 	left.add_child(move)
+	var climb = load(XRT + "functions/movement_climb.tscn").instantiate()
+	add_child(climb); climb.owner = self
 	turn = load(XRT + "functions/movement_turn.tscn").instantiate()
 	right.add_child(turn)
 	# Right-hand laser pointer (trigger = click) for menus.
@@ -115,6 +117,7 @@ func _controller(tracker: String) -> XRController3D:
 	pick.ranged_enable = true
 	pick.ranged_distance = 3.0
 	ch.add_child(pick)
+	pick.owner = self                 # XR Tools' finders only see owned nodes (climbing needs to find it)
 	for pm in pick.find_children("*", "MeshInstance3D", true, false): Solid.decor(pm)
 	return c
 

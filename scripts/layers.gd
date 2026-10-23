@@ -14,6 +14,7 @@ const REMOTE_HAND := 1 << 11       ## (also other people's fitted body segments)
 const OWN_ARMS := 1 << 12          ## L13 my own arm segments: props bump them, my own hands don't
 const MY_HANDS := 1 << 17
 const PLAYER_BODY := 1 << 19
+const CLIMBABLE := 1 << 18      ## L19 XR Tools climbable holds (pickup grab mask includes it)
 const UI := 1 << 22             ## L23 pointable menus (XR Tools pointer default mask includes it)
 const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND     # XR Tools default (L1-5 + L19) + self + remote hands
 ## props bump into: the world, each other, players' locomotion bodies, my hands, other people's hands

@@ -35,6 +35,10 @@ func _ready() -> void:
 	_build_playground()
 	_build_torches()
 	_build_overgrowth()
+	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
+	phys.position = Vector3(12.0, 0, 6.0)
+	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn
+	add_child(phys)
 	if Net.arg("shot") != "":
 		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
 		add_child.call_deferred(sh)

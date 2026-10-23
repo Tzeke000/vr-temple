@@ -111,6 +111,16 @@ func send_snapshot_to(peer: int) -> void:
 	for id in _props: rows.append([id, _props[id].global_transform, _props[id].owner_peer])
 	snapshot.rpc_id(peer, rows)
 
+## Authority reset of a prop (buttons): make sure the server owns it again, wherever it was.
+func take_back(p: Node) -> void:
+	if p.is_picked_up(): p.drop()
+	if p.get("desktop_held") and Net.world and Net.world.player and Net.world.player.get("_held") == p:
+		Net.world.player.desktop_release(false)
+	if p.owner_peer != 1:
+		_apply_owner(p, 1)
+		if Net.is_server: owner_changed.rpc(p.prop_id, 1)
+	p.freeze = false
+
 ## A player left: their props come home to the server.
 func reclaim_from(peer: int) -> void:
 	for id in _props:

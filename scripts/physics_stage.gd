@@ -1,0 +1,121 @@
+extends Node3D
+## PHYSICS PLAYGROUND (Zeke 10-23: "a little stage where we can show off the physics… pushing a
+## button, throwing something, plastic ball vs bouncy ball vs stone ball, crates, rock climbing").
+## Local +Z faces the visitors. Everything loose is a real Prop (mass = volume × density).
+## Buttons ask the authority (server / offline) via Net.do_action: "drop_test", "reset_cans".
+
+const BALLS := [  # id, label, material, radius, hollow, colour
+	["plastic", "PLASTIC", "plastic", 0.11, 0.055, Color(0.2, 0.55, 0.95)],
+	["bouncy", "BOUNCY", "bouncy", 0.04, 0.0, Color(0.95, 0.2, 0.55)],
+	["foam", "FOAM", "foam", 0.12, 0.0, Color(0.95, 0.85, 0.25)],
+	["stone", "STONE", "stone", 0.12, 0.0, Color(0.5, 0.48, 0.45)],
+	["metal", "STEEL", "metal", 0.06, 0.0, Color(0.75, 0.77, 0.8)]]
+const RACK := Vector3(-3.0, 0, 0.0)
+const DROP := Vector3(-3.0, 2.4, 3.0)
+const RANGE_SHELF := Vector3(4.5, 1.0, -3.5)
+const THROW_LINE := Vector3(4.5, 0, 2.2)
+const WALL := Vector3(-0.5, 0, -4.2)
+var balls := {}
+var cans: Array = []
+var _can_home: Array = []
+
+func _ready() -> void:
+	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.77, 0.74))
+	var wood := PBR.mat("wood", 1.0, Color(0.62, 0.56, 0.5))
+	var sign := Label3D.new(); sign.text = "PHYSICS PLAYGROUND"; sign.font_size = 96; sign.pixel_size = 0.006
+	sign.outline_size = 16; sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(0, 5.6, -4.2)
+	add_child(sign)
+	# --- ball rack: a shelf with a cradle + weight label per ball ---
+	_block(Vector3(2.8, 0.08, 0.5), RACK + Vector3(0, 0.9, 0), wood)
+	for lx in [-1.3, 1.3]: _block(Vector3(0.08, 0.9, 0.45), RACK + Vector3(lx, 0.45, 0), wood)
+	for i in BALLS.size():
+		var b: Array = BALLS[i]
+		var at := RACK + Vector3(-1.0 + i * 0.5, 0.94 + b[3], 0)
+		var cradle := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.035; tm.outer_radius = 0.06
+		cradle.mesh = tm; cradle.position = RACK + Vector3(-1.0 + i * 0.5, 0.95, 0); cradle.material_override = wood
+		add_child(cradle); Solid.decor(cradle)
+		var p := _prop("pp_ball_" + b[0], "sphere", b[2], Vector3(b[3], 0, 0), b[5], at, b[4])
+		balls[b[0]] = p
+		var lab := Label3D.new(); lab.font_size = 30; lab.pixel_size = 0.0022; lab.outline_size = 8
+		lab.text = "%s\n%s" % [b[1], _kg(p.mass)]
+		lab.position = RACK + Vector3(-1.0 + i * 0.5, 0.72, 0.27)
+		add_child(lab)
+	# drop slab + the big button
+	_block(Vector3(3.0, 0.1, 1.4), Vector3(DROP.x, 0.05, DROP.z), stone)
+	_button("DROP TEST", "drop_test", RACK + Vector3(1.9, 0, 1.2))
+	# --- crates to stack / knock down ---
+	for i in 6:
+		var at := Vector3(0.6 + (i % 3) * 0.48, 0.21 + (i / 3) * 0.425, 0.4)
+		_prop("pp_crate_%d" % i, "box", "wood", Vector3(0.42, 0.42, 0.42), Color(0.55, 0.4, 0.25), at, 0.3)
+	# --- throwing range: tin cans on a stone shelf, throwables at the line ---
+	_block(Vector3(2.6, 1.0, 0.6), RANGE_SHELF - Vector3(0, 0.5, 0), stone)
+	var k := 0
+	for row in 3:
+		for j in 3 - row:
+			var at := RANGE_SHELF + Vector3(-0.16 * (2 - row) + j * 0.32 - 0.0, 0.065 + row * 0.13, 0)
+			var c := _prop("pp_can_%d" % k, "cylinder", "metal", Vector3(0.035, 0.12, 0), Color(0.8, 0.3 + 0.2 * (k % 2), 0.2), at, 0.04)
+			cans.append(c); _can_home.append(at); k += 1
+	var line := MeshInstance3D.new(); var lb := BoxMesh.new(); lb.size = Vector3(2.4, 0.01, 0.06)
+	line.mesh = lb; line.position = THROW_LINE + Vector3(0, 0.005, 0)
+	var lm := StandardMaterial3D.new(); lm.albedo_color = Color(0.95, 0.9, 0.3); lm.emission_enabled = true; lm.emission = Color(0.9, 0.8, 0.2)
+	line.material_override = lm; add_child(line); Solid.decor(line)
+	_block(Vector3(0.6, 0.7, 0.4), THROW_LINE + Vector3(0, 0.35, 0.6), wood)
+	for i in 4:
+		_prop("pp_throw_%d" % i, "sphere", "rubber", Vector3(0.037, 0, 0), Color(0.95, 0.95, 0.9), THROW_LINE + Vector3(-0.15 + i * 0.1, 0.75, 0.6), 0.0)
+	_button("RESET CANS", "reset_cans", THROW_LINE + Vector3(1.4, 0, 0.5))
+	# --- climbing wall (VR: grab the holds with grip and pull yourself up) ---
+	_climb_wall(stone)
+
+func _kg(m: float) -> String:
+	return ("%.0f g" % (m * 1000.0)) if m < 1.0 else ("%.1f kg" % m)
+
+func _block(size: Vector3, at: Vector3, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size
+	mi.mesh = b; mi.position = at; mi.material_override = m
+	add_child(mi); Solid.box(mi)
+	return mi
+
+func _prop(id: String, kind: String, mat: String, sz: Vector3, col: Color, at: Vector3, hollow: float) -> RigidBody3D:
+	var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+	p.prop_id = id; p.shape_kind = kind; p.material_name = mat; p.size = sz; p.color = col; p.hollow = hollow
+	p.position = at
+	add_child(p); Props.register(p)
+	return p
+
+func _button(label: String, action: String, at: Vector3) -> void:
+	var ped := Node3D.new(); ped.set_script(load("res://scripts/pedestal.gd"))
+	ped.label = label; ped.action = action; ped.position = at
+	add_child(ped)
+
+func _climb_wall(stone: Material) -> void:
+	var w := 3.0; var h := 4.5
+	var wall := _block(Vector3(w, h, 0.5), WALL + Vector3(0, h * 0.5, 0), stone)
+	_block(Vector3(w, 0.3, 2.0), WALL + Vector3(0, h - 0.15, -1.25), stone)     # ledge on top
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	var hold_mat := StandardMaterial3D.new(); hold_mat.albedo_color = Color(0.85, 0.35, 0.2); hold_mat.roughness = 0.9
+	for i in 34:
+		var hp := WALL + Vector3(rng.randf_range(-w * 0.45, w * 0.45), rng.randf_range(0.4, h - 0.2), 0.3)
+		var sb := StaticBody3D.new(); sb.set_script(load("res://addons/godot-xr-tools/objects/climbable.gd"))
+		sb.collision_layer = Layers.WORLD | Layers.CLIMBABLE
+		var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = 0.07; cs.shape = sp; sb.add_child(cs)
+		var mi := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.07; sm.height = 0.1
+		mi.mesh = sm; mi.material_override = hold_mat; mi.scale = Vector3(1.2, 0.8, 0.9); sb.add_child(mi); Solid.decor(mi)
+		sb.position = hp
+		add_child(sb)
+
+# ---------- authority-side actions (server, or the local game offline) ----------
+func drop_test() -> void:
+	var i := 0
+	for id in ["plastic", "bouncy", "foam", "stone", "metal"]:
+		var p = balls[id]
+		Props.take_back(p)
+		p.global_position = to_global(DROP + Vector3(-1.0 + i * 0.5, 0, 0))
+		p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
+		i += 1
+
+func reset_cans() -> void:
+	for i in cans.size():
+		var c = cans[i]
+		Props.take_back(c)
+		c.global_transform = Transform3D(Basis(), to_global(_can_home[i]))
+		c.linear_velocity = Vector3.ZERO; c.angular_velocity = Vector3.ZERO; c.sleeping = false

@@ -5,10 +5,10 @@ extends "res://addons/godot-xr-tools/objects/pickable.gd"
 ## carry held weight). Multiplayer ownership is handled by the Props autoload.
 
 const DENSITY := {"wood": 600.0, "stone": 2400.0, "metal": 7800.0, "glass": 2500.0,
-	"ceramic": 2000.0, "plastic": 950.0, "rubber": 1100.0, "foam": 60.0}
+	"ceramic": 2000.0, "plastic": 950.0, "rubber": 1100.0, "foam": 30.0, "bouncy": 1100.0}
 const FRICTION := {"wood": 0.6, "stone": 0.7, "metal": 0.4, "glass": 0.3, "ceramic": 0.5,
-	"plastic": 0.45, "rubber": 0.95, "foam": 0.8}
-const BOUNCE := {"rubber": 0.75, "foam": 0.2, "plastic": 0.25}
+	"plastic": 0.45, "rubber": 0.95, "foam": 0.8, "bouncy": 0.9}
+const BOUNCE := {"rubber": 0.75, "foam": 0.2, "plastic": 0.45, "bouncy": 0.93, "metal": 0.15, "stone": 0.08}
 
 var prop_id := ""
 var material_name := "wood"
