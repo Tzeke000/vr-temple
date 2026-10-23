@@ -77,6 +77,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		_capture(true)
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _held:
 		desktop_release(true)                     # throw
+	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _captured:
+		_click_pointable()
 	elif e is InputEventKey and e.pressed:
 		if e.keycode == KEY_ESCAPE:
 			_capture(false)
@@ -252,3 +254,10 @@ func _drive_own_body(delta: float) -> void:
 	var p := get_pose()
 	# desktop eyes sit at EYE_H; drive the avatar as if the camera were the headset
 	own_body.drive(p["head"], p["left"], p["right"], global_position.y, delta)
+
+## Desktop "laser": click what's under the crosshair (menu panels on the UI layer), up to 4 m.
+func _click_pointable() -> void:
+	var from := _cam.global_position
+	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 4.0, Layers.UI)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty() and hit.collider.has_method("point_press"): hit.collider.point_press()

@@ -5,9 +5,13 @@ extends Node3D
 
 const AVATAR_PATH := "res://assets/iris_eye_body.glb"
 const EYE_HEIGHT := 1.6
-const AVATAR_SIZE := 0.7
-const COLUMN_COUNT := 12
-const RING_RADIUS := 7.0
+const AVATAR_SIZE := 1.1
+## Temple ×4 wide (Zeke 10-23: "the latter" = 4× the width, ~16× the floor): 56 m across.
+const COLUMN_COUNT := 32
+const RING_RADIUS := 28.0
+const COL_H := 9.0
+const YARD_R := 110.0
+const SPAWN := Vector3(0, 0, 9.0)          # facing the dais (-Z)
 
 var _avatar: Node3D
 var _t := 0.0
@@ -38,8 +42,8 @@ func _ready() -> void:
 	gallery.position = GALLERY_POS
 	add_child(gallery)
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
-	mirror.position = Vector3(-1.75, 0, 6.3)          # clear gap between two columns, behind-left of spawn
-	mirror.rotation.y = atan2(0.0 - -1.75, 4.8 - 6.3)    # glass faces the spawn
+	mirror.position = Vector3(-3.4, 0, 11.6)          # just behind-left of the spawn
+	mirror.rotation.y = atan2(SPAWN.x - mirror.position.x, SPAWN.z + 0.3 - mirror.position.z)    # glass faces the spawn
 	add_child(mirror)
 	if _preview != "":
 		_build_preview_camera()              # headless still render
@@ -60,7 +64,7 @@ func _spawn_player() -> void:
 		rig.set_script(load("res://scripts/rig_xr.gd"))
 		var rng := RandomNumberGenerator.new(); rng.randomize()
 		var a := rng.randf_range(-1.0, 1.0)
-		rig.position = Vector3(sin(a) * 1.2, 0, 4.5 + (1.0 - cos(a)) * 0.6)   # inside the ring, facing the dais
+		rig.position = SPAWN + Vector3(sin(a) * 1.2, 0, (1.0 - cos(a)) * 0.6)   # facing the dais
 		add_child(rig)
 		get_viewport().use_xr = true
 		_xr = true
@@ -70,7 +74,7 @@ func _spawn_player() -> void:
 		p.set_script(load("res://scripts/player_flat.gd"))
 		var rng := RandomNumberGenerator.new(); rng.randomize()
 		var a := rng.randf_range(-1.0, 1.0)            # spread arrivals along an arc so nobody stacks
-		p.position = Vector3(sin(a) * 1.2, 0.6, 4.8 + (1.0 - cos(a)) * 0.6)
+		p.position = SPAWN + Vector3(sin(a) * 1.2, 0.6, 0.3 + (1.0 - cos(a)) * 0.6)
 		if picked[1].begins_with("VR was requested"):
 			p.hud_note = picked[1]
 		add_child(p)
@@ -84,7 +88,7 @@ func _on_player_action(action: String) -> void:
 ## The pedestal stands near the spawn, label facing you. Pressing it spawns the stage in front of
 ## whoever pressed (in a spot with nobody/nothing in it) and the pedestal vanishes; the stage's own
 ## END STAGE button removes it and the pedestal returns once its spot is clear.
-const PEDESTAL_POS := Vector3(1.5, 0, 3.4)
+const PEDESTAL_POS := Vector3(2.2, 0, 7.6)
 var _pedestal: Node3D
 var _pedestal_wanted := true
 var _pedestal_check := 0.0
@@ -94,7 +98,7 @@ func _place_pedestal() -> void:
 	_pedestal = Node3D.new(); _pedestal.set_script(load("res://scripts/pedestal.gd"))
 	_pedestal.name = "StagePedestal"
 	_pedestal.position = PEDESTAL_POS
-	_pedestal.rotation.y = atan2(0.0 - PEDESTAL_POS.x, 4.8 - PEDESTAL_POS.z)   # label faces the spawn
+	_pedestal.rotation.y = atan2(SPAWN.x - PEDESTAL_POS.x, SPAWN.z + 0.3 - PEDESTAL_POS.z)   # label faces the spawn
 	add_child(_pedestal)
 
 func _remove_pedestal() -> void:
@@ -238,7 +242,7 @@ func _build_temple() -> void:
 	# circular stone platform
 	var base := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = RING_RADIUS + 2.0; cyl.bottom_radius = RING_RADIUS + 2.4; cyl.height = 0.4
+	cyl.top_radius = RING_RADIUS + 2.2; cyl.bottom_radius = RING_RADIUS + 2.6; cyl.height = 0.4; cyl.radial_segments = 96
 	base.mesh = cyl
 	base.position = Vector3(0, -0.2, 0)
 	base.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
@@ -247,25 +251,25 @@ func _build_temple() -> void:
 
 	# open paved courtyard around the temple (room for set pieces; nobody walks off the edge)
 	var yard := MeshInstance3D.new()
-	var ym := CylinderMesh.new(); ym.top_radius = 45.0; ym.bottom_radius = 45.0; ym.height = 0.2; ym.radial_segments = 64
+	var ym := CylinderMesh.new(); ym.top_radius = YARD_R; ym.bottom_radius = YARD_R; ym.height = 0.2; ym.radial_segments = 96
 	yard.mesh = ym
 	yard.position = Vector3(0, -0.12, 0)
 	var ymat := PBR.mat("monastery", 3.0, Color(0.82, 0.8, 0.78))
 	yard.material_override = ymat
 	add_child(yard)
 	var ysb := StaticBody3D.new(); var ycs := CollisionShape3D.new()
-	var ysh := CylinderShape3D.new(); ysh.radius = 45.0; ysh.height = 0.2
+	var ysh := CylinderShape3D.new(); ysh.radius = YARD_R; ysh.height = 0.2
 	ycs.shape = ysh; ysb.add_child(ycs); ysb.position = yard.position
 	add_child(ysb)
 
 	# the temple ring echoes a little (stone columns + roof band); big indoor halls get HallReverb
-	Voice.make_reverb_zone(self, "TempleReverb", Vector3(RING_RADIUS * 2.0, 6.0, RING_RADIUS * 2.0), Vector3(0, 3.0, 0), 0.45)
+	Voice.make_reverb_zone(self, "TempleReverb", Vector3(RING_RADIUS * 2.0, COL_H + 2.0, RING_RADIUS * 2.0), Vector3(0, (COL_H + 2.0) * 0.5, 0), 0.5)
 
 	# a few concentric step rings up to the dais
 	for i in range(3):
 		var step := MeshInstance3D.new()
 		var sc := CylinderMesh.new()
-		sc.top_radius = 2.2 - i * 0.5; sc.bottom_radius = 2.4 - i * 0.5; sc.height = 0.18
+		sc.top_radius = 4.4 - i * 1.0; sc.bottom_radius = 4.8 - i * 1.0; sc.height = 0.18; sc.radial_segments = 64
 		step.mesh = sc
 		step.position = Vector3(0, i * 0.18, 0)
 		step.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
@@ -273,7 +277,7 @@ func _build_temple() -> void:
 
 	# dais top (where the iris hovers)
 	var dais := MeshInstance3D.new()
-	var dc := CylinderMesh.new(); dc.top_radius = 0.9; dc.bottom_radius = 0.9; dc.height = 0.12
+	var dc := CylinderMesh.new(); dc.top_radius = 1.8; dc.bottom_radius = 1.8; dc.height = 0.12; dc.radial_segments = 48
 	dais.mesh = dc
 	dais.position = Vector3(0, 0.54, 0)
 	var dm := PBR.mat("marble", 1.2)
@@ -281,7 +285,7 @@ func _build_temple() -> void:
 	add_child(dais)
 	# ONE invisible gentle cone (≈22°) over steps + dais: solid, but you WALK up it (desktop and VR —
 	# XR Tools' body has no step-up, so stairs-as-ramp is the robust way). Visible steps sit on it.
-	var ramp := CylinderMesh.new(); ramp.top_radius = 0.9; ramp.bottom_radius = 2.4; ramp.height = 0.6
+	var ramp := CylinderMesh.new(); ramp.top_radius = 1.8; ramp.bottom_radius = 4.8; ramp.height = 0.6
 	var rb := StaticBody3D.new(); var rcs := CollisionShape3D.new()
 	rcs.shape = ramp.create_convex_shape(); rb.add_child(rcs); rb.position = Vector3(0, 0.3, 0)
 	rb.name = "DaisRamp"
@@ -294,25 +298,25 @@ func _build_temple() -> void:
 		_column(pos)
 	# architrave ring (a thin torus-like band on top)
 	var band := MeshInstance3D.new()
-	var tm := TorusMesh.new(); tm.inner_radius = RING_RADIUS - 0.35; tm.outer_radius = RING_RADIUS + 0.35
+	var tm := TorusMesh.new(); tm.inner_radius = RING_RADIUS - 0.8; tm.outer_radius = RING_RADIUS + 0.8; tm.rings = 96
 	band.mesh = tm
-	band.position = Vector3(0, 4.3, 0)
+	band.position = Vector3(0, COL_H + 0.5, 0)
 	band.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
 	add_child(band)
 	Solid.exact(band)
 
 func _column(pos: Vector3) -> void:
 	var col := MeshInstance3D.new()
-	var cm := CylinderMesh.new(); cm.top_radius = 0.28; cm.bottom_radius = 0.33; cm.height = 4.0
-	cm.radial_segments = 16
+	var cm := CylinderMesh.new(); cm.top_radius = 0.65; cm.bottom_radius = 0.75; cm.height = COL_H
+	cm.radial_segments = 24
 	col.mesh = cm
-	col.position = pos + Vector3(0, 2.0, 0)
+	col.position = pos + Vector3(0, COL_H * 0.5, 0)
 	col.material_override = PBR.mat("travertine", 1.6, Color(0.88, 0.85, 0.8))
 	add_child(col)
-	_add_static_body(col, cm, pos + Vector3(0, 2.0, 0))
-	for y in [0.1, 4.0]:   # base + capital
+	_add_static_body(col, cm, pos + Vector3(0, COL_H * 0.5, 0))
+	for y in [0.2, COL_H]:   # base + capital
 		var cap := MeshInstance3D.new()
-		var bm := BoxMesh.new(); bm.size = Vector3(0.8, 0.2, 0.8)
+		var bm := BoxMesh.new(); bm.size = Vector3(1.8, 0.4, 1.8)
 		cap.mesh = bm
 		cap.position = pos + Vector3(0, y, 0)
 		cap.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
@@ -330,14 +334,14 @@ func _add_static_body(vis: Node3D, mesh: Mesh, at := Vector3.ZERO) -> void:
 func _build_motes() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 7
 	var mote_mat := _mat(Color(1, 0.85, 0.45), 0.5, Color(1, 0.8, 0.4), 6.0)
-	for i in range(90):
+	for i in range(320):
 		var m := MeshInstance3D.new()
 		var s := SphereMesh.new(); s.radius = 0.022; s.height = 0.044
 		m.mesh = s
 		m.material_override = mote_mat
 		var r := rng.randf_range(1.0, RING_RADIUS)
 		var th := rng.randf_range(0, TAU)
-		m.position = Vector3(cos(th) * r, rng.randf_range(0.5, 4.5), sin(th) * r)
+		m.position = Vector3(cos(th) * r, rng.randf_range(0.5, COL_H * 0.9), sin(th) * r)
 		add_child(m)
 		Solid.decor(m)                      # fireflies: you walk through light
 
@@ -345,7 +349,7 @@ func _build_avatar() -> Node3D:
 	var scene: PackedScene = load(AVATAR_PATH)
 	var holder := Node3D.new()
 	add_child(holder)
-	holder.position = Vector3(0, EYE_HEIGHT + 0.3, 0)   # hovering over the dais
+	holder.position = Vector3(0, 2.6, 0)   # hovering over the dais
 	if scene == null:
 		push_warning("avatar GLB not imported yet")
 		return holder
@@ -402,7 +406,7 @@ func _process(delta: float) -> void:
 				if Vector2(p.x - PEDESTAL_POS.x, p.z - PEDESTAL_POS.z).length() < 0.7: clear = false
 			if clear: _place_pedestal()
 	if _avatar:
-		_avatar.position.y = EYE_HEIGHT + 0.3 + sin(_t * 1.1) * 0.05
+		_avatar.position.y = 2.6 + sin(_t * 1.1) * 0.06
 		_avatar.rotation.y = sin(_t * 0.35) * 0.4
 	if _preview != "":
 		_frames += 1
@@ -425,7 +429,7 @@ func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal :
 
 ## ---------- physics playground (every loose thing is a real Jolt rigid body) ----------
 ## Same layout on every peer ⇒ same prop ids ⇒ multiplayer ownership lines up.
-const TABLE_POS := Vector3(-2.6, 0, 3.0)
+const TABLE_POS := Vector3(-6.5, 0, 7.5)
 func _build_playground() -> void:
 	var top_h := 0.76
 	var table := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(1.4, 0.08, 0.8)
@@ -465,15 +469,15 @@ func _build_playground() -> void:
 	add.call("sphere", "stone", Vector3(0.17, 0, 0), Color(0.45, 0.44, 0.42), TABLE_POS + Vector3(-0.4, 0.18, -0.8))
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
-const GALLERY_POS := Vector3(0, -0.02, 12.0)   # behind the spawn, doorway facing the temple
+const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple
 func _in_gallery(p: Vector3) -> bool:
 	return abs(p.x - GALLERY_POS.x) < 3.6 and p.z > GALLERY_POS.z - 0.6 and p.z < GALLERY_POS.z + 5.6
 
 func _build_torches() -> void:
 	for i in COLUMN_COUNT:
-		if i % 2 == 1: continue                                   # every other column
+		if i % 4 != 0: continue                                   # every 4th column (8 torches)
 		var a := TAU * i / COLUMN_COUNT
-		var pos := Vector3(cos(a), 0, sin(a)) * (RING_RADIUS - 0.36) + Vector3(0, 2.0, 0)
+		var pos := Vector3(cos(a), 0, sin(a)) * (RING_RADIUS - 0.78) + Vector3(0, 2.4, 0)
 		var t := Node3D.new(); t.set_script(load("res://scripts/torch.gd")); t.seed = i
 		t.position = pos
 		t.rotation.y = atan2(-pos.x, -pos.z)                      # flame leans toward the temple centre
@@ -483,20 +487,20 @@ func _build_overgrowth() -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = 2026
 	var pts := PackedVector3Array()
 	# the open courtyard: thicker the farther from the temple (nature taking the open ground back)
-	for i in 2600:
-		var r := 9.7 + 13.0 * sqrt(rng.randf()); var a := rng.randf() * TAU
+	for i in 6500:
+		var r := RING_RADIUS + 3.4 + 40.0 * sqrt(rng.randf()); var a := rng.randf() * TAU
 		var gp := Vector3(cos(a) * r, -0.02, sin(a) * r)
 		if not _in_gallery(gp): pts.append(gp)
 	# creeping in at the platform rim
-	for i in 260:
-		var r := rng.randf_range(8.6, 9.3); var a := rng.randf() * TAU
+	for i in 900:
+		var r := rng.randf_range(RING_RADIUS + 1.2, RING_RADIUS + 2.4); var a := rng.randf() * TAU
 		pts.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
 	# tufts at the column bases
 	for c in COLUMN_COUNT:
 		var ca := TAU * c / COLUMN_COUNT
 		var cp := Vector3(cos(ca), 0, sin(ca)) * RING_RADIUS
 		for k in 10:
-			var a := rng.randf() * TAU; var r := rng.randf_range(0.45, 0.8)
+			var a := rng.randf() * TAU; var r := rng.randf_range(1.0, 1.6)
 			pts.append(cp + Vector3(cos(a) * r, 0.0, sin(a) * r))
 	var g := MultiMeshInstance3D.new(); g.set_script(load("res://scripts/grass.gd")); g.name = "Overgrowth"
 	add_child(g)

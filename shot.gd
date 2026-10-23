@@ -21,7 +21,7 @@ func _ready() -> void:
 				w.set_stage(true, Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -13)))
 				cam.global_position = Vector3(2.5, 2.2, -4.5); cam.look_at(Vector3(0, 1.8, -13), Vector3.UP)
 			"playground":
-				cam.global_position = Vector3(-0.8, 1.7, 5.6); cam.look_at(Vector3(-2.6, 0.7, 3.0), Vector3.UP)
+				cam.global_position = Vector3(-3.6, 1.7, 10.4); cam.look_at(Vector3(-6.5, 0.7, 7.5), Vector3.UP)
 			"gallery":
 				var gp: Vector3 = w.GALLERY_POS
 				cam.global_position = gp + Vector3(1.6, 1.6, 0.6); cam.look_at(gp + Vector3(-0.6, 1.5, 4.9), Vector3.UP)
@@ -40,7 +40,7 @@ func _ready() -> void:
 					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), lh, rh)
 				cam.global_position = Vector3(0, 1.4, -0.9); cam.look_at(Vector3(0, 1.0, -3.5), Vector3.UP)
 			_:
-				cam.global_position = Vector3(6.5, 2.6, 9.5); cam.look_at(Vector3(0, 1.4, 0), Vector3.UP)
+				cam.global_position = Vector3(20.0, 8.0, 40.0); cam.look_at(Vector3(0, 3.0, 0), Vector3.UP)
 		for i in 45: await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(outdir.path_join(spot + ".png"))

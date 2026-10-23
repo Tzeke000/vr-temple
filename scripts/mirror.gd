@@ -14,7 +14,7 @@ const VIS_AVATARS := 4        ## other people's avatars
 const VIS_FIRST_PERSON := 8   ## my head-less first-person body (my eyes only, never mirrors)
 const W := 1.6
 const H := 2.1
-var mode := Mode.AVATARS
+var mode := Mode.OFF
 var _vp: SubViewport
 var _cam: Camera3D
 var _glass: MeshInstance3D
@@ -22,6 +22,8 @@ var _mat: ShaderMaterial
 var _dark: StandardMaterial3D
 var _label: Label3D
 var _bg_env: Environment
+var _buttons := []
+var _quality := "medium"
 
 const SHADER := """
 shader_type spatial;
@@ -55,28 +57,40 @@ func _ready() -> void:
 	_mat.set_shader_parameter("view", _vp.get_texture())
 	_dark = StandardMaterial3D.new(); _dark.albedo_color = Color(0.05, 0.06, 0.08); _dark.metallic = 0.9; _dark.roughness = 0.08
 	add_child(_glass); Solid.decor(_glass)
-	# the toggle: a real press-button on the base, front-right
-	var btn := Node3D.new(); btn.set_script(load("res://scripts/press_button.gd"))
-	btn.color = Color(0.2, 0.55, 1.0)
-	btn.position = Vector3(W * 0.5 - 0.1, 0.12, 0.12)
-	add_child(btn)
-	btn.pressed.connect(func(): set_mode((mode + 1) % 3))
-	_label = Label3D.new(); _label.font_size = 36; _label.pixel_size = 0.002; _label.outline_size = 8
-	_label.position = Vector3(W * 0.5 - 0.4, 0.13, 0.2); _label.rotation_degrees = Vector3(-60, 0, 0)
-	add_child(_label)
+	# VRChat-style panel beside the glass: point + trigger (VR) or look + click (desktop)
+	var panel := Node3D.new(); panel.name = "Panel"
+	panel.position = Vector3(W * 0.5 + 0.36, 1.25, 0.05); add_child(panel)
+	var board := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(0.36, 0.62, 0.03)
+	board.mesh = bb; board.material_override = wood; board.position.z = -0.02; panel.add_child(board); Solid.box(board)
+	var title := Label3D.new(); title.text = "MIRROR"; title.font_size = 34; title.pixel_size = 0.0016
+	title.position = Vector3(0, 0.26, 0.0); panel.add_child(title)
+	var names := ["OFF", "LOW", "MEDIUM", "HIGH"]
+	for i in names.size():
+		var btn := StaticBody3D.new(); btn.set_script(load("res://scripts/point_button.gd"))
+		btn.label_text = names[i]; btn.position = Vector3(0, 0.15 - i * 0.13, 0.0)
+		panel.add_child(btn); _buttons.append(btn)
+		btn.pressed.connect(_on_panel.bind(names[i]))
 	_apply_quality()
-	Settings.changed.connect(func(s, k, _v): if s == "graphics" and k == "mirror_quality": _apply_quality())
-	set_mode(mode)
+	_quality = str(Settings.get_value("graphics", "mirror_quality"))
+	_apply_quality()
+	set_mode(Mode.OFF)          # like VRChat: mirrors start off — you turn one on
+
+func _on_panel(which: String) -> void:
+	if which == "OFF":
+		set_mode(Mode.OFF)
+	else:
+		_quality = which.to_lower(); _apply_quality(); set_mode(Mode.EVERYTHING)
 
 func set_mode(m: int) -> void:
 	mode = m
-	_label.text = MODE_NAMES[mode]
+	for b in _buttons:
+		b.active = (b.label_text == "OFF" and mode == Mode.OFF) or (mode != Mode.OFF and b.label_text.to_lower() == _quality)
 	_glass.material_override = _dark if mode == Mode.OFF else _mat
 	_cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else (0xFFFFF & ~VIS_FIRST_PERSON)
 	_cam.environment = _bg_env if mode == Mode.AVATARS else null
 
 func _apply_quality() -> void:
-	var h: int = {"low": 512, "medium": 1024, "high": 1600}.get(str(Settings.get_value("graphics", "mirror_quality")), 1024)
+	var h: int = {"low": 512, "medium": 1024, "high": 1600}.get(_quality, 1024)
 	_vp.size = Vector2i(int(h * W / H), h)
 
 func _process(_d: float) -> void:

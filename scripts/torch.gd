@@ -21,7 +21,7 @@ func _ready() -> void:
 	add_child(cup); Solid.decor(cup)
 	var flame_at := Vector3(0, 0.5, 0.27)
 	add_child(_flame(flame_at))
-	_light = OmniLight3D.new(); _light.light_color = Color(1.0, 0.58, 0.28); _light.omni_range = 7.5
+	_light = OmniLight3D.new(); _light.light_color = Color(1.0, 0.58, 0.28); _light.omni_range = 10.0
 	_light.light_energy = 1.8; _light.position = flame_at + Vector3(0, 0.1, 0.05)
 	_light.shadow_enabled = false
 	add_child(_light)

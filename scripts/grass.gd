@@ -54,4 +54,4 @@ func setup(points: PackedVector3Array, rng_seed := 3) -> void:
 	var mat := ShaderMaterial.new(); var sh := Shader.new(); sh.code = SHADER; mat.shader = sh
 	material_override = mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	visibility_range_end = 45.0
+	visibility_range_end = 90.0
