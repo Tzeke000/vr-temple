@@ -1,0 +1,210 @@
+extends Node3D
+## SHOOTING RANGE (Zeke 10-23: "a shooting range with targets that react and fall down on a timer before they pop
+## back up whenever they're hit with a projectile — you could shoot them with your cool laser, a person could use a
+## bow and arrow and have to aim like Blade & Sorcery, or throw a ball hard enough at a target that's close by").
+## Local −Z = down range. Firing line at z = 0.
+## · KNOCK-DOWN TARGETS: a plate on a hinge along its bottom edge. A hit with impulse ≥ HIT_J (N·s) knocks it flat
+##   (away from the shooter); RESET_S later it swings back up. Detection is from the PROJECTILE side (research §5:
+##   Jolt contact impulses aren't reliable): arrows/laser call hit(); thrown props cross a thin sensor in front.
+## · AUTHORITY: whoever simulates the projectile reports → the server decides (target up? rate ok?) → everyone
+##   animates. Scores per name on the board.
+## · Iris's LASER: rig_iris "laser" → laser_shot() → hits + a beam everyone sees.
+## · A BEANBAG SOFA beside the line (sit with Q / VR B).
+
+const HIT_J := 0.4          # N·s: a 70 g ball thrown ~8 m/s+ (measured after its bounce), an arrow, my laser — not a gentle toss
+const RESET_S := 3.0
+const PLATE := Vector2(0.5, 0.5)
+const LONG := [[-0.6, 5.0], [0.7, 8.0], [-0.4, 11.0], [0.5, 14.0]]     # [x, distance] down range
+const CLOSE := [[-0.9, 3.0], [0.9, 4.5]]                                # small targets for thrown balls
+var targets: Array = []              # {pivot, plate, up, dist, small}
+var scores := {}
+var _board: Label3D
+var _beam: MeshInstance3D
+var _beam_t := 0.0
+
+func _ready() -> void:
+	_build_lane()
+	var i := 0
+	for t in LONG: _target(i, Vector3(t[0], 0, -t[1]), false); i += 1
+	for t in CLOSE: _target(i, Vector3(t[0], 0, -t[1]), true); i += 1
+	_board = Label3D.new(); _board.pixel_size = 0.002; _board.font_size = 44; _board.outline_size = 10
+	_board.position = Vector3(1.9, 2.1, 0.4); _board.rotation_degrees = Vector3(0, 0, 0); _board.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	add_child(_board); _refresh_board()
+	_beam = MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.012; cm.bottom_radius = 0.012; cm.height = 1.0
+	_beam.mesh = cm; var bm := StandardMaterial3D.new(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.albedo_color = Color(1.0, 0.25, 0.35); bm.emission_enabled = true; bm.emission = Color(1.0, 0.2, 0.3); bm.emission_energy_multiplier = 4.0
+	_beam.material_override = bm; _beam.top_level = true; _beam.visible = false; add_child(_beam); Solid.decor(_beam)
+
+func _mat(c: Color, rough := 0.7) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; return m
+
+func _box(size: Vector3, at: Vector3, mat: Material, solid := true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size; mi.mesh = b
+	mi.position = at; mi.material_override = mat; add_child(mi)
+	if solid: Solid.box(mi)
+	else: Solid.decor(mi)
+	return mi
+
+func _build_lane() -> void:
+	var wood := PBR.mat("wood", 1.0, Color(0.6, 0.45, 0.32))
+	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.76, 0.7))
+	_box(Vector3(3.6, 0.01, 16.5), Vector3(0, 0.005, -8.0), _mat(Color(0.32, 0.36, 0.3), 0.95), false)    # lane mat
+	_box(Vector3(3.6, 0.05, 0.05), Vector3(0, 0.03, 0.0), _mat(Color(0.9, 0.85, 0.2), 0.5), false)        # firing line
+	_box(Vector3(5.0, 3.0, 0.6), Vector3(0, 1.5, -16.6), stone)                                           # backstop
+	for sx in [-2.0, 2.0]: _box(Vector3(0.2, 1.0, 16.0), Vector3(sx, 0.5, -8.4), stone)                   # side baffles
+	_box(Vector3(1.6, 0.06, 0.6), Vector3(-0.9, 0.9, 0.45), wood)                                         # firing bench
+	for lx in [-1.6, -0.2]:
+		_box(Vector3(0.06, 0.87, 0.5), Vector3(lx, 0.435, 0.45), wood)
+	_props_on_bench()
+	_beanbag(Vector3(2.9, 0, 1.4))
+	var sign_ := Label3D.new(); sign_.text = "SHOOTING RANGE\nknock 'em down — they pop back up"; sign_.pixel_size = 0.0025
+	sign_.font_size = 48; sign_.outline_size = 10; sign_.position = Vector3(0, 2.9, -16.25); add_child(sign_)
+
+## throwing balls on the bench (real props, ids stable on every peer)
+func _props_on_bench() -> void:
+	for i in 4:
+		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+		p.prop_id = "range_ball_%d" % i; p.shape_kind = "sphere"; p.material_name = "rubber"
+		p.size = Vector3(0.04, 0, 0); p.color = Color.from_hsv(0.08 * i, 0.75, 0.95); p.hollow = 0.25
+		p.position = Vector3(-1.5 + i * 0.12, 0.98, 0.4)
+		add_child(p); Props.register(p)
+
+func _beanbag(at: Vector3) -> void:
+	var fabric := _mat(Color(0.55, 0.2, 0.32), 0.95)
+	var seat := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.55; sm.height = 0.8
+	seat.mesh = sm; seat.scale = Vector3(1.0, 0.62, 0.95); seat.position = at + Vector3(0, 0.25, 0); seat.material_override = fabric
+	add_child(seat); Solid.decor(seat)
+	var back := MeshInstance3D.new(); var bsm := SphereMesh.new(); bsm.radius = 0.45; bsm.height = 0.9
+	back.mesh = bsm; back.scale = Vector3(1.1, 0.9, 0.55); back.position = at + Vector3(0, 0.5, 0.35); back.material_override = fabric
+	add_child(back); Solid.decor(back)
+	# solid: a soft-looking seat top at 0.42 m (Seats finds it) + the backrest
+	var sb := StaticBody3D.new(); sb.position = at
+	var c1 := CollisionShape3D.new(); var b1 := BoxShape3D.new(); b1.size = Vector3(0.9, 0.42, 0.8); c1.shape = b1; c1.position = Vector3(0, 0.21, -0.05); sb.add_child(c1)
+	var c2 := CollisionShape3D.new(); var b2 := BoxShape3D.new(); b2.size = Vector3(0.9, 0.75, 0.3); c2.shape = b2; c2.position = Vector3(0, 0.45, 0.42); sb.add_child(c2)
+	add_child(sb)
+
+func _target(i: int, at: Vector3, small: bool) -> void:
+	var size := PLATE * (0.7 if small else 1.0)
+	var steel := _mat(Color(0.35, 0.37, 0.4), 0.4); steel.metallic = 0.8
+	var post_h := 0.55 if small else 0.95
+	_box(Vector3(0.12, post_h, 0.12), at + Vector3(0, post_h * 0.5, 0.18), steel)                         # stand
+	var pivot := Node3D.new(); pivot.position = at + Vector3(0, post_h, 0); add_child(pivot)              # hinge = bottom edge
+	var plate := AnimatableBody3D.new(); plate.collision_layer = Layers.WORLD; plate.collision_mask = 0
+	plate.set_meta("range_target", i)
+	var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(size.x, size.y, 0.04); cs.shape = bs
+	cs.position = Vector3(0, size.y * 0.5, 0); plate.add_child(cs); pivot.add_child(plate)
+	var face := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(size.x, size.y, 0.04)
+	face.mesh = bm; face.position = Vector3(0, size.y * 0.5, 0); face.material_override = _mat(Color(0.92, 0.9, 0.85), 0.6)
+	plate.add_child(face); Solid.decor(face)
+	for k in 3:                                                 # bullseye rings facing the shooter (+Z)
+		var ring := MeshInstance3D.new(); var cyl := CylinderMesh.new()
+		cyl.top_radius = size.x * (0.42 - k * 0.13); cyl.bottom_radius = cyl.top_radius; cyl.height = 0.005
+		ring.mesh = cyl; ring.rotation_degrees = Vector3(90, 0, 0); ring.position = Vector3(0, size.y * 0.5, 0.021 + k * 0.001)
+		ring.material_override = _mat([Color(0.85, 0.12, 0.12), Color(0.95, 0.95, 0.92), Color(0.85, 0.12, 0.12)][k], 0.5)
+		plate.add_child(ring); Solid.decor(ring)
+	# thrown things: a thin sensor just in front of the plate (it doesn't touch their motion)
+	var sensor := Area3D.new(); sensor.collision_layer = 0; sensor.collision_mask = Layers.PROPS | Layers.HELD
+	var scs := CollisionShape3D.new(); var sbs := BoxShape3D.new(); sbs.size = Vector3(size.x, size.y, 0.06); scs.shape = sbs
+	scs.position = Vector3(0, size.y * 0.5, 0.06); sensor.add_child(scs); plate.add_child(sensor)
+	sensor.body_entered.connect(func(b): _on_sensor(i, b))
+	targets.append({"pivot": pivot, "plate": plate, "up": true, "dist": -at.z, "small": small})
+
+## a thrown prop crossing the sensor. Only the peer that SIMULATES the prop judges it (its velocity is real there).
+func _on_sensor(i: int, b: Node) -> void:
+	if OS.get_environment("IRIS_RANGEDBG") != "": print("[rangedbg] sensor %d <- %s v=%s up=%s" % [i, b.name, b.get("linear_velocity"), targets[i].up])
+	if not ("prop_id" in b) or not targets[i].up: return
+	var mine: bool = not Net.online() or b.owner_peer == Props.my_id() or (Net.is_server and b.owner_peer == 1)
+	if not mine: return
+	var n: Vector3 = targets[i].plate.global_transform.basis.z           # the face looks back up range (+Z)
+	var j: float = b.mass * abs(b.linear_velocity.dot(n))   # the sensor often reports the step AFTER the bounce, when the
+	                                                         # velocity has flipped — |v·n| is the same speed either way
+	hit(i, j, str(b.prop_id))
+
+## ---------- hits: projectile side → server → everyone ----------
+func hit(i: int, impulse: float, what := "") -> void:
+	if i < 0 or i >= targets.size() or not targets[i].up or impulse < HIT_J: return
+	if Net.online() and not Net.is_server: _hit_up.rpc_id(1, i, impulse); return
+	_server_hit(i, impulse, _my_name())
+
+func _my_name() -> String:
+	if Net.world and Net.world.player and "display_name" in Net.world.player: return str(Net.world.player.display_name)
+	return "me"
+
+@rpc("any_peer", "reliable")
+func _hit_up(i: int, impulse: float) -> void:
+	if not Net.is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.names.has(id) or not Net._rate_ok(id, "action") or i < 0 or i >= targets.size() or not is_finite(impulse): return
+	_server_hit(i, impulse, str(Net.names[id]))
+
+func _server_hit(i: int, _impulse: float, who: String) -> void:
+	if not targets[i].up: return
+	scores[who] = int(scores.get(who, 0)) + 1
+	if Net.online() and Net.is_server: _down.rpc(i, who, scores)
+	_apply_down(i, who, scores)
+
+@rpc("authority", "reliable")
+func _down(i: int, who: String, sc: Dictionary) -> void:
+	_apply_down(i, who, sc)
+
+func _apply_down(i: int, who: String, sc: Dictionary) -> void:
+	var t: Dictionary = targets[i]
+	if not t.up: return
+	t.up = false; scores = sc.duplicate(); _refresh_board()
+	var tw := create_tween()
+	tw.tween_property(t.pivot, "rotation:x", deg_to_rad(-88.0), 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(t.pivot, "rotation:x", deg_to_rad(-80.0), 0.08)                     # a little bounce on the ground
+	tw.tween_property(t.pivot, "rotation:x", deg_to_rad(-88.0), 0.1)
+	tw.tween_interval(RESET_S)
+	tw.tween_property(t.pivot, "rotation:x", 0.0, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func(): t.up = true)
+	print("[range] target %d down (%s)" % [i, who])
+
+func _refresh_board() -> void:
+	if scores.is_empty(): _board.text = "RANGE — hits\n(none yet)"; return
+	var names := scores.keys(); names.sort_custom(func(a, b): return int(scores[a]) > int(scores[b]))
+	var lines := ["RANGE — hits"]
+	for n in names.slice(0, 6): lines.append("%s  %d" % [n, scores[n]])
+	_board.text = "\n".join(lines)
+
+## ---------- Iris's laser ----------
+## From `from` toward `at`: the first solid thing it meets. A target plate goes down (a fixed 2 N·s). Everyone sees it.
+func laser_shot(from: Vector3, at: Vector3, exclude: Array[RID]) -> Dictionary:
+	var dir := (at - from).normalized()
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 60.0, Layers.WORLD | Layers.PROPS)
+	q.exclude = exclude
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	var end: Vector3 = h.position if not h.is_empty() else from + dir * 60.0
+	var hit_i := -1
+	if not h.is_empty() and h.collider and h.collider.has_meta("range_target"):
+		hit_i = int(h.collider.get_meta("range_target")); hit(hit_i, 2.0, "laser")
+	elif not h.is_empty() and h.collider is RigidBody3D and "prop_id" in h.collider and h.collider.owner_peer == Props.my_id():
+		h.collider.apply_impulse(dir * 2.0, h.position - h.collider.global_position)   # it pushes what it hits (if I own it)
+	show_beam(from, end)
+	if Net.online() and not Net.is_server: _beam_up.rpc_id(1, from, end)
+	return {"hit_target": hit_i, "end": [snappedf(end.x, 0.01), snappedf(end.y, 0.01), snappedf(end.z, 0.01)], "dist_m": snappedf(from.distance_to(end), 0.1)}
+
+@rpc("any_peer", "unreliable")
+func _beam_up(from: Vector3, to: Vector3) -> void:
+	if not Net.is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.names.has(id) or not Net._rate_ok(id, "action") or not from.is_finite() or not to.is_finite() or from.distance_to(to) > 61.0: return
+	for other in Net.names.keys(): if other != id: _beam_down.rpc_id(other, from, to)
+
+@rpc("authority", "unreliable")
+func _beam_down(from: Vector3, to: Vector3) -> void:
+	show_beam(from, to)
+
+func show_beam(from: Vector3, to: Vector3) -> void:
+	var L := from.distance_to(to)
+	if L < 0.01: return
+	var mid := (from + to) * 0.5; var dir := (to - from) / L
+	var up := Vector3.UP if abs(dir.y) < 0.99 else Vector3.RIGHT
+	var x := dir.cross(up).normalized(); var z := x.cross(dir).normalized()
+	_beam.global_transform = Transform3D(Basis(x, dir * L, z), mid)      # the cylinder's height is its local Y
+	_beam.visible = true; _beam_t = 0.15
+
+func _process(delta: float) -> void:
+	if _beam_t > 0.0:
+		_beam_t -= delta
+		if _beam_t <= 0.0: _beam.visible = false

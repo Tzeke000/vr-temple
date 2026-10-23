@@ -760,6 +760,13 @@ func _handle(r: Dictionary) -> Dictionary:
 			if not cs._occ.has(fr): return {"ok": false, "error": "nothing on %s" % fr}
 			_chess_move(cs, fr, to)
 			return {"ok": true, "started": true, "piece": cs.pieces[cs._occ[fr]].kind, "note": "watch events for chess_done / chess_failed"}
+		"laser":                              # my laser (Zeke's idea: it pops out of the top of my eye) at a point
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg == null: return {"ok": false, "error": "no range here"}
+			var at := _vec(r.get("at"))
+			_look_at = at; _look_set = true
+			var res: Dictionary = rg.laser_shot(_pos + Vector3(0, EYE_R + 0.04, 0), at, _self_rids)
+			res["ok"] = true; return res
 		"pat":                                # a head pat (Zeke 10-23: "can definitely give head pats")
 			var who := str(r.get("name", ""))
 			for id in Net._remotes:
