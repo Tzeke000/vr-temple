@@ -36,13 +36,16 @@ func _ready() -> void:
 	_cam.current = true
 	_cam.cull_mask &= ~2               # my own avatar (layer 2) shows only in mirrors
 	add_child(_cam)
+	# F5 THIRD PERSON (crossplay research #8): a boom camera behind my eyes; sees my whole avatar (head too)
+	_tp = Camera3D.new(); _tp.cull_mask = (_cam.cull_mask | 2) & ~8; _tp.current = false
+	_cam.add_child(_tp)
 	# face the dais (-Z toward centre from the spawn at +Z)
 	_yaw = 0.0   # camera looks down -Z = toward the dais
 	_apply_look()
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move · Shift run · Space jump · C crouch · Tab menu (Build tab: 1-6, P pen) · Esc free mouse"
+	lbl.text = "WASD move · Shift run · Space jump · C crouch · F5 3rd person · Tab menu (Build: 1-6, P pen) · Esc free mouse"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -105,6 +108,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif not _grab_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
+		elif e.keycode == KEY_F5 and not e.echo:
+			_toggle_third()
 		elif e.keycode == KEY_SPACE and not e.echo and _sit == null and not _climbing:
 			_jump_queued = 0.15                      # jump on PRESS, with a short grace window
 		elif not e.echo: _build_key(e.keycode)
@@ -140,11 +145,27 @@ func show_notice(t: String) -> void:
 func _process(delta: float) -> void:
 	_drive_own_body(delta)
 	if _prompt: _update_prompt(delta)
+	if _third: _place_tp()
 	if _charging: _charge = min(_charge + delta / 0.6, 1.0)
 	if Build.drawing: Build.pen_move(_pen_point())
 	if _notice_t > 0.0:
 		_notice_t -= delta
 		if _notice_t <= 0.0: _notice.visible = false
+
+var _tp: Camera3D
+var _third := false
+func _toggle_third() -> void:
+	_third = not _third
+	_tp.current = _third; _cam.current = not _third
+	show_notice("Third person (F5 to go back)" if _third else "First person")
+
+func _place_tp() -> void:
+	var eye := _cam.global_position
+	var want: Vector3 = _cam.global_transform * Vector3(0.35, 0.25, 2.3)
+	var q := PhysicsRayQueryParameters3D.create(eye, want, Layers.WORLD); q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	_tp.global_position = want if hit.is_empty() else hit.position + (eye - hit.position).normalized() * 0.2
+	_tp.global_basis = _cam.global_basis
 
 var _dot: ColorRect
 var _prompt: Label
@@ -156,7 +177,7 @@ func _update_prompt(delta: float) -> void:
 	_prompt_t = 0.08
 	var txt := ""
 	if _held and is_instance_valid(_held):
-		txt = "click: throw (hold to throw harder) · E: drop" + ("  · Z: fix here" if str(_held.get("prop_id")).begins_with("b") else "")
+		txt = "click: throw (hold = harder) · right-click: set down · scroll: nearer/further · R+mouse: turn" + ("  · Z: fix" if str(_held.get("prop_id")).begins_with("b") else "")
 	elif _sit != null: txt = "Q / Space: stand up"
 	elif _climbing: txt = "Space/W up · S down · Shift let go"
 	else:
@@ -183,11 +204,15 @@ func _update_prompt(delta: float) -> void:
 	_dot.color = Color(1, 0.85, 0.4, 0.95) if txt != "" else Color(1, 1, 1, 0.6)
 
 ## FOV in HORIZONTAL degrees like most PC games (Godot's camera fov is vertical by default)
+func _apply_fov_tp() -> void:
+	if _tp: _tp.fov = _cam.fov
+
 func _apply_fov() -> void:
 	var h: float = deg_to_rad(float(Settings.get_value("graphics", "fov")))
 	var vp := get_viewport().get_visible_rect().size
 	var aspect: float = vp.x / max(vp.y, 1.0)
 	_cam.fov = rad_to_deg(2.0 * atan(tan(h * 0.5) / aspect))
+	_apply_fov_tp()
 
 func _on_setting(section: String, key: String, value: Variant) -> void:
 	if section == "graphics" and key == "fov": _apply_fov()
@@ -294,6 +319,8 @@ func get_pose() -> Dictionary:
 ## collides (can't be pushed through walls) and heavy things lag behind like they should.
 var _held: RigidBody3D = null
 const MAX_THROW := 16.0          ## m/s — the same cap VR throws get (prop.gd)
+var _hold_dist := 1.1
+var _hold_rot := Basis()         ## held object's orientation relative to my view (R + mouse turns it)
 var _charging := false
 var _charge := 0.0
 var _heavy_told := false
@@ -306,7 +333,8 @@ func _grab_looked_at() -> bool:
 	if hit.is_empty() or not hit.collider.has_method("net_set"): return false
 	if hit.collider.get("fixed"):
 		Build.select(hit.collider); show_notice("Selected %s (fixed — Z to unfix)" % hit.collider.prop_id); return true
-	_held = hit.collider; _heavy_told = false
+	_held = hit.collider; _heavy_told = false; _hold_dist = clamp(from.distance_to(hit.position), 0.7, HOLD_DIST)
+	_hold_rot = (Basis(Vector3.UP, _yaw).inverse() * _held.global_basis).orthonormalized()
 	_held.set("desktop_held", true)
 	_held.freeze = false
 	Props.local_grabbed(_held)
@@ -327,7 +355,7 @@ func desktop_release(throw: bool) -> void:
 func _hold_step(delta: float) -> void:
 	if not _held: return
 	if not is_instance_valid(_held): _held = null; return
-	var target := _cam.global_position - _cam.global_transform.basis.z * HOLD_DIST
+	var target := _cam.global_position - _cam.global_transform.basis.z * _hold_dist
 	var to := target - _held.global_position
 	if to.length() > 2.5: desktop_release(false); return        # snagged on something: let go
 	# Your arms are a force-limited spring (Strength): light things follow, heavy ones lag and sag,
@@ -336,7 +364,13 @@ func _hold_step(delta: float) -> void:
 	var want_v := (to * 14.0).limit_length(max_speed)
 	var f: Vector3 = _held.mass * ((want_v - _held.linear_velocity) / max(delta, 0.001) * 0.5 + Vector3(0, Strength.G, 0))
 	_held.apply_central_force(f.limit_length(Strength.max_force(self, 2)))
-	_held.angular_velocity *= 0.85
+	# keep it turned the way I set it (relative to where I face); heavy things turn slower
+	var want_b: Basis = Basis(Vector3.UP, _yaw) * _hold_rot
+	var dq: Quaternion = (want_b * _held.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
+	var ang := dq.get_angle(); var ax := dq.get_axis()
+	if ang > PI: ang -= TAU
+	if ax.is_finite() and abs(ang) > 0.001: _held.angular_velocity = (ax * ang * 10.0).limit_length(clamp(14.0 / sqrt(max(_held.mass, 0.1)), 1.0, 14.0))
+	else: _held.angular_velocity *= 0.85
 	if _held.mass > Strength.capacity(self, 2) * 1.3 and not _heavy_told:
 		_heavy_told = true; show_notice("%.0f kg — too heavy to lift. You can drag it." % _held.mass)
 
