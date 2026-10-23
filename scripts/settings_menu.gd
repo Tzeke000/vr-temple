@@ -76,6 +76,7 @@ func _ready() -> void:
 	_slider(p, "Effects", "audio", "sfx", 0, 1, 0.05)
 	_slider(p, "Voices", "audio", "voice", 0, 1, 0.05)
 	_check(p, "Microphone on", "audio", "mic_on")
+	_check(p, "Show speech bubbles", "social", "speech_bubbles")
 	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])
 	_slider(p, "Open-mic sensitivity", "audio", "vox_threshold", 0.01, 0.3, 0.01)
 

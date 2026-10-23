@@ -176,6 +176,7 @@ func _mat(c: Color, emit := Color.BLACK, e := 0.0) -> StandardMaterial3D:
 var _bubble: Label3D
 var _bubble_t := 0.0
 func show_bubble(text: String) -> void:
+	if not bool(Settings.get_value("social", "speech_bubbles")): return     # off by default (Zeke: no captions)
 	if not _bubble:
 		_bubble = Label3D.new(); _bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED; _bubble.no_depth_test = true
 		_bubble.font_size = 44; _bubble.pixel_size = 0.0022; _bubble.outline_size = 10; _bubble.width = 900

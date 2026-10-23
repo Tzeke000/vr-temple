@@ -26,7 +26,8 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night"]
+const HOST_ONLY := ["make_day", "make_night"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0]}
@@ -354,6 +355,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	if admin: admins[id] = true
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
+	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
 	Props.send_snapshot_to(id)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
@@ -450,6 +452,12 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 			if not stage_on: return
 			_apply_stage(false, stage_xf)
 			if is_server: set_stage.rpc(false, stage_xf)
+		"make_day", "make_night":
+			if sender != 0 and not admins.has(sender):
+				_notify(sender, "Only hosts can change the time of day."); return
+			if world and world.daynight:
+				world.daynight.set_phase(0.12 if action == "make_day" else 0.62)
+				if is_server: daytime.rpc(world.daynight.phase)
 		"drop_test", "reset_cans":
 			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
 			if ps: ps.call(action)
@@ -552,6 +560,10 @@ func _say_out(id: int, text: String) -> void:
 @rpc("authority", "reliable")
 func said(id: int, text: String) -> void:
 	if _remotes.has(id): _remotes[id].show_bubble(text)
+
+@rpc("authority", "unreliable_ordered")
+func daytime(phase: float) -> void:
+	if world and world.daynight: world.daynight.set_phase(phase)
 
 ## ---------- moderation ----------
 ## Client: ask the server to remove a player (only works if we joined with the admin code).

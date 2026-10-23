@@ -26,6 +26,11 @@ var _events: Array = []
 var _touching := {}
 var _server := TCPServer.new()
 var _peers: Array = []
+## SIGHT (Zeke 10-23: "see like a bot in your field of view", + a switch to know everything to fix stuff)
+const FOV_H := 110.0
+const FOV_V := 70.0
+const SIGHT_M := 25.0
+var omniscient := false
 
 func _ready() -> void:
 	_pos = global_position + Vector3(0, HOVER, 0); _target = _pos
@@ -141,6 +146,8 @@ func _handle(r: Dictionary) -> Dictionary:
 		"kick":
 			for id in Net.names: if str(Net.names[id]).to_lower() == str(r.get("name", "")).to_lower(): Net.kick_player(id); return {"ok": true}
 			return {"ok": false, "error": "no such player"}
+		"omniscient":
+			omniscient = bool(r.get("on", not omniscient)); return {"ok": true, "omniscient": omniscient}
 		"events":
 			var ev := _events.duplicate(); _events.clear(); return {"ok": true, "events": ev}
 	return {"ok": false, "error": "unknown cmd"}
@@ -152,13 +159,31 @@ func _state() -> Dictionary:
 	for id in Net._remotes:
 		var ra = Net._remotes[id]
 		var hp: Vector3 = ra._head.global_position
+		if not _can_see(hp): continue
 		people.append({"name": ra.display_name, "head": [snappedf(hp.x, 0.01), snappedf(hp.y, 0.01), snappedf(hp.z, 0.01)], "dist_m": snappedf(hp.distance_to(me), 0.01),
 			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0]})
 	var near := []
 	for pid in Props._props:
 		var p = Props._props[pid]
 		var d: float = p.global_position.distance_to(me)
-		if d < 4.0: near.append({"id": pid, "material": p.material_name, "kg": snappedf(p.mass, 0.01), "dist_m": snappedf(d, 0.01), "held_by_peer": p.owner_peer})
+		if d < 4.0 and (d < 0.8 or _can_see(p.global_position)): near.append({"id": pid, "material": p.material_name, "kg": snappedf(p.mass, 0.01), "dist_m": snappedf(d, 0.01), "held_by_peer": p.owner_peer})
 	near.sort_custom(func(a, b): return a.dist_m < b.dist_m)
 	return {"ok": true, "me": [snappedf(me.x, 0.01), snappedf(me.y, 0.01), snappedf(me.z, 0.01)], "online": Net.online(), "admin": Net.is_admin,
+		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
+		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 12), "stage_on": Net.stage_on, "events_pending": _events.size()}
+
+## In my field of view, in range, and not hidden behind walls/columns (props/people don't block).
+func _can_see(at: Vector3) -> bool:
+	if omniscient: return true
+	var head: Transform3D = get_pose()["head"]
+	var to := at - head.origin
+	var dist := to.length()
+	if dist > SIGHT_M: return false
+	if dist < 0.6: return true
+	var local := head.basis.inverse() * to
+	var yaw := rad_to_deg(atan2(local.x, -local.z)); var pitch := rad_to_deg(atan2(local.y, Vector2(local.x, local.z).length()))
+	if abs(yaw) > FOV_H * 0.5 or abs(pitch) > FOV_V * 0.5: return false
+	var q := PhysicsRayQueryParameters3D.create(head.origin, at, Layers.WORLD)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.is_empty() or hit.position.distance_to(at) < 0.4

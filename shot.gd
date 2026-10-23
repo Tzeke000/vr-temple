@@ -3,7 +3,7 @@ extends Node
 ## world.gd adds this node when --shot is given (export templates can't override the main scene).
 var w: Node
 func _ready() -> void:
-	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery", "physics", "avatar_room", "avatar_room_out", "iris"])
+	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery", "physics", "avatar_room", "avatar_room_out", "iris", "crystal"])
 	await get_tree().process_frame
 	var cam := Camera3D.new(); add_child(cam)
 	cam.current = true; cam.fov = 70
@@ -38,8 +38,13 @@ func _ready() -> void:
 				var head := Transform3D(Basis.looking_at(Vector3(0, -0.15, 1).normalized(), Vector3.UP), hp)
 				var lz := Vector3(0, 1, 0); var lx := Vector3(1, 0, 0)
 				me.set_target(head, Transform3D(Basis(lx, lz.cross(lx), lz), hp + Vector3(-0.3, -0.45, 0.15)), Transform3D(Basis(lx, Vector3(0, 0, -1).cross(lx), Vector3(0, 0, -1)), hp + Vector3(0.38, 0.15, 0.3)))
-				me.show_bubble("Hi Zeke! I'm in the temple 💜")
+				pass
 				cam.global_position = hp + Vector3(0.2, 0.0, 2.4); cam.look_at(hp + Vector3(0, -0.15, 0), Vector3.UP)
+			"crystal":
+				cam.global_position = Vector3(2.6, 2.4, 5.0); cam.look_at(Vector3(0, 2.6, 0), Vector3.UP)
+			"night":
+				w.daynight.set_phase(0.74)
+				cam.global_position = Vector3(6.0, 2.6, 12.0); cam.look_at(Vector3(0, 2.4, 0), Vector3.UP)
 			"gallery":
 				var gp: Vector3 = w.GALLERY_POS
 				cam.global_position = gp + Vector3(1.6, 1.6, 0.6); cam.look_at(gp + Vector3(-0.6, 1.5, 4.9), Vector3.UP)

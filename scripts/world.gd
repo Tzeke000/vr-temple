@@ -19,18 +19,30 @@ var _xr := false
 var _frames := 0
 var _preview := ""
 var spawn: Node
+var _sun: DirectionalLight3D
+var _env: Environment
+var _sky_mat: Material
+var daynight: Node
 var player: Node   ## the local player rig (player_flat.gd or rig_xr.gd)
 
 func _ready() -> void:
 	_build_sky_and_light()
 	_build_temple()
 	_build_motes()
-	_avatar = _build_avatar()
+	_avatar = null                               # my eye now walks around as ME (rig_iris)
+	var crystal := Node3D.new(); crystal.set_script(load("res://scripts/energy_crystal.gd")); crystal.name = "EnergyCrystal"
+	crystal.position = Vector3(0, 2.8, 0); add_child(crystal)
 	spawn = Node.new(); spawn.set_script(load("res://scripts/spawn_manager.gd"))
 	spawn.name = "SpawnManager"
 	add_child(spawn)
 	_preview = OS.get_environment("IRIS_PREVIEW")
 	Net.world = self
+	# day / night cycle (server keeps the time; hosts can cheat it)
+	daynight = Node.new(); daynight.set_script(load("res://scripts/daynight.gd")); daynight.name = "DayNight"
+	daynight.world = self; daynight.sun = _sun; daynight.env = _env; daynight.sky_mat = _sky_mat
+	var moon := DirectionalLight3D.new(); moon.light_color = Color(0.6, 0.7, 1.0); moon.rotation_degrees = Vector3(-55, -120, 0)
+	moon.shadow_enabled = true; add_child(moon); daynight.moon = moon
+	add_child(daynight)
 	_place_pedestal()
 	_build_playground()
 	_build_torches()
@@ -226,6 +238,7 @@ func _build_sky_and_light() -> void:
 	# real sunset sky (Poly Haven CC0 HDRI) when present; the procedural one is the fallback
 	if ResourceLoader.exists("res://textures/sky/sunset.hdr"):
 		var pano := PanoramaSkyMaterial.new(); pano.panorama = load("res://textures/sky/sunset.hdr")
+		_sky_mat = pano
 		pano.energy_multiplier = 0.75
 		sky.sky_material = pano
 	env.background_mode = Environment.BG_SKY
@@ -244,7 +257,9 @@ func _build_sky_and_light() -> void:
 	env.ssao_enabled = false
 	we.environment = env
 	add_child(we)
+	_env = env
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation_degrees = Vector3(-18, 50, 0)   # low, warm dusk sun
 	sun.light_energy = 1.3
 	sun.light_color = Color(1.0, 0.82, 0.62)
