@@ -30,7 +30,8 @@ const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "m
 const HOST_ONLY := ["make_day", "make_night"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
-const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0]}
+const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0], "arms": [15.0, 30.0],
+	"props": [25.0, 50.0], "slime": [25.0, 50.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
 var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
 var _strikes := {}              ## server: peer_id -> flood strikes
 
@@ -391,6 +392,7 @@ func _lock_down_multiplayer() -> void:
 
 ## Token bucket per peer per message kind. Returns false (and counts a strike) when flooding;
 ## 3 strikes inside a session = kicked.
+var _strike_t := {}
 func _rate_ok(id: int, kind: String) -> bool:
 	var spec: Array = RATES[kind]
 	var now := Time.get_ticks_msec() / 1000.0
@@ -399,6 +401,8 @@ func _rate_ok(id: int, kind: String) -> bool:
 	var tokens: float = min(spec[1], st[0] + (now - st[1]) * spec[0])
 	if tokens < 1.0:
 		b[kind] = [tokens, now]
+		if now - float(_strike_t.get(id, 0.0)) > 10.0: _strikes[id] = 0       # strikes are for SUSTAINED floods: they fade
+		_strike_t[id] = now
 		_strikes[id] = _strikes.get(id, 0) + 1
 		if _strikes[id] == 200:      # ~sustained flood, not a hiccup
 			print("[net] SECURITY kick %d: flooding %s" % [id, kind])
@@ -736,6 +740,19 @@ func carry_reply(to: int, text: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if str(names.get(id, "")) != "Iris" or not names.has(to) or not _rate_ok(id, "action"): return
 	tell.rpc_id(to, text.left(160))
+
+## Iris's top + bottom arms (only her body has them): she sends their tip targets ~15 Hz, everyone's copy follows
+@rpc("any_peer", "unreliable_ordered")
+func iris_arms_up(u: Vector3, hu: bool, d: Vector3, hd: bool) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if str(names.get(id, "")) != "Iris" or not _rate_ok(id, "arms") or not u.is_finite() or not d.is_finite(): return
+	if _remotes.has(id): _remotes[id].set_iris_arms(u, hu, d, hd)
+	for other in names.keys(): if other != id: iris_arms_down.rpc_id(other, id, u, hu, d, hd)
+
+@rpc("authority", "unreliable_ordered")
+func iris_arms_down(id: int, u: Vector3, hu: bool, d: Vector3, hd: bool) -> void:
+	if _remotes.has(id): _remotes[id].set_iris_arms(u, hu, d, hd)
 
 ## the Iris remote nearest a point (clients: to grab her)
 func iris_remote():

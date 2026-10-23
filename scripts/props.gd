@@ -13,6 +13,8 @@ var _accum := 0.0
 var _still := {}          ## id -> seconds still while I own it (not held)
 
 func my_id() -> int:
+	var mp := multiplayer.multiplayer_peer
+	if mp == null or mp.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED: return 1     # not online (yet)
 	return multiplayer.get_unique_id()
 
 func _online() -> bool:
@@ -87,7 +89,7 @@ func give_back(id: String, xf: Transform3D) -> void:
 func states_up(batch: Array) -> void:
 	if not Net.is_server: return
 	var who := multiplayer.get_remote_sender_id()
-	if not Net.names.has(who) or batch.size() > 64 or not Net._rate_ok(who, "pose"): return
+	if not Net.names.has(who) or batch.size() > 64 or not Net._rate_ok(who, "props"): return
 	var ok := []
 	for s in batch:
 		if not (s is Array and s.size() == 5 and s[0] is String and s[1] is Transform3D and (s[4] is float)): continue

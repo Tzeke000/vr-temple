@@ -82,9 +82,9 @@ func _ready() -> void:
 		_box(tip, Vector3(0.04, 0.035, 0.05), Vector3(0, 0, -0.03), _mats.gun)          # connector
 		for k in 3: _box(tip, Vector3(0.006, 0.006, 0.03), Vector3(-0.012 + k * 0.012, 0, -0.065), _mats.gold)   # pins
 		var body: AnimatableBody3D = null
-		if key in ["L", "R"]:
+		if true:                                     # all four tips are solid (U/D too — they're real arms now)
 			body = AnimatableBody3D.new(); body.collision_layer = Layers.REMOTE_HAND; body.collision_mask = 0; body.top_level = true
-			body.add_to_group("remote_hand"); body.set_meta("avatar", self); body.set_meta("index", 0 if key == "L" else 1)
+			body.add_to_group("remote_hand"); body.set_meta("avatar", self); body.set_meta("index", {"L": 0, "R": 1, "U": 2, "D": 3}[key])
 			# my clamp is small (3.5 cm sphere) so I can work between chess pieces; rig_iris stops my hand at
 			# HAND_COL_R + 2.5 cm (Jolt's speculative gap) ⇒ touching never shoves, pushing does. Other peers +
 			# the server give my copy the same sphere (remote_avatar _iris_hands)
@@ -133,7 +133,7 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size; mi.mesh = b; mi.position = at
 	mi.material_override = mat; parent.add_child(mi); Solid.decor(mi)
 
-func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: float) -> void:
+func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: float, up = null, down = null) -> void:
 	_t += delta; _head = head
 	_eye.global_transform = head
 	if _eye_body: _eye_body.global_transform = head
@@ -143,12 +143,14 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		var a: Dictionary = _arms[key]
 		var root: Vector3 = head * ((a.dir as Vector3) * r * 0.95)
 		var out: Vector3 = (head.basis * (a.dir as Vector3)).normalized()
-		var seg := (ARM_LEN if key in ["L", "R"] else ARM_LEN * 0.55) / (N - 1)
+		var seg := (ARM_LEN if (key in ["L", "R"] or tip_target_for(key, up, down)) else ARM_LEN * 0.55) / (N - 1)
 		if (a.p as Array).is_empty():
 			for i in N: a.p.append(root + out * seg * i); a.q.append(root + out * seg * i)
 		var tip_target = null
 		if key == "L": tip_target = left
 		elif key == "R": tip_target = right
+		elif key == "U": tip_target = up
+		elif key == "D": tip_target = down
 		_simulate(a, root, out, seg, tip_target, delta)
 		if not _headless: _draw(a)      # nobody looks at my cables on a headless body: skip the mesh rebuild
 		var p: Array = a.p
@@ -156,7 +158,13 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		var tb := Basis.looking_at(tip_dir, Vector3.UP if abs(tip_dir.y) < 0.95 else Vector3.FORWARD)
 		if tip_target is Transform3D: tb = (tip_target as Transform3D).basis.orthonormalized()
 		(a.tip as Node3D).global_transform = Transform3D(tb, p[N - 1])
-		if a.body: (a.body as AnimatableBody3D).global_transform = Transform3D(tb, p[N - 1])
+		if a.body:
+			(a.body as AnimatableBody3D).global_transform = Transform3D(tb, p[N - 1])
+			if key in ["U", "D"]:                    # a swaying, free-hanging cable must not shove things — solid only when used
+				(a.body as AnimatableBody3D).collision_layer = Layers.REMOTE_HAND if tip_target != null else 0
+
+func tip_target_for(key: String, up, down) -> bool:
+	return (key == "U" and up != null) or (key == "D" and down != null)
 
 func _simulate(a: Dictionary, root: Vector3, out: Vector3, seg: float, tip_target, delta: float) -> void:
 	var p: Array = a.p; var q: Array = a.q

@@ -86,6 +86,13 @@ func _ready() -> void:
 
 var _got_header := false
 var _iris_eye_col: AnimatableBody3D = null
+## Iris's top/bottom arm targets (null = hanging free) + smoothed copies
+var _arm_u = null
+var _arm_d = null
+var _arm_u_s = null
+var _arm_d_s = null
+func set_iris_arms(u: Vector3, hu: bool, d: Vector3, hd: bool) -> void:
+	_arm_u = u if hu else null; _arm_d = d if hd else null
 ## Show them as their chosen VRM avatar at their real height ("" = keep the simple placeholder).
 var iris: Node3D = null            ## IrisBody when this remote is ME (the eye)
 ## The dedicated server and my headless body never SEE avatars: no VRM bodies / eye-cables there (load test
@@ -297,7 +304,16 @@ func _process(delta: float) -> void:
 	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.01 else 0.0
 	_torso.global_transform = Transform3D(Basis(Vector3.UP, yaw), _head.global_position + Vector3(0, -0.55, 0))
 	if iris:
-		iris.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, delta)
+		var ut = null; var dt = null
+		if _arm_u is Vector3:
+			_arm_u_s = _arm_u if _arm_u_s == null else (_arm_u_s as Vector3).lerp(_arm_u, clamp(delta * 12.0, 0.0, 1.0))
+			ut = Transform3D(Basis(), _arm_u_s)
+		else: _arm_u_s = null
+		if _arm_d is Vector3:
+			_arm_d_s = _arm_d if _arm_d_s == null else (_arm_d_s as Vector3).lerp(_arm_d, clamp(delta * 12.0, 0.0, 1.0))
+			dt = Transform3D(Basis(), _arm_d_s)
+		else: _arm_d_s = null
+		iris.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, delta, ut, dt)
 	# their VRM avatar: find the floor under them now and then, then drive head + hands + legs
 	if body and body.ready_ok:
 		_floor_t -= delta

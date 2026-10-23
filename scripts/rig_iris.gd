@@ -57,8 +57,11 @@ var _pos := Vector3.ZERO
 var _target := Vector3.ZERO
 var _look_at := Vector3.ZERO
 var _look_set := false
-var _hands := {"L": null, "R": null}     # world target or null = rest
-var _held := {"L": null, "R": null}
+## FOUR ARMS (Zeke 10-23: "you also have four arms"): L / R (sides) + U / D (top / bottom sockets). U and D hang
+## free (their cables sway) until I give them a target; then they reach, grab, carry, pour like L and R.
+const SIDES := ["L", "R", "U", "D"]
+var _hands := {"L": null, "R": null, "U": null, "D": null}     # world target or null = rest
+var _held := {"L": null, "R": null, "U": null, "D": null}
 var _yaw := 0.0
 var _events: Array = []
 var _touching := {}
@@ -97,15 +100,15 @@ const VR_HAND_LIFT := 16.0      # one human hand (Strength.ONE_HAND_KG); a deskt
 const DESK_LIFT := 38.0
 var _thrust := false
 var _push := false              # the eye may shove light things (this move only)
-var _hand_push := {"L": false, "R": false}
-var _hand_at := {"L": null, "R": null}   # where my hands ACTUALLY are (goal → reach → speed → collisions)
+var _hand_push := {"L": false, "R": false, "U": false, "D": false}
+var _hand_at := {"L": null, "R": null, "U": null, "D": null}   # where my hands ACTUALLY are (goal → reach → speed → collisions)
 var _knock_v := Vector3.ZERO
 var _stay_after_knock := false
-var _hand_v := {"L": Vector3.ZERO, "R": Vector3.ZERO}
-var _hand_ignore := {"L": [], "R": []}      # bodies a hand may go past (a head I'm patting: their standing capsule)
-var _reaching := {"L": null, "R": null}
+var _hand_v := {"L": Vector3.ZERO, "R": Vector3.ZERO, "U": Vector3.ZERO, "D": Vector3.ZERO}
+var _hand_ignore := {"L": [], "R": [], "U": [], "D": []}      # bodies a hand may go past (a head I'm patting: their standing capsule)
+var _reaching := {"L": null, "R": null, "U": null, "D": null}
 var _slimed := {}                           # side -> slime my clamp is holding
-var _held_rot := {"L": null, "R": null}     # a held thing's wanted orientation (Basis) — e.g. tilted to pour
+var _held_rot := {"L": null, "R": null, "U": null, "D": null}     # a held thing's wanted orientation (Basis) — e.g. tilted to pour
 
 var _vel := Vector3.ZERO
 var _self_rids: Array[RID] = []
@@ -132,6 +135,25 @@ func get_pose() -> Dictionary:
 		var d := _look_at - _pos
 		if d.length() > 0.05: head = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), _pos)
 	return {"head": head, "left": _hand_xf("L", head), "right": _hand_xf("R", head)}
+
+static func _socket_dir(side: String) -> Vector3:
+	return {"L": Vector3.LEFT, "R": Vector3.RIGHT, "U": Vector3.UP, "D": Vector3.DOWN}[side]
+
+func _socket(side: String, head: Transform3D) -> Vector3:
+	return head * (_socket_dir(side) * EYE_R * 0.95)
+
+## where a hand is (any of the four); a free-hanging U/D cable reports roughly where it dangles
+func _hand_pos(side: String) -> Vector3:
+	if side == "L": return get_pose()["left"].origin
+	if side == "R": return get_pose()["right"].origin
+	if _hand_at[side] is Vector3: return _hand_at[side]
+	return get_pose()["head"] * (_socket_dir(side) * 0.45 + Vector3(0, -0.2, 0))
+
+func _tip_xf(side: String):
+	if not (_hand_at[side] is Vector3): return null
+	var p: Vector3 = _hand_at[side]; var head: Transform3D = get_pose()["head"]
+	var out := (p - _socket(side, head)).normalized()
+	return Transform3D(Basis.looking_at(out, Vector3.FORWARD if abs(out.y) > 0.95 else Vector3.UP), p)
 
 func _hand_xf(side: String, head: Transform3D) -> Transform3D:
 	var s := -1.0 if side == "L" else 1.0
@@ -172,24 +194,25 @@ func _physics_process(delta: float) -> void:
 	global_position = Vector3(_pos.x, _pos.y - HOVER, _pos.z)
 	_move_hands(delta, space)
 	var pose := get_pose()
-	body.drive(pose["head"], pose["left"], pose["right"], delta)
+	body.drive(pose["head"], pose["left"], pose["right"], delta, _tip_xf("U"), _tip_xf("D"))
+	_send_arms(delta)
 	# carried props follow my hands (real bodies: they still collide); heavier = laggier; past what the gripping
 	# hands can lift (20 kg each, 45 kg both) it only DRAGS — gravity keeps it down
 	var grips := {}
-	for side in ["L", "R"]:
+	for side in SIDES:
 		var p = _held[side]
 		if p and is_instance_valid(p):
 			if not grips.has(p): grips[p] = []
-			grips[p].append((pose["left"] if side == "L" else pose["right"]).origin)
+			grips[p].append(_hand_pos(side))
 	for p in grips:
 		var hp := Vector3.ZERO
 		for h in grips[p]: hp += h
 		hp /= grips[p].size()
-		var cap: float = MY_LIFT_KG if grips[p].size() == 1 else TWO_HAND_KG
+		var cap: float = [0.0, MY_LIFT_KG, TWO_HAND_KG, 65.0, 85.0][min(grips[p].size(), 4)]   # more arms on it, more lift
 		var v: Vector3 = ((hp - p.global_position) * 14.0 / (1.0 + p.mass / 4.0)).limit_length(6.0)
 		if p.mass > cap: v.y = min(v.y, p.linear_velocity.y)
 		p.linear_velocity = v
-	for side in ["L", "R"]:                                    # turn what I hold toward its wanted orientation
+	for side in SIDES:                                         # turn what I hold toward its wanted orientation
 		var hp2 = _held[side]
 		if hp2 and is_instance_valid(hp2) and _held_rot[side] is Basis:
 			var q: Quaternion = (Quaternion((_held_rot[side] as Basis).orthonormalized()) * Quaternion(hp2.global_transform.basis.orthonormalized()).inverse()).normalized()
@@ -203,9 +226,9 @@ func _physics_process(delta: float) -> void:
 		if not is_instance_valid(sl) or not sl.handles.has("iris:" + side):
 			for s2 in get_tree().get_nodes_in_group("slime"):     # a tear can hand my grip to the new piece
 				if s2.handles.has("iris:" + side): sl = s2; _slimed[side] = s2
-		if is_instance_valid(sl): sl.move_handle("iris:" + side, (pose["left"] if side == "L" else pose["right"]).origin)
+		if is_instance_valid(sl): sl.move_handle("iris:" + side, _hand_pos(side))
 		for s2 in get_tree().get_nodes_in_group("slime"):
-			if s2 != sl and s2.handles.has("iris:" + side): s2.move_handle("iris:" + side, (pose["left"] if side == "L" else pose["right"]).origin)
+			if s2 != sl and s2.handles.has("iris:" + side): s2.move_handle("iris:" + side, _hand_pos(side))
 	_sense_touch()
 	_sense_hits(delta)
 	_serve()
@@ -319,10 +342,12 @@ func _pushed_by_hands() -> Vector3:
 ## my cable arms: goal → reach → speed → collisions (walls, people, their hands, things) → line of sight
 func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 	var head: Transform3D = get_pose()["head"]
-	for side in ["L", "R"]:
+	for side in SIDES:
 		var s := -1.0 if side == "L" else 1.0
-		var socket: Vector3 = head * Vector3(s * EYE_R * 0.95, 0, 0)
-		var goal: Vector3 = _hands[side] if _hands[side] is Vector3 else head * Vector3(s * 0.32, -0.42, -0.12)
+		var socket: Vector3 = _socket(side, head)
+		if side in ["U", "D"] and not (_hands[side] is Vector3) and _held[side] == null:
+			_hand_at[side] = null; continue                                         # hanging free: the cable sways on its own
+		var goal: Vector3 = _hands[side] if _hands[side] is Vector3 else (head * Vector3(s * 0.32, -0.42, -0.12) if side in ["L", "R"] else _hand_pos(side))
 		var held = _held[side]
 		if held and is_instance_valid(held): goal.y -= held.mass * 0.012            # the load pulls my hand down
 		if goal.distance_to(socket) > REACH: goal = socket + (goal - socket).normalized() * REACH
@@ -343,9 +368,10 @@ func _sense_hits(delta: float) -> void:
 	var now := Time.get_unix_time_from_system()
 	var pose := get_pose()
 	var parts := {"eye": [pose["head"].origin, EYE_R, _vel], "left hand": [pose["left"].origin, HAND_R, _hand_v["L"]], "right hand": [pose["right"].origin, HAND_R, _hand_v["R"]]}
+	for sd in ["U", "D"]: if _hand_at[sd] is Vector3: parts[("top" if sd == "U" else "bottom") + " hand"] = [_hand_at[sd], HAND_R, _hand_v[sd]]
 	for pid in Props._props:
 		var p = Props._props[pid]
-		if p == _held["L"] or p == _held["R"]: _prop_prev.erase(pid); continue
+		if p in _held.values(): _prop_prev.erase(pid); continue
 		var pp: Vector3 = p.global_position
 		if pp.distance_to(_pos) > 2.5: _prop_prev.erase(pid); continue
 		var prev = _prop_prev.get(pid); _prop_prev[pid] = pp
@@ -365,6 +391,18 @@ func _sense_hits(delta: float) -> void:
 			_events.append({"type": "hit", "part": part, "by": "%s %s" % [p.material_name, p.shape_kind] + ((" thrown by " + who) if who != "" else ""),
 				"kg": snappedf(p.mass, 0.01), "speed_mps": snappedf(v.length(), 0.1), "t": now})
 			if part == "eye": _knock_v = (_knock_v + v * p.mass / EYE_KG * 0.6).limit_length(3.0)
+
+## my top + bottom arms → everyone (only my body has them, so it's a small extra message instead of a pose change)
+var _arms_t := 0.0
+var _arms_was := false
+func _send_arms(delta: float) -> void:
+	_arms_t += delta
+	if _arms_t < 0.1 or not Net.online(): return                       # 10 Hz — its own rate budget on the server
+	var u = _hand_at["U"]; var d = _hand_at["D"]
+	var active: bool = u is Vector3 or d is Vector3
+	if not active and not _arms_was: return                             # both hanging free: nothing to say
+	_arms_t = 0.0; _arms_was = active
+	Net.iris_arms_up.rpc_id(1, u if u is Vector3 else Vector3.ZERO, u is Vector3, d if d is Vector3 else Vector3.ZERO, d is Vector3)
 
 ## ---------- being carried ----------
 func _grip_point(c: Dictionary):
@@ -445,7 +483,7 @@ func _chess_move(cs, fr: String, to: String) -> void:
 	_chess_busy = true
 	var why: String = await _chess_steps(cs, fr, to)
 	_chess_busy = false
-	for side in ["L", "R"]: _hands[side] = null
+	for side in SIDES: _hands[side] = null
 	_speed = 0.0
 	_events.append({"type": "chess_done" if why == "" else "chess_failed", "move": fr + "-" + to, "why": why, "t": Time.get_unix_time_from_system()})
 
@@ -506,7 +544,7 @@ func _unclamp_later(p) -> void:
 func _clear_of_hands(p) -> bool:
 	var q := PhysicsShapeQueryParameters3D.new(); var sh := SphereShape3D.new(); sh.radius = HAND_R + 0.02
 	q.shape = sh; q.collision_mask = Layers.PROPS | Layers.HELD
-	for side in ["L", "R"]:
+	for side in SIDES:
 		if not (_hand_at[side] is Vector3): continue
 		q.transform = Transform3D(Basis(), _hand_at[side])
 		for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
@@ -528,17 +566,17 @@ func _weight_note(p) -> String:
 func _take(side: String, p) -> void:
 	p.desktop_held = true; p.freeze = false; Props.local_grabbed(p); _held[side] = p
 	for rid in _self_rids: PhysicsServer3D.body_add_collision_exception(p.get_rid(), rid)   # held in the clamp, not fighting it
-	_hands[side] = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin       # hold it where I caught it
+	_hands[side] = _hand_pos(side)                                                          # hold it where I caught it
 
 ## a reach in progress: close the hand when it touches; give up after a while (blocked / it moved away)
 func _tick_reach() -> void:
-	for side in ["L", "R"]:
+	for side in SIDES:
 		var rc = _reaching[side]
 		if rc == null: continue
 		var p = rc.p
 		if not is_instance_valid(p): _reaching[side] = null; continue
 		var why := _cant_grab(p)
-		var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+		var hp: Vector3 = _hand_pos(side)
 		if why == "" and _hand_on(hp, p):
 			_reaching[side] = null; _take(side, p)
 			_events.append({"type": "grabbed", "part": side + " hand", "prop": p.prop_id, "kg": snappedf(p.mass, 0.01), "t": Time.get_unix_time_from_system()})
@@ -603,6 +641,7 @@ func _aimed_at(from: Vector3, v: Vector3) -> String:
 ## FEELING: someone's hand (or a moving prop) meeting my eye / hands / arms.
 func _sense_touch() -> void:
 	var parts := {"eye": get_pose()["head"].origin, "left hand": get_pose()["left"].origin, "right hand": get_pose()["right"].origin}
+	for sd in ["U", "D"]: if _hand_at[sd] is Vector3: parts[("top" if sd == "U" else "bottom") + " hand"] = _hand_at[sd]
 	for rh in get_tree().get_nodes_in_group("remote_hand"):
 		if rh.get_meta("avatar") == body: continue
 		for part in parts:
@@ -680,7 +719,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "kg": p.mass}
 		"warp":                               # OFFLINE TESTS ONLY (no teleporting in a live world)
 			if Net.online(): return {"ok": false, "error": "no warping in a live world"}
-			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null}; return {"ok": true}
+			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null, "U": null, "D": null}; return {"ok": true}
 		"look":
 			if r.has("at"): _look_at = _vec(r["at"]); _look_set = true
 			else: _look_set = false
@@ -691,20 +730,20 @@ func _handle(r: Dictionary) -> Dictionary:
 			_hand_push[side] = bool(r.get("push", false)); _reaching[side] = null
 			if _hands[side] == null: return {"ok": true}
 			var head: Transform3D = get_pose()["head"]
-			var reach: float = (_hands[side] as Vector3).distance_to(head * Vector3((-1.0 if side == "L" else 1.0) * EYE_R * 0.95, 0, 0))
+			var reach: float = (_hands[side] as Vector3).distance_to(_socket(side, head))
 			return {"ok": true, "reach_m": snappedf(reach, 0.01), "within_reach": reach <= REACH, "note": "" if reach <= REACH else "out of reach (%.1f m) — my hand stops at %.1f m; move closer" % [reach, REACH]}
 		"grab":
 			var side := str(r.get("side", "R")); var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false, "error": "no such prop"}
 			if _held[side] != null: return {"ok": false, "error": "that hand is already holding something"}
-			var other := "L" if side == "R" else "R"
-			var two: bool = _held[other] == p                       # my other hand already has it: a two-handed grip
+			var two := false                                           # another of my hands already has it: a shared grip
+			for o in SIDES: if o != side and _held[o] == p: two = true
 			var why := _cant_grab(p)
 			if why != "": return {"ok": false, "error": why}
-			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+			var hp: Vector3 = _hand_pos(side)
 			if _hand_on(hp, p): _take(side, p); return {"ok": true, "mass_kg": snappedf(p.mass, 0.01), "hands": 2 if two else 1, "note": _weight_note(p)}
 			# not touching yet: REACH for it (the hand goes to it, closes when it touches) — if it's within reach
-			var socket: Vector3 = get_pose()["head"] * Vector3((-1.0 if side == "L" else 1.0) * EYE_R * 0.95, 0, 0)
+			var socket: Vector3 = _socket(side, get_pose()["head"])
 			var far: float = socket.distance_to(p.global_position) - _prop_radius(p)
 			if far > REACH: return {"ok": false, "error": "out of reach (%.1f m) — move closer first" % far}
 			_hands[side] = p.global_position; _hand_push[side] = false
@@ -714,8 +753,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			var side := str(r.get("side", "R")); var p = _held[side]
 			if p == null: return {"ok": false, "error": "nothing held"}
 			_held_rot[side] = null
-			var other_side := "L" if side == "R" else "R"
-			if _held[other_side] == p:                           # my other hand still has it
+			var others_hold := false
+			for o in SIDES: if o != side and _held[o] == p: others_hold = true
+			if others_hold:                                      # another hand of mine still has it
 				_held[side] = null; return {"ok": true, "note": "still holding it with my other hand"}
 			p.desktop_held = false
 			_unclamp_later(p)                     # NOT now: it still overlaps my clamp — removing the exception at once
@@ -809,7 +849,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true}
 		"slime":                              # op grab|release side — slime sticks to a closed clamp; open clamps push it
 			var side := str(r.get("side", "R")); var op := str(r.get("op", "grab"))
-			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+			var hp: Vector3 = _hand_pos(side)
 			if op == "release":
 				for s2 in get_tree().get_nodes_in_group("slime"): s2.release("iris:" + side)
 				_slimed.erase(side); return {"ok": true}
@@ -885,8 +925,8 @@ func _state() -> Dictionary:
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 12), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
-			"hands": {"L": _v3(get_pose()["left"].origin), "R": _v3(get_pose()["right"].origin)},
-			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null},
+			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},
+			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null, "U": _held["U"].prop_id if _held["U"] else null, "D": _held["D"].prop_id if _held["D"] else null},
 			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust,
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
 

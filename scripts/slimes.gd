@@ -91,7 +91,7 @@ func _state_up(id: String, pts: PackedVector3Array) -> void:
 	if not Net.is_server or not _blobs.has(id): return
 	var who := multiplayer.get_remote_sender_id()
 	var s = _blobs[id]
-	if s.owner_peer != who or pts.size() != s.x.size() or not Net._rate_ok(who, "pose"): return
+	if s.owner_peer != who or pts.size() != s.x.size() or not Net._rate_ok(who, "slime"): return
 	for p in pts: if not p.is_finite() or p.distance_to(s.x[0]) > 3.0: return
 	s._net_target = pts; s.x = pts.duplicate()
 	for other in Net.names.keys(): if other != who: _state_down.rpc_id(other, id, pts)
