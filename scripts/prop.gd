@@ -116,12 +116,32 @@ func _build_parts() -> void:
 	dropped.connect(func(_p): Props.local_dropped(self))
 	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
 
-## Network follow (non-owners): glide to the owner's latest transform.
-func net_set(xf: Transform3D, lv: Vector3, av: Vector3) -> void:
+## Network follow (non-owners): SNAPSHOT INTERPOLATION like the players (research §4.1) — the owner's states
+## carry its clock; I play them back 100 ms behind its newest, so a thrown thing flies at true speed instead
+## of rubber-banding after each packet. Old exp-smoothing stays as the fallback (no timestamps).
+const NET_DELAY := 0.1
+var _pb := []                     ## [[t, xf], …]
+var _play_t := -1.0
+func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
 	_net_target = xf; _has_net_target = true
 	linear_velocity = lv; angular_velocity = av
+	if t < 0.0: _pb.clear(); return
+	if not _pb.is_empty() and t <= _pb.back()[0]:
+		if t < _pb.back()[0] - 1.0: _pb.clear()          # a new owner with a different clock
+		else: return
+	_pb.append([t, xf])
+	while _pb.size() > 16: _pb.pop_front()
 
 func _physics_process(delta: float) -> void:
-	if _has_net_target and owner_peer != Props.my_id() and not is_picked_up():
-		var k := 1.0 - exp(-18.0 * delta)
-		global_transform = global_transform.interpolate_with(_net_target, k)
+	if not (_has_net_target and owner_peer != Props.my_id() and not is_picked_up()): _play_t = -1.0; return
+	if _pb.size() >= 2:
+		var newest: float = _pb.back()[0]
+		if _play_t < 0.0 or abs(newest - NET_DELAY - _play_t) > 0.3: _play_t = newest - NET_DELAY
+		else: _play_t += delta + (newest - NET_DELAY - _play_t) * clamp(delta * 2.0, 0.0, 0.2)
+		while _pb.size() > 2 and _pb[1][0] <= _play_t: _pb.pop_front()
+		var a: Array = _pb[0]; var b: Array = _pb[1]
+		var f: float = clamp((_play_t - a[0]) / max(b[0] - a[0], 0.001), 0.0, 1.0)
+		global_transform = (a[1] as Transform3D).interpolate_with(b[1], f)
+		return
+	var k := 1.0 - exp(-18.0 * delta)
+	global_transform = global_transform.interpolate_with(_net_target, k)

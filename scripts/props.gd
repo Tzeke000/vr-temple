@@ -87,9 +87,9 @@ func states_up(batch: Array) -> void:
 	if not Net.names.has(who) or batch.size() > 64 or not Net._rate_ok(who, "pose"): return
 	var ok := []
 	for s in batch:
-		if not (s is Array and s.size() == 4 and s[0] is String and s[1] is Transform3D): continue
-		if not _props.has(s[0]) or _props[s[0]].owner_peer != who or not Net._xf_ok(s[1]): continue
-		_props[s[0]].net_set(s[1], s[2], s[3])
+		if not (s is Array and s.size() == 5 and s[0] is String and s[1] is Transform3D and (s[4] is float)): continue
+		if not _props.has(s[0]) or _props[s[0]].owner_peer != who or not Net._xf_ok(s[1]) or not is_finite(s[4]): continue
+		_props[s[0]].net_set(s[1], s[2], s[3], s[4])
 		ok.append(s)
 	if ok.is_empty(): return
 	for other in Net.names.keys():
@@ -99,7 +99,7 @@ func states_up(batch: Array) -> void:
 func states_down(batch: Array) -> void:
 	for s in batch:
 		if _props.has(s[0]) and _props[s[0]].owner_peer != my_id():
-			_props[s[0]].net_set(s[1], s[2], s[3])
+			_props[s[0]].net_set(s[1], s[2], s[3], s[4] if s.size() > 4 else -1.0)
 
 ## Full picture for a late joiner: every prop's transform + owner.
 @rpc("authority", "reliable", "call_remote", 2)
@@ -160,7 +160,7 @@ func _physics_process(delta: float) -> void:
 		var p = _props[id]
 		if p.owner_peer != me: continue
 		if p.sleeping and not p.is_picked_up() and not p.get("desktop_held"): continue
-		batch.append([id, p.global_transform, p.linear_velocity, p.angular_velocity])
+		batch.append([id, p.global_transform, p.linear_velocity, p.angular_velocity, Time.get_ticks_msec() / 1000.0])
 		if batch.size() >= 64: break
 	if batch.is_empty(): return
 	if Net.is_server: states_down.rpc(batch)
