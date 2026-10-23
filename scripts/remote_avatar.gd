@@ -97,6 +97,7 @@ func set_look(avatar: String, height_m: float) -> void:
 	if not _draws():
 		_look_iris = avatar.begins_with("iris_eye")
 		if _look_iris:
+			_iris_hands()
 			for p in _prims: p.visible = false
 			_body.collision_layer = 0; _body.process_mode = Node.PROCESS_MODE_DISABLED
 			if not _iris_eye_col:     # my eye is solid on the server + other bots too (pushes resting things when I push on purpose)
@@ -106,6 +107,7 @@ func set_look(avatar: String, height_m: float) -> void:
 				_iris_eye_col.add_child(ecs); add_child(_iris_eye_col)
 		return
 	if avatar.begins_with("iris_eye"):
+		_iris_hands()
 		if body: body.queue_free(); body = null
 		if not iris:
 			iris = Node3D.new(); iris.set_script(load("res://scripts/iris_body.gd")); add_child(iris)
@@ -140,6 +142,14 @@ func set_look(avatar: String, height_m: float) -> void:
 		if blocked or _bubble_hidden: body.visible = false
 		body.seat = _seat; body.seat_floor = _seat_floor
 		for p in _prims: p.visible = false
+
+## my (Iris's) hands are small clamps: give my copy the same 3.5 cm spheres my own body uses (iris_body HAND_COL_R),
+## so my hands don't knock neighbouring chess pieces on the server / your screen
+func _iris_hands() -> void:
+	for hb in hand_bodies:
+		var cs: CollisionShape3D = hb.get_child(0)
+		if cs.shape is SphereShape3D: continue
+		var sp := SphereShape3D.new(); sp.radius = 0.035; cs.shape = sp
 
 ## sitting: their avatar sits on this seat (Net.peer_sit)
 var _seat = null

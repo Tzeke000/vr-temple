@@ -8,6 +8,7 @@ extends Node3D
 ## Zeke saw my back). Eye + hand tips are solid (REMOTE_HAND) so people can touch / high-five me.
 
 const EYE_SIZE := 0.42
+const HAND_COL_R := 0.035
 const N := 18                    # chain nodes
 const ARM_LEN := 0.78            # rest cable length (stretches up to MAX_STRETCH)
 const MAX_STRETCH := 1.3
@@ -75,9 +76,10 @@ func _ready() -> void:
 		if key in ["L", "R"]:
 			body = AnimatableBody3D.new(); body.collision_layer = Layers.REMOTE_HAND; body.collision_mask = 0; body.top_level = true
 			body.add_to_group("remote_hand"); body.set_meta("avatar", self); body.set_meta("index", 0 if key == "L" else 1)
-			# an 8 cm sphere; my rig stops my hand at 11 cm (rig_iris HAND_R = this + Jolt's speculative gap, and
-			# it covers the 0.09×0.05×0.15 box others' copies of me use) ⇒ touching never shoves, pushing does
-			var bcs := CollisionShape3D.new(); var bs := SphereShape3D.new(); bs.radius = 0.08; bcs.shape = bs
+			# my clamp is small (3.5 cm sphere) so I can work between chess pieces; rig_iris stops my hand at
+			# HAND_COL_R + 2.5 cm (Jolt's speculative gap) ⇒ touching never shoves, pushing does. Other peers +
+			# the server give my copy the same sphere (remote_avatar _iris_hands)
+			var bcs := CollisionShape3D.new(); var bs := SphereShape3D.new(); bs.radius = HAND_COL_R; bcs.shape = bs
 			body.add_child(bcs); add_child(body)
 		_arms[key] = {"p": [], "q": [], "dir": dir, "mesh": mi, "tip": tip, "body": body}
 

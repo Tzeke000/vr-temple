@@ -68,6 +68,10 @@ func _ready() -> void:
 	if Net.arg("shot") != "":
 		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
 		add_child.call_deferred(sh)
+	var chess := Node3D.new(); chess.set_script(load("res://scripts/chess_set.gd")); chess.name = "ChessSet"
+	chess.position = CHESS_POS
+	chess.rotation.y = atan2(SPAWN.x - CHESS_POS.x, SPAWN.z - CHESS_POS.z) + PI * 0.5   # white + black sides both side-on to the spawn
+	add_child(chess)
 	var gallery := Node3D.new(); gallery.set_script(load("res://scripts/gallery.gd")); gallery.name = "Gallery"
 	gallery.position = GALLERY_POS
 	add_child(gallery)
@@ -476,6 +480,7 @@ func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal :
 ## ---------- physics playground (every loose thing is a real Jolt rigid body) ----------
 ## Same layout on every peer ⇒ same prop ids ⇒ multiplayer ownership lines up.
 const TABLE_POS := Vector3(-6.5, 0, 7.5)
+const CHESS_POS := Vector3(5.5, 0, 12.0)
 ## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.
 func _build_easel() -> void:
 	var at := TABLE_POS + Vector3(-2.3, 0, -1.9)

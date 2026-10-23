@@ -51,6 +51,7 @@ func _ready() -> void:
 			var m := BoxMesh.new(); m.size = size
 			var s := BoxShape3D.new(); s.size = size
 			mi.mesh = m; cs.shape = s; vol = size.x * size.y * size.z
+	_small_margin(cs.shape, size if shape_kind != "sphere" else Vector3(size.x, 0, 0), shape_kind)
 	if hollow > 0.0: vol *= hollow
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.02)
 	var pm := PhysicsMaterial.new()
@@ -103,6 +104,7 @@ func _build_parts() -> void:
 			_:
 				var m := BoxMesh.new(); m.size = sz
 				var sh := BoxShape3D.new(); sh.size = sz; mi.mesh = m; cs.shape = sh; vol = sz.x * sz.y * sz.z
+		_small_margin(cs.shape, sz, str(pt.k))
 		var mname := str(pt.m)
 		var mat: StandardMaterial3D = Build.piece_mat(mname, pt.c)
 		mi.material_override = mat
@@ -122,6 +124,16 @@ func _build_parts() -> void:
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))
 	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
+
+## Jolt rounds every convex shape by its margin (default 0.04 m): a 1.2 cm chess-piece base became a rocking
+## puck and every piece stood 15–36° crooked (10-23). Small shapes get a margin that fits them.
+static func _small_margin(sh: Shape3D, sz: Vector3, kind: String) -> void:
+	var smallest: float
+	match kind:
+		"ball", "sphere": smallest = sz.x * 2.0
+		"cylinder": smallest = min(sz.x * 2.0, sz.y)
+		_: smallest = min(sz.x, min(sz.y, sz.z))
+	if smallest < 0.4: sh.margin = clamp(smallest * 0.05, 0.0005, 0.01)
 
 ## Network follow (non-owners): SNAPSHOT INTERPOLATION like the players (research §4.1) — the owner's states
 ## carry its clock; I play them back 100 ms behind its newest, so a thrown thing flies at true speed instead

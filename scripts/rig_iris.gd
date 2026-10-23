@@ -72,8 +72,8 @@ const REACH := 1.0              # hand from its socket (cable rest 0.78 m × str
 const HAND_SPEED := 3.0
 const PUSH_SPEED := 1.0         # pushing is slow + deliberate: a kinematic hand is infinitely strong, so its SPEED
                                 # is the only thing stopping a shove from flinging a cup across the room
-const HAND_R := 0.11            # my hand collider is 0.08 (others' copies: a 0.09×0.05×0.15 box, half-diagonal 0.087)
-                                # + the same speculative-contact gap ⇒ touching never shoves
+const HAND_R := 0.035 + 0.025    # my clamp collider (iris_body HAND_COL_R) + the speculative-contact gap ⇒ touching
+                                # never shoves. Small on purpose: a 22 cm hand wedged between chess pieces (10-23).
 const PUSH_KG := 20.0
 const PERSONAL_M := 0.6
 const CLOSE_M := 0.32
@@ -317,6 +317,79 @@ func _sense_hits(delta: float) -> void:
 				"kg": snappedf(p.mass, 0.01), "speed_mps": snappedf(v.length(), 0.1), "t": now})
 			if part == "eye": _knock_v = (_knock_v + v * p.mass / EYE_KG * 0.6).limit_length(3.0)
 
+## ---------- playing chess with my own hands ----------
+var _chess_busy := false
+func _chess_move(cs, fr: String, to: String) -> void:
+	_chess_busy = true
+	var why: String = await _chess_steps(cs, fr, to)
+	_chess_busy = false
+	for side in ["L", "R"]: _hands[side] = null
+	_events.append({"type": "chess_done" if why == "" else "chess_failed", "move": fr + "-" + to, "why": why, "t": Time.get_unix_time_from_system()})
+
+func _wait_until(cond: Callable, secs: float) -> bool:
+	var t := 0.0
+	while t < secs:
+		if cond.call(): return true
+		await get_tree().physics_frame; t += get_physics_process_delta_time()
+	return false
+
+func _hand_to(side: String, at: Vector3, secs := 2.5) -> void:
+	_hands[side] = at; _hand_push[side] = false
+	await _wait_until(func(): return _hand_at[side] is Vector3 and (_hand_at[side] as Vector3).distance_to(at) < 0.04, secs)
+	var held = _held[side]
+	if held and is_instance_valid(held):                 # what I carry lags behind the hand: wait for IT, not just the hand
+		await _wait_until(func(): return held.global_position.distance_to(_hand_at[side]) < 0.02 and held.linear_velocity.length() < 0.15, 1.5)
+	await get_tree().create_timer(0.15).timeout          # let it settle (a slid/blocked hand stops short — that's fine)
+
+func _chess_steps(cs, fr: String, to: String) -> String:
+	var piece = cs._by_id[cs._occ[fr]]
+	var victim = cs._by_id[cs._occ[to]] if cs._occ.has(to) else null
+	var up := Vector3(0, 0.16, 0)
+	var mid: Vector3 = (cs.square_world(fr) + cs.square_world(to)) * 0.5
+	_target = mid + Vector3(0, 0.62, 0); _close = false; _push = false
+	_look_at = mid; _look_set = true
+	await _wait_until(func(): return _pos.distance_to(_target) < 0.1, 10.0)
+	if victim:                                         # a capture: lift theirs off and set it beside the board
+		if not await _lift(victim, "L"): return "couldn't get hold of the piece on %s" % to
+		var spot: Vector3 = cs.graveyard_spot(_pos)
+		await _hand_to("L", spot + Vector3(0, 0.16, 0))
+		await _hand_to("L", spot + Vector3(0, 0.025, 0))
+		_handle({"cmd": "release", "side": "L"}); _hands["L"] = null
+		await get_tree().create_timer(0.4).timeout
+	if not await _lift(piece, "R"): return "couldn't get hold of my piece on %s" % fr
+	await _hand_to("R", cs.square_world(to) + up)
+	await _hand_to("R", cs.square_world(to) + Vector3(0, 0.03, 0))
+	_handle({"cmd": "release", "side": "R"})
+	await get_tree().create_timer(0.5).timeout
+	_hands["R"] = cs.square_world(to) + Vector3(0, 0.3, 0)    # hand up and away so it doesn't nudge the piece
+	if not await _wait_until(func(): return cs._occ.get(to, "") == piece.prop_id, 4.0):
+		return "the piece didn't settle on %s" % to
+	return ""
+
+func _lift(p, side: String) -> bool:
+	await _hand_to(side, p.global_position + Vector3(0, 0.2, 0), 2.0)       # come down on it from above
+	var r := _handle({"cmd": "grab", "side": side, "prop": p.prop_id})
+	if not r.get("ok", false): return false
+	if not await _wait_until(func(): return _held[side] == p, 3.0): return false
+	await _hand_to(side, p.global_position + Vector3(0, 0.16, 0), 1.5)
+	return true
+
+## let a released thing collide with my hands again only once they're clear of it
+func _unclamp_later(p) -> void:
+	await _wait_until(func(): return not is_instance_valid(p) or _held["L"] == p or _held["R"] == p or _clear_of_hands(p), 3.0)
+	if not is_instance_valid(p) or _held["L"] == p or _held["R"] == p: return
+	for rid in _self_rids: PhysicsServer3D.body_remove_collision_exception(p.get_rid(), rid)
+
+func _clear_of_hands(p) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new(); var sh := SphereShape3D.new(); sh.radius = HAND_R + 0.02
+	q.shape = sh; q.collision_mask = Layers.PROPS | Layers.HELD
+	for side in ["L", "R"]:
+		if not (_hand_at[side] is Vector3): continue
+		q.transform = Transform3D(Basis(), _hand_at[side])
+		for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
+			if h.collider == p: return false
+	return true
+
 ## why I may not pick this up ("" = I may)
 func _cant_grab(p) -> String:
 	if p.fixed: return "it's fixed in place (a build) — unfix it first"
@@ -465,6 +538,13 @@ func _handle(r: Dictionary) -> Dictionary:
 				var b := sp.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + d * 4.0, Layers.WORLD))
 				out.append("%s in:%s out:%s" % [d, "-" if a.is_empty() else "%s@%s" % [a.collider.get_parent().name + "/" + a.collider.name, a.position], "-" if b.is_empty() else "%s@%s" % [b.collider.get_parent().name, b.position]])
 			return {"ok": true, "probe": out}
+		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
+			if Net.online(): return {"ok": false}
+			var out := {}
+			for pid in Props._props:
+				var p = Props._props[pid]
+				out[pid] = [snappedf(p.global_position.y, 0.001), snappedf(p.global_transform.basis.y.y, 0.01), snappedf(p.linear_velocity.length(), 0.01), p.sleeping]
+			return {"ok": true, "props": out}
 		"warp":                               # OFFLINE TESTS ONLY (no teleporting in a live world)
 			if Net.online(): return {"ok": false, "error": "no warping in a live world"}
 			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null}; return {"ok": true}
@@ -499,8 +579,8 @@ func _handle(r: Dictionary) -> Dictionary:
 			var side := str(r.get("side", "R")); var p = _held[side]
 			if p == null: return {"ok": false, "error": "nothing held"}
 			p.desktop_held = false
-			for rid in _self_rids: PhysicsServer3D.body_remove_collision_exception(p.get_rid(), rid)
-			var out := {"ok": true}
+			_unclamp_later(p)                     # NOT now: it still overlaps my clamp — removing the exception at once
+			var out := {"ok": true}                # made Jolt shove it out (launched a captured pawn off the table, 10-23)
 			if r.has("throw"):
 				var v := _vec(r["throw"])
 				var cap: float = min(MAX_THROW, sqrt(2.0 * THROW_J / max(p.mass, 0.05)))
@@ -548,6 +628,24 @@ func _handle(r: Dictionary) -> Dictionary:
 			if not (hx.length() == 7 and Color.html_is_valid(hx)): return {"ok": false, "error": "hex like #6aa3ff"}
 			_color_override_until = Time.get_unix_time_from_system() + 60.0 * float(r.get("minutes", 30))
 			_set_color(hx); return {"ok": true, "color": hx}
+		"chess":                              # play chess: op = board | move (from, to) — I really pick the piece up
+			var cs = Net.world.get_node_or_null("ChessSet") if Net.world else null
+			if cs == null: return {"ok": false, "error": "no chess set here"}
+			if str(r.get("op", "")) == "pieces":          # debug: where every piece really is
+				var out := []
+				for id in cs._by_id:
+					var p = cs._by_id[id]; var l: Vector3 = cs.to_local(p.global_position)
+					out.append([id, cs.square_at(p.global_position), snappedf(l.y - cs.top_y(), 0.001), snappedf(p.global_transform.basis.y.dot(cs.global_transform.basis.y), 0.01), snappedf(p.linear_velocity.length(), 0.01), p.sleeping, str(p.global_transform.basis.y), str(cs.global_transform.basis.y), p.freeze])
+				return {"ok": true, "pieces": out}
+			if str(r.get("op", "board")) == "board":
+				return {"ok": true, "board": cs.board(), "moves": cs.moves.slice(-10), "turn": cs._turn.text}
+			if _chess_busy: return {"ok": false, "error": "still making my last move"}
+			var fr := str(r.get("from", "")).to_lower(); var to := str(r.get("to", "")).to_lower()
+			if cs.square_at(cs.square_world(fr) if fr.length() == 2 else Vector3.ZERO) == "" or to.length() != 2 or cs.square_at(cs.square_world(to)) == "":
+				return {"ok": false, "error": "squares like e2 / e4"}
+			if not cs._occ.has(fr): return {"ok": false, "error": "nothing on %s" % fr}
+			_chess_move(cs, fr, to)
+			return {"ok": true, "started": true, "piece": cs.pieces[cs._occ[fr]].kind, "note": "watch events for chess_done / chess_failed"}
 		"omniscient":
 			omniscient = bool(r.get("on", not omniscient)); return {"ok": true, "omniscient": omniscient}
 		"events":

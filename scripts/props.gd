@@ -47,6 +47,9 @@ func local_grabbed(p: Node) -> void:
 
 func local_dropped(p: Node) -> void:
 	_still[p.prop_id] = 0.0
+	if p.has_meta("chess") and Net.world:                     # a chess piece let go over the board snaps to its square
+		var cs = Net.world.get_node_or_null("ChessSet")
+		if cs: cs.on_drop(p)
 
 # ---------- RPCs ----------
 @rpc("any_peer", "reliable", "call_remote", 2)

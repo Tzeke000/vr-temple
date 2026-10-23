@@ -26,7 +26,7 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset"]
 const HOST_ONLY := ["make_day", "make_night"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
@@ -681,6 +681,9 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 		"drop_test", "reset_cans":
 			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
 			if ps: ps.call(action)
+		"chess_reset":
+			var cs = world.get_node_or_null("ChessSet") if world else null
+			if cs: cs.reset()
 
 func _notify(sender: int, text: String) -> void:
 	print("[net] notice -> %d: %s" % [sender, text])

@@ -34,6 +34,8 @@ enabled=PackedStringArray("res://addons/vrm/plugin.cfg", "res://addons/Godot-MTo
 3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=90
 common/max_physics_steps_per_frame=12
+jolt_physics_3d/simulation/penetration_slop=0.002
+jolt_physics_3d/simulation/speculative_contact_distance=0.005
 
 [rendering]
 renderer/rendering_method="mobile"
