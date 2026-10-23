@@ -17,10 +17,15 @@ var active := false
 var talking := false
 var _test_tone := false
 var _tone_phase := 0.0
+var _feed_only := false            ## bot (me): no microphone — my TTS lines are fed in instead
+var _feed := PackedFloat32Array()  ## queued mono samples at the input mix rate
+var _feed_pos := 0
+var _feed_tail := 0                ## frames of silence still to send after a line (closes the stream)
 
-func start() -> void:
+func start(feed_only := false) -> void:
 	if active: return
 	active = true
+	_feed_only = feed_only
 	_test_tone = Net.arg("voicetest") != ""
 	for b in [_mic_on, _ptt, _vox]: b.toggle_mode = true
 	_mic_on.button_pressed = bool(Settings.get_value("audio", "mic_on")) and not _test_tone
@@ -29,14 +34,16 @@ func start() -> void:
 	add_child(mic)
 	mic.init_voip_mic(true, _mic_on, null, _ptt, _vox, null)
 	# RNNoise strips steady tones as "noise", so the headless tone test runs without it
-	var den := TwovoipOpusEncoder.DENOISER_DISABLED if _test_tone else TwovoipOpusEncoder.DENOISER_RNNOISE
+	var den := TwovoipOpusEncoder.DENOISER_DISABLED if (_test_tone or _feed_only) else TwovoipOpusEncoder.DENOISER_RNNOISE
 	mic.set_opus_values(48000, 20, 1, 24000, 5, true, den, TwovoipOpusEncoder.AGC_DISABLED)
 	mic.set_vox_threshhold(float(Settings.get_value("audio", "vox_threshold")))
 	mic.transmit_audio_packet.connect(_on_packet)
 	Settings.changed.connect(_on_setting)
 	Net.player_arrived.connect(_on_player_arrived)
-	if _test_tone:
-		mic.set_process(false)          # we feed the encoder ourselves (headless test, no mic)
+	if _test_tone or _feed_only:
+		mic.set_process(false)          # we feed the encoder ourselves (headless test / my TTS, no mic)
+	if _feed_only:
+		_mic_on.button_pressed = true; _vox.button_pressed = false   # push-to-talk, pressed while a line plays
 	print("[voice] ready (mic %s, %s)" % ["on" if _mic_on.button_pressed else "off", "open mic" if _vox.button_pressed else "push-to-talk"])
 
 func _on_setting(s: String, k: String, v: Variant) -> void:
@@ -66,8 +73,43 @@ func _on_packet(packet: PackedByteArray) -> void:
 	else:
 		Net.voice_up.rpc_id(1, packet)
 
+## Me speaking in the world: a 16-bit PCM WAV (my mouth's /synth output) goes through the same Opus
+## path as a player's mic, so everyone hears it positionally from my body, echo zones included.
+func speak_wav(path: String) -> float:
+	var b := FileAccess.get_file_as_bytes(path)
+	if b.size() < 44 or b.slice(0, 4).get_string_from_ascii() != "RIFF": return -1.0
+	var ch := b.decode_u16(22); var rate := b.decode_u32(24); var bits := b.decode_u16(34)
+	if bits != 16 or ch < 1: return -1.0
+	var i := 12; var data_at := -1; var data_len := 0
+	while i + 8 <= b.size():
+		var id := b.slice(i, i + 4).get_string_from_ascii(); var ln := b.decode_u32(i + 4)
+		if id == "data": data_at = i + 8; data_len = min(ln, b.size() - data_at); break
+		i += 8 + ln + (ln & 1)
+	if data_at < 0: return -1.0
+	var n := data_len / (2 * ch)
+	var out_rate := AudioServer.get_input_mix_rate()
+	var m := int(n * out_rate / float(rate))
+	var s := PackedFloat32Array(); s.resize(m)
+	for k in m:
+		var src := k * rate / out_rate; var j := int(src); var f := src - j
+		var a := b.decode_s16(data_at + min(j, n - 1) * 2 * ch) / 32768.0
+		var c := b.decode_s16(data_at + min(j + 1, n - 1) * 2 * ch) / 32768.0
+		s[k] = a + (c - a) * f
+	if _feed_pos >= _feed.size(): _feed = s; _feed_pos = 0
+	else: _feed.append_array(s)
+	_feed_tail = int(out_rate * 0.3)
+	return m / out_rate
+
+func stop_speaking() -> void:
+	_feed = PackedFloat32Array(); _feed_pos = 0
+
+func speaking() -> bool:
+	return _feed_pos < _feed.size()
+
 ## --voicetest: feed a 440 Hz tone through the real encoder instead of the mic.
 func _process(delta: float) -> void:
+	if active and _feed_only and mic and mic.opusencoder:
+		_pump_feed(delta); return
 	if not (active and _test_tone and mic and mic.opusencoder): return
 	var n: int = mic.opusencoder.get_required_input_chunk_size()
 	var rate := AudioServer.get_input_mix_rate()
@@ -83,6 +125,31 @@ func _process(delta: float) -> void:
 		mic.processtalkstreamends(mic.pttbutton.button_pressed)
 		if mic.currentlytalking: mic.processopuschunk()
 		frames -= n
+
+var _feed_acc := 0.0
+func _pump_feed(delta: float) -> void:
+	var n: int = mic.opusencoder.get_required_input_chunk_size()
+	var rate := AudioServer.get_input_mix_rate()
+	_feed_acc += rate * min(delta, 0.25)
+	while _feed_acc >= n:
+		_feed_acc -= n
+		var live := _feed_pos < _feed.size()
+		if not live and _feed_tail <= 0:
+			_ptt.button_pressed = false
+			mic.processtalkstreamends(false)
+			_feed_acc = 0.0
+			return
+		_ptt.button_pressed = true
+		var chunk := PackedVector2Array(); chunk.resize(n)
+		for k in n:
+			var v := 0.0
+			if _feed_pos < _feed.size(): v = _feed[_feed_pos]; _feed_pos += 1
+			chunk[k] = Vector2(v, v)
+		if not live: _feed_tail -= n
+		mic.opusencoder.process_chunk(chunk)
+		mic.processvox(mic.opusencoder.get_peak(), 0.0, mic.opusencoder.get_current_chunk())
+		mic.processtalkstreamends(true)
+		if mic.currentlytalking: mic.processopuschunk()
 
 ## Reverb buses for echo zones (created once, any peer).
 static func ensure_reverb_buses() -> void:

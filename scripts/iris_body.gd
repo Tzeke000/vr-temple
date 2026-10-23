@@ -23,6 +23,14 @@ var _arms := {}                  # key -> {p, q, root_dir, mesh, tip, body}
 var _mats := {}
 var _t := 0.0
 var _head := Transform3D()
+var glow: OmniLight3D
+var _talk := 0.0
+
+## While I'm speaking, my strips + eye light brighten with my voice (so you can see who's talking).
+func set_talk(level: float) -> void:
+	_talk = lerpf(_talk, clamp(level * 3.0, 0.0, 1.0), 0.35)
+	if _mats.has("strip"): _mats.strip.emission_energy_multiplier = 2.4 + 4.0 * _talk
+	if glow: glow.light_energy = 0.6 + 1.6 * _talk
 
 func _ready() -> void:
 	_mats.copper = _m(Color(0xd8 / 255.0, 0x8a / 255.0, 0x55 / 255.0), 1.0, 0.32)
@@ -40,7 +48,7 @@ func _ready() -> void:
 		if longest > 0.0: inst.scale = Vector3.ONE * (EYE_SIZE / longest)
 		inst.position = -aabb.get_center() * inst.scale
 		for m in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(m)
-	var glow := OmniLight3D.new(); glow.light_color = light_color; glow.light_energy = 0.6; glow.omni_range = 2.2
+	glow = OmniLight3D.new(); glow.light_color = light_color; glow.light_energy = 0.6; glow.omni_range = 2.2
 	glow.position = Vector3(0, 0, -0.3); _eye.add_child(glow)
 	var eb := AnimatableBody3D.new(); eb.collision_layer = Layers.REMOTE_HAND; eb.collision_mask = 0
 	var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = EYE_SIZE * 0.5; ecs.shape = es; eb.add_child(ecs)

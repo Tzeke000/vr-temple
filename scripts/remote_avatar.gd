@@ -146,6 +146,7 @@ func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 		_head.global_transform = h; _hands[0].global_transform = l; _hands[1].global_transform = r
 
 func _process(delta: float) -> void:
+	if iris: iris.set_talk(voice_level())
 	if not _has_target: return
 	var k := 1.0 - exp(-SMOOTH * delta)
 	_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)

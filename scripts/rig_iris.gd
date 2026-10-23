@@ -4,7 +4,7 @@ extends Node3D
 ## network treats me like anyone. My runtime drives me over a LOCAL control socket (127.0.0.1:7790,
 ## one JSON object per line):  {"cmd":"state"} · {"cmd":"move","to":[x,y,z]} · {"cmd":"look","at":[x,y,z]}
 ## · {"cmd":"hand","side":"L|R","to":[x,y,z]} / {"cmd":"hand","side":"R","rest":true} · {"cmd":"grab","side":"R","prop":"pp_ball_bouncy"}
-## · {"cmd":"release","side":"R","throw":[vx,vy,vz]} · {"cmd":"say","text":"…"} · {"cmd":"action","name":"stage_on|drop_test|…"}
+## · {"cmd":"release","side":"R","throw":[vx,vy,vz]} · {"cmd":"say","text":"…"} · {"cmd":"voice","path":"/tmp/iris_vr_voice/x.wav"} · {"cmd":"hush"} · {"cmd":"action","name":"stage_on|drop_test|…"}
 ## · {"cmd":"kick","name":"…"} · {"cmd":"events"} (touches since last call).
 ## I FLOAT (Zeke: "you float"): no gravity, no walking — I glide toward a target at a calm speed.
 
@@ -35,8 +35,9 @@ var omniscient := false
 func _ready() -> void:
 	_pos = global_position + Vector3(0, HOVER, 0); _target = _pos
 	body = Node3D.new(); body.set_script(load("res://scripts/iris_body.gd")); add_child(body)
-	var err := _server.listen(PORT, "127.0.0.1")
-	print("[iris] control socket ", "listening on 127.0.0.1:%d" % PORT if err == OK else "FAILED %d" % err)
+	var port := int(Net.arg("ctl-port")) if Net.arg("ctl-port") != "" else PORT    # tests run beside the live me
+	var err := _server.listen(port, "127.0.0.1")
+	print("[iris] control socket ", "listening on 127.0.0.1:%d" % port if err == OK else "FAILED %d" % err)
 
 func get_pose() -> Dictionary:
 	var head := Transform3D(Basis(Vector3.UP, _yaw), _pos)
@@ -140,6 +141,14 @@ func _handle(r: Dictionary) -> Dictionary:
 			var text := str(r.get("text", "")).left(280)
 			Net.say(text)
 			return {"ok": true}
+		"voice":                              # speak aloud in the world: a WAV my mouth rendered
+			var path := str(r.get("path", ""))
+			if not path.begins_with("/tmp/iris_vr_voice/") or ".." in path: return {"ok": false, "error": "path must be under /tmp/iris_vr_voice/"}
+			var secs: float = Voice.speak_wav(path)
+			if secs < 0: return {"ok": false, "error": "not a 16-bit PCM wav"}
+			return {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
+		"hush":
+			Voice.stop_speaking(); return {"ok": true}
 		"action":
 			Net.do_action(str(r.get("name", "")))
 			return {"ok": true}

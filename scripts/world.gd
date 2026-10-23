@@ -71,6 +71,7 @@ func _ready() -> void:
 		_start_dedicated_server()            # headless host on iris-home: no local player
 	elif Net.arg("bot") != "":
 		_spawn_iris()                        # me, as a player, driven over the local control socket
+		Voice.start(true)                    # my voice = my TTS fed into the Opus stream (no mic)
 		_auto_join()
 	else:
 		_spawn_player()                      # desktop or VR rig, same interface
