@@ -181,6 +181,26 @@ func _self_test() -> void:
 					var hy: float = (b.skel.global_transform * b.skel.get_bone_global_pose(b._bone["Hips"])).origin.y
 					print("[nettest] SIT I see %s sitting, their hips at y %.2f, seat y %.2f" % [_remotes[id].display_name, hy, b.seat.origin.y]); return
 			if i >= 999: break
+	if arg("nettest") == "climb":          # walk to the wall, climb to the top
+		var pl = world.player; var pg = world.get_node("PhysicsPlayground")
+		var wall: Vector3 = pg.to_global(Vector3(-0.5, 0, -4.2) + Vector3(0, 0, 1.0))
+		var face: Vector3 = pg.to_global(Vector3(-0.5, 0, -4.2)) - wall
+		pl.global_position = wall; pl._yaw = atan2(-face.x, -face.z); pl._apply_look()
+		await get_tree().create_timer(1.0).timeout
+		Input.action_press("ui_accept")
+		var ev := InputEventKey.new(); ev.keycode = KEY_W; ev.physical_keycode = KEY_W; ev.pressed = true; Input.parse_input_event(ev)
+		var top := 0.0
+		var ledge_t := 0.0
+		for i in 120:
+			await get_tree().create_timer(0.1).timeout
+			top = max(top, pl.global_position.y)
+			if pl.global_position.y > 4.4 and pl.is_on_floor():
+				ledge_t += 0.1
+				if ledge_t > 0.3: break
+		print("[nettest] CLIMB standing on the ledge: %s (y %.2f)" % [ledge_t > 0.3, pl.global_position.y])
+		var ev2 := InputEventKey.new(); ev2.keycode = KEY_W; ev2.physical_keycode = KEY_W; ev2.pressed = false; Input.parse_input_event(ev2)
+		await get_tree().create_timer(1.0).timeout
+		print("[nettest] CLIMB highest feet y %.2f, now at y %.2f (wall top 4.5), climbing=%s" % [top, pl.global_position.y, pl._climbing])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]

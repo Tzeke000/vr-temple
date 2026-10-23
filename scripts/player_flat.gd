@@ -40,7 +40,7 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw  ·  1-6 build · P pen · Q sit (Build tab in Tab menu)"
+	lbl.text = "WASD move  ·  mouse look  ·  Shift run  ·  Space jump  ·  Esc free mouse  ·  Tab settings  ·  E = grab / press  ·  click = throw  ·  1-6 build · P pen · Q sit · Space at a wall = climb"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -153,6 +153,7 @@ func _physics_process(delta: float) -> void:
 	if _sit != null:
 		velocity = Vector3.ZERO
 		return
+	if _climb_step(delta): return
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
 	elif Input.is_key_pressed(KEY_SPACE):
@@ -343,3 +344,49 @@ func toggle_sit() -> void:
 	_yaw = atan2(-face.x, -face.z); _pitch = 0.0; _apply_look()
 	global_position = Vector3(seat.origin.x, seat.origin.y + 0.8 - EYE_H, seat.origin.z) + seat.basis.z * 0.06
 	Net.send_sit(true, seat); show_notice("Sitting — Q or Space to stand")
+
+## ---------- desktop climbing (VR climbs with real grip on the holds) ----------
+## Face a wall with climbing holds within arm's reach: Space / W climb up, S down, A/D across,
+## let go = Shift. Over the top you pull yourself up onto the ledge. Needs your hands free.
+var _climbing := false
+var _climb_hint := false
+func _holds_in_reach() -> int:
+	var q := PhysicsShapeQueryParameters3D.new(); var sp := SphereShape3D.new(); sp.radius = 0.85
+	q.shape = sp; q.transform = Transform3D(Basis(), global_position + Vector3(0, 1.25, 0) - transform.basis.z * 0.3)
+	q.collision_mask = Layers.CLIMBABLE
+	return get_world_3d().direct_space_state.intersect_shape(q, 8).size()
+
+var _mantle := 0.0
+func _climb_step(delta: float) -> bool:
+	if _mantle > 0.0:                         # hauling myself up and over the top edge
+		_mantle -= delta
+		velocity = Vector3(0, 2.2 if _mantle > 0.3 else 0.4, 0) - transform.basis.z * (0.6 if _mantle > 0.3 else 2.0)
+		move_and_slide(); return true
+	if _held or _menu_layer.visible: _climbing = false; return false
+	var up_key := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W)
+	var near := _holds_in_reach()
+	if not _climbing:
+		if near > 0 and not _climb_hint: _climb_hint = true; show_notice("Climbing wall — Space / W to climb, Shift to let go")
+		if near > 0 and up_key and not is_on_floor() or (near > 0 and up_key and _facing_wall()): _climbing = true
+		else: return false
+	if Input.is_key_pressed(KEY_SHIFT): _climbing = false; return false            # let go
+	if near == 0:
+		_climbing = false
+		if up_key: _mantle = 0.75                                                         # over the top: pull up onto the ledge
+		return false
+	var v := Vector3.ZERO
+	if up_key: v.y += 1.3
+	if Input.is_key_pressed(KEY_S): v.y -= 1.3
+	if Input.is_key_pressed(KEY_A): v -= transform.basis.x * 0.8
+	if Input.is_key_pressed(KEY_D): v += transform.basis.x * 0.8
+	v -= transform.basis.z * 0.4                                                          # keep in against the wall
+	velocity = v
+	move_and_slide()
+	if is_on_floor() and Input.is_key_pressed(KEY_S): _climbing = false
+	return true
+
+func _facing_wall() -> bool:
+	var from := global_position + Vector3(0, 1.0, 0)
+	var q := PhysicsRayQueryParameters3D.create(from, from - transform.basis.z * 0.9, Layers.WORLD)
+	q.exclude = [get_rid()]
+	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
