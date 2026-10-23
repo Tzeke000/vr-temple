@@ -18,6 +18,10 @@ var _prev_hand := [Vector3.ZERO, Vector3.ZERO]
 var voice: AudioStreamPlayer3D     ## their voice (Voice bus, positional)
 var _speaker: Node                 ## TwoVoipSpeaker decoding their Opus stream
 var _muted := false
+var body: Node3D                   ## AvatarBody (VRM) once we know their look
+var _prims: Array[Node3D] = []     ## the placeholder head/torso/hands meshes
+var _floor_y := 0.0
+var _floor_t := 0.0
 const SMOOTH := 14.0     # higher = snappier
 
 func _ready() -> void:
@@ -71,9 +75,22 @@ func _ready() -> void:
 		hcs.shape = hbs; hb.add_child(hcs)
 		add_child(hb); hand_bodies.append(hb)
 	for m in find_children("*", "MeshInstance3D", true, false): Solid.decor(m)   # covered by the capsule / hand bodies
+	_prims = [_head.get_child(0), _head.get_child(1), _torso, _hands[0], _hands[1]]
 	visible = false
 
 var _got_header := false
+## Show them as their chosen VRM avatar at their real height ("" = keep the simple placeholder).
+func set_look(avatar: String, height_m: float) -> void:
+	if avatar == "":
+		if body: body.queue_free(); body = null
+		for p in _prims: p.visible = true
+		return
+	if not body:
+		body = Node3D.new(); body.set_script(load("res://scripts/avatar_body.gd")); body.top_level = true
+		add_child(body)
+	if body.setup(avatar, height_m):
+		for p in _prims: p.visible = false
+
 func hear(packet: PackedByteArray) -> void:
 	if not _speaker or _muted or packet.size() < 3: return
 	var is_json := packet[0] == 123 and packet[packet.size() - 1] == 125
@@ -115,6 +132,16 @@ func _process(delta: float) -> void:
 	var fwd := -_head.global_transform.basis.z; fwd.y = 0
 	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.01 else 0.0
 	_torso.global_transform = Transform3D(Basis(Vector3.UP, yaw), _head.global_position + Vector3(0, -0.55, 0))
+	# their VRM avatar: find the floor under them now and then, then drive head + hands + legs
+	if body and body.ready_ok:
+		_floor_t -= delta
+		if _floor_t <= 0.0:
+			_floor_t = 0.15
+			var q := PhysicsRayQueryParameters3D.create(_head.global_position, _head.global_position + Vector3(0, -3.0, 0), Layers.WORLD | Layers.PROPS)
+			q.exclude = [_body.get_rid()]
+			var hit := get_world_3d().direct_space_state.intersect_ray(q)
+			_floor_y = hit.position.y if not hit.is_empty() else _head.global_position.y - 1.6
+		body.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, _floor_y, delta)
 	# body capsule: floor to just above the head (follows crouching), standing under the head
 	var hp := _head.global_position
 	var floor_y := hp.y - 1.7 if hp.y > 1.9 else 0.0

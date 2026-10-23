@@ -21,6 +21,10 @@ Net="*res://scripts/net.gd"
 Voice="*res://scripts/voice.gd"
 Props="*res://scripts/props.gd"
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/vrm/plugin.cfg", "res://addons/Godot-MToon-Shader/plugin.cfg")
+
 [physics]
 
 3d/physics_engine="Jolt Physics"

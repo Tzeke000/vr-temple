@@ -30,6 +30,7 @@ func _ready() -> void:
 	var p := _page(tabs, "You")
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
+	_option(p, "Avatar", "profile", "avatar", Array(AvatarBodyList.ids()))
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
 	_check(p, "Invert mouse Y", "input", "invert_y")
 
@@ -82,6 +83,12 @@ func _ready() -> void:
 	_option(p, "Anti-aliasing", "graphics", "msaa", ["Off", "2x", "4x", "8x"], true)
 	_check(p, "VSync", "graphics", "vsync")
 	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")
+
+	p = _page(tabs, "Credits")
+	var cr := RichTextLabel.new(); cr.custom_minimum_size = Vector2(500, 280)
+	cr.scroll_active = true
+	cr.text = FileAccess.get_file_as_string("res://CREDITS.txt") if FileAccess.file_exists("res://CREDITS.txt") else "Credits file missing."
+	p.add_child(cr)
 
 	var close := Button.new(); close.text = "Close"
 	close.pressed.connect(func(): close_requested.emit())

@@ -37,6 +37,7 @@ var world: Node                 ## set by world.gd
 var is_server := false
 var status := "offline"
 var names := {}                 ## peer_id -> display name (accepted players only)
+var looks := {}                 ## peer_id -> [avatar_id, height_m]  (what everyone sees of them)
 var stage_on := false
 var stage_xf := Transform3D()
 var _remotes := {}              ## peer_id -> RemoteAvatar
@@ -76,7 +77,7 @@ func _ready() -> void:
 ## --nettest: headless smoke test for a client. Reports what it sees, toggles the stage, quits.
 func _self_test() -> void:
 	await get_tree().create_timer(3.0).timeout
-	for id in _remotes: print("[nettest] sees %s at %s" % [_remotes[id].display_name, _remotes[id]._head.global_position])
+	for id in _remotes: print("[nettest] sees %s at %s as %s (body ready %s)" % [_remotes[id].display_name, _remotes[id]._head.global_position, looks.get(id, ["?"])[0], _remotes[id].body != null and _remotes[id].body.ready_ok])
 	if arg("nettest") == "listen":
 		var vb := AudioServer.get_bus_index("Voice")
 		var cap := AudioEffectCapture.new(); AudioServer.add_bus_effect(vb, cap)
@@ -282,7 +283,7 @@ func online() -> bool:
 
 func _on_connected() -> void:
 	_set_status("connected — saying hello…")
-	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")))
+	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")), str(Settings.get_value("profile", "avatar")), float(Settings.get_value("profile", "height_m")))
 
 func _on_connect_failed() -> void:
 	_set_status("couldn't reach the server")
@@ -317,7 +318,7 @@ func _rig_kind() -> String:
 
 ## ---------- RPCs ----------
 @rpc("any_peer", "reliable")
-func hello(name_: String, code: String, kind: String, admin_code: String) -> void:
+func hello(name_: String, code: String, kind: String, admin_code: String, avatar: String, height_m: float) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if names.has(id) or not _rate_ok(id, "hello"): return
@@ -345,17 +346,19 @@ func hello(name_: String, code: String, kind: String, admin_code: String) -> voi
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
+	looks[id] = _clean_look(avatar, height_m)
 	var admin := invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code)
 	if admin: admins[id] = true
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
-	welcome.rpc_id(id, names, stage_on, stage_xf, admin)
+	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
 	Props.send_snapshot_to(id)
 	for other in names.keys():
-		if other != id: player_joined.rpc_id(other, id, name_)
+		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
 	roster_changed.emit()
 
 @rpc("authority", "reliable")
-func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool) -> void:
+func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, roster_looks: Dictionary) -> void:
+	looks = roster_looks
 	_accepted = true
 	is_admin = admin
 	Props.reset_owners()
@@ -373,8 +376,9 @@ func rejected(reason: String) -> void:
 	_set_status("the server said no: " + reason)
 
 @rpc("authority", "reliable")
-func player_joined(id: int, name_: String) -> void:
+func player_joined(id: int, name_: String, look: Array) -> void:
 	names[id] = name_
+	looks[id] = look
 	_ensure_remote(id, name_)
 	player_arrived.emit(id)
 	roster_changed.emit()
@@ -489,6 +493,30 @@ func peer_voice(id: int, packet: PackedByteArray) -> void:
 func peer_voice_ctrl(id: int, packet: PackedByteArray) -> void:
 	if _remotes.has(id): _remotes[id].hear(packet)
 
+## ---------- looks (avatar + height) ----------
+func _clean_look(avatar: String, h: float) -> Array:
+	var ok := avatar in AvatarBodyList.ids()
+	return [avatar if ok else "", clamp(h if is_finite(h) else 1.7, 1.0, 2.3)]
+
+## Changed avatar/height in Settings while online.
+func send_look() -> void:
+	if _accepted: update_look.rpc_id(1, str(Settings.get_value("profile", "avatar")), float(Settings.get_value("profile", "height_m")))
+
+@rpc("any_peer", "reliable")
+func update_look(avatar: String, height_m: float) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or not _rate_ok(id, "action") or avatar.length() > 64: return
+	looks[id] = _clean_look(avatar, height_m)
+	if _remotes.has(id): _remotes[id].set_look(looks[id][0], looks[id][1])
+	for other in names.keys():
+		if other != id: look_changed.rpc_id(other, id, looks[id])
+
+@rpc("authority", "reliable")
+func look_changed(id: int, look: Array) -> void:
+	looks[id] = look
+	if _remotes.has(id): _remotes[id].set_look(look[0], look[1])
+
 ## ---------- moderation ----------
 ## Client: ask the server to remove a player (only works if we joined with the admin code).
 func kick_player(id: int) -> void:
@@ -529,6 +557,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if is_server and names.has(id):
 		print("[net] %s left" % names[id])
 		names.erase(id)
+		looks.erase(id)
 		admins.erase(id)
 		Props.reclaim_from(id)
 		_remove_remote(id)
@@ -544,6 +573,7 @@ func _ensure_remote(id: int, name_: String) -> Node3D:
 	a.display_name = name_
 	(world if world else self).add_child(a)
 	_remotes[id] = a
+	if looks.has(id): a.set_look(looks[id][0], looks[id][1])
 	if is_muted(id): a.set_muted(true)
 	return a
 
