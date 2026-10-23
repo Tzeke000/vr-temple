@@ -1,4 +1,5 @@
-# Spartan (Corinthian) helmet v2, Iris 2026-10-23. Blender 5.2 headless.
+# Spartan helmet v3 — matched to the one on Zeke's dresser (camera, 10-23): matte grey, sharp ridges,
+# straight angular eye slots with an orange liner showing through, tall red-orange crest on a raised holder. Iris. Blender 5.2 headless.
 # args: -- <out.glb> <preview.png>
 import bpy, bmesh, math, sys, random
 from mathutils import Vector
@@ -13,11 +14,11 @@ def mat(name, col, metal, rough, emit=None):
     b.inputs["Base Color"].default_value = (*col, 1); b.inputs["Metallic"].default_value = metal; b.inputs["Roughness"].default_value = rough
     b.inputs['Specular IOR Level'].default_value = 0.5 if metal > 0.5 else 0.12
     return m
-M_STEEL = mat("Steel", (0.70, 0.70, 0.72), 1.0, 0.26)
-M_TRIM = mat("BronzeTrim", (0.78, 0.40, 0.12), 1.0, 0.32)
-M_INNER = mat("InnerDark", (0.03, 0.03, 0.03), 0.0, 0.9)
-M_CREST = mat("Horsehair", (0.19, 0.006, 0.005), 0.0, 0.75)
-M_HOLDER = mat("CrestHolder", (0.25, 0.22, 0.2), 0.8, 0.4)
+M_STEEL = mat("Steel", (0.36, 0.37, 0.39), 0.6, 0.55)
+M_TRIM = mat("BronzeTrim", (0.24, 0.25, 0.26), 0.9, 0.5)       # cut edges: darker steel (name kept for the palette map)
+M_INNER = mat("InnerDark", (0.50, 0.16, 0.035), 0.0, 0.8)    # orange liner (shows through the eye slot)
+M_CREST = mat("Horsehair", (0.42, 0.022, 0.004), 0.0, 0.85)
+M_HOLDER = mat("CrestHolder", (0.33, 0.34, 0.36), 0.6, 0.55)
 
 R = 0.118
 # --- shell: subdivided sphere sculpted into a Corinthian helmet (Blender front = -Y) ---
@@ -45,6 +46,18 @@ shell.data.materials.append(M_STEEL); shell.data.materials.append(M_INNER); shel
 bpy.context.view_layer.objects.active = shell
 sub = shell.modifiers.new('sub', 'SUBSURF'); sub.levels = 1
 bpy.ops.object.modifier_apply(modifier='sub')
+# sharp ridges (tent profiles pushed out along the radial): centre line over the crown + down the forehead,
+# an angry V brow over the eyes, a crease down each cheek
+bm = bmesh.new(); bm.from_mesh(shell.data)
+def tent(d, w): return max(0.0, 1.0 - abs(d) / w)
+for v in bm.verts:
+    x, y, z = v.co; push = 0.0
+    if z > 0.0 or (y < 0 and z > -0.07): push += 0.010 * tent(x, 0.03)
+    if y < -0.03 and abs(x) < 0.10:
+        push += 0.008 * tent(z - (0.014 + 0.20 * abs(x)), 0.013) * tent(x, 0.10) ** 0.3
+    if y < -0.02 and z < -0.03: push += 0.006 * tent(abs(x) - 0.058, 0.02)
+    if push: v.co += Vector((x / 1.02, y / 1.13, z)).normalized() * push
+bm.to_mesh(shell.data); bm.free()
 sol = shell.modifiers.new("thick", 'SOLIDIFY'); sol.thickness = 0.006; sol.offset = -1; sol.material_offset = 1; sol.material_offset_rim = 2; sol.use_even_offset = True
 bpy.ops.object.modifier_apply(modifier="thick")
 # face openings: two almond eyes either side of the nose guard + the vertical slit below the nose
@@ -61,17 +74,8 @@ def cutter_outline(pts, y0=-0.21, y1=-0.055):
     n = len(pts)
     for i in range(n): bm.faces.new((f[i], b_[i], b_[(i + 1) % n], f[(i + 1) % n]))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); return ob
-eye_r = [(0.010, -0.001), (0.022, 0.007), (0.040, 0.010), (0.058, 0.006), (0.072, -0.004), (0.068, -0.014),
-         (0.052, -0.022), (0.036, -0.028), (0.024, -0.038), (0.016, -0.052), (0.0135, -0.068), (0.0135, -0.32)]
-nose = [(-0.0095, -0.048), (-0.006, -0.058), (0.0, -0.061), (0.006, -0.058), (0.0095, -0.048)]
-def chaikin(pts, n=2):                       # round the polyline corners (open curve, ends kept)
-    for _ in range(n):
-        out = [pts[0]]
-        for (x0, z0), (x1, z1) in zip(pts, pts[1:]):
-            out += [(0.75 * x0 + 0.25 * x1, 0.75 * z0 + 0.25 * z1), (0.25 * x0 + 0.75 * x1, 0.25 * z0 + 0.75 * z1)]
-        pts = out + [pts[-1]]
-    return pts
-eye_r = chaikin(eye_r[:-1]) + [eye_r[-1]]
+eye_r = [(0.0095, 0.000), (0.070, 0.011), (0.081, 0.003), (0.067, -0.012), (0.030, -0.017), (0.0145, -0.045), (0.0135, -0.32)]
+nose = [(-0.0095, -0.050), (-0.005, -0.058), (0.005, -0.058), (0.0095, -0.050)]
 outline = eye_r + [(-x, z) for x, z in reversed(eye_r)] + nose
 cutters = [cutter_outline(outline),
     cutter_sphere((-0.125, 0.025, -0.17), (0.06, 0.036, 0.062)),   # ear notches between cheek + neck guard
@@ -84,33 +88,49 @@ for c in cutters:
 for c in cutters: bpy.data.objects.remove(c)
 # weld + smooth (v1 was 74% flat faces with duplicate verts — the faceted look)
 for p in shell.data.polygons: p.use_smooth = True
-bpy.ops.object.shade_smooth_by_angle(angle=math.radians(60))
+bpy.ops.object.shade_smooth_by_angle(angle=math.radians(28))
 print('SMOOTH FRAC', sum(p.use_smooth for p in shell.data.polygons)/len(shell.data.polygons))
 
 # --- bronze trim: brow line + bottom rim (thin tubes following the shell) ---
 def trim_ring(z_at, scale_xy, name):
     bpy.ops.mesh.primitive_torus_add(major_radius=R * 1.0, minor_radius=0.0035, major_segments=96, minor_segments=8, location=(0, 0, z_at))
     t = bpy.context.object; t.name = name; t.scale = scale_xy; t.data.materials.append(M_TRIM); return t
-trim_ring(0.03, (1.03, 1.155, 1.0), "BrowTrim")
 
 # --- crest holder + horsehair fan (front → back over the crown) ---
 crest_me = bpy.data.meshes.new("CrestMesh"); crest = bpy.data.objects.new("Crest", crest_me); bpy.context.collection.objects.link(crest)
 bm = bmesh.new()
-def arc(t):
-    ang = math.radians(-70 + 175 * t)
+HOLD = 0.028
+def shell_top(t):
+    ang = math.radians(-22 + 70 * t)
     rr = R * 1.06
-    base = Vector((0, math.sin(ang) * rr * 1.13, math.cos(ang) * rr - 0.004))
+    base = Vector((0, math.sin(ang) * rr * 1.13, math.cos(ang) * rr + 0.008))
     out = Vector((0, math.sin(ang), math.cos(ang))).normalized()
-    h = 0.06 + 0.075 * math.sin(math.pi * min(1.0, t * 1.15)) ** 0.7
-    if t > 0.85: h *= 1.0 + (t - 0.85) * 3.0                   # long tail hanging down the back
-    return base, out, h
+    return base, out
+def arc(t):
+    base, out = shell_top(t)
+    return base + out * HOLD, out
 def crest_pt(t, u, side):
-    base, out, h = arc(t)
-    p = base + out * h * u
-    p.y += 0.05 * (u ** 1.6) * (0.3 + t)                        # combed back
-    p.z -= 0.03 * (u ** 2.0) * t * t
-    p.x = side * (0.008 + 0.026 * u ** 0.8) * (1.0 - 0.5 * abs(2 * t - 1) ** 3)
+    base, out = arc(t)
+    d = (out * 0.3 + Vector((0, 0, 1)) * 0.7).normalized()
+    zt = 0.285 + 0.01 * math.sin(math.pi * t)                 # tops roughly level, like the real one
+    h = max(0.05, (zt - base.z) / d.z)
+    p = base + d * h * u
+    p.y += (t - 0.5) * 0.025 * u                                 # brush fans a little front + back
+    p.x = side * (0.009 + 0.032 * u ** 0.6)
     return p
+# raised metal holder the crest sits on
+hb = bmesh.new(); prev = None
+for i in range(25):
+    t = i / 24; b0, o = shell_top(t); b0 = b0 - o * 0.01; b1 = b0 + o * (HOLD + 0.012)
+    q = [hb.verts.new(b0 + Vector((-0.007, 0, 0))), hb.verts.new(b0 + Vector((0.007, 0, 0))),
+         hb.verts.new(b1 + Vector((0.007, 0, 0))), hb.verts.new(b1 + Vector((-0.007, 0, 0)))]
+    if prev:
+        for k in range(4): hb.faces.new((prev[k], prev[(k + 1) % 4], q[(k + 1) % 4], q[k]))
+    else: hb.faces.new(q[::-1])
+    prev = q
+hb.faces.new(prev)
+hme = bpy.data.meshes.new("HolderMesh"); hb.to_mesh(hme); hb.free()
+hob = bpy.data.objects.new("CrestHolder", hme); bpy.context.collection.objects.link(hob); hme.materials.append(M_HOLDER)
 # core: a closed fan-shaped brush, cross-sections 10 rings x 14 pts
 N, M = 48, 14
 rings = []
@@ -158,7 +178,7 @@ w = bpy.data.worlds.new("w"); sc.world = w; w.use_nodes = True; w.node_tree.node
 for loc, rot, e in [((-0.6, -0.8, 0.5), (55, 0, -35), 70), ((0.7, 0.3, 0.4), (-60, 35, 0), 30), ((0, 0.6, 0.9), (-35, 0, 180), 20)]:
     bpy.ops.object.light_add(type='AREA', location=loc); L = bpy.context.object; L.data.energy = e; L.data.size = 0.6
     L.rotation_euler = tuple(math.radians(a) for a in rot)
-tgt = bpy.data.objects.new("tgt", None); bpy.context.collection.objects.link(tgt); tgt.location = (0, 0, 0.07)
+tgt = bpy.data.objects.new("tgt", None); bpy.context.collection.objects.link(tgt); tgt.location = (0, 0, 0.12)
 bpy.ops.object.camera_add(location=(0, -0.75, 0.08)); cam = bpy.context.object; sc.camera = cam; cam.data.lens = 50
 tr = cam.constraints.new('TRACK_TO'); tr.target = tgt; tr.track_axis = 'TRACK_NEGATIVE_Z'; tr.up_axis = 'UP_Y'
 sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_EEVEE_NEXT'
