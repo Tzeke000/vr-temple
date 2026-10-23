@@ -112,7 +112,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		elif e.keycode == KEY_E and not e.echo:
 			if _carrying_iris: _carrying_iris = false; Net.carry_iris(false, 2)
 			elif _held: desktop_release(false)
-			elif not _grab_looked_at() and not _carry_looked_at(): _press_looked_at()
+			elif _sliming: _sliming = false; for sl in get_tree().get_nodes_in_group("slime"): sl.release("desk")
+			elif not _grab_looked_at() and not _slime_looked_at() and not _carry_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
 		elif e.keycode == KEY_F5 and not e.echo:
@@ -243,6 +244,8 @@ func _apply_look() -> void:
 		_cam.rotation.x = _pitch
 
 func _physics_process(delta: float) -> void:
+	if _sliming:
+		for sl in get_tree().get_nodes_in_group("slime"): sl.move_handle("desk", _cam.global_position - _cam.global_transform.basis.z * _slime_dist)
 	if _sit != null:
 		velocity = Vector3.ZERO
 		return
@@ -332,6 +335,19 @@ var _charging := false
 var _charge := 0.0
 var _heavy_told := false
 const HOLD_DIST := 1.1
+
+## E on a SLIME: grab the bit you look at; it hangs 0.9 m ahead and follows your view (E again to let go)
+var _sliming := false
+func _slime_looked_at() -> bool:
+	var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
+	for sl in get_tree().get_nodes_in_group("slime"):
+		var to: Vector3 = sl.centroid() - from
+		if to.length() > 2.6 or to.normalized().dot(fwd) < 0.96: continue
+		var at: Vector3 = from + fwd * to.length()
+		if sl.grab("desk", sl.centroid() if sl.near(at, 0.12) else at) > 0:
+			_sliming = true; _slime_dist = clamp(to.length(), 0.6, 1.4); return true
+	return false
+var _slime_dist := 0.9
 
 ## E on IRIS's eye = ask to carry her (she decides). Held 1.1 m ahead like anything you carry.
 var _carrying_iris := false

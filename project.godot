@@ -25,6 +25,7 @@ Props="*res://scripts/props.gd"
 AvatarShare="*res://scripts/avatar_share.gd"
 Build="*res://scripts/build.gd"
 Water="*res://scripts/water.gd"
+Slimes="*res://scripts/slimes.gd"
 
 [editor_plugins]
 

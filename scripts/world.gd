@@ -68,6 +68,9 @@ func _ready() -> void:
 	if Net.arg("shot") != "":
 		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
 		add_child.call_deferred(sh)
+	var sl := Node3D.new(); sl.set_script(load("res://scripts/slime_tray.gd")); sl.name = "SlimeTray"
+	sl.position = SLIME_POS; sl.rotation.y = atan2(SPAWN.x - SLIME_POS.x, SPAWN.z - SLIME_POS.z)
+	add_child(sl)
 	var wb := Node3D.new(); wb.set_script(load("res://scripts/water_bar.gd")); wb.name = "WaterBar"
 	wb.position = WATER_POS; wb.rotation.y = atan2(SPAWN.x - WATER_POS.x, SPAWN.z - WATER_POS.z)
 	add_child(wb)
@@ -489,6 +492,7 @@ const TABLE_POS := Vector3(-6.5, 0, 7.5)
 const CHESS_POS := Vector3(5.5, 0, 12.0)
 const RANGE_POS := Vector3(-9.0, 0, -2.0)
 const WATER_POS := Vector3(-9.5, 0, 10.8)
+const SLIME_POS := Vector3(-8.0, 0, 13.4)
 ## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.
 func _build_easel() -> void:
 	var at := TABLE_POS + Vector3(-2.3, 0, -1.9)

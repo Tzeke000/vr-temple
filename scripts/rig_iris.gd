@@ -104,6 +104,7 @@ var _stay_after_knock := false
 var _hand_v := {"L": Vector3.ZERO, "R": Vector3.ZERO}
 var _hand_ignore := {"L": [], "R": []}      # bodies a hand may go past (a head I'm patting: their standing capsule)
 var _reaching := {"L": null, "R": null}
+var _slimed := {}                           # side -> slime my clamp is holding
 var _held_rot := {"L": null, "R": null}     # a held thing's wanted orientation (Basis) — e.g. tilted to pour
 
 var _vel := Vector3.ZERO
@@ -197,6 +198,14 @@ func _physics_process(delta: float) -> void:
 			var ax := Vector3(q.x, q.y, q.z)
 			hp2.angular_velocity = (ax.normalized() * ang * 6.0).limit_length(4.0) if ax.length() > 1e-5 else Vector3.ZERO
 	_tick_reach()
+	for side in _slimed.keys():
+		var sl = _slimed[side]
+		if not is_instance_valid(sl) or not sl.handles.has("iris:" + side):
+			for s2 in get_tree().get_nodes_in_group("slime"):     # a tear can hand my grip to the new piece
+				if s2.handles.has("iris:" + side): sl = s2; _slimed[side] = s2
+		if is_instance_valid(sl): sl.move_handle("iris:" + side, (pose["left"] if side == "L" else pose["right"]).origin)
+		for s2 in get_tree().get_nodes_in_group("slime"):
+			if s2 != sl and s2.handles.has("iris:" + side): s2.move_handle("iris:" + side, (pose["left"] if side == "L" else pose["right"]).origin)
 	_sense_touch()
 	_sense_hits(delta)
 	_serve()
@@ -798,6 +807,21 @@ func _handle(r: Dictionary) -> Dictionary:
 			if deg == 0.0 or tw.length() < 1e-3: _held_rot[side] = Basis(); return {"ok": true}
 			_held_rot[side] = Basis(Vector3.UP.cross(tw.normalized()).normalized(), deg_to_rad(deg))
 			return {"ok": true}
+		"slime":                              # op grab|release side — slime sticks to a closed clamp; open clamps push it
+			var side := str(r.get("side", "R")); var op := str(r.get("op", "grab"))
+			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+			if op == "release":
+				for s2 in get_tree().get_nodes_in_group("slime"): s2.release("iris:" + side)
+				_slimed.erase(side); return {"ok": true}
+			for s2 in get_tree().get_nodes_in_group("slime"):
+				if s2.near(hp, 0.09):
+					var n2: int = s2.grab("iris:" + side, hp)
+					if n2 > 0: _slimed[side] = s2; return {"ok": true, "slime": s2.blob_id, "particles": n2}
+			return {"ok": false, "error": "no slime at that hand — move it into the slime first"}
+		"slimes":
+			var out := []
+			for s2 in get_tree().get_nodes_in_group("slime"): out.append({"id": s2.blob_id, "kind": s2.kind, "particles": s2.x.size(), "at": _v3(s2.centroid()), "owner": s2.owner_peer})
+			return {"ok": true, "slimes": out}
 		"liquids":                            # what's in every container
 			var out := []
 			for c in get_tree().get_nodes_in_group("liquid"):

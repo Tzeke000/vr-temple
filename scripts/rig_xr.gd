@@ -154,7 +154,26 @@ func _try_carry(i: int) -> void:
 	if palm.global_position.distance_to(ir._head.global_position) > 0.36: return
 	_carrying[i] = true; Net.carry_iris(true, i); haptic("L" if i == 0 else "R", 0.6, 0.12)
 
+## SLIME: a closed hand in a slime holds the bit it closes on
+var _sliming := [false, false]
+func _try_slime(i: int) -> bool:
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	for s in get_tree().get_nodes_in_group("slime"):
+		if s.near(palm.global_position, 0.08) and s.grab("vr:%d" % i, palm.global_position) > 0:
+			_sliming[i] = true; haptic("L" if i == 0 else "R", 0.25, 0.08); return true
+	return false
+
+func _slime_follow() -> void:
+	for i in 2:
+		if not _sliming[i]: continue
+		var palm: XRController3D = palm_l if i == 0 else palm_r
+		for s in get_tree().get_nodes_in_group("slime"): s.move_handle("vr:%d" % i, palm.global_position)
+
 func _carry_release(i: int) -> void:
+	if _sliming[i]:
+		_sliming[i] = false
+		for s in get_tree().get_nodes_in_group("slime"): s.release("vr:%d" % i)
+		return
 	if _drawing[i] != null:
 		var bw = _drawing[i]; _drawing[i] = null
 		if is_instance_valid(bw): bw.vr_release()
@@ -178,7 +197,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
-		if not _try_draw(i): _try_carry(i)
+		if not _try_draw(i) and not _try_slime(i): _try_carry(i)
 	if b == "ax_button" and hand == "left":
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
@@ -242,6 +261,7 @@ func show_notice(t: String) -> void:
 ## a buzz and hear a slap whose loudness follows how hard we hit. They detect the same contact on
 ## their side from their own view, so both people feel it. (Grabbing/holding hands = with avatars.)
 func _physics_process(delta: float) -> void:
+	_slime_follow()
 	# what I'm carrying slows me (Strength)
 	var held_kg := 0.0
 	for h in [left, right]:
