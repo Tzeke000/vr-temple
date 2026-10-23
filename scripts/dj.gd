@@ -174,29 +174,77 @@ func _down(from: int, packet: PackedByteArray) -> void:
 func _ctrl_down(from: int, packet: PackedByteArray) -> void:
 	_hear(from, packet)
 
-## a listener: play the DJ stream at the PA speaker (+ the stage when it's up)
+## a listener: play the DJ stream at the PA speaker + every "dj_speaker" marker (the EDM stage's stacks when it's up).
+## Outputs that appear mid-set (the stage gets summoned) join with a synthesized mid-stream header.
+var _hdr := {}            # dj peer -> last start header (Dictionary)
+var _fi := {}             # dj peer -> last audio frame number
 func _hear(from: int, packet: PackedByteArray) -> void:
 	if Net.is_server and Net.online(): return
-	if not _decks.has(from): _decks[from] = _make_outputs()
 	var is_json: bool = packet.size() > 2 and packet[0] == 123 and packet[packet.size() - 1] == 125
+	if is_json:
+		var h = JSON.parse_string(packet.get_string_from_ascii())
+		if h is Dictionary and h.has("talkingtimestart"): _hdr[from] = h
+	elif packet.size() > 2:
+		_fi[from] = packet[0] + (packet[1] & 127) * 256
+	_ensure_outputs(from)
 	for o in _decks[from]:
-		if not o.got_header and not is_json: continue                  # joined mid-set: wait for the (mid) header
-		if is_json: o.got_header = true
+		if not o.got_header:
+			if is_json: o.got_header = true
+			elif _hdr.has(from) and _fi.has(from):
+				var mh: Dictionary = _hdr[from].duplicate(); mh["opusframecount"] = max(int(_fi[from]) - 1, 1)
+				o.spk.receive_audio_packet(JSON.stringify(mh).to_ascii_buffer()); o.got_header = true
+			else: continue
 		o.spk.receive_audio_packet(packet)
 
-func _make_outputs() -> Array:
-	var outs := []
+func _ensure_outputs(from: int) -> void:
+	if not _decks.has(from): _decks[from] = []
+	var outs: Array = _decks[from]
+	for o in outs.duplicate(): if not is_instance_valid(o.player): outs.erase(o)       # the stage was dismissed
+	var places: Array = []
 	var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
-	var at: Node3D = pa.speaker if pa else (Net.world if Net.world else null)
-	if at == null: return outs
-	var p := AudioStreamPlayer3D.new(); p.name = "DJStream"; p.bus = "Music"
-	p.unit_size = 10.0; p.max_distance = 90.0; p.max_db = 6.0; p.attenuation_filter_cutoff_hz = 12000.0
-	at.add_child(p)
-	var spk = load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn").instantiate()
-	spk.audio_buffer_lag_time_target = 0.3
-	p.add_child(spk)
-	outs.append({"player": p, "spk": spk, "got_header": false})
-	return outs
+	if pa: places.append(pa.speaker)
+	places.append_array(get_tree().get_nodes_in_group("dj_speaker"))
+	for at in places:
+		var have := false
+		for o in outs: if o.at == at: have = true
+		if have: continue
+		var p := AudioStreamPlayer3D.new(); p.name = "DJStream"; p.bus = "Music"
+		p.unit_size = 10.0; p.max_distance = 90.0; p.max_db = 6.0; p.attenuation_filter_cutoff_hz = 12000.0
+		at.add_child(p)
+		var spk = load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn").instantiate()
+		spk.audio_buffer_lag_time_target = 0.3
+		p.add_child(spk)
+		outs.append({"player": p, "spk": spk, "got_header": false, "at": at})
+
+## ---------- what the music is doing right now (for lights): a spectrum analyzer on the Music bus ----------
+var _an_idx := -1
+var _kick_mean := 0.0
+var kick := 0.0           # 0..1, jumps on kick drums, decays
+var level := 0.0          # 0..1 overall loudness
+func _ready() -> void:
+	var bi := AudioServer.get_bus_index("Music")
+	if bi == -1: return
+	var a := AudioEffectSpectrumAnalyzer.new(); a.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_1024; a.buffer_length = 0.1
+	AudioServer.add_bus_effect(bi, a); _an_idx = AudioServer.get_bus_effect_count(bi) - 1
+
+func music_playing() -> bool:
+	for k in _decks: for o in _decks[k]: if is_instance_valid(o.player) and o.player.playing: return true
+	return false
+
+func band(lo: float, hi: float) -> float:
+	if _an_idx < 0: return 0.0
+	var inst = AudioServer.get_bus_effect_instance(AudioServer.get_bus_index("Music"), _an_idx)
+	if inst == null: return 0.0
+	var m: Vector2 = inst.get_magnitude_for_frequency_range(lo, hi)
+	return (m.x + m.y) * 0.5
+
+func _physics_process(delta: float) -> void:
+	if _an_idx < 0 or not music_playing(): kick = move_toward(kick, 0.0, delta * 3.0); level = move_toward(level, 0.0, delta); return
+	var k := band(40.0, 120.0)
+	_kick_mean = lerpf(_kick_mean, k, clamp(delta * 1.5, 0.0, 1.0))
+	var hit: float = clamp((k - _kick_mean * 1.25) / max(_kick_mean, 1e-4), 0.0, 1.0)      # a rise above the running mean = a kick
+	kick = max(kick - delta * 4.0, hit)
+	level = lerpf(level, clamp(band(40.0, 16000.0) * 8.0, 0.0, 1.0), clamp(delta * 8.0, 0.0, 1.0))
 
 func status() -> Dictionary:
 	var listening := []

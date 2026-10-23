@@ -67,6 +67,10 @@ func _build() -> void:
 			cone.material_override = _mk(Color(0.1, 0.1, 0.12), 0.4, Color.BLACK, 0.0, 0.7)
 			add_child(cone)
 
+	# the DJ stream plays from the top of each stack (dj.gd finds these markers)
+	for sx in [-2.6, 2.6]:
+		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.8, 0.3); mk.add_to_group("dj_speaker"); add_child(mk)
+
 	# truss with moving/pulsing light beams
 	var truss := MeshInstance3D.new()
 	var tb := BoxMesh.new(); tb.size = Vector3(6.4, 0.2, 0.2)
@@ -88,7 +92,8 @@ func _build() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	var beat := 0.5 + 0.5 * sin(_t * TAU * 2.0)   # ~120 bpm pulse
+	var beat := 0.5 + 0.5 * sin(_t * TAU * 2.0)   # ~120 bpm pulse when nothing's playing…
+	if DJ.music_playing(): beat = clamp(DJ.kick * 0.85 + DJ.level * 0.4, 0.0, 1.2)   # …the real music's kick when it is
 	for i in range(_beams.size()):
 		var b := _beams[i]
 		b.light_energy = 2.0 + beat * 7.0
