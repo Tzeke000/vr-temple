@@ -7,6 +7,7 @@ extends Node3D
 ## Visual only: collision is the RemoteAvatar capsule/hands (and later the BONELAB-style body).
 
 const AVATAR_DIR := "res://avatars/%s/%s.vrm"
+const NECK_SHARE := 0.4
 var avatar_id := ""
 var user_height := 1.74
 var skel: Skeleton3D
@@ -50,7 +51,7 @@ func setup(id: String, height_m: float) -> bool:
 	var sks := model.find_children("*", "Skeleton3D", true, false)
 	if sks.is_empty(): return false
 	skel = sks[0]
-	for b in ["Hips", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+	for b in ["Hips", "Neck", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
 			"LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]:
 		_bone[b] = skel.find_bone(b)
 	if _bone["Head"] < 0 or _bone["Hips"] < 0: return false
@@ -188,12 +189,19 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	# head bone: the headset's rotation RELATIVE TO THE BODY, applied to the head's rest pose in WORLD
 	# space, then taken back into skeleton space. (The skeleton itself is turned — VRMs import facing
 	# +Z and are rotated 180° — so composing in skeleton space put the face on backwards. 10-23 bug.)
-	var hg := skel.get_bone_global_pose(_bone["Head"])
+	# The NECK takes NECK_SHARE of the turn (real necks do most of a nod and a good part of a turn —
+	# and a head that pivots alone swings a helmet's rim into the throat/shoulders: 10-23 clip test).
 	var S := skel.global_transform.basis.orthonormalized()
 	var B := global_transform.basis.orthonormalized()
-	var H := head.basis.orthonormalized()
+	var Q := (head.basis.orthonormalized() * B.inverse()).get_rotation_quaternion()
+	if _bone["Neck"] >= 0:
+		var Qn := Quaternion().slerp(Q, NECK_SHARE)
+		var ng := skel.get_bone_global_pose(_bone["Neck"])
+		var n_world := Basis(Qn) * (S * _rest_global(_bone["Neck"]).basis.orthonormalized())
+		skel.set_bone_global_pose(_bone["Neck"], Transform3D(S.inverse() * n_world, ng.origin))
+	var hg := skel.get_bone_global_pose(_bone["Head"])
 	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
-	var world_want := (H * B.inverse()) * world_rest
+	var world_want := Basis(Q) * world_rest
 	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
 	# hands: the avatar's palm sits on the controller's PALM pose, hand bone rotated with it
 	for side in ["L", "R"]:
