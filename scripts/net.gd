@@ -81,11 +81,17 @@ func _self_test() -> void:
 	await get_tree().create_timer(3.0).timeout
 	for id in _remotes: print("[nettest] sees %s at %s as %s (body ready %s)" % [_remotes[id].display_name, _remotes[id]._head.global_position, looks.get(id, ["?"])[0], _remotes[id].body != null and _remotes[id].body.ready_ok])
 	if arg("nettest") == "listen":
+		if arg("at") != "":
+			var a := arg("at").split(","); world.player.global_position = Vector3(float(a[0]), float(a[1]), float(a[2]))
+			world.player._yaw = float(arg("yaw")) if arg("yaw") != "" else 0.0; world.player._apply_look()
 		var vb := AudioServer.get_bus_index("Voice")
-		var cap := AudioEffectCapture.new(); AudioServer.add_bus_effect(vb, cap)
-		await get_tree().create_timer(2.0).timeout
+		var cap := AudioEffectCapture.new(); cap.buffer_length = 3.0; AudioServer.add_bus_effect(vb, cap)
+		await get_tree().create_timer(2.5).timeout
 		var fr := cap.get_buffer(cap.get_frames_available())
 		var peak := 0.0; var zc := 0; var prev := 0.0
+		var rl := 0.0; var rr := 0.0
+		for f in fr: rl += f.x * f.x; rr += f.y * f.y
+		print("[nettest] VOICE RMS left %.4f right %.4f" % [sqrt(rl / max(fr.size(), 1)), sqrt(rr / max(fr.size(), 1))])
 		for f in fr:
 			peak = max(peak, abs(f.x))
 			if (f.x > 0.0) != (prev > 0.0): zc += 1

@@ -40,6 +40,12 @@ func _ready() -> void:
 	voice.max_db = 6.0
 	voice.attenuation_filter_cutoff_hz = 6000.0    # far voices sound muffled, like real air
 	voice.attenuation_filter_db = -18.0
+	# DIRECTIONAL (Zeke 10-23): a voice is loudest + clearest in front of the speaker's face; turn your back
+	# and it goes quieter and duller. Left/right comes from full-strength stereo panning at the listener.
+	voice.emission_angle_enabled = true
+	voice.emission_angle_degrees = 65.0
+	voice.emission_angle_filter_attenuation_db = -14.0
+	voice.panning_strength = 1.6
 	_head.add_child(voice)
 	_speaker = load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn").instantiate()
 	_speaker.audio_buffer_lag_time_target = 0.2   # ~200 ms jitter buffer (default 0.6 is laggy)
@@ -163,6 +169,7 @@ func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 
 func _process(delta: float) -> void:
 	if iris: iris.set_talk(voice_level())
+	_aim_voice(delta)
 	if not _has_target: return
 	var k := 1.0 - exp(-SMOOTH * delta)
 	_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)
@@ -238,3 +245,14 @@ func _press_floor() -> void:
 	var rb: RigidBody3D = hit.collider
 	if rb.freeze or hp.y - hit.position.y > 1.95: return          # not standing on it (jumping / reaching over)
 	rb.apply_force(Vector3(0, -Strength.avatar_kg(self) * Strength.G, 0), hit.position - rb.global_position)
+
+## Directional voice, part 2: the emission cone only dulls the highs behind a speaker, so the level also
+## follows where their face points relative to me: full in front, ~9 dB down straight behind them.
+func _aim_voice(delta: float) -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null or voice == null: return
+	var to_me := cam.global_position - _head.global_position
+	if to_me.length() < 0.05: return
+	var facing: float = (-_head.global_transform.basis.z).dot(to_me.normalized())     # 1 = they face me
+	var want: float = lerpf(-9.0, 0.0, (facing + 1.0) * 0.5)
+	voice.volume_db = lerpf(voice.volume_db, want, clamp(delta * 8.0, 0.0, 1.0))
