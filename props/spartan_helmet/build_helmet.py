@@ -14,11 +14,11 @@ def mat(name, col, metal, rough, emit=None):
     b.inputs["Base Color"].default_value = (*col, 1); b.inputs["Metallic"].default_value = metal; b.inputs["Roughness"].default_value = rough
     b.inputs['Specular IOR Level'].default_value = 0.5 if metal > 0.5 else 0.12
     return m
-M_STEEL = mat("Steel", (0.36, 0.37, 0.39), 0.6, 0.55)
-M_TRIM = mat("BronzeTrim", (0.24, 0.25, 0.26), 0.9, 0.5)       # cut edges: darker steel (name kept for the palette map)
+M_STEEL = mat("Steel", (0.55, 0.56, 0.58), 0.6, 0.5)
+M_TRIM = mat("BronzeTrim", (0.4, 0.41, 0.43), 0.8, 0.5)       # cut edges: darker steel (name kept for the palette map)
 M_INNER = mat("InnerDark", (0.50, 0.16, 0.035), 0.0, 0.8)    # orange liner (shows through the eye slot)
-M_CREST = mat("Horsehair", (0.42, 0.022, 0.004), 0.0, 0.85)
-M_HOLDER = mat("CrestHolder", (0.33, 0.34, 0.36), 0.6, 0.55)
+M_CREST = mat("Horsehair", (0.55, 0.05, 0.015), 0.0, 0.85)
+M_HOLDER = mat("CrestHolder", (0.52, 0.53, 0.55), 0.6, 0.5)
 
 R = 0.118
 # --- shell: subdivided sphere sculpted into a Corinthian helmet (Blender front = -Y) ---
@@ -48,15 +48,20 @@ sub = shell.modifiers.new('sub', 'SUBSURF'); sub.levels = 1
 bpy.ops.object.modifier_apply(modifier='sub')
 # sharp ridges (tent profiles pushed out along the radial): centre line over the crown + down the forehead,
 # an angry V brow over the eyes, a crease down each cheek
+# FACE PLATE (from Zeke's photos 10-23): below the brow the front is FLAT — a centre plate plus two angled
+# cheek plates (a shallow V seen from above), meeting the round dome in a crease at the brow line.
 bm = bmesh.new(); bm.from_mesh(shell.data)
-def tent(d, w): return max(0.0, 1.0 - abs(d) / w)
+BROW = 0.04
+planes = [(Vector((0.0, -1.0, 0.0)), 0.128)]                                   # centre plate
+for sx in (-1.0, 1.0):
+    planes.append((Vector((sx * math.sin(math.radians(38)), -math.cos(math.radians(38)), 0.0)), 0.118))   # cheek plates
 for v in bm.verts:
-    x, y, z = v.co; push = 0.0
-    if z > 0.0 or (y < 0 and z > -0.07): push += 0.010 * tent(x, 0.03)
-    if y < -0.03 and abs(x) < 0.10:
-        push += 0.008 * tent(z - (0.014 + 0.20 * abs(x)), 0.013) * tent(x, 0.10) ** 0.3
-    if y < -0.02 and z < -0.03: push += 0.006 * tent(abs(x) - 0.058, 0.02)
-    if push: v.co += Vector((x / 1.02, y / 1.13, z)).normalized() * push
+    if v.co.y > 0.0 or v.co.z > BROW: continue
+    k = min(1.0, (BROW - v.co.z) / 0.025)                                        # fade in just under the brow
+    for n, d in planes:
+        dd = d + 0.06 * max(0.0, -v.co.z - 0.05)                                 # the plates lean out toward the chin
+        over = v.co.dot(n) - dd
+        if over > 0.0: v.co -= n * over * k
 bm.to_mesh(shell.data); bm.free()
 sol = shell.modifiers.new("thick", 'SOLIDIFY'); sol.thickness = 0.006; sol.offset = -1; sol.material_offset = 1; sol.material_offset_rim = 2; sol.use_even_offset = True
 bpy.ops.object.modifier_apply(modifier="thick")
@@ -99,7 +104,7 @@ def trim_ring(z_at, scale_xy, name):
 # --- crest holder + horsehair fan (front → back over the crown) ---
 crest_me = bpy.data.meshes.new("CrestMesh"); crest = bpy.data.objects.new("Crest", crest_me); bpy.context.collection.objects.link(crest)
 bm = bmesh.new()
-HOLD = 0.018
+HOLD = 0.02                     # the crest band stands clear of the dome (photos)
 def shell_top(t):
     ang = math.radians(-70 + 175 * t)
     rr = R * 1.06
@@ -110,7 +115,7 @@ def arc(t):
     base, out = shell_top(t)
     h = 0.06 + 0.075 * math.sin(math.pi * min(1.0, t * 1.15)) ** 0.7
     if t > 0.85: h *= 1.0 + (t - 0.85) * 3.0                   # long tail down the back (Zeke liked v2's)
-    return base + out * HOLD, out, h
+    return base + out * (HOLD + 0.007), out, h
 def crest_pt(t, u, side):
     base, out, h = arc(t)
     p = base + out * h * u
@@ -118,17 +123,23 @@ def crest_pt(t, u, side):
     p.z -= 0.03 * (u ** 2.0) * t * t
     p.x = side * (0.009 + 0.028 * u ** 0.75) * (1.0 - 0.5 * abs(2 * t - 1) ** 3)
     return p
-# raised metal holder the crest sits on
+# the CREST BAND: a wide flat arched strap over the crown, clear of the dome, front end hooked forward
 hb = bmesh.new(); prev = None
-for i in range(25):
-    t = 0.03 + 0.8 * i / 24; b0, o = shell_top(t); b0 = b0 - o * 0.01; b1 = b0 + o * (HOLD + 0.012)
-    q = [hb.verts.new(b0 + Vector((-0.007, 0, 0))), hb.verts.new(b0 + Vector((0.007, 0, 0))),
-         hb.verts.new(b1 + Vector((0.007, 0, 0))), hb.verts.new(b1 + Vector((-0.007, 0, 0)))]
+NB = 40
+for i in range(NB + 1):
+    t = 0.02 + 0.83 * i / NB; b0, o = shell_top(t)
+    side = Vector((1, 0, 0)); b0 = b0 + o * HOLD
+    if i == 0: b0 = b0 + Vector((0, -0.022, -0.006))                            # the forward hook at the brow
+    q = [hb.verts.new(b0 - side * 0.022), hb.verts.new(b0 + side * 0.022),
+         hb.verts.new(b0 + side * 0.022 + o * 0.007), hb.verts.new(b0 - side * 0.022 + o * 0.007)]
     if prev:
         for k in range(4): hb.faces.new((prev[k], prev[(k + 1) % 4], q[(k + 1) % 4], q[k]))
     else: hb.faces.new(q[::-1])
     prev = q
 hb.faces.new(prev)
+for t in (0.12, 0.8):                                                           # two posts hold it on the dome
+    b0, o = shell_top(t)
+    bmesh.ops.create_cube(hb, size=1.0, matrix=__import__("mathutils").Matrix.LocRotScale(b0 + o * (HOLD * 0.5), None, Vector((0.02, 0.02, HOLD + 0.01))))
 hme = bpy.data.meshes.new("HolderMesh"); hb.to_mesh(hme); hb.free()
 hob = bpy.data.objects.new("CrestHolder", hme); bpy.context.collection.objects.link(hob); hme.materials.append(M_HOLDER)
 # core: a closed fan-shaped brush, cross-sections 10 rings x 14 pts
