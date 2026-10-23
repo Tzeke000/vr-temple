@@ -100,6 +100,11 @@ func speak_wav(path: String) -> float:
 	_feed_tail = int(out_rate * 0.3)
 	return m / out_rate
 
+## my own loudness right now (0 when not transmitting) — drives my avatar's mouth in mirrors
+func level() -> float:
+	if not (active and mic and mic.opusencoder): return 0.0
+	return mic.opusencoder.get_peak() if (talking or speaking()) else 0.0
+
 func stop_speaking() -> void:
 	_feed = PackedFloat32Array(); _feed_pos = 0
 

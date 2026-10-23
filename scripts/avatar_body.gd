@@ -29,6 +29,12 @@ var _arm_len := {}
 var _pole_dir := {}               ## smoothed elbow pole direction (body frame)
 var _eye_up := 0.07
 var is_self := false
+var talk_level := 0.0            ## 0..1 how loud this person is talking right now (drives the mouth)
+var _mouth := []                  ## [MeshInstance3D, blend index] — the "aa" / open-mouth shape(s)
+var _blink := []                  ## [MeshInstance3D, blend index] — eyes-closed shape(s)
+var _mouth_v := 0.0
+var _blink_t := 2.5
+var _blink_p := -1.0
 var seat = null                   ## Transform3D while sitting (origin = seat surface, basis = facing), else null
 var seat_floor := 0.0
 
@@ -74,6 +80,7 @@ func setup(id: String, height_m: float) -> bool:
 	_route_layers()
 	_build_ik()
 	_calibrate_hands()
+	_find_face()
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
 	add_child(physique)
 	physique.fit(skel, model, is_self)
@@ -191,6 +198,36 @@ func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, del
 		_t[sd[0]].global_position = global_transform * Vector3(x, ankle, -thigh * 1.02)
 		_t[sd[1]].global_position = global_transform * Vector3(x * 1.2, hips_h - 0.05, -thigh - 0.6)
 	_drive_upper(head, left, right, delta, hips_h)
+
+## FACE: the mouth opens with the voice (VRChat-style "aa" lip flap) and the eyes blink every few seconds.
+## Shape names differ per avatar family: VRoid (Fcl_MTH_A / Fcl_EYE_Close), VRChat (vrc.v_aa / vrc.blink), others.
+func _find_face() -> void:
+	_mouth.clear(); _blink.clear()
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if not (mi.mesh is ArrayMesh): continue
+		for i in mi.mesh.get_blend_shape_count():
+			var n := str(mi.mesh.get_blend_shape_name(i)).to_lower()
+			if n.ends_with("mth_a") or n.ends_with("v_aa") or n.ends_with("mouth_wide") or n.ends_with("mouth_a"): _mouth.append([mi, i])
+			elif n.ends_with("fcl_eye_close") or n.ends_with("vrc_blink") or n.ends_with("v_blink") or n == "eye_close" or n.ends_with("_blink") or n == "blink": _blink.append([mi, i])
+
+func _face(delta: float) -> void:
+	if not _mouth.is_empty():
+		var want: float = clamp(talk_level * 3.5, 0.0, 1.0)
+		_mouth_v = lerpf(_mouth_v, want, clamp(delta * (22.0 if want > _mouth_v else 12.0), 0.0, 1.0))
+		for m in _mouth: if is_instance_valid(m[0]): m[0].set_blend_shape_value(m[1], _mouth_v * 0.85)
+	if _blink.is_empty(): return
+	var v := 0.0
+	if _blink_p >= 0.0:
+		_blink_p += delta / 0.16
+		v = 1.0 - abs(_blink_p * 2.0 - 1.0)
+		if _blink_p >= 1.0: _blink_p = -1.0; _blink_t = randf_range(2.0, 6.0); v = 0.0
+	else:
+		_blink_t -= delta
+		if _blink_t <= 0.0: _blink_p = 0.0
+	for b in _blink: if is_instance_valid(b[0]): b[0].set_blend_shape_value(b[1], v)
+
+func _process(delta: float) -> void:
+	if ready_ok: _face(delta)
 
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()

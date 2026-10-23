@@ -275,6 +275,7 @@ func _drive_own_body(delta: float) -> void:
 	var p := get_pose()
 	# desktop eyes sit at EYE_H; drive the avatar as if the camera were the headset
 	own_body.seat = _sit; own_body.seat_floor = _sit_floor
+	own_body.talk_level = Voice.level()
 	own_body.drive(p["head"], p["left"], p["right"], global_position.y, delta)
 
 ## Desktop "laser": click what's under the crosshair (menu panels on the UI layer), up to 4 m.

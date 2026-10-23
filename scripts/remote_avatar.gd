@@ -169,6 +169,7 @@ func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 
 func _process(delta: float) -> void:
 	if iris: iris.set_talk(voice_level())
+	if body: body.talk_level = voice_level()
 	_aim_voice(delta)
 	if not _has_target: return
 	var k := 1.0 - exp(-SMOOTH * delta)

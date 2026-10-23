@@ -246,4 +246,5 @@ func toggle_sit() -> void:
 func _process(delta: float) -> void:
 	if Build.drawing: Build.pen_move(_pen_tip())
 	if own_body and own_body.ready_ok:
+		own_body.talk_level = Voice.level()
 		own_body.drive(camera.global_transform, palm_l.global_transform, palm_r.global_transform, global_position.y, delta)

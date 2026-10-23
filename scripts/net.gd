@@ -207,6 +207,25 @@ func _self_test() -> void:
 		var ev2 := InputEventKey.new(); ev2.keycode = KEY_W; ev2.physical_keycode = KEY_W; ev2.pressed = false; Input.parse_input_event(ev2)
 		await get_tree().create_timer(1.0).timeout
 		print("[nettest] CLIMB highest feet y %.2f, now at y %.2f (wall top 4.5), climbing=%s" % [top, pl.global_position.y, pl._climbing])
+	if arg("nettest") == "face":           # mouth follows talk level; eyes blink
+		for aid in ["kyle", "base_male", "seed_san", "anna"]:
+			var ra = _ensure_remote(990 + ["kyle", "base_male", "seed_san", "anna"].find(aid), aid); ra.set_look(aid, 1.74)
+			ra.set_process(false)
+			await get_tree().create_timer(0.5).timeout
+			var b = ra.body
+			if b == null or not b.ready_ok: print("[nettest] FACE %s: no body" % aid); continue
+			b.talk_level = 0.3
+			await get_tree().create_timer(0.4).timeout
+			var mv := -1.0
+			if not b._mouth.is_empty(): mv = b._mouth[0][0].get_blend_shape_value(b._mouth[0][1])
+			var blinks := 0; var prev := 0.0
+			for i in 350:
+				await get_tree().create_timer(0.02).timeout
+				if not b._blink.is_empty():
+					var v: float = b._blink[0][0].get_blend_shape_value(b._blink[0][1])
+					if v > 0.5 and prev <= 0.5: blinks += 1
+					prev = v
+			print("[nettest] FACE %s: mouth shapes %d (open %.2f at talk 0.3), blink shapes %d, blinks seen %d" % [aid, b._mouth.size(), mv, b._blink.size(), blinks])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
