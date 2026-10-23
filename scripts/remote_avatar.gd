@@ -191,15 +191,54 @@ func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 		visible = true
 		_head.global_transform = h; _hands[0].global_transform = l; _hands[1].global_transform = r
 
+## SNAPSHOT INTERPOLATION (research §4.1, Valve/Fiedler): poses carry the sender's clock; I play them back
+## DELAY seconds in the past, blending the two snapshots around that moment ⇒ steady, true-speed motion
+## instead of the old "chase the latest packet" rubber-band. A lost packet just widens one gap.
+const DELAY := 0.1
+var _no_interp := Net.arg("nointerp") != ""
+var _log_samples := Net.arg("nettest") == "watchmove"
+var samples := []
+var _buf := []                  ## [[sender_t, head, left, right], …] oldest first
+var _play_t := -1.0             ## my playback clock, in the SENDER's time, kept DELAY behind their newest pose
+func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if not _buf.is_empty() and t <= _buf.back()[0]: return    # out of order
+	_buf.append([t, h, l, r])
+	if _log_samples: samples.append([t, h.origin.x, now])
+	while _buf.size() > 24: _buf.pop_front()
+	set_target(h, l, r)
+
+func _playback() -> bool:
+	if _buf.size() < 2 or _no_interp: return false
+	# advance at real speed; ease toward "DELAY behind the newest pose" (jitter-proof, no clock sync needed)
+	var newest: float = _buf.back()[0]
+	var dt := get_process_delta_time()
+	if _play_t < 0.0 or abs(newest - DELAY - _play_t) > 0.3: _play_t = newest - DELAY
+	else: _play_t += dt + (newest - DELAY - _play_t) * clamp(dt * 2.0, 0.0, 0.2)
+	var rt: float = _play_t
+	while _buf.size() > 2 and _buf[1][0] <= rt: _buf.pop_front()
+	var a: Array = _buf[0]; var b: Array = _buf[1]
+	var span: float = max(b[0] - a[0], 0.001)
+	var f: float = clamp((rt - a[0]) / span, 0.0, 1.0)
+	if rt > b[0] and _buf.size() == 2: f = clamp((rt - a[0]) / span, 0.0, 2.0)   # a short extrapolation, then hold
+	for i in 3:
+		var A: Transform3D = a[i + 1]; var B: Transform3D = b[i + 1]
+		var x: Transform3D
+		if f <= 1.0: x = A.interpolate_with(B, f)
+		else: x = Transform3D(B.basis, B.origin + (B.origin - A.origin) * min(f - 1.0, 1.0))
+		[_head, _hands[0], _hands[1]][i].global_transform = x
+	return true
+
 func _process(delta: float) -> void:
 	if iris: iris.set_talk(voice_level())
 	if body: body.talk_level = voice_level()
 	_aim_voice(delta)
 	if not _has_target: return
-	var k := 1.0 - exp(-SMOOTH * delta)
-	_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)
-	_hands[0].global_transform = _hands[0].global_transform.interpolate_with(_tgt[1], k)
-	_hands[1].global_transform = _hands[1].global_transform.interpolate_with(_tgt[2], k)
+	if not _playback():
+		var k := 1.0 - exp(-SMOOTH * delta)
+		_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)
+		_hands[0].global_transform = _hands[0].global_transform.interpolate_with(_tgt[1], k)
+		_hands[1].global_transform = _hands[1].global_transform.interpolate_with(_tgt[2], k)
 	for i in 2:
 		hand_bodies[i].global_transform = _hands[i].global_transform
 		var hp: Vector3 = _hands[i].global_position

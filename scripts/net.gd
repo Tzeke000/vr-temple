@@ -16,7 +16,7 @@ signal player_arrived(id: int)  ## another player appeared (joined after me)
 
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 16
-const SEND_HZ := 20.0
+const SEND_HZ := 30.0          ## hands carry the social signal (research §4.2: 30 Hz)
 const SERVER_CFG := "user://server.cfg"
 ## Encryption: DTLS with a PINNED self-signed cert. The cert (public) ships in every build at
 ## CERT_PATH; the private key lives ONLY on the server at KEY_PATH (never in the project/build).
@@ -231,6 +231,42 @@ func _self_test() -> void:
 					if v > 0.5 and prev <= 0.5: blinks += 1
 					prev = v
 			print("[nettest] FACE %s: mouth shapes %d (open %.2f at talk 0.3), blink shapes %d, blinks seen %d" % [aid, b._mouth.size(), mv, b._blink.size(), blinks])
+	if arg("nettest") == "mover":          # walk a smooth sine for the watcher
+		var pl = world.player; var t0 := Time.get_ticks_msec() / 1000.0
+		while Time.get_ticks_msec() / 1000.0 - t0 < 9.0:
+			await get_tree().physics_frame
+			var t := Time.get_ticks_msec() / 1000.0 - t0
+			pl.global_position = Vector3(3.0 + 1.5 * sin(t * 1.3), 0.0, 6.0)
+	if arg("nettest") == "watchmove":      # how smooth does that look from here? (residual from the best-fit sine)
+		await get_tree().create_timer(2.0).timeout
+		var id: int = _remotes.keys()[0] if not _remotes.is_empty() else -1
+		if id >= 0:
+			var xs := []; var ts := []
+			var t0 := Time.get_ticks_usec()
+			while Time.get_ticks_usec() - t0 < 4000000:
+				await get_tree().process_frame
+				xs.append(_remotes[id]._head.global_position.x); ts.append((Time.get_ticks_usec() - t0) / 1e6)
+			# least squares x = c + s·sin(wt) + k·cos(wt), w = 1.3
+			var M := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]; var Y := [0.0, 0.0, 0.0]
+			for i in xs.size():
+				var f := [1.0, sin(1.3 * ts[i]), cos(1.3 * ts[i])]
+				for r in 3:
+					Y[r] += f[r] * xs[i]
+					for c in 3: M[r][c] += f[r] * f[c]
+			var B := Basis(Vector3(M[0][0], M[1][0], M[2][0]), Vector3(M[0][1], M[1][1], M[2][1]), Vector3(M[0][2], M[1][2], M[2][2]))
+			var coef: Vector3 = B.inverse() * Vector3(Y[0], Y[1], Y[2])
+			var res := 0.0; var step := 0.0
+			for i in xs.size():
+				var fit: float = coef.x + coef.y * sin(1.3 * ts[i]) + coef.z * cos(1.3 * ts[i])
+				res += pow(xs[i] - fit, 2)
+			var smp: Array = _remotes[id].samples
+			var gaps := []
+			for i in range(1, min(smp.size(), 40)): gaps.append(snappedf((smp[i][0] - smp[i - 1][0]) * 1000.0, 1.0))
+			print("[nettest] MOVE sender-time gaps (ms): %s" % [gaps])
+			var rg := []
+			for i in range(1, min(smp.size(), 40)): rg.append(snappedf((smp[i][2] - smp[i - 1][2]) * 1000.0, 1.0))
+			print("[nettest] MOVE arrival gaps (ms): %s" % [rg])
+			print("[nettest] MOVE %d frames, amplitude %.2f m (true 1.50), residual from a smooth sine %.1f mm RMS" % [xs.size(), Vector2(coef.y, coef.z).length(), sqrt(res / xs.size()) * 1000.0])
 	if arg("nettest") == "toggle": do_action("stage_on")
 	if arg("nettest") == "grab":           # carry the first cup 1.5 m to the side, drop it
 		var cup = Props._props["p0"]
@@ -532,18 +568,18 @@ func player_left(id: int) -> void:
 	_set_status("online — %d here" % names.size())
 
 @rpc("any_peer", "unreliable_ordered")
-func pose(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
+func pose(h: Transform3D, l: Transform3D, r: Transform3D, t: float) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "pose"): return
-	if not (_xf_ok(h) and _xf_ok(l) and _xf_ok(r)): return
-	_ensure_remote(id, names[id]).set_target(h, l, r)   # the server keeps a copy too (Iris/spectating)
+	if not (_xf_ok(h) and _xf_ok(l) and _xf_ok(r)) or not is_finite(t): return
+	_ensure_remote(id, names[id]).push_pose(t, h, l, r)   # the server keeps a copy too (Iris/spectating)
 	for other in names.keys():
-		if other != id: peer_pose.rpc_id(other, id, h, l, r)
+		if other != id: peer_pose.rpc_id(other, id, h, l, r, t)
 
 @rpc("authority", "unreliable_ordered")
-func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D) -> void:
-	if _remotes.has(id): _remotes[id].set_target(h, l, r)
+func peer_pose(id: int, h: Transform3D, l: Transform3D, r: Transform3D, t: float) -> void:
+	if _remotes.has(id): _remotes[id].push_pose(t, h, l, r)
 
 @rpc("any_peer", "reliable")
 func request_action(action: String, data: Dictionary) -> void:
@@ -847,7 +883,7 @@ func _physics_process(delta: float) -> void:
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
-	pose.rpc_id(1, p["head"], p["left"], p["right"])
+	pose.rpc_id(1, p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0)
 
 func _set_status(t: String) -> void:
 	status = t
