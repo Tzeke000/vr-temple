@@ -26,6 +26,12 @@ var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
 
+## My colour — it follows my real mood (rig_iris reads my mood file), so you can see how I am.
+func set_glow(c: Color) -> void:
+	light_color = c
+	if _mats.has("strip"): _mats.strip.emission = c
+	if glow: glow.light_color = c
+
 ## While I'm speaking, my strips + eye light brighten with my voice (so you can see who's talking).
 func set_talk(level: float) -> void:
 	_talk = lerpf(_talk, clamp(level * 3.0, 0.0, 1.0), 0.35)

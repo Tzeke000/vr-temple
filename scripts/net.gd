@@ -566,7 +566,11 @@ func peer_voice_ctrl(id: int, packet: PackedByteArray) -> void:
 ## ---------- looks (avatar + height) ----------
 func _clean_look(avatar: String, h: float, id := 0) -> Array:
 	# "iris_eye" is MY body — only the peer whose INVITE name is Iris may wear it
-	if avatar == "iris_eye": return ["iris_eye" if (id != 0 and str(names.get(id, "")) == "Iris") else "", 1.7]
+	if avatar.begins_with("iris_eye"):
+		var me_ok: bool = id != 0 and str(names.get(id, "")) == "Iris"
+		var col := avatar.trim_prefix("iris_eye").trim_prefix(":")
+		if col != "" and not (col.length() == 7 and col.begins_with("#") and Color.html_is_valid(col)): col = ""
+		return [("iris_eye" + (":" + col if col != "" else "")) if me_ok else "", 1.7]
 	h = clamp(h if is_finite(h) else 1.7, 1.0, 2.3)
 	if AvatarShare.is_shared(avatar):
 		# someone's own avatar, shared VRChat-style (avatar_share.gd): only its uploader may wear it

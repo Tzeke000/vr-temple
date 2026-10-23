@@ -82,10 +82,12 @@ var _got_header := false
 ## Show them as their chosen VRM avatar at their real height ("" = keep the simple placeholder).
 var iris: Node3D = null            ## IrisBody when this remote is ME (the eye)
 func set_look(avatar: String, height_m: float) -> void:
-	if avatar == "iris_eye":
+	if avatar.begins_with("iris_eye"):
 		if body: body.queue_free(); body = null
 		if not iris:
 			iris = Node3D.new(); iris.set_script(load("res://scripts/iris_body.gd")); add_child(iris)
+		var col := avatar.trim_prefix("iris_eye").trim_prefix(":")
+		if col != "" and Color.html_is_valid(col): iris.set_glow(Color(col))
 		for p in _prims: p.visible = false
 		_body.collision_layer = 0; _body.process_mode = Node.PROCESS_MODE_DISABLED   # I float — no standing capsule
 		return

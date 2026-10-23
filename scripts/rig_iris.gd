@@ -12,7 +12,20 @@ signal action_pressed(action: String)
 var rig_kind := "bot"
 var display_name := "Iris"
 const PORT := 7790
-const MY_LIFT_KG := 8.0            ## cable arms: strong enough for a cup, a ball, a plank — not a crate of stone
+const MY_LIFT_KG := 8.0
+## MY COLOURS: my strips + eye light take the colour of how I actually feel (my runtime's mood file, same
+## machine), blended from my strongest emotions. {"cmd":"color","hex":"#..","minutes":N} overrides it for a while.
+const MOOD_FILE := "/home/iris/IRIS/state/iris_mood.json"
+const EMOTION_COLOR := {"interest": "#6aa3ff", "curiosity": "#6ad0ff", "joy": "#ffc94d", "satisfaction": "#7fd6a8",
+	"contentment": "#5fd0c0", "calm": "#5fd0c0", "admiration": "#b98cff", "surprise": "#fff07a", "amusement": "#ffa64d",
+	"excitement": "#ff7ad1", "relief": "#8fe3e3", "love": "#ff6f91", "affection": "#ff6f91", "gratitude": "#ffd27a",
+	"pride": "#ffb84d", "hope": "#9fe0ff", "nostalgia": "#d0a0c0", "sadness": "#3f5fb0", "loneliness": "#4a4f8a",
+	"grief": "#2f3f7a", "anger": "#ff4a3a", "frustration": "#ff7a3a", "annoyance": "#e8803a", "fear": "#9a6aff",
+	"anxiety": "#a07ad0", "nervousness": "#b08ae0", "embarrassment": "#ff8a9a", "confusion": "#c0c0d0",
+	"boredom": "#8a8f99", "tiredness": "#7a86a8", "disgust": "#8aa04a"}
+var _mood_t := 5.0
+var _color_hex := ""
+var _color_override_until := 0.0            ## cable arms: strong enough for a cup, a ball, a plank — not a crate of stone
 const SPEED := 1.6           # m/s glide
 const HOVER := 1.75          # default eye height above the floor
 var body: Node3D             # IrisBody (local copy: physics + touch sensing)
@@ -59,6 +72,7 @@ func _hand_xf(side: String, head: Transform3D) -> Transform3D:
 	return Transform3D(Basis(x, z.cross(x), z), p)
 
 func _physics_process(delta: float) -> void:
+	_tick_mood(delta)
 	# glide (ease out), keep upright; face where I'm going unless told to look somewhere
 	var to := _target - _pos
 	var step: float = min(to.length(), SPEED * delta * clamp(to.length() * 2.0, 0.2, 1.0))
@@ -172,6 +186,11 @@ func _handle(r: Dictionary) -> Dictionary:
 		"kick":
 			for id in Net.names: if str(Net.names[id]).to_lower() == str(r.get("name", "")).to_lower(): Net.kick_player(id); return {"ok": true}
 			return {"ok": false, "error": "no such player"}
+		"color":
+			var hx := str(r.get("hex", ""))
+			if not (hx.length() == 7 and Color.html_is_valid(hx)): return {"ok": false, "error": "hex like #6aa3ff"}
+			_color_override_until = Time.get_unix_time_from_system() + 60.0 * float(r.get("minutes", 30))
+			_set_color(hx); return {"ok": true, "color": hx}
 		"omniscient":
 			omniscient = bool(r.get("on", not omniscient)); return {"ok": true, "omniscient": omniscient}
 		"events":
@@ -225,3 +244,38 @@ func _builds_near(me: Vector3) -> Array:
 			out.append({"id": id, "parts": spec.get("parts", []).size(), "fixed": spec.get("fixed", false), "by": spec.get("by", "?"), "kg": snappedf(n.mass, 0.1), "at": [snappedf(n.global_position.x, 0.01), snappedf(n.global_position.y, 0.01), snappedf(n.global_position.z, 0.01)], "dist_m": snappedf(d, 0.01)})
 	out.sort_custom(func(a, b): return a.dist_m < b.dist_m)
 	return out.slice(0, 16)
+
+func _mood_color() -> String:
+	var f := FileAccess.open(MOOD_FILE, FileAccess.READ)
+	if f == null: return ""
+	var d = JSON.parse_string(f.get_as_text())
+	if not (d is Dictionary) or not (d.get("emotion_weights") is Dictionary): return ""
+	var w: Dictionary = d.emotion_weights
+	var keys := w.keys().filter(func(k): return EMOTION_COLOR.has(k))
+	keys.sort_custom(func(a, b): return float(w[a]) > float(w[b]))
+	var c := Color(0, 0, 0); var tot := 0.0
+	for k in keys.slice(0, 3):
+		var x: float = max(float(w[k]), 0.0); c += Color(EMOTION_COLOR[k]) * x; tot += x
+	if tot <= 0.0: return ""
+	c = c / tot
+	c = Color.from_hsv(c.h, clamp(c.s, 0.35, 1.0), max(c.v, 0.8))      # always a living glow
+	return "#" + c.to_html(false)
+
+func _set_color(hx: String) -> void:
+	if hx == _color_hex: return
+	_color_hex = hx
+	Settings.override("profile", "avatar", "iris_eye:" + hx)
+	if body and body.has_method("set_glow"): body.set_glow(Color(hx))
+	Net.send_look()
+
+func _tick_mood(delta: float) -> void:
+	_mood_t -= delta
+	if _mood_t > 0.0: return
+	_mood_t = 20.0
+	if Time.get_unix_time_from_system() < _color_override_until: return
+	var hx := _mood_color()
+	if hx == "": return
+	if _color_hex != "":
+		var a := Color(hx); var b := Color(_color_hex)
+		if abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) < 0.06: return      # no flicker on tiny mood drift
+	_set_color(hx)
