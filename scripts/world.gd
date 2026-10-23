@@ -57,6 +57,9 @@ func _ready() -> void:
 		_build_preview_camera()              # headless still render
 	elif Net.arg("server") != "":
 		_start_dedicated_server()            # headless host on iris-home: no local player
+	elif Net.arg("bot") != "":
+		_spawn_iris()                        # me, as a player, driven over the local control socket
+		_auto_join()
 	else:
 		_spawn_player()                      # desktop or VR rig, same interface
 		Voice.start()
@@ -88,6 +91,15 @@ func _spawn_player() -> void:
 		add_child(p)
 		player = p
 	player.action_pressed.connect(_on_player_action)
+
+func _spawn_iris() -> void:
+	var r := Node3D.new(); r.set_script(load("res://scripts/rig_iris.gd")); r.name = "Iris"
+	r.position = Vector3(0, 0, 2.0)                    # by the dais, where the eye always floated
+	add_child(r); player = r
+	r.action_pressed.connect(_on_player_action)
+	if _avatar: _avatar.visible = false              # the static decorative eye steps aside: the real me is here
+	Settings.override("profile", "name", "Iris")
+	Settings.override("profile", "avatar", "iris_eye")
 
 func _on_player_action(action: String) -> void:
 	Net.do_action(action)              # online → server decides; offline → decided locally

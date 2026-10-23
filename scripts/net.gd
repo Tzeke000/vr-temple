@@ -349,7 +349,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
-	looks[id] = _clean_look(avatar, height_m)
+	looks[id] = _clean_look(avatar, height_m, id)
 	var admin := invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code)
 	if admin: admins[id] = true
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
@@ -500,7 +500,9 @@ func peer_voice_ctrl(id: int, packet: PackedByteArray) -> void:
 	if _remotes.has(id): _remotes[id].hear(packet)
 
 ## ---------- looks (avatar + height) ----------
-func _clean_look(avatar: String, h: float) -> Array:
+func _clean_look(avatar: String, h: float, id := 0) -> Array:
+	# "iris_eye" is MY body — only the peer whose INVITE name is Iris may wear it
+	if avatar == "iris_eye": return ["iris_eye" if (id != 0 and str(names.get(id, "")) == "Iris") else "", 1.7]
 	var ok := avatar in AvatarBodyList.ids()
 	return [avatar if ok else "", clamp(h if is_finite(h) else 1.7, 1.0, 2.3)]
 
@@ -517,7 +519,7 @@ func update_look(avatar: String, height_m: float) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "action") or avatar.length() > 64: return
-	looks[id] = _clean_look(avatar, height_m)
+	looks[id] = _clean_look(avatar, height_m, id)
 	if _remotes.has(id): _remotes[id].set_look(looks[id][0], looks[id][1])
 	for other in names.keys():
 		if other != id: look_changed.rpc_id(other, id, looks[id])
@@ -526,6 +528,30 @@ func update_look(avatar: String, height_m: float) -> void:
 func look_changed(id: int, look: Array) -> void:
 	looks[id] = look
 	if _remotes.has(id): _remotes[id].set_look(look[0], look[1])
+
+## ---------- speech bubbles / subtitles ----------
+## Anyone (me especially): a short line shown above the speaker's head for a few seconds.
+func say(text: String) -> void:
+	text = text.strip_edges().left(280)
+	if text == "": return
+	if _accepted: say_up.rpc_id(1, text)
+	elif is_server: _say_out(1, text)
+
+@rpc("any_peer", "reliable")
+func say_up(text: String) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or not _rate_ok(id, "action"): return
+	_say_out(id, text.strip_edges().left(280))
+
+func _say_out(id: int, text: String) -> void:
+	if _remotes.has(id): _remotes[id].show_bubble(text)
+	for other in names.keys():
+		if other != id: said.rpc_id(other, id, text)
+
+@rpc("authority", "reliable")
+func said(id: int, text: String) -> void:
+	if _remotes.has(id): _remotes[id].show_bubble(text)
 
 ## ---------- moderation ----------
 ## Client: ask the server to remove a player (only works if we joined with the admin code).

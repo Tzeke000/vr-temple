@@ -80,7 +80,16 @@ func _ready() -> void:
 
 var _got_header := false
 ## Show them as their chosen VRM avatar at their real height ("" = keep the simple placeholder).
+var iris: Node3D = null            ## IrisBody when this remote is ME (the eye)
 func set_look(avatar: String, height_m: float) -> void:
+	if avatar == "iris_eye":
+		if body: body.queue_free(); body = null
+		if not iris:
+			iris = Node3D.new(); iris.set_script(load("res://scripts/iris_body.gd")); add_child(iris)
+		for p in _prims: p.visible = false
+		_body.collision_layer = 0; _body.process_mode = Node.PROCESS_MODE_DISABLED   # I float — no standing capsule
+		return
+	if iris: iris.queue_free(); iris = null
 	if avatar == "":
 		if body: body.queue_free(); body = null
 		for p in _prims: p.visible = true
@@ -132,6 +141,8 @@ func _process(delta: float) -> void:
 	var fwd := -_head.global_transform.basis.z; fwd.y = 0
 	var yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.01 else 0.0
 	_torso.global_transform = Transform3D(Basis(Vector3.UP, yaw), _head.global_position + Vector3(0, -0.55, 0))
+	if iris:
+		iris.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, delta)
 	# their VRM avatar: find the floor under them now and then, then drive head + hands + legs
 	if body and body.ready_ok:
 		_floor_t -= delta
@@ -160,3 +171,20 @@ func _mat(c: Color, emit := Color.BLACK, e := 0.0) -> StandardMaterial3D:
 	if e > 0.0:
 		m.emission_enabled = true; m.emission = emit; m.emission_energy_multiplier = e
 	return m
+
+## Speech bubble / subtitle above the head for a few seconds.
+var _bubble: Label3D
+var _bubble_t := 0.0
+func show_bubble(text: String) -> void:
+	if not _bubble:
+		_bubble = Label3D.new(); _bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED; _bubble.no_depth_test = true
+		_bubble.font_size = 44; _bubble.pixel_size = 0.0022; _bubble.outline_size = 10; _bubble.width = 900
+		_bubble.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; _bubble.modulate = Color(1, 0.97, 0.88)
+		_bubble.position = Vector3(0, 0.62, 0); _head.add_child(_bubble)
+	_bubble.text = text; _bubble.visible = true
+	_bubble_t = 3.0 + text.length() * 0.06
+
+func _physics_process(delta: float) -> void:
+	if _bubble_t > 0.0:
+		_bubble_t -= delta
+		if _bubble_t <= 0.0 and _bubble: _bubble.visible = false
