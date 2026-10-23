@@ -1,0 +1,95 @@
+extends Node3D
+## VRChat-style mirror. A second camera sits at the viewer's reflection behind the glass, looking back
+## through the mirror rectangle with an OFF-AXIS frustum whose near plane is exactly the glass (so
+## nothing behind the mirror leaks in), renders into a SubViewport, and the glass shows it flipped.
+## Modes (button on the frame, per person — like VRChat): Off · Avatars only · Everything.
+## Your OWN avatar is drawn on visual layer VIS_SELF: hidden from your eyes, visible in mirrors.
+## Quality = Settings ▸ Graphics ▸ Mirror quality. Only renders while someone is in front and close.
+
+enum Mode { OFF, AVATARS, EVERYTHING }
+const MODE_NAMES := ["MIRROR: OFF", "MIRROR: AVATARS", "MIRROR: EVERYTHING"]
+const VIS_WORLD := 1
+const VIS_SELF := 2           ## my own avatar (mirror-only)
+const VIS_AVATARS := 4        ## other people's avatars
+const W := 1.6
+const H := 2.1
+var mode := Mode.AVATARS
+var _vp: SubViewport
+var _cam: Camera3D
+var _glass: MeshInstance3D
+var _mat: ShaderMaterial
+var _dark: StandardMaterial3D
+var _label: Label3D
+var _bg_env: Environment
+
+const SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back;
+uniform sampler2D view : source_color, filter_linear;
+void fragment() {
+	ALBEDO = texture(view, vec2(1.0 - UV.x, UV.y)).rgb;
+}
+"""
+
+func _ready() -> void:
+	var wood := StandardMaterial3D.new(); wood.albedo_color = Color(0.22, 0.14, 0.08); wood.roughness = 0.6
+	for spec in [[Vector3(W + 0.16, 0.08, 0.08), Vector3(0, H + 0.24, 0)], [Vector3(W + 0.16, 0.08, 0.08), Vector3(0, 0.16, 0)],
+			[Vector3(0.08, H + 0.16, 0.08), Vector3(-W * 0.5 - 0.04, H * 0.5 + 0.2, 0)], [Vector3(0.08, H + 0.16, 0.08), Vector3(W * 0.5 + 0.04, H * 0.5 + 0.2, 0)],
+			[Vector3(W + 0.5, 0.12, 0.6), Vector3(0, 0.06, -0.1)]]:
+		var m := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = spec[0]
+		m.mesh = b; m.position = spec[1]; m.material_override = wood
+		add_child(m); Solid.box(m)
+	_vp = SubViewport.new(); _vp.name = "MirrorView"
+	_vp.handle_input_locally = false; _vp.msaa_3d = Viewport.MSAA_2X
+	add_child(_vp)
+	_cam = Camera3D.new(); _cam.current = true; _cam.projection = Camera3D.PROJECTION_FRUSTUM
+	_cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	_vp.add_child(_cam)
+	_bg_env = Environment.new(); _bg_env.background_mode = Environment.BG_COLOR
+	_bg_env.background_color = Color(0.08, 0.07, 0.1); _bg_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_bg_env.ambient_light_color = Color(0.7, 0.68, 0.75); _bg_env.ambient_light_energy = 1.0
+	_glass = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2(W, H)
+	_glass.mesh = q; _glass.position = Vector3(0, H * 0.5 + 0.2, 0.0)
+	_mat = ShaderMaterial.new(); var sh := Shader.new(); sh.code = SHADER; _mat.shader = sh
+	_mat.set_shader_parameter("view", _vp.get_texture())
+	_dark = StandardMaterial3D.new(); _dark.albedo_color = Color(0.05, 0.06, 0.08); _dark.metallic = 0.9; _dark.roughness = 0.08
+	add_child(_glass); Solid.decor(_glass)
+	# the toggle: a real press-button on the base, front-right
+	var btn := Node3D.new(); btn.set_script(load("res://scripts/press_button.gd"))
+	btn.color = Color(0.2, 0.55, 1.0)
+	btn.position = Vector3(W * 0.5 - 0.1, 0.12, 0.12)
+	add_child(btn)
+	btn.pressed.connect(func(): set_mode((mode + 1) % 3))
+	_label = Label3D.new(); _label.font_size = 36; _label.pixel_size = 0.002; _label.outline_size = 8
+	_label.position = Vector3(W * 0.5 - 0.4, 0.13, 0.2); _label.rotation_degrees = Vector3(-60, 0, 0)
+	add_child(_label)
+	_apply_quality()
+	Settings.changed.connect(func(s, k, _v): if s == "graphics" and k == "mirror_quality": _apply_quality())
+	set_mode(mode)
+
+func set_mode(m: int) -> void:
+	mode = m
+	_label.text = MODE_NAMES[mode]
+	_glass.material_override = _dark if mode == Mode.OFF else _mat
+	_cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else 0xFFFFF
+	_cam.environment = _bg_env if mode == Mode.AVATARS else null
+
+func _apply_quality() -> void:
+	var h: int = {"low": 512, "medium": 1024, "high": 1600}.get(str(Settings.get_value("graphics", "mirror_quality")), 1024)
+	_vp.size = Vector2i(int(h * W / H), h)
+
+func _process(_d: float) -> void:
+	var viewer := get_viewport().get_camera_3d()
+	var active := mode != Mode.OFF and viewer != null
+	var n := global_transform.basis.z.normalized()          # the glass faces local +Z
+	var p0 := _glass.global_position
+	var c := viewer.global_position if viewer else Vector3.ZERO
+	var d := (c - p0).dot(n) if viewer else -1.0
+	if active and (d < 0.05 or c.distance_to(p0) > 14.0): active = false   # behind it or far away: don't render
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	if not active: return
+	var mx := global_transform.basis.x.normalized(); var my := global_transform.basis.y.normalized()
+	var c2 := c - 2.0 * d * n                                 # the viewer reflected behind the glass
+	_cam.global_transform = Transform3D(Basis(-mx, my, -n), c2)   # looks along +n, back through the glass
+	var rel := p0 - c2
+	_cam.set_frustum(H, Vector2(rel.dot(-mx), rel.dot(my)), d, 60.0)

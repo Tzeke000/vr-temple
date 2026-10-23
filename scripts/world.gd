@@ -29,6 +29,10 @@ func _ready() -> void:
 	Net.world = self
 	_place_pedestal()
 	_build_playground()
+	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
+	mirror.position = Vector3(3.6, 0, 5.4)
+	mirror.rotation.y = atan2(0.0 - 3.6, 4.8 - 5.4)    # glass faces the spawn
+	add_child(mirror)
 	if _preview != "":
 		_build_preview_camera()              # headless still render
 	elif Net.arg("server") != "":

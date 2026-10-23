@@ -32,6 +32,7 @@ func _ready() -> void:
 	_cam = Camera3D.new()
 	_cam.position = Vector3(0, EYE_H, 0)
 	_cam.current = true
+	_cam.cull_mask &= ~2               # my own avatar (layer 2) shows only in mirrors
 	add_child(_cam)
 	# face the dais (-Z toward centre from the spawn at +Z)
 	_yaw = 0.0   # camera looks down -Z = toward the dais
@@ -56,6 +57,8 @@ func _ready() -> void:
 	display_name = Settings.get_value("profile", "name")
 	Settings.changed.connect(_on_setting)
 	Net.notice.connect(show_notice)
+	_rebuild_own_body()
+	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m"]: _rebuild_own_body())
 
 func _capture(on: bool) -> void:
 	_captured = on
@@ -114,6 +117,7 @@ func show_notice(t: String) -> void:
 	_notice.text = t; _notice.visible = true; _notice_t = 3.5
 
 func _process(delta: float) -> void:
+	_drive_own_body(delta)
 	if _notice_t > 0.0:
 		_notice_t -= delta
 		if _notice_t <= 0.0: _notice.visible = false
@@ -221,3 +225,21 @@ func _hold_step(delta: float) -> void:
 	var max_speed: float = clamp(12.0 / sqrt(max(_held.mass, 0.1)), 0.6, 12.0)   # heavy = slow
 	_held.linear_velocity = (to * 14.0).limit_length(max_speed)
 	_held.angular_velocity *= 0.85
+
+# ---------- my own avatar (seen in mirrors; its fitted physique also blocks props) ----------
+var own_body: Node3D
+func _rebuild_own_body() -> void:
+	if own_body: own_body.queue_free(); own_body = null
+	var aid := str(Settings.get_value("profile", "avatar"))
+	if aid == "": return
+	own_body = Node3D.new(); own_body.set_script(load("res://scripts/avatar_body.gd"))
+	own_body.top_level = true; own_body.is_self = true
+	add_child(own_body)
+	if not own_body.setup(aid, float(Settings.get_value("profile", "height_m"))):
+		own_body.queue_free(); own_body = null
+
+func _drive_own_body(delta: float) -> void:
+	if not own_body or not own_body.ready_ok: return
+	var p := get_pose()
+	# desktop eyes sit at EYE_H; drive the avatar as if the camera were the headset
+	own_body.drive(p["head"], p["left"], p["right"], global_position.y, delta)

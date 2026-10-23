@@ -53,6 +53,7 @@ func setup(id: String, height_m: float) -> bool:
 	model.scale = Vector3.ONE * _scale
 	for m in model.find_children("*", "MeshInstance3D", true, false):
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		m.layers = 2 if is_self else 4      # mirror.gd VIS_SELF (mirror-only) / VIS_AVATARS
 		Solid.decor(m)
 	_build_ik()
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))

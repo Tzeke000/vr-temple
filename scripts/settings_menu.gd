@@ -83,6 +83,7 @@ func _ready() -> void:
 	_option(p, "Anti-aliasing", "graphics", "msaa", ["Off", "2x", "4x", "8x"], true)
 	_check(p, "VSync", "graphics", "vsync")
 	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")
+	_option(p, "Mirror quality", "graphics", "mirror_quality", ["low", "medium", "high"])
 
 	p = _page(tabs, "Credits")
 	var cr := RichTextLabel.new(); cr.custom_minimum_size = Vector2(500, 280)

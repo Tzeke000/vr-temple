@@ -29,6 +29,7 @@ var _hand_vel := {}
 func _ready() -> void:
 	camera = XRCamera3D.new()
 	camera.name = "Camera"          # XR Tools looks it up by this name (or by owned child)
+	camera.cull_mask &= ~2          # my own avatar (layer 2) shows only in mirrors
 	add_child(camera)
 	camera.owner = self
 	left = _controller("left_hand")
@@ -185,7 +186,7 @@ func _rebuild_own_body() -> void:
 		self_body.process_mode = Node.PROCESS_MODE_INHERIT; self_body.collision_layer = Layers.SELF_BODY
 		return
 	own_body = Node3D.new(); own_body.set_script(load("res://scripts/avatar_body.gd"))
-	own_body.top_level = true; own_body.is_self = true; own_body.visible = false
+	own_body.top_level = true; own_body.is_self = true
 	add_child(own_body)
 	if own_body.setup(aid, float(Settings.get_value("profile", "height_m"))):
 		self_body.process_mode = Node.PROCESS_MODE_DISABLED; self_body.collision_layer = 0
