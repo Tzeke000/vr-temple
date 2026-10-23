@@ -60,6 +60,7 @@ var _retry_delay := 2.0
 var _retry_pending := false
 
 func _ready() -> void:
+	_load_social()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected)
@@ -84,6 +85,10 @@ func _self_test() -> void:
 		if arg("at") != "":
 			var a := arg("at").split(","); world.player.global_position = Vector3(float(a[0]), float(a[1]), float(a[2]))
 			world.player._yaw = float(arg("yaw")) if arg("yaw") != "" else 0.0; world.player._apply_look()
+		for id in _remotes:
+			if arg("block") != "" and str(names.get(id, "")) == arg("block"): set_blocked(id, true)
+			if arg("mute") != "" and str(names.get(id, "")) == arg("mute"): set_muted(id, true)
+			if arg("vol") != "" and str(names.get(id, "")) == arg("vol").get_slice(":", 0): set_volume(id, float(arg("vol").get_slice(":", 1)))
 		var vb := AudioServer.get_bus_index("Voice")
 		var cap := AudioEffectCapture.new(); cap.buffer_length = 3.0; AudioServer.add_bus_effect(vb, cap)
 		await get_tree().create_timer(2.5).timeout
@@ -753,10 +758,45 @@ func set_muted(id: int, on: bool) -> void:
 	if on: muted[key] = true
 	else: muted.erase(key)
 	if _remotes.has(id): _remotes[id].set_muted(on)
-	roster_changed.emit()
+	_save_social(); roster_changed.emit()
 
 func is_muted(id: int) -> bool:
 	return muted.has(str(names.get(id, id)).to_lower())
+
+## ---------- safety (research 10-23 §3.1): per-person volume + BLOCK, client-local, remembered by name ----------
+## Saved to user://social.cfg so they survive restarts (mute too).
+var volumes := {}               ## name -> dB
+var blocked := {}               ## name -> true
+const SOCIAL_CFG := "user://social.cfg"
+func _key(id: int) -> String: return str(names.get(id, id)).to_lower()
+
+func set_volume(id: int, db: float) -> void:
+	volumes[_key(id)] = clamp(db, -30.0, 8.0)
+	if _remotes.has(id): _remotes[id].vol_db = volumes[_key(id)]
+	_save_social()
+
+func get_volume(id: int) -> float: return float(volumes.get(_key(id), 0.0))
+
+func set_blocked(id: int, on: bool) -> void:
+	if on: blocked[_key(id)] = true
+	else: blocked.erase(_key(id))
+	if _remotes.has(id): _remotes[id].set_blocked(on)
+	_save_social(); roster_changed.emit()
+
+func is_blocked(id: int) -> bool: return blocked.has(_key(id))
+
+func _save_social() -> void:
+	var c := ConfigFile.new()
+	c.set_value("social", "muted", muted.keys()); c.set_value("social", "blocked", blocked.keys()); c.set_value("social", "volumes", volumes)
+	c.save(SOCIAL_CFG)
+
+func _load_social() -> void:
+	var c := ConfigFile.new()
+	if c.load(SOCIAL_CFG) != OK: return
+	for k in c.get_value("social", "muted", []): muted[str(k)] = true
+	for k in c.get_value("social", "blocked", []): blocked[str(k)] = true
+	var v = c.get_value("social", "volumes", {})
+	if v is Dictionary: volumes = v
 
 ## ---------- peers ----------
 func _on_peer_connected(id: int) -> void:
@@ -792,6 +832,8 @@ func _ensure_remote(id: int, name_: String) -> Node3D:
 	if looks.has(id): a.set_look(looks[id][0], looks[id][1])
 	if sits.has(id): a.set_seat(true, sits[id])
 	if is_muted(id): a.set_muted(true)
+	a.vol_db = get_volume(id)
+	if is_blocked(id): a.set_blocked(true)
 	return a
 
 func _remove_remote(id: int) -> void:

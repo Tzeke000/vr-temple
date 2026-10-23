@@ -50,15 +50,21 @@ func _ready() -> void:
 	st.text = "Status: " + Net.status; p.add_child(st)
 	Net.status_changed.connect(func(t: String): st.text = "Status: " + t)
 	_text(p, "Host code (optional)", "net", "admin_code")
+	_check(p, "Personal space (people right up close fade out)", "social", "personal_space")
 	var roster := VBoxContainer.new(); p.add_child(roster)
 	var rebuild := func():
 		for c in roster.get_children(): c.queue_free()
 		for id in Net.names.keys():
 			if id == multiplayer.get_unique_id(): continue
 			var row := HBoxContainer.new(); roster.add_child(row)
-			var nl := Label.new(); nl.text = str(Net.names[id]); nl.custom_minimum_size = Vector2(220, 0); row.add_child(nl)
+			var nl := Label.new(); nl.text = str(Net.names[id]); nl.custom_minimum_size = Vector2(140, 0); row.add_child(nl)
 			var mb := CheckBox.new(); mb.text = "Mute"; mb.button_pressed = Net.is_muted(id); row.add_child(mb)
 			mb.toggled.connect(func(on: bool): Net.set_muted(id, on))
+			var vs := HSlider.new(); vs.min_value = -30; vs.max_value = 8; vs.step = 1; vs.value = Net.get_volume(id)
+			vs.custom_minimum_size = Vector2(110, 0); vs.tooltip_text = "Their volume (just for you)"; row.add_child(vs)
+			vs.value_changed.connect(func(v): Net.set_volume(id, v))
+			var bb := CheckBox.new(); bb.text = "Block"; bb.button_pressed = Net.is_blocked(id); row.add_child(bb)
+			bb.toggled.connect(func(on: bool): Net.set_blocked(id, on))
 			if Net.is_admin:
 				var kb := Button.new(); kb.text = "Remove"; row.add_child(kb)
 				kb.pressed.connect(func(): Net.kick_player(id))

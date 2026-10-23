@@ -120,6 +120,7 @@ func set_look(avatar: String, height_m: float) -> void:
 		body = Node3D.new(); body.set_script(load("res://scripts/avatar_body.gd")); body.top_level = true
 		add_child(body)
 	if body.setup(avatar, height_m):
+		if blocked or _bubble_hidden: body.visible = false
 		body.seat = _seat; body.seat_floor = _seat_floor
 		for p in _prims: p.visible = false
 
@@ -142,7 +143,7 @@ func _on_blob_ready(hash: String) -> void:
 	if _shared_wait != "" and AvatarShare.parse(_shared_wait)[0] == hash: set_look(_shared_wait, _shared_h)
 
 func hear(packet: PackedByteArray) -> void:
-	if not _speaker or _muted or packet.size() < 3: return
+	if not _speaker or _muted or blocked or packet.size() < 3: return
 	var is_json := packet[0] == 123 and packet[packet.size() - 1] == 125
 	if is_json:
 		_got_header = true          # start / mid-stream header (or footer) — safe to feed
@@ -158,7 +159,30 @@ func set_muted(on: bool) -> void:
 	_muted = on
 	if voice: voice.volume_db = -80.0 if on else 0.0
 	if on and _speaker: _speaker.external_end_stream()
-	if _tag: _tag.text = display_name + ("  (muted)" if on else "")
+	_refresh_tag()
+
+## SAFETY (client-local, research §3.1): BLOCK = they vanish for me — no avatar, no voice, no touching me.
+var vol_db := 0.0
+var blocked := false
+var _talking := false
+var _bubble_hidden := false
+func set_blocked(on: bool) -> void:
+	blocked = on
+	_apply_visible()
+	for hb in hand_bodies: hb.collision_layer = 0 if on else Layers.REMOTE_HAND
+	if on and _speaker: _speaker.external_end_stream()
+	_refresh_tag()
+
+func _apply_visible() -> void:
+	var show := not blocked and not _bubble_hidden
+	if body: body.visible = show
+	if iris: iris.visible = show
+	for p in _prims: p.visible = show and body == null and iris == null
+	if _tag: _tag.visible = not _bubble_hidden
+
+func _refresh_tag() -> void:
+	if not _tag: return
+	_tag.text = display_name + ("  🔊" if _talking and not _muted and not blocked else "") + ("  (muted)" if _muted else "") + ("  (blocked)" if blocked else "")
 
 func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 	_tgt = [h, l, r]
@@ -255,5 +279,12 @@ func _aim_voice(delta: float) -> void:
 	var to_me := cam.global_position - _head.global_position
 	if to_me.length() < 0.05: return
 	var facing: float = (-_head.global_transform.basis.z).dot(to_me.normalized())     # 1 = they face me
-	var want: float = lerpf(-9.0, 0.0, (facing + 1.0) * 0.5)
+	var want: float = lerpf(-9.0, 0.0, (facing + 1.0) * 0.5) + vol_db
+	if _muted or blocked: voice.volume_db = -80.0; return
 	voice.volume_db = lerpf(voice.volume_db, want, clamp(delta * 8.0, 0.0, 1.0))
+	# talking indicator on the nameplate
+	var t := voice_level() > 0.02
+	if t != _talking: _talking = t; _refresh_tag()
+	# PERSONAL SPACE (Settings ▸ Online): someone inside my bubble fades out for me
+	var hide: bool = bool(Settings.get_value("social", "personal_space")) and to_me.length() < 0.75
+	if hide != _bubble_hidden: _bubble_hidden = hide; _apply_visible()
