@@ -51,17 +51,17 @@ bpy.ops.object.modifier_apply(modifier='sub')
 # FACE PLATE (from Zeke's photos 10-23): below the brow the front is FLAT — a centre plate plus two angled
 # cheek plates (a shallow V seen from above), meeting the round dome in a crease at the brow line.
 bm = bmesh.new(); bm.from_mesh(shell.data)
-BROW = 0.04
-planes = [(Vector((0.0, -1.0, 0.0)), 0.128)]                                   # centre plate
-for sx in (-1.0, 1.0):
-    planes.append((Vector((sx * math.sin(math.radians(38)), -math.cos(math.radians(38)), 0.0)), 0.118))   # cheek plates
+BROW = 0.035
+# the PROW (photo 09:55): below the brow the face plate juts FORWARD into a V with a sharp vertical crease —
+# a tent displacement (deepest at the centre line), stepping out under the brow lip, flaring at the chin
 for v in bm.verts:
-    if v.co.y > 0.0 or v.co.z > BROW: continue
-    k = min(1.0, (BROW - v.co.z) / 0.025)                                        # fade in just under the brow
-    for n, d in planes:
-        dd = d + 0.06 * max(0.0, -v.co.z - 0.05)                                 # the plates lean out toward the chin
-        over = v.co.dot(n) - dd
-        if over > 0.0: v.co -= n * over * k
+    if v.co.y > 0.02 or v.co.z > BROW: continue
+    k = min(1.0, (BROW - v.co.z) / 0.012)
+    w = 0.085
+    t = max(0.0, 1.0 - abs(v.co.x) / w)
+    front = min(1.0, max(0.0, -v.co.y / 0.09))                                   # only the front of the shell
+    push = (0.05 * t + 0.012) * k * front * (1.0 + 0.6 * max(0.0, -v.co.z - 0.05) / 0.12)
+    v.co.y -= push
 bm.to_mesh(shell.data); bm.free()
 sol = shell.modifiers.new("thick", 'SOLIDIFY'); sol.thickness = 0.006; sol.offset = -1; sol.material_offset = 1; sol.material_offset_rim = 2; sol.use_even_offset = True
 bpy.ops.object.modifier_apply(modifier="thick")
@@ -104,7 +104,7 @@ def trim_ring(z_at, scale_xy, name):
 # --- crest holder + horsehair fan (front → back over the crown) ---
 crest_me = bpy.data.meshes.new("CrestMesh"); crest = bpy.data.objects.new("Crest", crest_me); bpy.context.collection.objects.link(crest)
 bm = bmesh.new()
-HOLD = 0.02                     # the crest band stands clear of the dome (photos)
+HOLD = 0.006                     # the crest band stands clear of the dome (photos)
 def shell_top(t):
     ang = math.radians(-70 + 175 * t)
     rr = R * 1.06
@@ -129,7 +129,7 @@ NB = 40
 for i in range(NB + 1):
     t = 0.02 + 0.83 * i / NB; b0, o = shell_top(t)
     side = Vector((1, 0, 0)); b0 = b0 + o * HOLD
-    if i == 0: b0 = b0 + Vector((0, -0.022, -0.006))                            # the forward hook at the brow
+    if i == 0: b0 = b0 + Vector((0, -0.05, -0.012))                             # the band's peak juts out over the face plate
     q = [hb.verts.new(b0 - side * 0.022), hb.verts.new(b0 + side * 0.022),
          hb.verts.new(b0 + side * 0.022 + o * 0.007), hb.verts.new(b0 - side * 0.022 + o * 0.007)]
     if prev:
