@@ -818,6 +818,9 @@ func _handle(r: Dictionary) -> Dictionary:
 					var n2: int = s2.grab("iris:" + side, hp)
 					if n2 > 0: _slimed[side] = s2; return {"ok": true, "slime": s2.blob_id, "particles": n2}
 			return {"ok": false, "error": "no slime at that hand — move it into the slime first"}
+		"pa":                                 # the mic + speaker: who's on it
+			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
+			return {"ok": pa != null, "pa": pa.status() if pa else {}}
 		"slimes":
 			var out := []
 			for s2 in get_tree().get_nodes_in_group("slime"): out.append({"id": s2.blob_id, "kind": s2.kind, "particles": s2.x.size(), "at": _v3(s2.centroid()), "owner": s2.owner_peer})

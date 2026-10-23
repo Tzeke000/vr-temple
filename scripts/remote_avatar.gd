@@ -170,6 +170,8 @@ var _shared_h := 1.74
 func _on_blob_ready(hash: String) -> void:
 	if _shared_wait != "" and AvatarShare.parse(_shared_wait)[0] == hash: set_look(_shared_wait, _shared_h)
 
+var last_header := {}
+var last_frame_i := -1
 func hear(packet: PackedByteArray) -> void:
 	if not _speaker or _muted or blocked or packet.size() < 3: return
 	var is_json := packet[0] == 123 and packet[packet.size() - 1] == 125
@@ -178,6 +180,15 @@ func hear(packet: PackedByteArray) -> void:
 	elif not _got_header:
 		return                      # joined mid-sentence: wait for the mid-stream header
 	_speaker.receive_audio_packet(packet)
+	# for the PA system (a mic near their mouth → the speaker): remember the stream header + the last frame number,
+	# so a second decoder can join mid-sentence with a synthesized "mid-speech" header
+	if is_json:
+		var h = JSON.parse_string(packet.get_string_from_ascii())
+		if h is Dictionary and h.has("talkingtimestart"): last_header = h
+	elif packet.size() > 2:
+		last_frame_i = packet[0] + (packet[1] & 127) * 256
+	var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
+	if pa: pa.feed(self, packet)
 
 func voice_level() -> float:
 	var pb = _speaker.audio_stream_playback_opus if _speaker else null
