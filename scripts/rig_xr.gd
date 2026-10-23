@@ -21,7 +21,9 @@ var pointer: Node
 var vignette: Node
 var menu_panel: Node3D
 var self_body: AnimatableBody3D
-var own_body: Node3D            ## my own avatar (hidden for now) — its fitted physique is my solid body
+var own_body: Node3D
+var palm_l: XRController3D      ## OpenXR grip_surface (palm) poses — what avatar hands follow
+var palm_r: XRController3D            ## my own avatar (hidden for now) — its fitted physique is my solid body
 var _contacts := {}            # "hand|remote_id" -> true while touching
 var _prev_pos := {}
 var _hand_vel := {}
@@ -34,6 +36,11 @@ func _ready() -> void:
 	camera.owner = self
 	left = _controller("left_hand")
 	right = _controller("right_hand")
+	for side in ["left_hand", "right_hand"]:
+		var pc := XRController3D.new(); pc.tracker = side; pc.pose = "palm"; pc.name = side + "_palm"
+		add_child(pc)
+		if side == "left_hand": palm_l = pc
+		else: palm_r = pc
 	# PlayerBody (collision + gravity + height calibration) must sit directly under the origin.
 	body = load(XRT + "player/player_body.tscn").instantiate()
 	add_child(body)
@@ -139,7 +146,7 @@ func _apply_settings() -> void:
 	display_name = Settings.get_value("profile", "name")
 
 func get_pose() -> Dictionary:
-	return {"head": camera.global_transform, "left": left.global_transform, "right": right.global_transform}
+	return {"head": camera.global_transform, "left": palm_l.global_transform, "right": palm_r.global_transform}
 
 ## A short message floating in front of your eyes for a few seconds.
 var _notice: Label3D
@@ -194,6 +201,4 @@ func _rebuild_own_body() -> void:
 
 func _process(delta: float) -> void:
 	if own_body and own_body.ready_ok:
-		var lh = left.get_node_or_null("CollisionHand"); var rh = right.get_node_or_null("CollisionHand")
-		own_body.drive(camera.global_transform, lh.global_transform if lh else left.global_transform,
-			rh.global_transform if rh else right.global_transform, global_position.y, delta)
+		own_body.drive(camera.global_transform, palm_l.global_transform, palm_r.global_transform, global_position.y, delta)

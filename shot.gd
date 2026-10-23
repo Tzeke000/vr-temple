@@ -27,13 +27,18 @@ func _ready() -> void:
 				cam.global_position = gp + Vector3(1.6, 1.6, 0.6); cam.look_at(gp + Vector3(-0.6, 1.5, 4.9), Vector3.UP)
 			"avatars":
 				var ids := ["kyle", "anna", "bruno", "seed_san", "jennifer", "base_male"]
+				var pf := func(fingers: Vector3, palm_n: Vector3, at: Vector3) -> Transform3D:
+					var z := -fingers.normalized(); var x := (palm_n - z * palm_n.dot(z)).normalized()
+					return Transform3D(Basis(x, z.cross(x), z), at)
 				for i in ids.size():
 					var ra = Net._ensure_remote(900 + i, ids[i])
 					ra.set_look(ids[i], 1.74)
 					var base := Vector3(-2.5 + i * 1.0, 0, -3.5)
-					# they face +Z (toward the camera) ⇒ THEIR left hand is at +X
-					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), Transform3D(Basis(), base + Vector3(0.28, 0.98, 0.08)), Transform3D(Basis(), base + Vector3(-0.3, 1.5 if i % 2 == 0 else 0.98, 0.3 if i % 2 == 0 else 0.08)))
-				cam.global_position = Vector3(0, 1.6, 0.8); cam.look_at(Vector3(0, 1.0, -3.5), Vector3.UP)
+					# facing +Z (toward the camera): THEIR left is +X; left arm relaxed, right waving / relaxed
+					var lh: Transform3D = pf.call(Vector3.DOWN, Vector3.LEFT, base + Vector3(0.24, 0.92, 0.0))
+					var rh: Transform3D = pf.call(Vector3.UP, Vector3.BACK, base + Vector3(-0.38, 1.72, 0.15)) if i % 2 == 0 else pf.call(Vector3.DOWN, Vector3.RIGHT, base + Vector3(-0.24, 0.92, 0.0))
+					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), lh, rh)
+				cam.global_position = Vector3(0, 1.4, -0.9); cam.look_at(Vector3(0, 1.0, -3.5), Vector3.UP)
 			_:
 				cam.global_position = Vector3(6.5, 2.6, 9.5); cam.look_at(Vector3(0, 1.4, 0), Vector3.UP)
 		for i in 45: await get_tree().process_frame

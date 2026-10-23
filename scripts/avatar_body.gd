@@ -20,6 +20,13 @@ var _yaw := 0.0
 var _bone := {}
 var ready_ok := false
 var physique: Node3D              ## AvatarPhysique (fitted collision + mass)
+var _hand_off := {}               ## "L"/"R" → controller palm frame → hand bone (from the VRM T-pose)
+var _palm_local := {}             ## palm centre in the hand bone's (orthonormal) frame, world units
+var _shoulder_local := {}         ## shoulder in the body frame at rest
+var _upper_len := {}
+var _arm_len := {}
+var _pole_dir := {}               ## smoothed elbow pole direction (body frame)
+var _eye_up := 0.07
 var is_self := false
 
 static func available() -> PackedStringArray:
@@ -47,12 +54,16 @@ func setup(id: String, height_m: float) -> bool:
 	var rh := _rest_global(_bone["RightHand"]).origin
 	var lh := _rest_global(_bone["LeftHand"]).origin
 	if rh.x < lh.x: model.rotation.y = PI
-	_rest_eye = _rest_global(_bone["Head"]).origin.y + 0.07
+	var look := model.find_child("LookOffset", true, false) as Node3D
+	if look:
+		_eye_up = max((look.global_position - (skel.global_transform * _rest_global(_bone["Head"])).origin).y / max(model.scale.y, 0.01), 0.02)
+	_rest_eye = _rest_global(_bone["Head"]).origin.y + _eye_up
 	_rest_hips = _rest_global(_bone["Hips"]).origin.y
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
 	_route_layers()
 	_build_ik()
+	_calibrate_hands()
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
 	add_child(physique)
 	physique.fit(skel, model, is_self)
@@ -86,6 +97,33 @@ func _route_layers() -> void:
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()
 
+## Hand offsets from the VRM T-pose (research 10-23 §2.6): palms face −Y, fingers along the arm.
+## Virtual grip_surface frame of the rest hand: Z = −fingers, X = palm normal (left) / −palm (right).
+func _calibrate_hands() -> void:
+	var g := skel.global_transform
+	for side in ["L", "R"]:
+		var pre := "Left" if side == "L" else "Right"
+		var hand: int = _bone[pre + "Hand"]
+		if hand < 0: continue
+		var hw: Transform3D = g * _rest_global(hand)
+		var mid := skel.find_bone(pre + "MiddleProximal")
+		var mid_w: Vector3 = (g * _rest_global(mid)).origin if mid >= 0 else hw.origin + (hw.origin - (g * _rest_global(_bone[pre + "LowerArm"])).origin).normalized() * 0.06 * _scale
+		var f := (mid_w - hw.origin).normalized()
+		var z := -f
+		var x := Vector3.DOWN if side == "L" else Vector3.UP
+		x = (x - z * x.dot(z)).normalized()
+		var grip := Basis(x, z.cross(x), z)
+		var hb := hw.basis.orthonormalized()
+		_hand_off[side] = grip.inverse() * hb
+		var palm_w := (hw.origin + mid_w) * 0.5 + Vector3.DOWN * 0.012 * _scale
+		_palm_local[side] = hb.inverse() * (palm_w - hw.origin)
+		var sh: Vector3 = (g * _rest_global(_bone[pre + "UpperArm"])).origin
+		var el: Vector3 = (g * _rest_global(_bone[pre + "LowerArm"])).origin
+		_shoulder_local[side] = global_transform.affine_inverse() * sh
+		_upper_len[side] = sh.distance_to(el)
+		_arm_len[side] = _upper_len[side] + el.distance_to(hw.origin)
+		_pole_dir[side] = Vector3(-0.5 if side == "L" else 0.5, -1.0, 0.6).normalized()
+
 func _target(n: String) -> Node3D:
 	var t := Node3D.new(); t.name = n; t.top_level = true
 	add_child(t); _t[n] = t
@@ -99,12 +137,16 @@ func _build_ik() -> void:
 		["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LFoot", "LKnee"],
 		["RightUpperLeg", "RightLowerLeg", "RightFoot", "RFoot", "RKnee"]]
 	_ik.set_setting_count(chains.size())
+	# after the IK: copy the controllers' rotation onto the hand bones (TwoBoneIK3D leaves hands at rest)
 	for i in chains.size():
 		var c: Array = chains[i]
 		_ik.set_root_bone_name(i, c[0]); _ik.set_middle_bone_name(i, c[1]); _ik.set_end_bone_name(i, c[2])
 		var tgt := _target(c[3]); var pole := _target(c[4])
 		_ik.set_target_node(i, _ik.get_path_to(tgt))
 		_ik.set_pole_node(i, _ik.get_path_to(pole))
+	var ho := SkeletonModifier3D.new(); ho.set_script(load("res://scripts/hand_orient.gd")); ho.name = "HandOrient"
+	ho.pairs = [[skel.find_bone("LeftHand"), _t["LHand"]], [skel.find_bone("RightHand"), _t["RHand"]]]
+	skel.add_child(ho)
 
 ## head / left / right: global transforms of the headset and hands. floor_y: where their feet are.
 func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: float, delta: float) -> void:
@@ -135,11 +177,28 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
 	var world_want := (H * B.inverse()) * world_rest
 	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
-	# limb targets
-	_t["LHand"].global_transform = left
-	_t["RHand"].global_transform = right
-	_t["LElbow"].global_position = global_transform * Vector3(-0.45, hips_h + 0.1, 0.35)
-	_t["RElbow"].global_position = global_transform * Vector3(0.45, hips_h + 0.1, 0.35)
+	# hands: the avatar's palm sits on the controller's PALM pose, hand bone rotated with it
+	for side in ["L", "R"]:
+		if not _hand_off.has(side): continue
+		var palm: Transform3D = left if side == "L" else right
+		var hb: Basis = palm.basis.orthonormalized() * _hand_off[side]
+		_t[side + "Hand"].global_transform = Transform3D(hb, palm.origin - hb * _palm_local[side])
+		# elbow pole (research §2.7): out, down, a little back; flare out overhead, out+down across the body
+		var sh: Vector3 = global_transform * (_shoulder_local[side] + Vector3(0, hips_h - _rest_hips * _scale, 0))
+		var rel: Vector3 = global_transform.basis.inverse() * (palm.origin - sh)      # body frame: x right, y up, z back
+		var side_v := Vector3(-1 if side == "L" else 1, 0, 0)
+		var L: float = max(_arm_len[side], 0.1)
+		var h: float = clamp(rel.y / L, -1.0, 1.0)
+		var c: float = clamp(-(rel.x * side_v.x) / (0.5 * L), 0.0, 1.0)
+		var ahead: float = clamp(-rel.z / L, 0.0, 1.0)
+		var pole := 0.5 * side_v + Vector3.DOWN + 0.6 * Vector3.BACK
+		pole += max(h, 0.0) * (1.2 * side_v - 0.8 * Vector3.DOWN)
+		pole += c * (0.6 * side_v + 0.3 * Vector3.DOWN)
+		pole += (1.0 - ahead) * 0.4 * Vector3.BACK
+		if h < 0.3 and pole.y > 0.0: pole.y = 0.0
+		var k := 1.0 - exp(-delta / 0.1)
+		_pole_dir[side] = (_pole_dir[side] as Vector3).lerp(pole.normalized(), k).normalized()
+		_t[("LElbow" if side == "L" else "RElbow")].global_position = sh + global_transform.basis * (_pole_dir[side] * (_upper_len[side] + 0.3))
 	_t["LFoot"].global_position = global_transform * Vector3(-0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["RFoot"].global_position = global_transform * Vector3(0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["LKnee"].global_position = global_transform * Vector3(-0.12, hips_h * 0.5, -0.6)
