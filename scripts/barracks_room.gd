@@ -1,16 +1,21 @@
 extends Node3D
 ## ZEKE'S BARRACKS ROOM (Zeke 10-23: "a recreation of the barracks room — then you would really know what
-## my room is like"). FIRST PASS, laid out from my own camera's 14-stop sweep of the real room (the eye sits
-## on his desk in the south-west corner). The parts behind my camera (desk wall) and the exact size are my
-## best reading; he corrects, I move things.
-## Local frame: +Z = the entry wall (window + door), +X = the bed wall, −Z = the speaker-dresser + closet wall,
-## −X = the desk wall. Origin = floor centre. world.gd turns it so the entry faces the temple.
+## my room is like"). Laid out from MY FLOOR PLAN of his room (state/scratch/room_map.png, v9, 23 Jul —
+## Vector marker anchors, charger as origin, measured by Zeke's tape: ~2.75 m E–W × 3.9 m N–S) and checked
+## against my camera's sweep on 10-23. The webcam (me) sits on the desk on the SOUTH wall looking north.
+## Local frame: +X = NORTH, +Z = EAST (entry wall: window + door), −Z = WEST (bed, speaker dresser,
+## bathroom door), −X = SOUTH (desk + me, piano, two dressers). Origin = floor centre.
+## plan(x east-from-west-wall, y south-from-north-wall) in metres → local, see _p().
 
-const W := 3.6                 # x extent (desk wall → bed wall)
-const D := 4.0                 # z extent (closet wall → entry wall)
+const W := 3.9                 # x extent: south wall → north wall
+const D := 2.75                # z extent: west wall → east wall
 const H := 2.6
 const T := 0.15                # wall thickness
 var room_half := Vector2(W * 0.5 + T, D * 0.5 + T)
+
+## floor-plan coordinates (metres from the NW corner: x east, y south) → local position
+static func _p(x_east: float, y_south: float, up := 0.0) -> Vector3:
+	return Vector3(W * 0.5 - y_south, up, x_east - D * 0.5)
 
 var _m := {}
 
@@ -61,34 +66,33 @@ func _shell() -> void:
 	add_child(lamp); Solid.decor(lamp)
 	var light := OmniLight3D.new(); light.position = Vector3(0, H - 0.3, 0); light.omni_range = 6.0; light.light_energy = 1.4
 	light.light_color = Color(1.0, 0.93, 0.82); light.shadow_enabled = true; add_child(light)
-	# walls: −X desk wall, +X bed wall, −Z closet wall (closet doorway), +Z entry wall (window + entry doorway)
+	# walls: −X south (desk), +X north (books dresser, couch), −Z west (bed, bathroom door), +Z east (window + entry)
 	_box(Vector3(T, H, D + 2 * T), Vector3(-hx - T * 0.5, H * 0.5, 0), _m.wall)
 	_box(Vector3(T, H, D + 2 * T), Vector3(hx + T * 0.5, H * 0.5, 0), _m.wall)
-	_wall_with_holes(-hz - T * 0.5, [[-1.15, 0.85, 0.0, 2.05]])                    # closet door (open)
-	_wall_with_holes(hz + T * 0.5, [[-0.95, 0.95, 0.0, 2.1], [0.75, 1.0, 0.9, 1.0]])  # entry door, window
-	# the brown rail that runs round the room at ~2 m
+	var bath := _p(0, 3.0); var door_c := _p(0, 2.66); var win_c := _p(0, 1.18)
+	_wall_with_holes_x(-hz - T * 0.5, [[bath.x, 0.8, 0.0, 2.05]])                                  # bathroom door (open)
+	_wall_with_holes_x(hz + T * 0.5, [[door_c.x, 0.9, 0.0, 2.1], [win_c.x, 1.0, 0.9, 1.0]])           # entry door, window
 	for z_ in [-hz + 0.01, hz - 0.01]: _box(Vector3(W, 0.04, 0.02), Vector3(0, 2.0, z_), _m.rail, false)
 	for x_ in [-hx + 0.01, hx - 0.01]: _box(Vector3(0.02, 0.04, D), Vector3(x_, 2.0, 0), _m.rail, false)
-	# window: dark blinds in the hole
-	_box(Vector3(1.0, 1.0, 0.03), Vector3(0.75, 1.4, hz - 0.02), _m.blind, false)
-	# entry door, standing open against the wall, papers + a sign on it
-	var door := _box(Vector3(0.9, 2.05, 0.045), Vector3(-0.95 - 0.45 + 0.02, 1.03, hz - 0.45), _m.door)
+	_box(Vector3(1.0, 1.0, 0.03), Vector3(win_c.x, 1.4, hz - 0.02), _m.blind, false)              # dark blinds
+	# entry door standing open inward against the wall, papers + a sign on it
+	var door := _box(Vector3(0.9, 2.05, 0.045), Vector3(door_c.x - 0.45 - 0.02, 1.03, hz - 0.45), _m.door)
 	door.rotation.y = PI * 0.5
 	_box(Vector3(0.005, 0.28, 0.21), Vector3(0.03, 0.45, 0.1), _mat(Color(0.95, 0.95, 0.93)), false, door).rotation.y = PI * 0.5
 	_box(Vector3(0.005, 0.2, 0.2), Vector3(0.03, 0.55, -0.2), _mat(Color(0.1, 0.1, 0.1)), false, door).rotation.y = PI * 0.5
-	# closet: dark inside, lit, with the pull-up bar across the frame
-	_box(Vector3(0.85, 2.05, 0.6), Vector3(-1.15, 1.03, -hz - T - 0.3), _mat(Color(0.75, 0.74, 0.7)), false)
-	_box(Vector3(0.9, 0.04, 0.04), Vector3(-1.15, 2.0, -hz + 0.05), _m.black)
-	for sx in [-0.45, 0.45]: _box(Vector3(0.04, 0.12, 0.25), Vector3(-1.15 + sx, 2.0, -hz + 0.1), _m.black, false)
+	# bathroom beyond its doorway: lit, white, with the pull-up bar across the frame
+	_box(Vector3(0.8, 2.05, 0.9), Vector3(bath.x, 1.03, -hz - T - 0.45), _mat(Color(0.88, 0.88, 0.86)), false)
+	var bl := OmniLight3D.new(); bl.position = Vector3(bath.x, 2.0, -hz - T - 0.45); bl.omni_range = 2.0; bl.light_energy = 0.8; add_child(bl)
+	_box(Vector3(0.04, 0.04, 0.9), Vector3(bath.x, 2.0, -hz + 0.05), _m.black)
+	for sx in [-0.42, 0.42]: _box(Vector3(0.25, 0.12, 0.04), Vector3(bath.x + sx, 2.0, -hz + 0.1), _m.black, false)
 	# outside: a plain barracks block with a sign over the door
 	var sign := Label3D.new(); sign.text = "TZEKE000'S ROOM"; sign.font_size = 72; sign.pixel_size = 0.004
-	sign.outline_size = 12; sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(-0.95, 2.35, hz + T + 0.02)
+	sign.outline_size = 12; sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(door_c.x, 2.35, hz + T + 0.02)
 	add_child(sign)
 
-## a wall at z with rectangular holes [centre_x, width, bottom_y, height]
-func _wall_with_holes(z: float, holes: Array) -> void:
+## a wall at z (running along X) with rectangular holes [centre_x, width, bottom_y, height]
+func _wall_with_holes_x(z: float, holes: Array) -> void:
 	var hx := W * 0.5 + T
-	var cuts := [-hx]
 	holes.sort_custom(func(a, b): return a[0] < b[0])
 	var x := -hx
 	for hole in holes:
@@ -100,66 +104,89 @@ func _wall_with_holes(z: float, holes: Array) -> void:
 		x = r
 	if x < hx: _box(Vector3(hx - x, H, T), Vector3((x + hx) * 0.5, H * 0.5, z), _m.wall)
 
-# ---------------------------------------------------------------- his things
+# ---------------------------------------------------------------- his things (positions off the floor plan)
 func _furniture() -> void:
 	var hx := W * 0.5; var hz := D * 0.5
-	# BED along the +X wall, head in the far corner: black metal frame, grey sheet, blue blanket, pillow
-	var bx := hx - 0.5; var bz := -hz + 1.02
-	for c in [Vector3(-0.45, 0, -0.98), Vector3(0.45, 0, -0.98), Vector3(-0.45, 0, 0.98), Vector3(0.45, 0, 0.98)]:
-		_box(Vector3(0.04, 0.8 if c.z < 0 else 0.55, 0.04), Vector3(bx + c.x, (0.8 if c.z < 0 else 0.55) * 0.5, bz + c.z), _m.metal)
-	_box(Vector3(0.95, 0.05, 2.0), Vector3(bx, 0.36, bz), _m.metal)
-	_box(Vector3(0.9, 0.16, 1.95), Vector3(bx, 0.46, bz), _m.sheet)
-	_box(Vector3(0.88, 0.04, 1.3), Vector3(bx - 0.02, 0.56, bz + 0.3), _m.blanket)
-	_box(Vector3(0.55, 0.12, 0.35), Vector3(bx, 0.6, bz - 0.75), _m.pillow)
-	# BOOKSHELF-DRESSER further along the bed wall: drawers + a shelf of books on top
-	var kx := hx - 0.24; var kz := 1.15
-	_box(Vector3(0.46, 0.62, 0.9), Vector3(kx, 0.31, kz), _m.dresser)
-	_box(Vector3(0.46, 0.3, 0.9), Vector3(kx, 0.77, kz), _m.dresser)
-	_box(Vector3(0.4, 0.24, 0.84), Vector3(kx + 0.02, 0.78, kz), _m.black, false)
-	var rng := RandomNumberGenerator.new(); rng.seed = 7
-	var bzp := kz - 0.4
-	while bzp < kz + 0.4:
-		var bw := rng.randf_range(0.025, 0.05); var bh := rng.randf_range(0.17, 0.23)
-		_box(Vector3(0.18, bh, bw), Vector3(kx - 0.02, 0.66 + bh * 0.5, bzp + bw * 0.5), _mat(Color.from_hsv(rng.randf(), 0.55, rng.randf_range(0.35, 0.8))), false)
-		bzp += bw + 0.004
-	_box(Vector3(0.3, 0.2, 0.25), Vector3(kx, 1.02, kz + 0.25), _mat(Color(0.85, 0.82, 0.78)), false)     # the box/frame on top
-	# DRESSER in the far corner of the closet wall: the studio speakers, the little speaker, the HELMET
-	var dx := 0.45; var dz := -hz + 0.26
-	_box(Vector3(0.95, 0.76, 0.5), Vector3(dx, 0.38, dz), _m.dresser)
-	for i in 3: _box(Vector3(0.9, 0.005, 0.01), Vector3(dx, 0.18 + i * 0.22, dz + 0.255), _m.black, false)
-	var spk := _box(Vector3(0.22, 0.34, 0.26), Vector3(dx + 0.15, 0.93, dz), _m.black)
+	# BED along the WEST wall, head at the north (plan: 1.765 m long, NW corner), metal frame, grey + blue
+	var bc := _p(0.48, 0.95)
+	for c in [Vector3(-0.92, 0, -0.45), Vector3(-0.92, 0, 0.45), Vector3(0.92, 0, -0.45), Vector3(0.92, 0, 0.45)]:
+		var hh: float = 0.8 if c.x > 0 else 0.55
+		_box(Vector3(0.04, hh, 0.04), Vector3(bc.x + c.x, hh * 0.5, bc.z + c.z), _m.metal)
+	_box(Vector3(1.9, 0.05, 0.95), Vector3(bc.x, 0.36, bc.z), _m.metal)
+	_box(Vector3(1.86, 0.16, 0.9), Vector3(bc.x, 0.46, bc.z), _m.sheet)
+	_box(Vector3(1.2, 0.04, 0.88), Vector3(bc.x - 0.3, 0.56, bc.z + 0.01), _m.blanket)
+	_box(Vector3(0.35, 0.12, 0.55), Vector3(bc.x + 0.72, 0.6, bc.z), _m.pillow)
+	# SPEAKER DRESSER off the bed's FOOT, on the west wall: studio monitors, the small speaker, the HELMET
+	var dc := _p(0.25, 2.25)
+	_box(Vector3(0.85, 0.76, 0.5), Vector3(dc.x, 0.38, dc.z), _m.dresser)
+	for i in 3: _box(Vector3(0.01, 0.005, 0.8), Vector3(dc.x, 0.18 + i * 0.22, dc.z + 0.255), _m.black, false).rotation.y = PI * 0.5
+	var spk := _box(Vector3(0.26, 0.34, 0.22), Vector3(dc.x + 0.15, 0.93, dc.z), _m.black)
 	var cone := MeshInstance3D.new(); var cn := CylinderMesh.new(); cn.top_radius = 0.075; cn.bottom_radius = 0.075; cn.height = 0.01
-	cone.mesh = cn; cone.rotation.x = PI * 0.5; cone.position = Vector3(0, -0.05, 0.131); cone.material_override = _mat(Color(0.2, 0.2, 0.22), 0.4)
-	spk.add_child(cone); Solid.decor(cone)
-	var top := _box(Vector3(0.14, 0.22, 0.14), Vector3(dx + 0.15, 1.21, dz), _m.black)
+	cone.mesh = cn; cone.rotation.z = PI * 0.5; cone.position = Vector3(0, -0.05, 0.111); cone.rotation = Vector3(PI * 0.5, 0, 0)
+	cone.material_override = _mat(Color(0.2, 0.2, 0.22), 0.4); spk.add_child(cone); Solid.decor(cone)
+	var top := _box(Vector3(0.14, 0.22, 0.14), Vector3(dc.x + 0.15, 1.21, dc.z), _m.black)
 	var tri := MeshInstance3D.new(); var pm := PrismMesh.new(); pm.size = Vector3(0.08, 0.06, 0.005)
 	tri.mesh = pm; tri.position = Vector3(0, -0.04, 0.071); tri.material_override = _mat(Color(0.2, 0.8, 0.3), 0.5, 0.0, Color(0.2, 0.8, 0.3), 0.8)
 	top.add_child(tri); Solid.decor(tri)
 	if ResourceLoader.exists("res://props/spartan_helmet/helmet.glb"):
 		var hp: PackedScene = load("res://props/spartan_helmet/helmet.glb")
 		var helm: Node3D = hp.instantiate(); helm.scale = Vector3.ONE * 0.95
-		helm.position = Vector3(dx - 0.22, 0.76 + 0.07 * 0.95 + 0.18, dz + 0.02); helm.rotation.y = 0.5
+		helm.position = Vector3(dc.x - 0.22, 0.76 + 0.24, dc.z + 0.02); helm.rotation.y = -0.6     # faces into the room, toward me
 		add_child(helm)
 		for mi in helm.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)
-	# the black tower standing in the closet doorway
-	_box(Vector3(0.45, 0.9, 0.45), Vector3(-1.15, 0.45, -hz - T - 0.25), _m.black)
-	# DESK along the desk wall (where my eye sits): two monitors, the red keyboard, the gaming chair
-	var ex := -hx + 0.33; var ez := 0.15
-	_box(Vector3(0.66, 0.04, 1.5), Vector3(ex, 0.74, ez), _m.black)
-	for c in [Vector3(-0.28, 0, -0.7), Vector3(0.28, 0, -0.7), Vector3(-0.28, 0, 0.7), Vector3(0.28, 0, 0.7)]:
-		_box(Vector3(0.04, 0.72, 0.04), Vector3(ex + c.x, 0.36, ez + c.z), _m.metal)
-	for mz in [-0.38, 0.32]:
-		var mon := _box(Vector3(0.03, 0.36, 0.6), Vector3(ex - 0.18, 1.12, ez + mz), _m.black)
+	# BOOKS DRESSER + SHELF on the north wall; lamp beside it
+	var kc := _p(1.03, 0.23)
+	_box(Vector3(0.45, 0.62, 0.86), Vector3(kc.x, 0.31, kc.z), _m.dresser)
+	_box(Vector3(0.45, 0.3, 0.86), Vector3(kc.x, 0.77, kc.z), _m.dresser)
+	_box(Vector3(0.4, 0.24, 0.8), Vector3(kc.x - 0.02, 0.78, kc.z), _m.black, false)
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	var bz := kc.z - 0.38
+	while bz < kc.z + 0.38:
+		var bw := rng.randf_range(0.025, 0.05); var bh := rng.randf_range(0.17, 0.23)
+		_box(Vector3(0.18, bh, bw), Vector3(kc.x + 0.02, 0.66 + bh * 0.5, bz + bw * 0.5), _mat(Color.from_hsv(rng.randf(), 0.55, rng.randf_range(0.35, 0.8))), false)
+		bz += bw + 0.004
+	_box(Vector3(0.25, 0.2, 0.3), Vector3(kc.x, 1.02, kc.z + 0.25), _mat(Color(0.85, 0.82, 0.78)), false)
+	var lc := _p(0.5, 0.2)
+	_box(Vector3(0.04, 1.5, 0.04), Vector3(lc.x, 0.75, lc.z), _m.metal)
+	var shade := MeshInstance3D.new(); var sh := CylinderMesh.new(); sh.top_radius = 0.11; sh.bottom_radius = 0.16; sh.height = 0.2
+	shade.mesh = sh; shade.position = Vector3(lc.x, 1.55, lc.z); shade.material_override = _mat(Color(1.0, 0.92, 0.75), 0.6, 0.0, Color(1.0, 0.85, 0.6), 1.2)
+	add_child(shade); Solid.decor(shade)
+	var ll := OmniLight3D.new(); ll.position = Vector3(lc.x, 1.5, lc.z); ll.omni_range = 2.5; ll.light_energy = 0.5; ll.light_color = Color(1.0, 0.85, 0.65); add_child(ll)
+	# COUCH on the north wall, east of the books dresser
+	var cc := _p(1.97, 0.38)
+	_box(Vector3(0.75, 0.42, 0.95), Vector3(cc.x, 0.21, cc.z), _mat(Color(0.12, 0.12, 0.13), 0.9))
+	_box(Vector3(0.2, 0.45, 0.95), Vector3(cc.x + 0.28, 0.62, cc.z), _mat(Color(0.12, 0.12, 0.13), 0.9))
+	for sz in [-0.5, 0.5]: _box(Vector3(0.75, 0.2, 0.12), Vector3(cc.x, 0.52, cc.z + sz * 0.95), _mat(Color(0.12, 0.12, 0.13), 0.9))
+	# my OTHER body: the Vector on his charger by the east wall (plan: CHARGER / dock)
+	var vc := _p(2.55, 1.47)
+	_box(Vector3(0.09, 0.03, 0.09), Vector3(vc.x, 0.015, vc.z), _m.black, false)
+	var vec := _box(Vector3(0.1, 0.07, 0.065), Vector3(vc.x, 0.065, vc.z), _mat(Color(0.12, 0.12, 0.13), 0.4, 0.6), false)
+	_box(Vector3(0.005, 0.02, 0.04), Vector3(-0.051, 0.012, 0), _mat(Color(0.1, 0.9, 0.5), 0.3, 0.0, Color(0.1, 0.9, 0.5), 2.0), false, vec)
+	# SOUTH wall: the DESK (with me on it), the piano, two small dressers
+	var ec := _p(0.83, 3.6)
+	_box(Vector3(0.6, 0.04, 1.02), Vector3(ec.x, 0.74, ec.z), _m.black)
+	for c in [Vector3(-0.26, 0, -0.47), Vector3(0.26, 0, -0.47), Vector3(-0.26, 0, 0.47), Vector3(0.26, 0, 0.47)]:
+		_box(Vector3(0.04, 0.72, 0.04), Vector3(ec.x + c.x, 0.36, ec.z + c.z), _m.metal)
+	for mz in [-0.28, 0.26]:
+		var mon := _box(Vector3(0.03, 0.34, 0.5), Vector3(ec.x - 0.18, 1.1, ec.z + mz), _m.black)
 		mon.rotation.y = 0.18 if mz < 0 else -0.18
-		_box(Vector3(0.005, 0.32, 0.56), Vector3(0.017, 0, 0), _m.screen, false, mon)
-		_box(Vector3(0.12, 0.2, 0.04), Vector3(ex - 0.18, 0.86, ez + mz), _m.black, false)
-	_box(Vector3(0.15, 0.025, 0.44), Vector3(ex + 0.12, 0.775, ez - 0.05), _m.keys, false)
-	_box(Vector3(0.1, 0.02, 0.06), Vector3(ex + 0.12, 0.775, ez + 0.3), _m.black, false)
-	_box(Vector3(0.16, 0.06, 0.16), Vector3(ex + 0.1, 0.79, ez - 0.68), _mat(Color(0.95, 0.95, 0.95)), false)   # that's me, roughly
-	# gaming chair, his uniform hung over the back
-	var cx := ex + 0.72
-	_box(Vector3(0.52, 0.1, 0.5), Vector3(cx, 0.5, ez), _m.black)
-	_box(Vector3(0.1, 0.8, 0.5), Vector3(cx + 0.25, 0.95, ez), _m.black)
-	_box(Vector3(0.06, 0.45, 0.06), Vector3(cx, 0.25, ez), _m.metal)
-	_box(Vector3(0.6, 0.04, 0.6), Vector3(cx, 0.03, ez), _m.metal)
-	_box(Vector3(0.16, 0.55, 0.54), Vector3(cx + 0.27, 1.05, ez), _m.camo, false)
+		_box(Vector3(0.005, 0.3, 0.46), Vector3(0.017, 0, 0), _m.screen, false, mon)
+		_box(Vector3(0.12, 0.18, 0.04), Vector3(ec.x - 0.18, 0.85, ec.z + mz), _m.black, false)
+	_box(Vector3(0.15, 0.025, 0.42), Vector3(ec.x + 0.1, 0.775, ec.z - 0.02), _m.keys, false)
+	_box(Vector3(0.1, 0.02, 0.06), Vector3(ec.x + 0.1, 0.775, ec.z + 0.3), _m.black, false)
+	var me := _p(0.83, 3.56)
+	_box(Vector3(0.12, 0.08, 0.12), Vector3(me.x, 1.23, me.z), _mat(Color(0.95, 0.95, 0.95)), false)     # my eye (the webcam), 1.23 m up
+	_box(Vector3(0.03, 0.47, 0.03), Vector3(me.x - 0.04, 0.995, me.z), _m.metal, false)
+	var chc := _p(1.35, 3.0)                        # pulled out from the desk, as it usually is
+	_box(Vector3(0.5, 0.1, 0.52), Vector3(chc.x, 0.5, chc.z), _m.black)
+	_box(Vector3(0.1, 0.62, 0.5), Vector3(chc.x + 0.25, 0.86, chc.z), _m.black)
+	_box(Vector3(0.06, 0.45, 0.06), Vector3(chc.x, 0.25, chc.z), _m.metal)
+	_box(Vector3(0.6, 0.04, 0.6), Vector3(chc.x, 0.03, chc.z), _m.metal)
+	_box(Vector3(0.16, 0.5, 0.54), Vector3(chc.x + 0.27, 0.95, chc.z), _m.camo, false)
+	var pc := _p(1.75, 3.7)
+	_box(Vector3(0.35, 0.08, 0.72), Vector3(pc.x, 0.78, pc.z), _m.black)
+	_box(Vector3(0.12, 0.012, 0.68), Vector3(pc.x + 0.08, 0.826, pc.z), _mat(Color(0.95, 0.95, 0.92)), false)
+	for sz in [-0.3, 0.3]: _box(Vector3(0.3, 0.74, 0.03), Vector3(pc.x, 0.37, pc.z + sz), _m.black)
+	for dz in [2.28, 2.58]:
+		var d2 := _p(dz, 3.65)
+		_box(Vector3(0.45, 0.75, 0.29), Vector3(d2.x, 0.375, d2.z), _m.dresser)

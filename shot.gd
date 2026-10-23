@@ -89,10 +89,10 @@ func _ready() -> void:
 			"barracks", "barracks_out":
 				var br: Node3D = w.get_node("BarracksRoom")
 				if spot == "barracks":     # from where my eye sits on his desk, looking at the far corner (like my camera)
-					cam.global_position = br.to_global(Vector3(-1.4, 1.0, -0.5)); cam.look_at(br.to_global(Vector3(1.8, 0.95, -2.0)), Vector3.UP)
+					cam.global_position = br.to_global(br._p(0.83, 3.5, 1.23)); cam.look_at(br.to_global(br._p(0.3, 1.3, 0.8)), Vector3.UP)
 					cam.fov = 78
 				else:
-					cam.global_position = br.to_global(Vector3(-0.4, 1.6, 6.5)); cam.look_at(br.to_global(Vector3(0, 1.0, 0)), Vector3.UP)
+					cam.global_position = br.to_global(Vector3(-0.4, 1.6, 6.0)); cam.look_at(br.to_global(Vector3(0, 1.0, 0)), Vector3.UP)
 			"crystal":
 				cam.global_position = Vector3(2.6, 2.4, 5.0); cam.look_at(Vector3(0, 2.6, 0), Vector3.UP)
 			"night":
