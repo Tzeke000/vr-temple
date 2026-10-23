@@ -1,9 +1,9 @@
 extends Node
-## Screenshot helper (dev only): load the temple, place a still camera, save a PNG, quit.
+## Screenshot mode (dev): `VRIris.exe --xr-mode off -- --desktop --shot` with env SHOT_SPOTS / SHOT_DIR.
+## world.gd adds this node when --shot is given (export templates can't override the main scene).
+var w: Node
 func _ready() -> void:
-	var w = load("res://scenes/main.tscn").instantiate()
-	add_child(w)
-	var spots := OS.get_environment("SHOT_SPOTS").split(",")
+	var spots := OS.get_environment("SHOT_SPOTS").split(",") if OS.get_environment("SHOT_SPOTS") != "" else PackedStringArray(["temple", "playground", "mirror", "stage", "avatars", "gallery"])
 	await get_tree().process_frame
 	var cam := Camera3D.new(); add_child(cam)
 	cam.current = true; cam.fov = 70
@@ -21,6 +21,9 @@ func _ready() -> void:
 				cam.global_position = Vector3(2.5, 2.2, -4.5); cam.look_at(Vector3(0, 1.8, -13), Vector3.UP)
 			"playground":
 				cam.global_position = Vector3(-0.8, 1.7, 5.6); cam.look_at(Vector3(-2.6, 0.7, 3.0), Vector3.UP)
+			"gallery":
+				var gp: Vector3 = w.GALLERY_POS
+				cam.global_position = gp + Vector3(1.6, 1.6, 0.6); cam.look_at(gp + Vector3(-0.6, 1.5, 4.9), Vector3.UP)
 			"avatars":
 				var ids := ["kyle", "anna", "bruno", "seed_san", "jennifer", "base_male"]
 				for i in ids.size():

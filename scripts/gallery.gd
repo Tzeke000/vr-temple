@@ -6,12 +6,12 @@ extends Node3D
 ## Paintings: res://gallery/<ISO-week>.jpg ; lines: res://gallery/notes.json.
 
 const ROOM := Vector3(6.0, 3.4, 5.0)       # inner width, height, depth; doorway on the -Z wall
-const SLOTS := 7
+const SLOTS := 5
 var _sb_mat: StandardMaterial3D
 
 func _ready() -> void:
 	var stone := PBR.mat("sandstone", 2.0, Color(0.85, 0.82, 0.8))
-	var wood := PBR.mat("wood", 1.0)
+	var wood := PBR.mat("wood", 1.0, Color(0.62, 0.56, 0.5))
 	var hw := ROOM.x * 0.5; var d := ROOM.z; var h := ROOM.y; var t := 0.25
 	# floor, ceiling, walls (doorway gap in the front wall)
 	_block(Vector3(ROOM.x + 2 * t, 0.08, d + 2 * t), Vector3(0, 0.04, d * 0.5), wood)
@@ -42,9 +42,9 @@ func _ready() -> void:
 	var notes: Dictionary = {}
 	if FileAccess.file_exists("res://gallery/notes.json"):
 		notes = JSON.parse_string(FileAccess.get_file_as_string("res://gallery/notes.json"))
-	var span := ROOM.x - 0.8
+	var span := ROOM.x - 0.6
 	for i in SLOTS:
-		var x := -span * 0.5 + span * (i + 0.5) / SLOTS
+		var x := span * 0.5 - span * (i + 0.5) / SLOTS     # viewer faces +Z, so their left is +X
 		var week: String = weeks[i] if i < weeks.size() else ""
 		_frame(Vector3(x, 1.65, d - 0.04), week, str(notes.get(week, "")), wood)
 	# a bench to sit and look (sitting comes later — it's solid for now)
@@ -60,7 +60,7 @@ func _block(size: Vector3, at: Vector3, m: Material) -> MeshInstance3D:
 	return mi
 
 func _frame(at: Vector3, week: String, line: String, wood: Material) -> void:
-	var fw := 0.64; var fh := 0.4
+	var fw := 0.82; var fh := 0.5
 	var tex: Texture2D = load("res://gallery/%s.jpg" % week) if week != "" else null
 	if tex: fh = fw * float(tex.get_height()) / float(tex.get_width())
 	var holder := Node3D.new(); holder.position = at; holder.rotation.y = PI     # faces into the room (-Z)

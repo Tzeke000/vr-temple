@@ -39,5 +39,6 @@ textures/vram_compression/import_etc2_astc=true
 
 [xr]
 openxr/enabled=true
+openxr/startup_alert=false
 openxr/foveation_level=3
 shaders/enabled=true

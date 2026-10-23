@@ -31,12 +31,15 @@ func _ready() -> void:
 	_build_playground()
 	_build_torches()
 	_build_overgrowth()
+	if Net.arg("shot") != "":
+		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
+		add_child.call_deferred(sh)
 	var gallery := Node3D.new(); gallery.set_script(load("res://scripts/gallery.gd")); gallery.name = "Gallery"
 	gallery.position = GALLERY_POS
 	add_child(gallery)
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
-	mirror.position = Vector3(3.6, 0, 5.4)
-	mirror.rotation.y = atan2(0.0 - 3.6, 4.8 - 5.4)    # glass faces the spawn
+	mirror.position = Vector3(-1.75, 0, 6.3)          # clear gap between two columns, behind-left of spawn
+	mirror.rotation.y = atan2(0.0 - -1.75, 4.8 - 6.3)    # glass faces the spawn
 	add_child(mirror)
 	if _preview != "":
 		_build_preview_camera()              # headless still render
@@ -199,7 +202,7 @@ func _build_sky_and_light() -> void:
 	# real sunset sky (Poly Haven CC0 HDRI) when present; the procedural one is the fallback
 	if ResourceLoader.exists("res://textures/sky/sunset.hdr"):
 		var pano := PanoramaSkyMaterial.new(); pano.panorama = load("res://textures/sky/sunset.hdr")
-		pano.energy_multiplier = 1.0
+		pano.energy_multiplier = 0.75
 		sky.sky_material = pano
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -213,6 +216,7 @@ func _build_sky_and_light() -> void:
 	env.glow_intensity = 0.6
 	env.glow_bloom = 0.1
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 0.82
 	env.ssao_enabled = false
 	we.environment = env
 	add_child(we)
@@ -237,7 +241,7 @@ func _build_temple() -> void:
 	cyl.top_radius = RING_RADIUS + 2.0; cyl.bottom_radius = RING_RADIUS + 2.4; cyl.height = 0.4
 	base.mesh = cyl
 	base.position = Vector3(0, -0.2, 0)
-	base.material_override = PBR.mat("sandstone", 2.5)
+	base.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
 	add_child(base)
 	_add_static_body(base, cyl)
 
@@ -264,7 +268,7 @@ func _build_temple() -> void:
 		sc.top_radius = 2.2 - i * 0.5; sc.bottom_radius = 2.4 - i * 0.5; sc.height = 0.18
 		step.mesh = sc
 		step.position = Vector3(0, i * 0.18, 0)
-		step.material_override = PBR.mat("sandstone", 2.5)
+		step.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
 		add_child(step)
 
 	# dais top (where the iris hovers)
@@ -293,7 +297,7 @@ func _build_temple() -> void:
 	var tm := TorusMesh.new(); tm.inner_radius = RING_RADIUS - 0.35; tm.outer_radius = RING_RADIUS + 0.35
 	band.mesh = tm
 	band.position = Vector3(0, 4.3, 0)
-	band.material_override = PBR.mat("sandstone", 2.5)
+	band.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
 	add_child(band)
 	Solid.exact(band)
 
@@ -303,7 +307,7 @@ func _column(pos: Vector3) -> void:
 	cm.radial_segments = 16
 	col.mesh = cm
 	col.position = pos + Vector3(0, 2.0, 0)
-	col.material_override = PBR.mat("travertine", 1.6)
+	col.material_override = PBR.mat("travertine", 1.6, Color(0.88, 0.85, 0.8))
 	add_child(col)
 	_add_static_body(col, cm, pos + Vector3(0, 2.0, 0))
 	for y in [0.1, 4.0]:   # base + capital
@@ -311,7 +315,7 @@ func _column(pos: Vector3) -> void:
 		var bm := BoxMesh.new(); bm.size = Vector3(0.8, 0.2, 0.8)
 		cap.mesh = bm
 		cap.position = pos + Vector3(0, y, 0)
-		cap.material_override = PBR.mat("sandstone", 2.5)
+		cap.material_override = PBR.mat("sandstone", 2.5, Color(0.86, 0.82, 0.78))
 		add_child(cap)
 		Solid.box(cap)
 
