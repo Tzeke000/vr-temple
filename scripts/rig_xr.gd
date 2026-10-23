@@ -93,6 +93,7 @@ func _ready() -> void:
 	right.button_released.connect(func(b: String): if b == "trigger_click": Build.pen_up())
 
 var teleport: Node3D
+var _hand_boxes: Array[MeshInstance3D] = []   ## the plain controller blocks — hidden once my avatar's real hands show
 var _wall_fade: MeshInstance3D
 
 func _controller(tracker: String) -> XRController3D:
@@ -119,6 +120,7 @@ func _controller(tracker: String) -> XRController3D:
 	ch.owner = self
 	ch.add_child(m)
 	Solid.decor(m)
+	_hand_boxes.append(m)
 	# the hand's physical pressing volume (buttons in the world read these)
 	var pr := Node3D.new(); pr.set_script(load("res://scripts/hand_presser.gd"))
 	pr.controller = c
@@ -240,6 +242,7 @@ func _physics_process(delta: float) -> void:
 func _rebuild_own_body() -> void:
 	if own_body: own_body.queue_free(); own_body = null
 	var aid := str(Settings.get_value("profile", "avatar"))
+	for hb in _hand_boxes: hb.visible = true
 	if aid == "":
 		self_body.process_mode = Node.PROCESS_MODE_INHERIT; self_body.collision_layer = Layers.SELF_BODY
 		return
@@ -248,6 +251,7 @@ func _rebuild_own_body() -> void:
 	add_child(own_body)
 	if own_body.setup(aid, float(Settings.get_value("profile", "height_m"))):
 		self_body.process_mode = Node.PROCESS_MODE_DISABLED; self_body.collision_layer = 0
+		for hb in _hand_boxes: hb.visible = false
 		print("[body] my physical body: ", own_body.physique.describe())
 
 ## pen tip 6 cm past the right controller; snaps onto a surface it touches (paint the canvas, a wall…)
