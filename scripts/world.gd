@@ -68,6 +68,9 @@ func _ready() -> void:
 	if Net.arg("shot") != "":
 		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
 		add_child.call_deferred(sh)
+	var wb := Node3D.new(); wb.set_script(load("res://scripts/water_bar.gd")); wb.name = "WaterBar"
+	wb.position = WATER_POS; wb.rotation.y = atan2(SPAWN.x - WATER_POS.x, SPAWN.z - WATER_POS.z)
+	add_child(wb)
 	var rng := Node3D.new(); rng.set_script(load("res://scripts/shooting_range.gd")); rng.name = "ShootingRange"
 	rng.position = RANGE_POS; rng.rotation.y = PI * 0.5            # down range = world −X (toward the west columns)
 	add_child(rng)
@@ -485,6 +488,7 @@ func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal :
 const TABLE_POS := Vector3(-6.5, 0, 7.5)
 const CHESS_POS := Vector3(5.5, 0, 12.0)
 const RANGE_POS := Vector3(-9.0, 0, -2.0)
+const WATER_POS := Vector3(-9.5, 0, 10.8)
 ## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.
 func _build_easel() -> void:
 	var at := TABLE_POS + Vector3(-2.3, 0, -1.9)

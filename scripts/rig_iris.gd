@@ -104,6 +104,7 @@ var _stay_after_knock := false
 var _hand_v := {"L": Vector3.ZERO, "R": Vector3.ZERO}
 var _hand_ignore := {"L": [], "R": []}      # bodies a hand may go past (a head I'm patting: their standing capsule)
 var _reaching := {"L": null, "R": null}
+var _held_rot := {"L": null, "R": null}     # a held thing's wanted orientation (Basis) — e.g. tilted to pour
 
 var _vel := Vector3.ZERO
 var _self_rids: Array[RID] = []
@@ -187,6 +188,14 @@ func _physics_process(delta: float) -> void:
 		var v: Vector3 = ((hp - p.global_position) * 14.0 / (1.0 + p.mass / 4.0)).limit_length(6.0)
 		if p.mass > cap: v.y = min(v.y, p.linear_velocity.y)
 		p.linear_velocity = v
+	for side in ["L", "R"]:                                    # turn what I hold toward its wanted orientation
+		var hp2 = _held[side]
+		if hp2 and is_instance_valid(hp2) and _held_rot[side] is Basis:
+			var q: Quaternion = (Quaternion((_held_rot[side] as Basis).orthonormalized()) * Quaternion(hp2.global_transform.basis.orthonormalized()).inverse()).normalized()
+			if q.w < 0.0: q = -q
+			var ang := 2.0 * acos(clamp(q.w, -1.0, 1.0))
+			var ax := Vector3(q.x, q.y, q.z)
+			hp2.angular_velocity = (ax.normalized() * ang * 6.0).limit_length(4.0) if ax.length() > 1e-5 else Vector3.ZERO
 	_tick_reach()
 	_sense_touch()
 	_sense_hits(delta)
@@ -689,6 +698,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"release":
 			var side := str(r.get("side", "R")); var p = _held[side]
 			if p == null: return {"ok": false, "error": "nothing held"}
+			_held_rot[side] = null
 			var other_side := "L" if side == "R" else "R"
 			if _held[other_side] == p:                           # my other hand still has it
 				_held[side] = null; return {"ok": true, "note": "still holding it with my other hand"}
@@ -773,6 +783,20 @@ func _handle(r: Dictionary) -> Dictionary:
 			var at := _vec(r.get("at")); var from := _pos + Vector3(0, EYE_R + 0.05, 0)
 			rg.fire_arrow(from, (at - from).normalized() * clamp(float(r.get("speed", 40.0)), 5.0, 45.0), _self_rids)
 			return {"ok": true}
+		"tilt":                               # tilt what a hand holds: deg from upright, toward a point (pouring!)
+			var side := str(r.get("side", "R"))
+			if _held[side] == null: return {"ok": false, "error": "that hand holds nothing"}
+			if r.get("free", false): _held_rot[side] = null; return {"ok": true}
+			var deg := float(r.get("deg", 0.0)); var tw := _vec(r.get("toward")) - (_held[side] as Node3D).global_position
+			tw.y = 0
+			if deg == 0.0 or tw.length() < 1e-3: _held_rot[side] = Basis(); return {"ok": true}
+			_held_rot[side] = Basis(Vector3.UP.cross(tw.normalized()).normalized(), deg_to_rad(deg))
+			return {"ok": true}
+		"liquids":                            # what's in every container
+			var out := []
+			for c in get_tree().get_nodes_in_group("liquid"):
+				out.append({"id": c.id, "litres": snappedf(c.volume * 1000.0, 0.001), "holds_now": snappedf(c.max_hold() * 1000.0, 0.001), "pouring_lps": snappedf(c.pouring * 1000.0, 0.01), "into": c.poured_into, "lands": _v3(c.lands), "color": "#" + c.color.to_html(false)})
+			return {"ok": true, "liquids": out}
 		"pat":                                # a head pat (Zeke 10-23: "can definitely give head pats")
 			var who := str(r.get("name", ""))
 			for id in Net._remotes:

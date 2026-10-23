@@ -26,7 +26,7 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill"]
 const HOST_ONLY := ["make_day", "make_night"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
@@ -573,6 +573,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
 	for sid in sits: peer_sit.rpc_id(id, sid, true, sits[sid])
 	Build.send_all_to(id)              # built pieces must exist before the props snapshot names them
+	Water.send_all_to(id)
 	Props.send_snapshot_to(id)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
@@ -684,6 +685,9 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 		"chess_reset":
 			var cs = world.get_node_or_null("ChessSet") if world else null
 			if cs: cs.reset()
+		"water_refill":
+			var ws = world.get_node_or_null("WaterBar") if world else null
+			if ws: ws.refill()
 
 func _notify(sender: int, text: String) -> void:
 	print("[net] notice -> %d: %s" % [sender, text])

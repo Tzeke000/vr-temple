@@ -24,6 +24,7 @@ Voice="*res://scripts/voice.gd"
 Props="*res://scripts/props.gd"
 AvatarShare="*res://scripts/avatar_share.gd"
 Build="*res://scripts/build.gd"
+Water="*res://scripts/water.gd"
 
 [editor_plugins]
 
