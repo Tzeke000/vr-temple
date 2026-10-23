@@ -29,6 +29,8 @@ func _ready() -> void:
 	Net.world = self
 	_place_pedestal()
 	_build_playground()
+	_build_torches()
+	_build_overgrowth()
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
 	mirror.position = Vector3(3.6, 0, 5.4)
 	mirror.rotation.y = atan2(0.0 - 3.6, 4.8 - 5.4)    # glass faces the spawn
@@ -191,12 +193,17 @@ func _build_sky_and_light() -> void:
 	sm.ground_horizon_color = Color(0.35, 0.25, 0.30)
 	sm.sun_angle_max = 30.0
 	sky.sky_material = sm
+	# real sunset sky (Poly Haven CC0 HDRI) when present; the procedural one is the fallback
+	if ResourceLoader.exists("res://textures/sky/sunset.hdr"):
+		var pano := PanoramaSkyMaterial.new(); pano.panorama = load("res://textures/sky/sunset.hdr")
+		pano.energy_multiplier = 1.0
+		sky.sky_material = pano
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.9
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.30, 0.20, 0.35)
+	env.fog_light_color = Color(0.55, 0.38, 0.30)
 	env.fog_sun_scatter = 0.3
 	env.fog_density = 0.008
 	env.glow_enabled = true
@@ -227,7 +234,7 @@ func _build_temple() -> void:
 	cyl.top_radius = RING_RADIUS + 2.0; cyl.bottom_radius = RING_RADIUS + 2.4; cyl.height = 0.4
 	base.mesh = cyl
 	base.position = Vector3(0, -0.2, 0)
-	base.material_override = _stone(0.95)
+	base.material_override = PBR.mat("sandstone", 2.5)
 	add_child(base)
 	_add_static_body(base, cyl)
 
@@ -236,7 +243,7 @@ func _build_temple() -> void:
 	var ym := CylinderMesh.new(); ym.top_radius = 45.0; ym.bottom_radius = 45.0; ym.height = 0.2; ym.radial_segments = 64
 	yard.mesh = ym
 	yard.position = Vector3(0, -0.12, 0)
-	var ymat := _stone(0.7); ymat.albedo_color = Color(0.36, 0.34, 0.36)
+	var ymat := PBR.mat("monastery", 3.0, Color(0.82, 0.8, 0.78))
 	yard.material_override = ymat
 	add_child(yard)
 	var ysb := StaticBody3D.new(); var ycs := CollisionShape3D.new()
@@ -254,7 +261,7 @@ func _build_temple() -> void:
 		sc.top_radius = 2.2 - i * 0.5; sc.bottom_radius = 2.4 - i * 0.5; sc.height = 0.18
 		step.mesh = sc
 		step.position = Vector3(0, i * 0.18, 0)
-		step.material_override = _stone(1.0 + i * 0.03)
+		step.material_override = PBR.mat("sandstone", 2.5)
 		add_child(step)
 
 	# dais top (where the iris hovers)
@@ -262,7 +269,7 @@ func _build_temple() -> void:
 	var dc := CylinderMesh.new(); dc.top_radius = 0.9; dc.bottom_radius = 0.9; dc.height = 0.12
 	dais.mesh = dc
 	dais.position = Vector3(0, 0.54, 0)
-	var dm := _stone(1.1); dm.emission_enabled = true; dm.emission = Color(0.4, 0.3, 0.6); dm.emission_energy_multiplier = 0.15
+	var dm := PBR.mat("marble", 1.2)
 	dais.material_override = dm
 	add_child(dais)
 	# ONE invisible gentle cone (≈22°) over steps + dais: solid, but you WALK up it (desktop and VR —
@@ -283,7 +290,7 @@ func _build_temple() -> void:
 	var tm := TorusMesh.new(); tm.inner_radius = RING_RADIUS - 0.35; tm.outer_radius = RING_RADIUS + 0.35
 	band.mesh = tm
 	band.position = Vector3(0, 4.3, 0)
-	band.material_override = _stone(0.92)
+	band.material_override = PBR.mat("sandstone", 2.5)
 	add_child(band)
 	Solid.exact(band)
 
@@ -293,7 +300,7 @@ func _column(pos: Vector3) -> void:
 	cm.radial_segments = 16
 	col.mesh = cm
 	col.position = pos + Vector3(0, 2.0, 0)
-	col.material_override = _stone(1.0)
+	col.material_override = PBR.mat("travertine", 1.6)
 	add_child(col)
 	_add_static_body(col, cm, pos + Vector3(0, 2.0, 0))
 	for y in [0.1, 4.0]:   # base + capital
@@ -301,7 +308,7 @@ func _column(pos: Vector3) -> void:
 		var bm := BoxMesh.new(); bm.size = Vector3(0.8, 0.2, 0.8)
 		cap.mesh = bm
 		cap.position = pos + Vector3(0, y, 0)
-		cap.material_override = _stone(0.95)
+		cap.material_override = PBR.mat("sandstone", 2.5)
 		add_child(cap)
 		Solid.box(cap)
 
@@ -416,7 +423,7 @@ func _build_playground() -> void:
 	var top_h := 0.76
 	var table := MeshInstance3D.new(); var tm := BoxMesh.new(); tm.size = Vector3(1.4, 0.08, 0.8)
 	table.mesh = tm; table.position = TABLE_POS + Vector3(0, top_h - 0.04, 0)
-	var wood := _mat(Color(0.36, 0.24, 0.15), 0.7)
+	var wood := PBR.mat("wood", 1.0)
 	table.material_override = wood; add_child(table); Solid.box(table)
 	for lx in [-0.62, 0.62]:
 		for lz in [-0.32, 0.32]:
@@ -449,3 +456,36 @@ func _build_playground() -> void:
 	add.call("sphere", "rubber", Vector3(0.11, 0, 0), Color(0.85, 0.15, 0.15), TABLE_POS + Vector3(0.9, 0.12, -0.7), 0.07)
 	add.call("sphere", "foam", Vector3(0.15, 0, 0), Color(0.95, 0.85, 0.2), TABLE_POS + Vector3(0.4, 0.16, -0.8))
 	add.call("sphere", "stone", Vector3(0.17, 0, 0), Color(0.45, 0.44, 0.42), TABLE_POS + Vector3(-0.4, 0.18, -0.8))
+
+## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
+func _build_torches() -> void:
+	for i in COLUMN_COUNT:
+		if i % 2 == 1: continue                                   # every other column
+		var a := TAU * i / COLUMN_COUNT
+		var pos := Vector3(cos(a), 0, sin(a)) * (RING_RADIUS - 0.36) + Vector3(0, 2.0, 0)
+		var t := Node3D.new(); t.set_script(load("res://scripts/torch.gd")); t.seed = i
+		t.position = pos
+		t.rotation.y = atan2(-pos.x, -pos.z)                      # flame leans toward the temple centre
+		add_child(t)
+
+func _build_overgrowth() -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = 2026
+	var pts := PackedVector3Array()
+	# the open courtyard: thicker the farther from the temple (nature taking the open ground back)
+	for i in 2600:
+		var r := 9.7 + 13.0 * sqrt(rng.randf()); var a := rng.randf() * TAU
+		pts.append(Vector3(cos(a) * r, -0.02, sin(a) * r))
+	# creeping in at the platform rim
+	for i in 260:
+		var r := rng.randf_range(8.6, 9.3); var a := rng.randf() * TAU
+		pts.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
+	# tufts at the column bases
+	for c in COLUMN_COUNT:
+		var ca := TAU * c / COLUMN_COUNT
+		var cp := Vector3(cos(ca), 0, sin(ca)) * RING_RADIUS
+		for k in 10:
+			var a := rng.randf() * TAU; var r := rng.randf_range(0.45, 0.8)
+			pts.append(cp + Vector3(cos(a) * r, 0.0, sin(a) * r))
+	var g := MultiMeshInstance3D.new(); g.set_script(load("res://scripts/grass.gd")); g.name = "Overgrowth"
+	add_child(g)
+	g.setup(pts)

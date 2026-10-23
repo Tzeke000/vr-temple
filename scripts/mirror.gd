@@ -33,7 +33,7 @@ void fragment() {
 """
 
 func _ready() -> void:
-	var wood := StandardMaterial3D.new(); wood.albedo_color = Color(0.22, 0.14, 0.08); wood.roughness = 0.6
+	var wood := PBR.mat("wood", 1.0)
 	for spec in [[Vector3(W + 0.16, 0.08, 0.08), Vector3(0, H + 0.24, 0)], [Vector3(W + 0.16, 0.08, 0.08), Vector3(0, 0.16, 0)],
 			[Vector3(0.08, H + 0.16, 0.08), Vector3(-W * 0.5 - 0.04, H * 0.5 + 0.2, 0)], [Vector3(0.08, H + 0.16, 0.08), Vector3(W * 0.5 + 0.04, H * 0.5 + 0.2, 0)],
 			[Vector3(W + 0.5, 0.12, 0.6), Vector3(0, 0.06, -0.1)]]:
