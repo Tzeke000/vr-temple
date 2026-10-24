@@ -129,11 +129,13 @@ func _furniture() -> void:
 	tri.mesh = pm; tri.position = Vector3(0, -0.04, 0.071); tri.material_override = _mat(Color(0.2, 0.8, 0.3), 0.5, 0.0, Color(0.2, 0.8, 0.3), 0.8)
 	top.add_child(tri); Solid.decor(tri)
 	if ResourceLoader.exists("res://props/spartan_helmet/helmet.glb"):
-		var hp: PackedScene = load("res://props/spartan_helmet/helmet.glb")
-		var helm: Node3D = hp.instantiate(); helm.scale = Vector3.ONE * 0.95
-		helm.position = Vector3(dc.x - 0.22, 0.76 + 0.24, dc.z + 0.02); helm.rotation.y = -0.6     # faces into the room, toward me
-		add_child(helm)
-		for mi in helm.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)
+		# a real PROP now (physics pass 8: model props): pick it up, turn it over, set it down, knock it off the dresser
+		var helm := RigidBody3D.new(); helm.set_script(load("res://scripts/prop.gd"))
+		helm.prop_id = "barracks_helmet"; helm.model_path = "res://props/spartan_helmet/helmet.glb"; helm.model_scale = 0.95
+		helm.material_name = "metal"; helm.hollow = 0.05                    # a thin bronze/steel shell, ~2–3 kg
+		helm.transform = Transform3D(Basis(Vector3.UP, -0.6), Vector3(dc.x - 0.22, 0.76 + 0.245, dc.z + 0.02))   # faces into the room
+		add_child(helm); Props.register(helm)
+		helm.mass = 2.2                                                       # a real bronze Corinthian helmet: ~1.5–2.5 kg
 	# BOOKS DRESSER + SHELF on the north wall; lamp beside it
 	var kc := _p(1.03, 0.23)
 	_box(Vector3(0.45, 0.62, 0.86), Vector3(kc.x, 0.31, kc.z), _m.dresser)

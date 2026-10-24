@@ -1,0 +1,47 @@
+
+extends XRToolsVelocityAverager
+## VR THROW SPEED (physics pass 8; research vr_game_best_practices §2.5 "Why throwing in VR sucks"): XR Tools averages
+## the last N motion samples — the MEAN velocity over the window, which lags an accelerating throw by half a window
+## (testers "throw extra-hard as if underwater"). This fits a QUADRATIC p(t) = a + b·t + c·t² by least squares over
+## the last samples (with real timestamps) and takes its slope AT THE RELEASE INSTANT, v = b + 2c·t_end — so the
+## acceleration at the moment you let go counts. The fit is clamped against the plain mean (×0.5…×1.6) so a jittery
+## tracker sample can't produce a wild throw. Angular velocity stays XR Tools' (mean over the window).
+const FIT_N := 7                      # ≈ 75 ms at 90 Hz
+
+func _init(count: int = FIT_N) -> void:
+	super(max(count, FIT_N))
+
+func linear_velocity() -> Vector3:
+	var n: int = _time_deltas.size()
+	var mean: Vector3 = super.linear_velocity()
+	if n < 4: return mean
+	var k: int = min(n, FIT_N)
+	# rebuild positions (relative) + times from the stored steps; the newest sample is at t = 0
+	var ts := []; var ps := []
+	var t := 0.0; var p := Vector3.ZERO
+	ts.push_front(0.0); ps.push_front(Vector3.ZERO)
+	for i in range(n - 1, n - 1 - k, -1):
+		t -= float(_time_deltas[i]); p -= _linear_distances[i]
+		ts.push_front(t); ps.push_front(p)
+	# least squares for each axis: [Σ1 Σt Σt²; Σt Σt² Σt³; Σt² Σt³ Σt⁴]·[a b c] = [Σp Σpt Σpt²]
+	var s0 := 0.0; var s1 := 0.0; var s2 := 0.0; var s3 := 0.0; var s4 := 0.0
+	var q0 := Vector3.ZERO; var q1 := Vector3.ZERO; var q2 := Vector3.ZERO
+	for i in ts.size():
+		var ti: float = ts[i]; var pi: Vector3 = ps[i]
+		s0 += 1.0; s1 += ti; s2 += ti * ti; s3 += ti * ti * ti; s4 += ti * ti * ti * ti
+		q0 += pi; q1 += pi * ti; q2 += pi * ti * ti
+	var m := Basis(Vector3(s0, s1, s2), Vector3(s1, s2, s3), Vector3(s2, s3, s4))   # symmetric: columns = rows
+	if abs(m.determinant()) < 1e-18: return mean
+	var inv := m.inverse()
+	var v := Vector3.ZERO
+	for ax in 3:
+		var rhs := Vector3(q0[ax], q1[ax], q2[ax])
+		var abc: Vector3 = inv * rhs
+		v[ax] = abc.y                      # slope at t = 0 (the newest sample): b + 2c·0
+	# safety: never wildly off the plain mean (a glitchy sample)
+	var ml: float = mean.length()
+	if ml > 0.3:
+		var vl: float = v.length()
+		if vl > ml * 1.6: v = v * (ml * 1.6 / vl)
+		elif vl < ml * 0.5: v = v * (ml * 0.5 / max(vl, 1e-4))
+	return v

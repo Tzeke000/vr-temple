@@ -832,11 +832,24 @@ func _handle(r: Dictionary) -> Dictionary:
 		"fields":                             # force fields: fan (lever) state
 			var ffs = Net.world.get_node_or_null("ForceFields") if Net.world else null
 			return {"ok": ffs != null, "fields": ffs.state() if ffs else {}}
+		"throwfit":                           # OFFLINE TESTS ONLY: an accelerating synthetic throw through both estimators
+			var acc := _vec(r.get("acc", [0, 10, -40])); var v0 := _vec(r.get("v0", [0, 0, 0])); var hz := float(r.get("hz", 90.0))
+			var jit := float(r.get("jitter", 0.0))
+			var old := XRToolsVelocityAverager.new(4); var neu = load("res://scripts/throw_estimator.gd").new(7)
+			var rng := RandomNumberGenerator.new(); rng.seed = 3
+			var dt := 1.0 / hz; var tt := 0.0
+			for k in 30:
+				tt = k * dt
+				var pos := v0 * tt + acc * 0.5 * tt * tt + Vector3(rng.randf_range(-jit, jit), rng.randf_range(-jit, jit), rng.randf_range(-jit, jit))
+				var xf := Transform3D(Basis(), pos)
+				old.add_transform(dt, xf); neu.add_transform(dt, xf)
+			var truth := v0 + acc * tt
+			return {"ok": true, "truth": snappedf(truth.length(), 0.01), "old_mean4": snappedf(old.linear_velocity().length(), 0.01), "new_fit": snappedf(neu.linear_velocity().length(), 0.01)}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
-			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count}
+			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "rollers": Impacts.rollers_state()}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
 			if Net.online(): return {"ok": false}
 			var out := {}

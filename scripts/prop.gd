@@ -17,6 +17,8 @@ var size := Vector3(0.2, 0.2, 0.2)       # box: full extents; sphere: x = radius
 var color := Color(0.6, 0.45, 0.3)
 var hollow := 0.0                        # 0 = solid; else the fraction of the solid volume that's material (mug ~0.35, ball shell ~0.07)
 var parts: Array = []                    # BUILT pieces (Build): [{k, s:Vector3, c:Color, m, o:Transform3D}] glued into one body
+var model_path := ""                     # a 3D MODEL as a prop (physics pass 8): its meshes drawn, its convex hull(s) collide
+var model_scale := 1.0
 var fixed := false                       # BUILT pieces: anchored in place (can't be grabbed until unfixed)
 var jointed := false                     # on a hinge/joint (door, lever, seesaw, swing): the joint carries its weight —
                                          # you swing it, you don't lift it (no lift limit, no gravity compensation)
@@ -38,6 +40,8 @@ func _ready() -> void:
 	picked_up_layer = Layers.HELD
 	continuous_cd = true                              # thrown things don't tunnel through walls
 	can_sleep = true
+	if model_path != "":
+		_build_model(); return
 	if not parts.is_empty():
 		_build_parts(); return
 	var mi := MeshInstance3D.new()
@@ -59,6 +63,7 @@ func _ready() -> void:
 	_small_margin(cs.shape, size if shape_kind != "sphere" else Vector3(size.x, 0, 0), shape_kind)
 	if hollow > 0.0: vol *= hollow
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.02)
+	_hollow_inertia()
 	var pm := PhysicsMaterial.new()
 	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
 	physics_material_override = pm
@@ -255,6 +260,55 @@ func _build_parts() -> void:
 	physics_material_override = pm
 	material_name = str(parts[0].m)
 	enabled = not fixed
+	picked_up.connect(func(_p): Props.local_grabbed(self))
+	dropped.connect(func(_p): Props.local_dropped(self))
+	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
+
+## REAL INERTIA FOR HOLLOW THINGS (physics pass 8): Jolt computes inertia from the collision shape as if it were
+## SOLID. A hollow ball (shell) has I = ⅔·m·r² vs a solid ball's ⅖·m·r², so on a slope it accelerates slower
+## (a = g·sinθ / (1 + I/mr²): 5/7 g·sinθ solid vs 3/5 g·sinθ hollow) — the classic race. Mugs/cans/glasses are
+## thin-walled tubes: about their axis I = m·r² (vs ½·m·r² solid), across it ≈ m·(r²/2 + h²/12).
+func _hollow_inertia() -> void:
+	if hollow <= 0.0 or hollow > 0.6: return             # mostly-solid: Jolt's solid estimate is right
+	match shape_kind:
+		"sphere":
+			inertia = Vector3.ONE * (2.0 / 3.0 * mass * size.x * size.x)
+		"cylinder":
+			var r: float = size.x; var h: float = size.y
+			var across: float = mass * (r * r / 2.0 + h * h / 12.0)
+			inertia = Vector3(across, mass * r * r, across)
+
+## A MODEL PROP (gap #8 "only box/sphere/cylinder props — no way to turn a model into a physics prop"): the model
+## is drawn as-is; each mesh gets a simplified CONVEX HULL collider (scale baked into the hull points — Jolt dislikes
+## scaled shapes); mass = material density × the hulls' volume estimate (× hollow for shells like a helmet).
+func _build_model() -> void:
+	var ps: PackedScene = load(model_path)
+	var inst: Node3D = ps.instantiate()
+	inst.scale = Vector3.ONE * model_scale
+	add_child(inst)
+	var vol := 0.0
+	var inv := global_transform.affine_inverse()
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		Solid.decor(mi)
+		if mi.mesh == null: continue
+		var hull := mi.mesh.create_convex_shape(true, true) as ConvexPolygonShape3D
+		if hull == null: continue
+		var xf: Transform3D = inv * mi.global_transform
+		var pts := hull.points
+		var sc := xf.basis.get_scale()
+		for i in pts.size(): pts[i] = pts[i] * sc
+		hull.points = pts
+		hull.margin = 0.004
+		var cs := CollisionShape3D.new(); cs.shape = hull
+		cs.transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
+		add_child(cs)
+		var ab: AABB = mi.mesh.get_aabb()
+		vol += ab.size.x * sc.x * ab.size.y * sc.y * ab.size.z * sc.z * 0.55     # a hull fills ~half its box
+	if hollow > 0.0: vol *= hollow
+	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.05)
+	var pm := PhysicsMaterial.new()
+	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
+	physics_material_override = pm
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))
 	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())

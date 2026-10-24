@@ -133,8 +133,8 @@ func _controller(tracker: String) -> XRController3D:
 	pick.grab_distance = 0.12
 	# THROWING (research §2.5): a long average mixes the slow wind-up into the release ("throwing under water").
 	# 4 samples ≈ the last 45 ms at 90 Hz is the release itself; a small boost makes throws feel true.
-	pick.velocity_samples = 4; pick._velocity_averager = XRToolsVelocityAverager.new(4)
-	pick.impulse_factor = 1.15
+	pick.velocity_samples = 7; pick._velocity_averager = load("res://scripts/throw_estimator.gd").new(7)   # quadratic fit at release (physics pass 8)
+	pick.impulse_factor = 1.05                                                 # (the fit removes most of the lag the 1.15 made up for)
 	pick.ranged_enable = true
 	pick.ranged_distance = 3.0
 	ch.add_child(pick)

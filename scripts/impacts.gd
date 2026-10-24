@@ -42,8 +42,9 @@ var count := 0
 var _t := 0.0
 
 func _ready() -> void:
-	_audio = DisplayServer.get_name() != "headless"
+	_audio = DisplayServer.get_name() != "headless" or OS.get_environment("IRIS_FORCE_AUDIO") != ""   # (tests: run the sound logic headless)
 	if not _audio: return                  # headless (the server, bots): still JUDGES hits (breakage) — just no sound
+	_roll_wav = _noise_loop(true); _scrape_wav = _noise_loop(false)
 	for mat in FAMILY:
 		for fam in FAMILY[mat]:
 			if _streams.has(fam): continue
@@ -124,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		if not p.freeze and not held and str(p.shape_kind) in ["sphere", "cylinder"] and p.parts.is_empty() and p.get_contact_count() > 0:
 			_roll(p, delta)                                # (flat faces already get torsional friction from Jolt's contact points)
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear()
+	if _audio: _roll_sounds(delta)
 
 static func _size(p) -> float:
 	var s: Vector3 = p.size
@@ -170,3 +172,114 @@ func _feel(p, dv: float) -> void:
 	if c == null: return
 	var side := "L" if str(c.tracker).begins_with("left") else "R"
 	Haptics.pulse(side, clamp(0.15 + dv / 4.0, 0.15, 1.0), 0.04)
+
+
+## ---------- ROLLING + SLIDING SOUNDS (physics pass 8; FoleyAutomatic: a rolling/scraping sound is a texture played
+## at a rate ∝ speed, loudness ∝ √(speed·load)). Two loops are synthesised once (no asset): ROLL = brown noise
+## low-passed with a slow wobble (a ball on stone), SCRAPE = band-passed grit with stick-slip bursts (a crate dragged).
+## A pool of ROLLERS loops goes to the loudest rolling/sliding props near me; pitch + volume follow their speed.
+## Works for props I only follow too (observed motion + a short floor ray) — so everyone hears the same thing.
+const ROLLERS := 4
+var _roll_wav: AudioStreamWAV
+var _scrape_wav: AudioStreamWAV
+var _rollers: Array = []            # [{player, id, kind}]
+var _roll_t := 0.0
+const QUIET_ROLL := {"foam": -16.0, "rubber": -6.0, "bouncy": -6.0, "plastic": -3.0, "metal": 2.0, "stone": 1.0}
+
+func _noise_loop(roll: bool) -> AudioStreamWAV:
+	var rate := 22050; var n := rate                         # 1 s loop
+	var data := PackedByteArray(); data.resize(n * 2)
+	var rng := RandomNumberGenerator.new(); rng.seed = 11 if roll else 29
+	var lp := 0.0; var lp2 := 0.0; var hp := 0.0; var prev := 0.0; var burst := 0.0
+	var vals := PackedFloat32Array(); vals.resize(n)
+	var peak := 1e-6
+	for i in n:
+		var w := rng.randf_range(-1.0, 1.0)
+		var v: float
+		if roll:
+			lp += 0.02 * (w - lp); lp2 += 0.05 * (lp - lp2)       # brown-ish rumble
+			v = lp2 * (0.8 + 0.2 * sin(TAU * 3.0 * i / n))         # a slow wobble (3/s — seamless in 1 s)
+		else:
+			hp = 0.6 * (hp + w - prev); prev = w                     # high-pass → grit
+			lp += 0.35 * (hp - lp)
+			if rng.randf() < 0.0015: burst = 1.0                     # stick-slip bursts
+			burst *= 0.995
+			v = lp * (0.35 + 0.65 * burst)
+		vals[i] = v; peak = max(peak, abs(v))
+	var fade := 400                                             # crossfade the loop seam
+	for i in fade:
+		var k := float(i) / fade
+		vals[i] = vals[i] * k + vals[n - fade + i] * (1.0 - k)
+	for i in n: data.encode_s16(i * 2, int(clamp(vals[i] / peak * 0.9, -1.0, 1.0) * 32000.0))
+	var wav := AudioStreamWAV.new(); wav.format = AudioStreamWAV.FORMAT_16_BITS; wav.mix_rate = rate; wav.stereo = false
+	wav.data = data; wav.loop_mode = AudioStreamWAV.LOOP_FORWARD; wav.loop_begin = 0; wav.loop_end = n - fade
+	return wav
+
+func _roll_sounds(delta: float) -> void:
+	_roll_t += delta
+	if _roll_t < 0.05: return
+	var dt := _roll_t; _roll_t = 0.0
+	if _rollers.is_empty():
+		for k in ROLLERS:
+			var pl := AudioStreamPlayer3D.new(); pl.bus = "SFX"; pl.unit_size = 2.5; pl.max_distance = 18.0
+			add_child(pl); _rollers.append({"player": pl, "id": "", "kind": ""})
+	var cam := get_viewport().get_camera_3d()
+	var ear = cam if cam else (Net.world.player if Net.world else null)        # headless tests: my body is the ear
+	if ear == null: return
+	var cp: Vector3 = ear.global_position
+	var space := get_viewport().get_world_3d().direct_space_state if get_viewport().get_world_3d() else null
+	var cands := []
+	for id in Props._props:
+		var p = Props._props[id]
+		if not is_instance_valid(p) or p.sleeping and not p.freeze: continue
+		var pos: Vector3 = p.global_position
+		if pos.distance_to(cp) > 15.0: continue
+		var v: Vector3 = _prev_v.get(id, Vector3.ZERO)
+		var vh := Vector2(v.x, v.z).length()
+		if vh < 0.15 or abs(v.y) > 0.6 or p.is_picked_up() or p.get("desktop_held") == true or p.get_meta("broken", false): continue
+		var r: float = _size(p) * 0.5
+		var touching: bool
+		if not p.freeze: touching = p.contact_monitor and p.get_contact_count() > 0
+		elif space:
+			var q := PhysicsRayQueryParameters3D.create(pos, pos + Vector3(0, -(r + 0.06), 0), Layers.WORLD | Layers.PROPS)
+			q.exclude = [p.get_rid()]
+			touching = not space.intersect_ray(q).is_empty()
+		if not touching: continue
+		var round_: bool = str(p.shape_kind) in ["sphere", "cylinder"] and p.parts.is_empty()
+		var w: float = (p.angular_velocity.length() if not p.freeze else vh / max(r, 0.02))
+		var rolling: bool = round_ and abs(w * r - vh) < 0.35 * vh + 0.1
+		cands.append({"id": id, "p": p, "score": vh * sqrt(max(p.mass, 0.05)), "speed": vh, "kind": "roll" if rolling else "scrape"})
+	cands.sort_custom(func(a, b): return a.score > b.score)
+	cands = cands.slice(0, ROLLERS)
+	var taken := {}
+	for c in cands: taken[c.id] = c
+	# keep players on the props they're already following; free the rest
+	for rl in _rollers:
+		if rl.id != "" and not taken.has(rl.id):
+			rl.player.stop(); rl.id = ""
+	for c in cands:
+		var slot = null
+		for rl in _rollers:
+			if rl.id == c.id: slot = rl
+		if slot == null:
+			for rl in _rollers:
+				if rl.id == "": slot = rl; break
+		if slot == null: continue
+		var pl: AudioStreamPlayer3D = slot.player
+		if slot.id != c.id or slot.kind != c.kind:
+			slot.id = c.id; slot.kind = c.kind
+			pl.stream = _roll_wav if c.kind == "roll" else _scrape_wav
+			pl.play(randf() * 0.8)
+		var p = c.p
+		pl.global_position = p.global_position
+		var mat := str(p.material_name)
+		var loud: float = clamp(sqrt(c.speed * clamp(p.mass, 0.05, 20.0)) / 4.0, 0.03, 0.9)
+		pl.volume_db = linear_to_db(loud) + float(QUIET_ROLL.get(mat, 0.0)) - (2.0 if c.kind == "roll" else 6.0)
+		var base: float = 0.6 if mat in ["stone", "wood"] else (1.4 if mat in ["metal", "glass", "ceramic"] else 0.9)
+		pl.pitch_scale = clamp(base * (0.5 + c.speed * 0.35), 0.3, 2.5)
+
+func rollers_state() -> Array:
+	var out := []
+	for rl in _rollers:
+		if rl.id != "": out.append({"id": rl.id, "kind": rl.kind, "db": snappedf(rl.player.volume_db, 0.1), "pitch": snappedf(rl.player.pitch_scale, 0.01), "playing": rl.player.playing})
+	return out
