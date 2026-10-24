@@ -616,7 +616,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	Breaks.send_all_to(id)
 	DJ._dj_is.rpc_id(id, DJ.dj_peer)
 	var shw = get_tree().get_first_node_in_group("stage_show")
-	if shw: DJ._show_down.rpc_id(id, {"look": shw.look, "lasers": shw.lasers_on})
+	if shw: DJ._show_down.rpc_id(id, {"look": shw.look, "lasers": shw.lasers_on, "speed": shw.shared_speed})   # (+ build speed, sweep 4 #12)
 	Slimes.send_all_to(id)
 	Props.send_snapshot_to(id)
 	for other in names.keys():

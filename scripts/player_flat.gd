@@ -22,6 +22,7 @@ var _cam: Camera3D
 var _captured := false
 var _coyote := 0.0
 var _grab_local := Vector3.ZERO
+var _grab_local_l := Vector3.ZERO
 var _jump_queued := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
@@ -417,6 +418,7 @@ func _grab_left() -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty() or not hit.collider.has_method("net_set") or hit.collider.get("fixed"): show_notice("Look at something you can pick up (T = left hand)"); return
 	_held_l = hit.collider
+	_grab_local_l = _held_l.global_transform.affine_inverse() * hit.position
 	_hold_rot_l = (Basis(Vector3.UP, _yaw).inverse() * _held_l.global_basis).orthonormalized()
 	_held_l.set("desktop_held", true); _held_l.freeze = false
 	_ignore_me(_held_l, true)
@@ -434,11 +436,15 @@ func _hold_step_left(delta: float) -> void:
 	if not is_instance_valid(_held_l): _held_l = null; return
 	var b := _cam.global_transform.basis
 	var target := _cam.global_position - b.z * 0.85 - b.x * 0.32 - b.y * 0.18     # held a bit to your left
-	var to := target - _held_l.global_position
+	var jt: bool = _held_l.get("jointed") == true                     # a door / lever / seesaw (same as the right hand, #11)
+	var grip: Vector3 = _held_l.global_transform * _grab_local_l if jt else _held_l.global_position
+	var to := target - grip
 	if to.length() > 2.5: _release_left(); return
 	var max_speed: float = clamp(12.0 / sqrt(max(_held_l.mass, 0.1)), 0.6, 12.0)
 	var want_v := (to * 14.0).limit_length(max_speed)
-	var f: Vector3 = _held_l.mass * ((want_v - _held_l.linear_velocity) / max(delta, 0.001) * 0.5 + Vector3(0, Strength.G, 0))
+	var v_now: Vector3 = _held_l.linear_velocity + _held_l.angular_velocity.cross(grip - _held_l.global_position) if jt else _held_l.linear_velocity
+	var f: Vector3 = _held_l.mass * ((want_v - v_now) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO)) * (0.35 if jt else 1.0)
+	if jt: _held_l.apply_force(f.limit_length(Strength.max_force(self, 1)), grip - _held_l.global_position); return
 	_held_l.apply_central_force(f.limit_length(Strength.max_force(self, 1)))     # ONE hand's strength
 	var want_b: Basis = Basis(Vector3.UP, _yaw) * _hold_rot_l
 	var dq: Quaternion = (want_b * _held_l.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
@@ -480,7 +486,9 @@ func _hold_step(delta: float) -> void:
 	var max_speed: float = clamp(12.0 / sqrt(max(_held.mass, 0.1)), 0.6, 12.0)   # heavy = slow
 	var want_v := (to * 14.0).limit_length(max_speed)
 	var jt: bool = _held.get("jointed") == true                      # a door / lever / seesaw: swing it, don't lift it
-	var f: Vector3 = _held.mass * ((want_v - _held.linear_velocity) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO))
+	# damp with the GRIP's velocity on a hinge (the COM sits on the seesaw's hinge — it never moves; #4), at reduced gain
+	var v_now: Vector3 = _held.linear_velocity + _held.angular_velocity.cross(grip - _held.global_position) if jt else _held.linear_velocity
+	var f: Vector3 = _held.mass * ((want_v - v_now) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO)) * (0.35 if jt else 1.0)
 	if jt: _held.apply_force(f.limit_length(Strength.max_force(self, 2)), grip - _held.global_position); return   # on a hinge: at the grip (#3)
 	_held.apply_central_force(f.limit_length(Strength.max_force(self, 2)))
 	# keep it turned the way I set it (relative to where I face); heavy things turn slower

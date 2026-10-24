@@ -247,7 +247,7 @@ func apply(c: Dictionary) -> void:
 	if c.has("look"): look = clamp(int(c.look), 0, LOOKS.size() - 1); _beats_in_look = 0.0
 	if c.has("lasers"): lasers_on = bool(c.lasers)
 	if c.has("strobe"): strobe_until = _t + clamp(float(c.strobe), 0.0, 5.0)
-	if c.has("speed"): shared_speed = clamp(float(c.speed), 0.25, 4.0)
+	if c.has("speed") and is_finite(float(c.speed)): shared_speed = clamp(float(c.speed), 0.25, 4.0)
 
 func state() -> Dictionary:
 	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": (LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]).name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
@@ -529,7 +529,7 @@ func _beat_clock(delta: float) -> void:
 ## who chooses the looks: the DJ on air; offline, me; with nobody on air, the server (shared to everyone)
 func _i_lead() -> bool:
 	if not Net.online(): return true
-	if DJ.on_air: return true
+	if DJ.on_air: return DJ.current_dj == Props.my_id() or Net.is_server      # (a REFUSED DJ isn't the leader; #9)
 	if Net.is_server: return DJ.dj_peer == 0               # the server only leads while nobody's on air
 	return false
 

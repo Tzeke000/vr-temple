@@ -65,6 +65,9 @@ func _ready() -> void:
 	if hollow > 0.0: vol *= hollow
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.02)
 	_hollow_inertia()
+	_roll_r = size.x
+	if shape_kind == "sphere": _roll_mu = float(Impacts.ROLL.get(material_name, 0.006))
+	elif shape_kind == "cylinder": _roll_mu = float(Impacts.ROLL_CYL.get(material_name, Impacts.ROLL_CYL_DEFAULT))
 	var pm := PhysicsMaterial.new()
 	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
 	physics_material_override = pm
@@ -96,8 +99,56 @@ func _weigh_grab() -> void:
 ## Godot calls this for every AWAKE body each physics step (whoever woke it: a hit, a grab, a reset, a script) —
 ## the cheapest reliable way to tell the impact system "watch me" (sleeping_state_changed misses script wake-ups).
 var _watched := false
-func _integrate_forces(_state: PhysicsDirectBodyState3D) -> void:
+func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if not _watched: _watched = true; Impacts.wake(self)
+	if _roll_mu > 0.0 and not freeze and not phys_hold and not desktop_held: _resist(st)
+
+## ROLLING RESISTANCE + SPIN FRICTION at the VELOCITY level (bug pass 2): Jolt has neither, and a resisting TORQUE
+## doesn't work at low speed under Jolt's contact friction (a steel ball levelled off at 0.09 m/s and rolled forever).
+## Bullet's way (research real_physics §1d): each step take Δω = I⁻¹·(μr·N·r)·dt out of the rolling spin — clamped so it
+## can only STOP the spin, never reverse it — and likewise torsional friction μs·N·a out of spin about the contact
+## normal. Contact friction then carries the slower spin into slower travel, and a stopped thing truly stops + sleeps.
+var _roll_mu := -1.0
+var _roll_r := 0.05
+const SPIN_PATCH := 0.012
+
+func _resist(st: PhysicsDirectBodyState3D) -> void:
+	var w: Vector3 = st.angular_velocity
+	var v: Vector3 = st.linear_velocity
+	var sp: float = v.length()
+	if sp < 0.008 and w.length() * _roll_r < 0.006: return      # (at rest / jitter: never write — a velocity write keeps it awake; Jolt sleeps it below 0.03)
+	# what's under me: a short ray (contact reports are off for slow props)
+	var com: Vector3 = st.transform.origin + st.center_of_mass             # (center_of_mass = global offset from the origin)
+	var q := PhysicsRayQueryParameters3D.create(com, com + Vector3(0, -(_roll_r + 0.03), 0))
+	q.collision_mask = Layers.WORLD | Layers.PROPS
+	q.exclude = [get_rid()]
+	var hit := st.get_space_state().intersect_ray(q)
+	if hit.is_empty(): return                                   # in the air: no rolling loss
+	var n: Vector3 = hit.normal
+	var dt: float = st.step
+	var w_spin := n * w.dot(n)
+	var w_roll := w - w_spin
+	# ROLLING: shrink travel AND roll-spin by the SAME factor (decel ≈ μr·g·5/7). Taking spin out alone made the ball
+	# slip on Jolt's cached contact, whose friction put the energy right back (a steel ball held 0.09 m/s forever —
+	# measured with torques, spin writes, angular AND linear damping); a consistent rolling state has no slip to fight.
+	# ENGINE QUIRK (reproduced in a bare Godot 4.7.2/Jolt project, 10-24): with Jolt's body-pair CONTACT CACHE on (default,
+	# 1 mm), a gentle resisting push can't slow a rolling ball below ~0.09 m/s (= 1 mm per 90 Hz tick) — it holds that
+	# speed forever; cache off, or a ~5× stronger resistance, and it stops. So below 0.2 m/s the decel has a floor of
+	# 0.35 m/s² — a real ball also "settles" quickly at the end of a roll (surface grit) — and it comes to rest.
+	var k := 1.0
+	if sp > 1e-4:
+		var a: float = _roll_mu * 9.81 * 0.7
+		if sp < 0.2: a = max(a, 0.35)
+		k = max(0.0, 1.0 - a * dt / sp)
+		if sp < 0.01: k = 0.0                                   # the last crawl: stop, so Jolt can sleep it
+	# SPIN about the contact normal (a top, a coin): torsional friction
+	var ws_len: float = w_spin.length()
+	if ws_len > 1e-4:
+		var fr: float = physics_material_override.friction if physics_material_override else 0.6
+		var cut: float = fr * 9.81 * SPIN_PATCH * dt / max(_roll_r * _roll_r * 0.4, 1e-5)   # Δω ≈ μ·g·a·dt / (I/m)
+		w_spin = Vector3.ZERO if cut >= ws_len else w_spin * (1.0 - cut / ws_len)
+	st.linear_velocity = v * k
+	st.angular_velocity = w_roll * k + w_spin
 
 ## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
 const MAX_THROW := 16.0
@@ -131,6 +182,7 @@ const WRIST_M := 0.12             # torque limit = force limit × this lever (wr
 const JUMP_M := 0.25              # the target moved this far in ONE tick ⇒ the player teleported / snap-turned: carry it rigidly
 const SLIP_M := 0.6               # grip this far from the hand for SLIP_S ⇒ it slips out
 const SLIP_S := 0.5
+const JOINT_GAIN := 0.35
 var phys_hold := false
 var hold_gap := 0.0               ## metres between hand and grip (rig_xr shows the hand on the object + a ghost)
 var strain := 0.0                 ## 0..1 how hard you're straining (force/torque at the limit) — haptics
@@ -146,7 +198,7 @@ func pick_up(by: Node3D) -> void:
 	super.pick_up(by)
 	set_physics_process(true)
 	if is_picked_up() and not bool(Settings.get_value("comfort", "physics_hold")):
-		collision_layer = 0                                     # rigid (comfort-off) hold: a kinematic ghost, plows nothing
+		collision_layer = Layers.RIGID_HELD                     # rigid (comfort-off) hold: a kinematic ghost, plows nothing — but the other hand can still grab it
 	if is_picked_up() and not phys_hold and by is XRToolsFunctionPickup \
 			and bool(Settings.get_value("comfort", "physics_hold")):
 		phys_hold = true
@@ -208,6 +260,7 @@ func _hold_step(delta: float) -> void:
 	hold_gap = err.length()
 	var v_grip := linear_velocity + angular_velocity.cross(grip_now - com)
 	var f := mass * ((tv + err * FOLLOW - v_grip) / delta - grav)
+	if jointed: f *= JOINT_GAIN      # on a hinge the effective mass at the grip is ~⅓–½ of m: full gain overshoots + buzzes (#4)
 	var f_used := f.limit_length(fmax)
 	if jointed: apply_force(f_used, grip_now - global_position)   # on a hinge the LEVER ARM matters (bug sweep 3 #3)
 	else: apply_central_force(f_used)
@@ -269,6 +322,9 @@ func _build_parts() -> void:
 		total += kg; com += pt.o.origin * kg
 		fr += FRICTION.get(mname, 0.6) * kg; bo += BOUNCE.get(mname, 0.05) * kg
 	mass = max(total, 0.02)
+	var rr := 0.0
+	for pt in parts: if str(pt.k) in ["cylinder", "ball"]: rr = max(rr, (pt.s as Vector3).x)
+	if rr > 0.0 and OS.get_environment("IRIS_PARTS_NORESIST") == "": _roll_mu = 0.03; _roll_r = rr   # a carved piece on its side wobbles to a stop
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = com / max(total, 0.0001)
 	var pm := PhysicsMaterial.new(); pm.friction = fr / max(total, 0.0001); pm.bounce = bo / max(total, 0.0001)
@@ -369,6 +425,9 @@ func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
 		if t < _pb.back()[0] - 0.25: _pb.clear()         # a new owner with a different clock
 		else: return
 	# Hermite moves the body ORIGIN: use the origin's velocity (lv is the centre of mass's — hinged props differ)
+	# it was RESTING (no states for a while) and now moves: re-time the rest sample to one send interval ago, so playback
+	# glides off from rest instead of popping, stalling, and reading as a heavy hit (bug sweep 4 #5)
+	if not _pb.is_empty() and t - float(_pb.back()[0]) > 0.3: _pb.back()[0] = t - 0.05
 	var com_l: Vector3 = center_of_mass if center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO
 	_pb.append([t, xf, lv - av.cross(xf.basis * com_l)])
 	while _pb.size() > 16: _pb.pop_front()
@@ -390,6 +449,7 @@ func _physics_process(delta: float) -> void:
 		while _pb.size() > 2 and _pb[1][0] <= _play_t: _pb.pop_front()
 		var a: Array = _pb[0]; var b: Array = _pb[1]
 		if _play_t >= newest and (b[1] as Transform3D).is_equal_approx(global_transform):
+			_net_lv = Vector3.ZERO; _net_av = Vector3.ZERO           # at rest here: a later claim mustn't inherit an old velocity (#10)
 			set_physics_process(false); return                     # settled on the newest state: stop rewriting it every tick
 		var span: float = max(b[0] - a[0], 0.001)
 		var f: float = clamp((_play_t - a[0]) / span, 0.0, 1.0)

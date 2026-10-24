@@ -139,7 +139,8 @@ func _physics_process_body(delta: float) -> void:
 			_prev_p[id] = pos
 			if pos.distance_to(pp) > 1.0: _prev_v.erase(id); continue        # teleported / reset
 			v = (pos - pp) / delta
-			moving = v.length_squared() > 1e-4 or _prev_v.has(id)
+			# moving now — or it JUST stopped (the stop itself can be the hit); a stopped copy then drops out of the set
+			moving = v.length_squared() > 1e-4 or (_prev_v.has(id) and (_prev_v[id] as Vector3).length_squared() > 1e-4)
 		else:
 			v = p.linear_velocity
 			var pp2: Vector3 = _prev_p.get(id, pos)
@@ -148,8 +149,12 @@ func _physics_process_body(delta: float) -> void:
 		if not moving:
 			_prev_v.erase(id); continue
 		var held: bool = p.is_picked_up() or p.get("desktop_held") == true
-		if not p.freeze and not p.contact_monitor:
-			p.contact_monitor = true; p.max_contacts_reported = 4
+		# contact reports only while they're needed (held: hits vs hand yanks; fast: claims) — with reports on, Jolt's
+		# 1 mm contact cache keeps a SLOW roller rolling forever (bug pass 2, measured); off again once it's slow
+		if not p.freeze:
+			var need_cm: bool = held or v.length_squared() > 0.36
+			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 4
+			elif not need_cm and p.contact_monitor and v.length_squared() < 0.09: p.contact_monitor = false
 		var pv: Vector3 = _prev_v.get(id, v)
 		_prev_v[id] = v
 		var dvv: Vector3 = (v - pv) - g
@@ -162,11 +167,7 @@ func _physics_process_body(delta: float) -> void:
 				play(pos, str(p.material_name), dv, p.mass, _size(p))
 				_feel(p, dv)
 				if not p.freeze or p.is_picked_up(): Breaks.maybe_break(p, dv)      # only the peer simulating it decides
-		var round_on: bool = not p.freeze and not held and str(p.shape_kind) in ["sphere", "cylinder"] and p.parts.is_empty() and p.get_contact_count() > 0
-		if round_on:
-			_roll(p, delta)                                # (flat faces already get torsional friction from Jolt's contact points)
-		elif p.angular_damp == SETTLE_DAMP and not p.jointed:
-			p.angular_damp = 0.0                           # thrown / picked up again: spin freely
+		# (rolling resistance + spin friction now live in prop._integrate_forces, at the velocity level — bug pass 2)
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear()
 	if _audio: _roll_sounds(delta)
 
@@ -178,40 +179,6 @@ static func _size(p) -> float:
 	return max(s.x, max(s.y, s.z)) if p.parts.is_empty() else 0.4
 
 ## rolling resistance + torsional (spin) friction for the round things I simulate
-func _roll(p, delta: float) -> void:
-	var w: Vector3 = p.angular_velocity
-	# CRAWL → REST: Jolt's contact settling can feed a round thing on its side a few mm/s forever (it never sleeps, never
-	# goes back to the server). Writing a velocity WAKES a body, so instead raise its angular damping while it crawls —
-	# Jolt applies that internally and lets it sleep. Back to normal the moment it's moving or off the surface.
-	if not p.jointed:
-		var crawl: bool = w.length() * p.size.x < 0.03 and p.linear_velocity.length() < 0.03
-		var want: float = SETTLE_DAMP if crawl else 0.0
-		if p.angular_damp != want: p.angular_damp = want
-		if crawl: return                                   # no torque at all now: a torque WAKES it, and it must be allowed to sleep
-	var kind := str(p.shape_kind)
-	var r: float = p.size.x
-	var n := Vector3.UP
-	var nf: float = p.mass * 9.81                          # resting on something: normal force ≈ weight
-	var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
-	if st == null: return
-	var inv_i: Basis = st.inverse_inertia_tensor
-	if abs(inv_i.determinant()) < 1e-12: return
-	var I := inv_i.inverse()
-	var tau := Vector3.ZERO
-	if kind == "sphere" or kind == "cylinder":
-		var w_roll := w - n * w.dot(n)                     # rolling part (axis in the floor plane)
-		var mu: float = float(ROLL.get(str(p.material_name), 0.006)) if kind == "sphere" else float(ROLL_CYL.get(str(p.material_name), ROLL_CYL_DEFAULT))
-		var mr: float = mu * nf * r
-		if w_roll.length() > 1e-3:
-			var stop: float = (I * w_roll).length() / delta          # never more than what stops it this tick
-			tau -= w_roll.normalized() * min(mr, stop)
-	var w_spin := n * w.dot(n)                             # spinning about the contact normal (a top, a coin)
-	if w_spin.length() > 1e-3:
-		var ms: float = float(PhysicsMaterial3D_friction(p)) * nf * SPIN_R
-		var stop2: float = (I * w_spin).length() / delta
-		tau -= w_spin.normalized() * min(ms, stop2)
-	if tau != Vector3.ZERO: p.apply_torque(tau)
-
 static func PhysicsMaterial3D_friction(p) -> float:
 	var pm = p.physics_material_override
 	return pm.friction if pm else 0.6
@@ -290,8 +257,7 @@ func _roll_sounds(delta: float) -> void:
 		if vh < 0.15 or abs(v.y) > 0.6 or p.is_picked_up() or p.get("desktop_held") == true or p.get_meta("broken", false): continue
 		var r: float = _size(p) * 0.5
 		var touching: bool
-		if not p.freeze: touching = p.contact_monitor and p.get_contact_count() > 0
-		elif space:
+		if space:                                          # (a ray for everyone — contact reports are off for slow props)
 			var q := PhysicsRayQueryParameters3D.create(pos, pos + Vector3(0, -(r + 0.06), 0), Layers.WORLD | Layers.PROPS)
 			q.exclude = [p.get_rid()]
 			touching = not space.intersect_ray(q).is_empty()

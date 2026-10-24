@@ -536,6 +536,9 @@ func release_prop(p) -> void:
 		if _held[side] == p:
 			_held[side] = null; _held_rot[side] = null
 			_events.append({"type": "released", "side": side, "why": "removed"})
+	if is_instance_valid(p) and p.get("desktop_held") == true:
+		p.desktop_held = false                                     # (was left set ⇒ my copy stayed a free body forever; #6)
+		Props._apply_owner(p, p.owner_peer)
 
 ## OFFLINE TESTS ONLY: a stand-in player capsule (layer PLAYER_BODY, like the desktop/VR bodies) walks at `speed`
 ## into a prop for `secs` using Strength.push_props — reports how fast the prop went and how far
@@ -852,7 +855,9 @@ func _handle(r: Dictionary) -> Dictionary:
 				"process_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01), "fps": Performance.get_monitor(Performance.TIME_FPS),
 				"props": Props._props.size(), "awake": awake, "objects": Performance.get_monitor(Performance.OBJECT_COUNT),
 				"active_bodies": Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), "pairs": Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS),
-				"systems_us": load("res://scripts/perf_stats.gd").avg}
+				"systems_us": load("res://scripts/perf_stats.gd").avg, "impacts_active": Impacts._active.size(),
+				"props_processing": Props._props.values().filter(func(q): return q.is_physics_processing()).size(),
+				"sample_processing": Props._props.values().filter(func(q): return q.is_physics_processing()).slice(0, 6).map(func(q): return [q.prop_id, q.freeze, q._pb.size(), snappedf(q._play_t, 0.01), q.owner_peer])}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}

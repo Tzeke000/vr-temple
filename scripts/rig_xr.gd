@@ -131,6 +131,9 @@ func _controller(tracker: String) -> XRController3D:
 	# colliding through the collision hand and weigh it down
 	var pick = load(XRT + "functions/function_pickup.tscn").instantiate()
 	pick.grab_distance = 0.12
+	# XR Tools' grab mask is props (L3) + climbables (L19) — NOT the held layer, so the second hand could never even SEE a
+	# held object: two-handed grabs never worked in VR (bug sweep 4). Held + rigid-held are grabbable by the other hand.
+	pick.grab_collision_mask = pick.grab_collision_mask | Layers.HELD | Layers.RIGID_HELD
 	# THROWING (research §2.5): a long average mixes the slow wind-up into the release ("throwing under water").
 	# 4 samples ≈ the last 45 ms at 90 Hz is the release itself; a small boost makes throws feel true.
 	pick.velocity_samples = 7; pick._velocity_averager = load("res://scripts/throw_estimator.gd").new(7)   # quadratic fit at release (physics pass 8)
@@ -335,8 +338,9 @@ func _hold_visuals(delta: float) -> void:
 			box.transform = Transform3D()
 		_ghosts[i].visible = apart                                          # (also with an avatar: its hand goes onto the object, #10)
 		# where the controller WOULD be if the hand were on the object at its grip, then my palm relative to that controller
-		var palm_rel: Transform3D = h.global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
-		_hand_on_obj[i] = (obj.hand_pose_for(pk) * pk.transform.affine_inverse() * ch.transform.affine_inverse() * palm_rel) if apart else null
+		# (the CollisionHand is TOP-LEVEL: compose with GLOBAL poses — bug sweep 4 #1: a local-frame mix threw the hand to the origin)
+		var palm_rel_ch: Transform3D = ch.global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
+		_hand_on_obj[i] = (obj.hand_pose_for(pk) * pk.transform.affine_inverse() * palm_rel_ch) if apart else null
 		var strain: float = obj.strain if obj != null and obj.get("strain") != null else 0.0
 		_strain_t[i] -= delta
 		if strain > 0.0 and _strain_t[i] <= 0.0:

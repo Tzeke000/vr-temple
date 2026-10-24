@@ -12,6 +12,7 @@ const SETTLE_S := 1.0
 var _props := {}          ## id -> prop node
 var _accum := 0.0
 var _still := {}          ## id -> seconds still while I own it (not held)
+var _pending_req := {}    ## prop id -> true: I asked the server for it and haven't heard yes/no
 var me := 1               ## my peer id, cached once per tick (props read it every tick — bug sweep 3 #6)
 
 func my_id() -> int:
@@ -58,6 +59,7 @@ func local_grabbed(p: Node) -> void:
 		p.owner_peer = my_id() if _online() else 1
 		return
 	p.owner_peer = my_id()                    # optimistic; server may refuse
+	_pending_req[p.prop_id] = true
 	request_own.rpc_id(1, p.prop_id)
 
 func local_dropped(p: Node) -> void:
@@ -73,18 +75,25 @@ func request_own(id: String) -> void:
 	var who := multiplayer.get_remote_sender_id()
 	if not Net.names.has(who): return
 	var p = _props[id]
-	if not Net._rate_ok(who, "grab"): owner_changed.rpc_id(who, id, p.owner_peer); return     # answer even a dropped request
+	if not Net._rate_ok(who, "grab"):
+		owner_changed.rpc_id(who, id, p.owner_peer)                                  # answer even a dropped request
+		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]]); return
 	if p.owner_peer == 1 or p.owner_peer == who or not Net.names.has(p.owner_peer):
 		_apply_owner(p, who)
 		owner_changed.rpc(id, who)
 	else:
 		owner_changed.rpc_id(who, id, p.owner_peer)     # refused: someone else is holding it
+		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]])   # …and where it really is (#7)
 
 @rpc("authority", "reliable", "call_remote", 2)
 func owner_changed(id: String, peer: int) -> void:
 	if not _props.has(id): return
 	var p = _props[id]
+	if peer == my_id(): _pending_req.erase(id)
+	elif peer == 1 and _pending_req.has(id) and (p.is_picked_up() or p.get("desktop_held")):
+		return                               # the server finishing my give-back, before it reads my regrab request (#8)
 	if peer != my_id() and (p.is_picked_up() or p.get("desktop_held")):
+		_pending_req.erase(id)
 		_force_drop(p)                       # lost the race for it
 	_apply_owner(p, peer)
 
@@ -96,7 +105,8 @@ func give_back(id: String, xf: Transform3D) -> void:
 	if p.owner_peer != who or not Net._xf_ok(xf): return
 	p.global_transform = xf
 	p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
-	_apply_owner(p, 1)
+	p._net_lv = Vector3.ZERO; p._net_av = Vector3.ZERO           # (else _apply_owner hands it its last network velocity back — a
+	_apply_owner(p, 1)                                          #  rescued glass arrived home at falling speed and shattered; #3)
 	owner_changed.rpc(id, 1)
 	snap(p)                                                     # everyone lands exactly on the resting pose (#9 twitch)
 

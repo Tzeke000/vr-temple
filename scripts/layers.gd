@@ -9,6 +9,7 @@ class_name Layers
 const WORLD := 1
 const PROPS := 1 << 2           ## L3  loose physics objects (XR Tools "pickable" layer)
 const HELD := 1 << 16           ## L17 an object while held (XR Tools)
+const RIGID_HELD := 1 << 21     ## L22 a held object in RIGID (comfort-off) mode: hands can grab it, nothing collides with it
 const SELF_BODY := 1 << 10
 const REMOTE_HAND := 1 << 11       ## (also other people's fitted body segments)
 const OWN_ARMS := 1 << 12          ## L13 my own arm segments: props bump them, my own hands don't
