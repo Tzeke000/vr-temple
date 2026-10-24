@@ -864,6 +864,25 @@ func _handle(r: Dictionary) -> Dictionary:
 		"camsave":                            # TEST: save what the current camera sees (after the next drawn frame)
 			_save_frame(str(r.get("path", "/tmp/iris_phys/shots/cam.jpg")))
 			return {"ok": true, "pending": true}
+		"griptest":                           # TEST grip points: a fake hand near / far from a prop's grip → point or free grab
+			var p = Props._props.get(str(r.get("prop", "")))
+			if p == null: return {"ok": false, "error": "no prop"}
+			var fake := Node3D.new(); get_tree().root.add_child(fake)
+			var out := {"ok": true, "grips": p.grips.size()}
+			if not p.grips.is_empty():
+				var gw: Vector3 = p.global_transform * (p.grips[0].at as Vector3)
+				fake.global_transform = Transform3D(Basis(Vector3.UP, 0.7), gw + Vector3(0.05, 0.02, 0.0))
+				var pt = p._get_grab_point(fake, null)
+				out["near_point"] = pt != null
+				if pt: out["slid_to_grip_m"] = snappedf((p.global_transform * pt.transform.origin).distance_to(gw), 0.001)
+				if pt: out["wrist_kept"] = (p.global_transform.basis * pt.transform.basis).is_equal_approx(fake.global_transform.basis)
+				out["curl_on_grip"] = p.hand_curl(fake)
+				p._held_grip.erase(fake)
+				fake.global_position = gw + Vector3(0.4, 0, 0)
+				out["far_point"] = p._get_grab_point(fake, null) != null
+			out["curl_free"] = p.hand_curl(fake)
+			fake.queue_free()
+			return out
 		"physdebug":                          # toggle my physics debug overlay (on/off/toggle)
 			if r.get("stats", false): return {"ok": true, "stats": PhysDebug.stats()}
 			var want = null if not r.has("on") else bool(r.on)

@@ -77,6 +77,8 @@ func _door(wood: Material) -> void:
 		_box(Vector3(w - 0.01, h - 0.02, 0.045), Vector3(w * 0.5, 0, 0), col),
 		_box(Vector3(0.03, 0.03, 0.12), Vector3(w - 0.09, -0.05, 0), Color(0.75, 0.7, 0.4), "metal")],   # handle (both faces)
 		Transform3D(Basis(), DOOR_AT + Vector3(-w * 0.5, h * 0.5 + 0.02, 0)))
+	door.grips = [{"at": Vector3(w - 0.09, -0.05, 0.075), "curl": Vector2(0.8, 0.7)},     # the handle, from either side
+		{"at": Vector3(w - 0.09, -0.05, -0.075), "curl": Vector2(0.8, 0.7)}]
 	door.mass = 15.0                                        # a hollow-core door (the solid slab would be ~47 kg)
 	door.angular_damp = 1.2                                 # air + hinge friction: it doesn't swing forever
 	_hinge(post, door, DOOR_AT + Vector3(-w * 0.5, h * 0.5 + 0.02, 0), Vector3.UP, -100.0, 100.0)
@@ -88,6 +90,7 @@ func _lever(stone: Material) -> void:
 		_box(Vector3(0.04, 0.55, 0.04), Vector3(0, 0.275, 0), steel, "metal"),
 		{"k": "ball", "s": Vector3(0.05, 0, 0), "c": Color(0.85, 0.15, 0.15), "m": "plastic", "o": Transform3D(Basis(), Vector3(0, 0.57, 0))}],
 		Transform3D(Basis(), LEVER_AT + Vector3(0, 0.52, 0)))
+	lever.grips = [{"at": Vector3(0, 0.47, 0), "curl": Vector2(0.95, 0.9)}]   # the bar under the knob, fist round it
 	lever.angular_damp = 2.0
 	lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
 	_hinge(base, lever, LEVER_AT + Vector3(0, 0.52, 0), Vector3.RIGHT, -35.0, 35.0)

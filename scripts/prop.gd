@@ -186,7 +186,62 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 ## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
 const MAX_THROW := 16.0
 const THROW_STROKE_M := 0.7       # how far an arm pushes a throw: v ≤ √(2·F·stroke/m) — heavy things can't be flicked
+## GRIP POINTS + HAND SHAPES (gap list #14). An object can name where it's MEANT to be held — a mug's handle, the bow's
+## riser, a door's handle, the lever's bar: a hand that closes within GRIP_REACH of one SLIDES ONTO it (position only — the
+## wrist keeps the angle you grabbed at, so nothing twists out of your hand; built without a headset, so no guessed
+## orientations), and the fingers take that grip's shape. Anything else is held where you grab it, fingers shaped by the
+## object's size (a ball = rounded, a cup = wrapped, a thin card = pinched). The shape drives my avatar's finger curl,
+## which every other player sees too (curl rides the pose packet).
+const GRIP_REACH := 0.10
+var grips: Array = []                    ## [{"at": Vector3 (local), "curl": Vector2(grip fingers, index), "reach": m (opt.)}]
+var _dyn_points := {}                    ## grabber -> the XRToolsGrabPoint we move onto the chosen grip
+var _held_grip := {}                     ## grabber -> the grip dictionary it's on
+
+func _get_grab_point(grabber: Node3D, current: XRToolsGrabPoint) -> XRToolsGrabPoint:
+	var base := super._get_grab_point(grabber, current)
+	if base != null or grips.is_empty() or grabber == null: return base
+	var best = null; var bd := INF
+	for g in grips:
+		var d := (global_transform * (g.at as Vector3)).distance_to(grabber.global_position)
+		if d < float(g.get("reach", GRIP_REACH)) and d < bd: bd = d; best = g
+	if best == null: return null
+	var pt = _dyn_points.get(grabber)
+	if pt == null or not is_instance_valid(pt):
+		pt = XRToolsGrabPoint.new(); pt.name = "Grip_%d" % _dyn_points.size(); add_child(pt); _dyn_points[grabber] = pt
+	var rel := global_transform.affine_inverse() * grabber.global_transform
+	pt.transform = Transform3D(rel.basis, best.at)          # slide onto the grip, keep the wrist angle
+	_held_grip[grabber] = best
+	return pt
+
+## finger curl (grip fingers, index) for a hand holding this
+func hand_curl(by) -> Vector2:
+	if _held_grip.has(by): return _held_grip[by].get("curl", Vector2(0.85, 0.8))
+	var e := _extent_sizes()                                   # sorted smallest → largest, full sizes in metres
+	match shape_kind:
+		"sphere":
+			if size.x < 0.03: return Vector2(0.35, 0.8)          # a marble: pinched
+			if size.x < 0.09: return Vector2(0.55, 0.5)          # a ball in the hand: rounded
+			return Vector2(0.3, 0.3)                             # a big ball: open palm
+		"cylinder":
+			return Vector2(0.85, 0.75) if size.x <= 0.05 else Vector2(0.45, 0.4)   # a cup/can wraps; a jar is held open
+	if e.x < 0.03: return Vector2(0.3, 0.85)                     # thin: pinched flat
+	if e.x <= 0.1: return Vector2(0.75, 0.65)                    # hand-sized: gripped
+	return Vector2(0.35, 0.3)                                    # big: open hold
+
+func _extent_sizes() -> Vector3:
+	var v := size if shape_kind == "box" else Vector3(size.x * 2.0, size.y if shape_kind == "cylinder" else size.x * 2.0, size.x * 2.0)
+	if not parts.is_empty() or model_path != "":
+		var bb := AABB(); var first := true
+		for cs in get_children():
+			if cs is CollisionShape3D and cs.shape:
+				var a: AABB = cs.transform * cs.shape.get_debug_mesh().get_aabb()
+				bb = a if first else bb.merge(a); first = false
+		if not first: v = bb.size
+	var arr := [v.x, v.y, v.z]; arr.sort()
+	return Vector3(arr[0], arr[1], arr[2])
+
 func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3) -> void:
+	_held_grip.erase(by)
 	var cap := MAX_THROW
 	if phys_hold and _grab_driver and not _grab_driver.secondary:              # the LAST hand lets go = the throw
 		var pl = _holder()

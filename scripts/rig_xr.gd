@@ -291,8 +291,17 @@ func _palm_pose(i: int) -> Transform3D:
 	return _hand_on_obj[i] if _hand_on_obj[i] is Transform3D else pp.global_transform
 
 ## finger curl for my avatar + everyone else: (left grip, left trigger, right grip, right trigger)
+## while a hand HOLDS something, its fingers take the object's shape (prop.hand_curl — grip points / size), not the triggers
 func curl() -> Vector4:
-	return Vector4(left.get_float("grip"), left.get_float("trigger"), right.get_float("grip"), right.get_float("trigger"))
+	var c := Vector4(left.get_float("grip"), left.get_float("trigger"), right.get_float("grip"), right.get_float("trigger"))
+	for i in 2:
+		var pk = _pickup(i)
+		var obj = pk.picked_up_object if pk and is_instance_valid(pk.picked_up_object) else null
+		if obj and obj.has_method("hand_curl"):
+			var hc: Vector2 = obj.hand_curl(pk)
+			if i == 0: c.x = hc.x; c.y = hc.y
+			else: c.z = hc.x; c.w = hc.y
+	return c
 
 ## A short message floating in front of your eyes for a few seconds.
 var _notice: Label3D

@@ -37,6 +37,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
+	grips = [{"at": Vector3.ZERO, "curl": Vector2(0.95, 0.85), "reach": 0.25}]   # grab it anywhere near the middle → hand on the riser (B&S)
 	second_hand_grab = SecondHandGrab.IGNORE          # your other hand draws the STRING, it doesn't grab the bow
 	add_to_group("bow")
 	_im = ImmediateMesh.new()
