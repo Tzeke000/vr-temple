@@ -26,8 +26,8 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset"]
-const HOST_ONLY := ["make_day", "make_night"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm"]
+const HOST_ONLY := ["make_day", "make_night", "prop_storm"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0], "arms": [15.0, 30.0],
@@ -728,6 +728,11 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 		"drop_test", "reset_cans":
 			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
 			if ps: ps.call(action)
+		"prop_storm":                      # host diagnostics: every server-owned prop hops at once (sync stress test)
+			for id in Props._props:
+				var sp = Props._props[id]
+				if sp.owner_peer == 1 and not sp.freeze and not sp.get_meta("broken", false) and sp.mass < 60.0:
+					sp.apply_central_impulse(Vector3(randf_range(-0.5, 0.5), 3.5, randf_range(-0.5, 0.5)) * sp.mass)
 		"chess_reset":
 			var cs = world.get_node_or_null("ChessSet") if world else null
 			if cs: cs.reset()

@@ -53,6 +53,10 @@ func _ready() -> void:
 				if ResourceLoader.exists(path): arr.append(load(path))
 			_streams[fam] = arr
 
+## a prop was moved by hand (respawn, reset): its next velocity change is not a hit
+func forget(id: String) -> void:
+	_prev_v.erase(id); _prev_p.erase(id)
+
 func _player() -> AudioStreamPlayer3D:
 	if _players.size() < POOL:
 		var p := AudioStreamPlayer3D.new(); p.bus = "SFX"; p.unit_size = 3.0; p.max_distance = HEAR_M
@@ -99,7 +103,9 @@ func _physics_process(delta: float) -> void:
 			moving = v.length_squared() > 1e-4 or _prev_v.has(id)
 		else:
 			v = p.linear_velocity
+			var pp2: Vector3 = _prev_p.get(id, pos)
 			_prev_p[id] = pos
+			if pos.distance_to(pp2) > max(1.0, v.length() * delta * 3.0): _prev_v.erase(id); continue   # teleported (reset, respawn, out-of-world rescue): not a hit
 		if not moving:
 			_prev_v.erase(id); continue
 		var held: bool = p.is_picked_up() or p.get("desktop_held") == true

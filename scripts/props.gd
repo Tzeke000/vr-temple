@@ -34,6 +34,7 @@ func unregister(id: String) -> void:
 
 func _apply_owner(p: Node, peer: int) -> void:
 	p.owner_peer = peer
+	if p.get_meta("broken", false): return                # shards right now: stays frozen + uncollidable until Breaks respawns it
 	if p.is_picked_up() or p.get("desktop_held"): return
 	p.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	p.freeze = (_online() and peer != my_id()) or p.get("fixed") == true
@@ -98,8 +99,9 @@ func states_up(batch: Array) -> void:
 	if not Net.names.has(who) or batch.size() > 64 or not Net._rate_ok(who, "props"): return
 	var ok := []
 	for s in batch:
-		if not (s is Array and s.size() == 5 and s[0] is String and s[1] is Transform3D and (s[4] is float)): continue
+		if not (s is Array and s.size() == 5 and s[0] is String and s[1] is Transform3D and s[2] is Vector3 and s[3] is Vector3 and (s[4] is float)): continue
 		if not _props.has(s[0]) or _props[s[0]].owner_peer != who or not Net._xf_ok(s[1]) or not is_finite(s[4]): continue
+		if not (s[2].is_finite() and s[3].is_finite()) or s[2].length() > MAX_V or s[3].length() > MAX_W: continue   # a bad/cheating client can't break the shared sim
 		_props[s[0]].net_set(s[1], s[2], s[3], s[4])
 		ok.append(s)
 	if ok.is_empty(): return
@@ -197,6 +199,7 @@ func claim(id: String) -> void:
 
 # ---------- streaming ----------
 func _physics_process(delta: float) -> void:
+	_out_of_bounds(delta)
 	if not _online(): return
 	var me := my_id()
 	if not Net.is_server: _claim_contacts(delta, me)
@@ -213,13 +216,62 @@ func _physics_process(delta: float) -> void:
 	_accum += delta
 	if _accum < 1.0 / SEND_HZ: return
 	_accum = 0.0
-	var batch := []
+	# PRIORITY ACCUMULATOR (Fiedler "State Synchronization"; gap #1 10-24): it used to send the FIRST 64 awake props
+	# every packet, so in a big collapse the rest froze for everyone else. Now every awake prop I simulate gains
+	# priority each send (held 100, fast 10, slow 1), the top PER_PACKET go out and reset to 0 — everyone gets a turn.
+	# A prop that just fell ASLEEP gets one last state (its exact resting pose) so followers don't stop short.
+	var cand := []
 	for id in _props:
 		var p = _props[id]
-		if p.owner_peer != me: continue
-		if p.sleeping and not p.is_picked_up() and not p.get("desktop_held"): continue
-		batch.append([id, p.global_transform, p.linear_velocity, p.angular_velocity, Time.get_ticks_msec() / 1000.0])
-		if batch.size() >= 64: break
-	if batch.is_empty(): return
+		if p.owner_peer != me or p.get_meta("broken", false): continue
+		var held: bool = p.is_picked_up() or p.get("desktop_held") == true
+		if p.sleeping and not held:
+			if _awake.has(id): _awake.erase(id); _prio[id] = 1e6          # its final resting state, first in line
+			else: continue
+		else:
+			_awake[id] = true
+			var sp: float = p.linear_velocity.length() + p.angular_velocity.length() * 0.2
+			_prio[id] = float(_prio.get(id, 0.0)) + (100.0 if held else (10.0 if sp > 1.0 else 1.0))
+		cand.append(id)
+	if cand.is_empty(): return
+	cand.sort_custom(func(a, b): return _prio[a] > _prio[b])
+	var batch := []
+	var now := Time.get_ticks_msec() / 1000.0
+	for id in cand.slice(0, PER_PACKET):
+		var p = _props[id]
+		_prio[id] = 0.0
+		batch.append([id, p.global_transform, p.linear_velocity, p.angular_velocity, now])
 	if Net.is_server: states_down.rpc(batch)
 	else: states_up.rpc_id(1, batch)
+
+const PER_PACKET := 40
+const MAX_V := 40.0
+const MAX_W := 60.0
+var _prio := {}
+var _awake := {}
+
+# ---------- out of bounds ----------
+## Thrown off the edge / through the floor / into the void: it comes home (gap #4). Whoever simulates it decides.
+const KILL_Y := -30.0
+const KILL_R := 250.0
+var _oob_t := 0.0
+func _out_of_bounds(delta: float) -> void:
+	_oob_t += delta
+	if _oob_t < 0.5: return
+	_oob_t = 0.0
+	var me := my_id()
+	for id in _props:
+		var p = _props[id]
+		if p.freeze or not p.has_meta("home") or p.is_picked_up() or p.get("desktop_held") == true: continue
+		if _online() and p.owner_peer != me: continue
+		var o: Vector3 = p.global_position
+		if o.y > KILL_Y and Vector2(o.x, o.z).length() < KILL_R: continue
+		var home: Transform3D = p.get_meta("home")
+		Impacts.forget(id)
+		if _online() and not Net.is_server:
+			p.global_transform = home; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
+			_still.erase(id); give_back.rpc_id(1, id, home)
+		else:
+			p.global_transform = home; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
+			if _online(): states_down.rpc([[id, home, Vector3.ZERO, Vector3.ZERO, -1.0]])
+		print("[props] %s fell out of the world — back home" % id)

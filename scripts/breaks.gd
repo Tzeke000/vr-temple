@@ -113,6 +113,7 @@ func _respawn(id: String) -> void:
 	var p = Props._props.get(id)
 	if p == null: return
 	p.global_transform = p.get_meta("home")
+	Impacts.forget(id)
 	_set_whole(p, true)
 	Props._apply_owner(p, 1)                                     # whole again, back at home, the server's
 	p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false

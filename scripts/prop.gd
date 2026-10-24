@@ -268,17 +268,19 @@ static func _small_margin(sh: Shape3D, sz: Vector3, kind: String) -> void:
 ## Network follow (non-owners): SNAPSHOT INTERPOLATION like the players (research §4.1) — the owner's states
 ## carry its clock; I play them back 100 ms behind its newest, so a thrown thing flies at true speed instead
 ## of rubber-banding after each packet. Old exp-smoothing stays as the fallback (no timestamps).
-const NET_DELAY := 0.1
+const NET_DELAY := 0.15          # 3 × the 20 Hz send interval: survives two lost packets in a row (Fiedler)
 var _pb := []                     ## [[t, xf], …]
 var _play_t := -1.0
+var net_rx := 0                    ## states received (tests: does every prop get its turn?)
 func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
+	net_rx += 1
 	_net_target = xf; _has_net_target = true
 	linear_velocity = lv; angular_velocity = av
 	if t < 0.0: _pb.clear(); return
 	if not _pb.is_empty() and t <= _pb.back()[0]:
 		if t < _pb.back()[0] - 1.0: _pb.clear()          # a new owner with a different clock
 		else: return
-	_pb.append([t, xf])
+	_pb.append([t, xf, lv])
 	while _pb.size() > 16: _pb.pop_front()
 
 func _physics_process(delta: float) -> void:
@@ -294,8 +296,17 @@ func _physics_process(delta: float) -> void:
 		_play_t = min(_play_t, newest)
 		while _pb.size() > 2 and _pb[1][0] <= _play_t: _pb.pop_front()
 		var a: Array = _pb[0]; var b: Array = _pb[1]
-		var f: float = clamp((_play_t - a[0]) / max(b[0] - a[0], 0.001), 0.0, 1.0)
-		global_transform = (a[1] as Transform3D).interpolate_with(b[1], f)
+		var span: float = max(b[0] - a[0], 0.001)
+		var f: float = clamp((_play_t - a[0]) / span, 0.0, 1.0)
+		var xa: Transform3D = a[1]; var xb: Transform3D = b[1]
+		# HERMITE position with the sent velocities (a thrown thing arcs between packets, not in straight segments);
+		# rotation slerps. Falls back to linear if the velocities disagree wildly with the motion (teleport/bounce).
+		var pos := xa.origin.lerp(xb.origin, f)
+		var va: Vector3 = a[2]; var vb: Vector3 = b[2]
+		if span < 0.3 and (va.length() + vb.length()) * span < 3.0 * max(xa.origin.distance_to(xb.origin), 0.05):
+			var f2 := f * f; var f3 := f2 * f
+			pos = xa.origin * (2 * f3 - 3 * f2 + 1) + va * span * (f3 - 2 * f2 + f) + xb.origin * (-2 * f3 + 3 * f2) + vb * span * (f3 - f2)
+		global_transform = Transform3D(xa.basis.orthonormalized().slerp(xb.basis.orthonormalized(), f), pos)
 		return
 	var k := 1.0 - exp(-18.0 * delta)
 	global_transform = global_transform.interpolate_with(_net_target, k)

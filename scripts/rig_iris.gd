@@ -794,6 +794,12 @@ func _handle(r: Dictionary) -> Dictionary:
 			var pq = Props._props.get(str(r.get("prop", "")))
 			if pq == null: return {"ok": false}
 			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass}
+		"netrx":                              # tests: how many network states each prop received (reset=true zeroes them)
+			var out := {}
+			for pid in Props._props:
+				out[pid] = Props._props[pid].net_rx
+				if r.get("reset", false): Props._props[pid].net_rx = 0
+			return {"ok": true, "rx": out}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
 			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
