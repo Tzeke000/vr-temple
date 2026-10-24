@@ -16,6 +16,7 @@ H=/data/projects/vr_iris/harness
 P=/data/projects/vr_iris/project
 G=$HOME/.local/bin/godot
 [ -e /tmp/iris_phys ] || ln -s $H /tmp/iris_phys
+[ -e /tmp/iris_vr_music ] || ln -s $H/assets /tmp/iris_vr_music      # test music (kick128.wav, sections.wav) for the DJ/director suites
 cd $H
 
 summary() {   # $1 = name, $2 = output → one line + the FAIL lines
@@ -32,12 +33,12 @@ case "$1" in
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics"
     for n in $names; do bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
     shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
   regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
   deploy) bash $H/deploy_all.sh ;;
