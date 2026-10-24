@@ -1,0 +1,177 @@
+extends Node3D
+## FORCE FIELDS — PHYSICS PASS 7 (gap #9: "no gravity zones, fans, wind, magnets"). Local +Z faces the visitors.
+##  · MOON ZONE — a glowing column where gravity is the Moon's (1.62 m/s², 1/6 g). Jolt does this natively: an Area3D
+##    that REPLACES gravity (Area3D.gravity_space_override). Thrown things float in slow arcs; a dropped ball takes
+##    ~2.5× as long to land. Desktop players jump moon-high in it too (player_flat asks gravity_at()).
+##  · FAN — a big fan with a lever: lever DOWN = off, UP = blowing. Wind along the fan's axis, fading with distance;
+##    each prop feels aerodynamic drag F = ½ρ·Cd·A·(w − v)|w − v| (ρ 1.2 kg/m³, Cd ≈ 1, A = its cross-section), so a
+##    light foam ball hovers in it while a crate barely notices. The lever is a synced jointed prop — everyone reads
+##    the same lever, so everyone's fan agrees with no extra networking.
+##  · MAGNET — a horseshoe magnet that pulls METAL props only (steel ball, cans, the lever's not in range): a pull that
+##    grows as 1/d² inside 2.5 m, capped so things snap onto it rather than through it.
+## Forces go only on props THIS peer simulates (not frozen): the server at rest, the holder/thrower otherwise.
+
+const MOON_AT := Vector3(-3.0, 0, 0)
+const MOON_R := 1.6
+const MOON_H := 4.0
+const MOON_G := 1.62
+const FAN_AT := Vector3(0.6, 0, -0.4)       # the fan blows along local +Z, tilted up 45° so light things lift
+const FAN_LEN := 5.0
+const FAN_R := 0.75
+const WIND := 16.0                           # m/s at the blades — a big blower (9 m/s couldn't lift a 0.22 kg foam ball: ½ρCdA·v² ≈ 1.3 N < its 2.1 N weight)
+const MAG_AT := Vector3(4.2, 0, 0)
+const MAG_R := 2.5
+var fan_lever: RigidBody3D
+var _blades: Node3D
+var _fan_dir := Vector3.ZERO
+var fan_on := false
+var _mag_tip := Vector3.ZERO
+static var _self: Node3D
+
+func _ready() -> void:
+	_self = self
+	add_to_group("force_fields")
+	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.77, 0.74))
+	var sign := Label3D.new(); sign.text = "FORCE FIELDS"; sign.font_size = 80; sign.pixel_size = 0.005
+	sign.outline_size = 14; sign.modulate = Color(0.85, 0.75, 1.0); sign.position = Vector3(0.6, 4.6, -1.4)
+	add_child(sign)
+	_moon()
+	_fan(stone)
+	_magnet(stone)
+
+func _label(text: String, at: Vector3) -> void:
+	var l := Label3D.new(); l.text = text; l.font_size = 34; l.pixel_size = 0.0025; l.outline_size = 8
+	l.position = at; l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
+
+func _block(size: Vector3, at: Vector3, m: Material) -> StaticBody3D:
+	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size
+	mi.mesh = b; mi.position = at; mi.material_override = m
+	add_child(mi)
+	return Solid.box(mi)
+
+# ---------- MOON ZONE ----------
+func _moon() -> void:
+	var a := Area3D.new(); a.name = "MoonZone"
+	a.gravity_space_override = Area3D.SPACE_OVERRIDE_REPLACE
+	a.gravity = MOON_G; a.gravity_direction = Vector3.DOWN
+	a.collision_layer = 0; a.collision_mask = Layers.PROPS | Layers.HELD
+	var cs := CollisionShape3D.new(); var cy := CylinderShape3D.new(); cy.radius = MOON_R; cy.height = MOON_H
+	cs.shape = cy; a.add_child(cs); a.position = MOON_AT + Vector3(0, MOON_H * 0.5, 0)
+	add_child(a)
+	var mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = MOON_R; cm.bottom_radius = MOON_R; cm.height = MOON_H
+	cm.cap_top = false; cm.cap_bottom = false; mi.mesh = cm
+	var m := StandardMaterial3D.new(); m.albedo_color = Color(0.55, 0.65, 1.0, 0.12); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.emission_enabled = true; m.emission = Color(0.4, 0.5, 1.0); m.emission_energy_multiplier = 0.6; m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = m; mi.position = a.position; add_child(mi)
+	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = MOON_R - 0.04; tm.outer_radius = MOON_R + 0.04
+	ring.mesh = tm; ring.position = MOON_AT + Vector3(0, 0.02, 0); ring.material_override = m; add_child(ring)
+	_label("MOON GRAVITY\n1/6 g — jump, throw, drop", MOON_AT + Vector3(0, MOON_H + 0.3, 0))
+
+## gravity (m/s², magnitude) at a point — the desktop player's own physics uses this
+static func gravity_at(p: Vector3, normal_g: float) -> float:
+	if _self == null or not is_instance_valid(_self): return normal_g
+	var l: Vector3 = _self.to_local(p) - MOON_AT
+	if Vector2(l.x, l.z).length() < MOON_R and l.y > -0.2 and l.y < MOON_H: return MOON_G
+	return normal_g
+
+# ---------- FAN ----------
+func _fan(stone: Material) -> void:
+	_block(Vector3(0.25, 1.1, 0.25), FAN_AT + Vector3(0, 0.55, 0), stone)
+	var housing := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = FAN_R; tm.outer_radius = FAN_R + 0.08
+	housing.mesh = tm
+	var metal := StandardMaterial3D.new(); metal.albedo_color = Color(0.6, 0.62, 0.66); metal.metallic = 0.8; metal.roughness = 0.35
+	housing.material_override = metal
+	var tilt := Basis(Vector3.RIGHT, deg_to_rad(45.0))                 # torus lies in XZ: turn it to face +Z, tipped up 45°
+	housing.transform = Transform3D(tilt, FAN_AT + Vector3(0, 1.1 + FAN_R, 0)); add_child(housing)
+	_fan_dir = (tilt * Vector3.UP).normalized()                         # the axis the wind blows along (local)
+	_blades = Node3D.new(); _blades.transform = housing.transform; add_child(_blades)
+	for k in 4:
+		var bl := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.16, 0.02, FAN_R * 0.95)
+		bl.mesh = bm; bl.material_override = metal
+		bl.transform = Transform3D(Basis(Vector3.UP, TAU * k / 4.0) * Basis(Vector3.FORWARD, 0.35), Basis(Vector3.UP, TAU * k / 4.0) * Vector3(0, 0, FAN_R * 0.48))
+		_blades.add_child(bl)
+	# its lever (synced, jointed): pull it UP/toward you = ON
+	var base := _block(Vector3(0.24, 0.45, 0.24), FAN_AT + Vector3(-1.1, 0.225, 0.6), stone)
+	fan_lever = RigidBody3D.new(); fan_lever.set_script(load("res://scripts/prop.gd"))
+	fan_lever.prop_id = "ff_fan_lever"; fan_lever.jointed = true
+	fan_lever.parts = [{"k": "box", "s": Vector3(0.04, 0.5, 0.04), "c": Color(0.72, 0.74, 0.78), "m": "metal", "o": Transform3D(Basis(), Vector3(0, 0.25, 0))},
+		{"k": "ball", "s": Vector3(0.045, 0, 0), "c": Color(0.2, 0.8, 0.3), "m": "plastic", "o": Transform3D(Basis(), Vector3(0, 0.52, 0))}]
+	fan_lever.transform = Transform3D(Basis(), FAN_AT + Vector3(-1.1, 0.47, 0.6))
+	fan_lever.angular_damp = 2.0
+	add_child(fan_lever); Props.register(fan_lever)
+	fan_lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
+	var j := HingeJoint3D.new()
+	j.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), FAN_AT + Vector3(-1.1, 0.47, 0.6))   # axis (local Z) along +X
+	add_child(j); j.node_a = j.get_path_to(base); j.node_b = j.get_path_to(fan_lever)
+	j.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
+	j.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(-35.0)); j.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(35.0))
+	# (hinge limits count from the pose at creation — so it was built upright; NOW tip it back to OFF)
+	fan_lever.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-34.0)), FAN_AT + Vector3(-1.1, 0.47, 0.6))
+	fan_lever.set_meta("home", fan_lever.global_transform)
+	_label("FAN\nlever toward you = ON", FAN_AT + Vector3(-1.1, 1.25, 0.6))
+
+func fan_lever_deg() -> float:
+	if fan_lever == null: return 0.0
+	var up: Vector3 = (global_transform.basis.inverse() * fan_lever.global_transform.basis).y
+	return rad_to_deg(atan2(up.z, up.y))
+
+# ---------- MAGNET ----------
+func _magnet(stone: Material) -> void:
+	_block(Vector3(0.3, 1.0, 0.3), MAG_AT + Vector3(0, 0.5, 0), stone)
+	var red := StandardMaterial3D.new(); red.albedo_color = Color(0.85, 0.12, 0.12); red.roughness = 0.4
+	var steel := StandardMaterial3D.new(); steel.albedo_color = Color(0.8, 0.82, 0.86); steel.metallic = 0.9; steel.roughness = 0.25
+	var top := MAG_AT + Vector3(0, 1.0, 0)
+	_block(Vector3(0.5, 0.14, 0.14), top + Vector3(0, 0.07, 0), red)
+	for sx in [-0.18, 0.18]:
+		_block(Vector3(0.14, 0.36, 0.14), top + Vector3(sx, 0.32, 0.0), red)
+		_block(Vector3(0.14, 0.08, 0.14), top + Vector3(sx, 0.54, 0.0), steel)
+	_mag_tip = top + Vector3(0, 0.55, 0.0)
+	_label("MAGNET\npulls metal only", MAG_AT + Vector3(0, 2.0, 0))
+
+# ---------- the forces ----------
+func _physics_process(delta: float) -> void:
+	# the fan's state = its lever (every peer reads the same synced lever)
+	var a := fan_lever_deg()
+	if not fan_on and a > 22.0: fan_on = true
+	elif fan_on and a < -22.0: fan_on = false
+	if _blades: _blades.rotate_object_local(Vector3.UP, (18.0 if fan_on else 0.0) * delta)
+	var fan_o: Vector3 = to_global(FAN_AT + Vector3(0, 1.1 + FAN_R, 0))
+	var fan_d: Vector3 = (global_transform.basis * _fan_dir).normalized()
+	var mag: Vector3 = to_global(_mag_tip)
+	for id in Props._props:
+		var p = Props._props[id]
+		if p.freeze or not is_instance_valid(p) or p.get_meta("broken", false): continue
+		var pos: Vector3 = p.global_position
+		if fan_on:
+			var rel := pos - fan_o
+			var along := rel.dot(fan_d)
+			if along > 0.0 and along < FAN_LEN:
+				var radial := (rel - fan_d * along).length()
+				var spread := FAN_R + along * 0.15                    # the jet widens as it goes
+				if radial < spread:
+					var w: float = WIND * (1.0 - along / FAN_LEN) * (1.0 - radial / spread * 0.6)
+					var vrel: float = w - p.linear_velocity.dot(fan_d)
+					var area: float = _cross_section(p)
+					var f: float = 0.6 * area * vrel * abs(vrel)       # ½·ρ·Cd·A·v|v|, ρ 1.2, Cd 1
+					if abs(f) > 1e-4: p.apply_central_force(fan_d * f)
+		if str(p.material_name) == "metal" and not p.get("jointed"):
+			var to := mag - pos
+			var d := to.length()
+			if d < MAG_R and d > 0.02:
+				var pull: float = min(6.0 / (d * d), 60.0) * min(p.mass, 3.0)
+				p.apply_central_force(to / d * pull)
+
+static func _cross_section(p) -> float:
+	var s: Vector3 = p.size
+	match str(p.shape_kind):
+		"sphere": return PI * s.x * s.x
+		"cylinder": return 2.0 * s.x * s.y
+	if not p.parts.is_empty(): return 0.05
+	return (s.x * s.y + s.y * s.z + s.x * s.z) / 3.0
+
+func state() -> Dictionary:
+	var v3 := func(v: Vector3) -> Array: return [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)]
+	return {"fan_on": fan_on, "fan_lever_deg": snappedf(fan_lever_deg(), 0.1), "moon": v3.call(to_global(MOON_AT)),
+		"fan_o": v3.call(to_global(FAN_AT + Vector3(0, 1.1 + FAN_R, 0))), "fan_d": v3.call((global_transform.basis * _fan_dir).normalized()),
+		"mag": v3.call(to_global(_mag_tip)), "lever": v3.call(fan_lever.global_position), "z": v3.call(global_transform.basis.z), "x": v3.call(global_transform.basis.x)}

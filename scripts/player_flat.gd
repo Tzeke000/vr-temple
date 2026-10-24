@@ -264,7 +264,8 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor(): _coyote = 0.12
 	else: _coyote -= delta
 	if not is_on_floor():
-		velocity.y -= _gravity * delta
+		var ff = get_tree().get_first_node_in_group("force_fields")      # the Moon zone (physics pass 7): jump moon-high
+		velocity.y -= (ff.gravity_at(global_position + Vector3(0, 0.9, 0), _gravity) if ff else _gravity) * delta
 	if _jump_queued > 0.0:
 		_jump_queued -= delta
 		if _coyote > 0.0: velocity.y = JUMP; _coyote = 0.0; _jump_queued = 0.0

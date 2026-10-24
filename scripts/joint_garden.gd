@@ -87,6 +87,7 @@ func _lever(stone: Material) -> void:
 		{"k": "ball", "s": Vector3(0.05, 0, 0), "c": Color(0.85, 0.15, 0.15), "m": "plastic", "o": Transform3D(Basis(), Vector3(0, 0.57, 0))}],
 		Transform3D(Basis(), LEVER_AT + Vector3(0, 0.52, 0)))
 	lever.angular_damp = 2.0
+	lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
 	_hinge(base, lever, LEVER_AT + Vector3(0, 0.52, 0), Vector3.RIGHT, -35.0, 35.0)
 	# the lamp it switches
 	_block(Vector3(0.08, 2.2, 0.08), LAMP_AT + Vector3(0, 1.1, 0), stone)

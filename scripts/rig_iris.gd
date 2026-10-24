@@ -829,6 +829,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			var where: Vector3 = _vec(r.get("at")) if r.has("at") else pk.global_position
 			pk.sleeping = false; pk.apply_impulse(_vec(r.get("j")), where - pk.global_position)
 			return {"ok": true}
+		"fields":                             # force fields: fan (lever) state
+			var ffs = Net.world.get_node_or_null("ForceFields") if Net.world else null
+			return {"ok": ffs != null, "fields": ffs.state() if ffs else {}}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
