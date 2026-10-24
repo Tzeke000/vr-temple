@@ -261,8 +261,10 @@ func _process(delta: float) -> void:
 	var flash := 1.0 if strobe and fmod(_t * 12.0, 1.0) < 0.35 else 0.0
 	var ph := beat / float(L.beats) * TAU                 # pattern phase: one cycle every `beats` beats
 	# ART-NET: real lighting software drives the fixtures (unless its stage "auto engine" channel says let the show run)
-	var dmx_on: bool = ArtNet.active() and ArtNet.ch(108) < 0.5
-	var master: float = ArtNet.ch(105) if ArtNet.active() else 1.0
+	# ch 108 = CONTROL: 128+ = QLC+ drives; below = my engine (and then DMX is ignored entirely) — an idle QLC+
+	# sending all zeros must NOT black the stage out (it did, 10-23: the startup scene didn't run headless)
+	var dmx_on: bool = ArtNet.active() and ArtNet.ch(108) >= 0.5
+	var master: float = ArtNet.ch(105) if dmx_on else 1.0
 	if dmx_on:
 		_dmx_fixtures(master)
 		_lasers_dmx(master)

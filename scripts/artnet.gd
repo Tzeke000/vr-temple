@@ -8,7 +8,7 @@ extends Node
 ## PATCH (1-based DMX addresses, matching the QLC+ files in D:\IrisDeliver\VR\QLC+):
 ##   moving heads 1-10 : 8 ch each from 1   — pan, tilt, dimmer, red, green, blue, strobe, zoom
 ##   lasers 1-4        : 6 ch each from 81  — dimmer, pattern, red, green, blue, speed
-##   stage             : 4 ch from 105      — master, wall mode, wall brightness, auto engine (≥128 = let the show run)
+##   stage             : 4 ch from 105      — master, wall mode, wall brightness, CONTROL (≥128 = QLC+ drives; lower = my engine)
 const PORT := 6454
 const USED := 108
 var dmx := PackedByteArray()          # 512 slots, index 0 = DMX address 1
