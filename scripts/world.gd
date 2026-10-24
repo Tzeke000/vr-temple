@@ -65,6 +65,10 @@ func _ready() -> void:
 	phys.position = Vector3(12.0, 0, 6.0)
 	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn
 	add_child(phys)
+	var jg := Node3D.new(); jg.set_script(load("res://scripts/joint_garden.gd")); jg.name = "JointGarden"
+	jg.position = JOINTS_POS
+	jg.rotation.y = atan2(SPAWN.x - jg.position.x, SPAWN.z - jg.position.z)       # its front faces the spawn
+	add_child(jg)
 	if Net.arg("shot") != "":
 		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
 		add_child.call_deferred(sh)
@@ -497,6 +501,7 @@ const RANGE_POS := Vector3(-9.0, 0, -2.0)
 const WATER_POS := Vector3(-9.5, 0, 10.8)
 const SLIME_POS := Vector3(-8.0, 0, 13.4)
 const PA_POS := Vector3(4.0, 0, 7.6)
+const JOINTS_POS := Vector3(13.0, 0, -4.0)    # hinges & levers (physics pass 6), beside the physics playground
 ## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.
 func _build_easel() -> void:
 	var at := TABLE_POS + Vector3(-2.3, 0, -1.9)

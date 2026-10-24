@@ -18,6 +18,8 @@ var color := Color(0.6, 0.45, 0.3)
 var hollow := 0.0                        # 0 = solid; else the fraction of the solid volume that's material (mug ~0.35, ball shell ~0.07)
 var parts: Array = []                    # BUILT pieces (Build): [{k, s:Vector3, c:Color, m, o:Transform3D}] glued into one body
 var fixed := false                       # BUILT pieces: anchored in place (can't be grabbed until unfixed)
+var jointed := false                     # on a hinge/joint (door, lever, seesaw, swing): the joint carries its weight —
+                                         # you swing it, you don't lift it (no lift limit, no gravity compensation)
 # sync state (Props)
 var owner_peer := 1
 var desktop_held := false
@@ -77,7 +79,7 @@ func _ready() -> void:
 ## your second hand on it within a moment (BONELAB-style). Desktop holds are force-limited instead.
 func _weigh_grab() -> void:
 	var pl = Net.world.player if Net.world else null
-	if pl == null or pl.get("rig_kind") != "vr" or not is_picked_up(): return
+	if pl == null or pl.get("rig_kind") != "vr" or not is_picked_up() or jointed: return
 	if mass > Strength.capacity(pl, 2) * 1.3:
 		drop(); pl.show_notice("%.0f kg — too heavy to lift" % mass); return
 	if mass > Strength.capacity(pl, 1) * 1.3:
@@ -172,7 +174,7 @@ func _hold_step(delta: float) -> void:
 	_hold_prev = T; _hold_has_prev = true
 	var st := PhysicsServer3D.body_get_direct_state(get_rid())
 	if st == null: return
-	var grav: Vector3 = st.total_gravity
+	var grav: Vector3 = st.total_gravity if not jointed else Vector3.ZERO    # a hinged thing hangs on its joint
 	var pl = _holder()
 	_hold_hands = 2 if d.secondary else 1
 	var fmax: float = Strength.max_force(pl, _hold_hands) if pl else 300.0
@@ -198,9 +200,11 @@ func _hold_step(delta: float) -> void:
 	if abs(inv_i.determinant()) > 1e-12: tau = inv_i.inverse() * alpha
 	var tau_g := (com - grip_now).cross(mass * grav)            # what gravity does to a thing held at the grip
 	var tau_used := (tau - tau_g).limit_length(tmax)
+	if jointed: tau_used = Vector3.ZERO; tau_g = Vector3.ZERO; tau = Vector3.ZERO   # a door turns on its hinge, not with your wrist
 	apply_torque(tau_used + tau_g)
 	var sat: float = max(f.length() / max(fmax, 1.0), (tau - tau_g).length() / max(tmax, 0.01))
 	strain = clamp((sat - 0.85) / 0.15, 0.0, 1.0)
+	if jointed: strain *= clamp((hold_gap - 0.03) / 0.05, 0.0, 1.0)   # pressing a door into its hinge isn't strain; being left behind is
 	# dragged too far (wedged behind a wall, too heavy to follow): it slips out of your grip
 	_slip_t = _slip_t + delta if hold_gap > SLIP_M else 0.0
 	if _slip_t > SLIP_S:

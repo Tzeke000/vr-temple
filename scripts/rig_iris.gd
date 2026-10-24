@@ -484,14 +484,14 @@ func _nocktest(at: Vector3, draw: float) -> void:
 
 ## OFFLINE TESTS ONLY: a REAL XR Tools pickup on a stand-in controller grabs a prop (the VR physics-hold path) and
 ## walks it along a path: [x, y, z, secs] moves the hand; secs = 0 teleports the whole rig (origin) by that offset
-func _holdtest(pid: String, path: Array, throw_v: Vector3, two_hands := false) -> void:
+func _holdtest(pid: String, path: Array, throw_v: Vector3, two_hands := false, grip := Vector3.INF) -> void:
 	var p = Props._props.get(pid)
 	var org := XROrigin3D.new(); get_parent().add_child(org)
 	var ctl := XRController3D.new(); ctl.tracker = "right_hand"; org.add_child(ctl)
 	var pk = load("res://addons/godot-xr-tools/functions/function_pickup.tscn").instantiate()
 	pk.ranged_enable = false
 	ctl.add_child(pk)
-	ctl.global_position = p.global_position + Vector3(0, 0.04, 0)
+	ctl.global_position = p.global_position + Vector3(0, 0.04, 0) if grip == Vector3.INF else grip
 	await get_tree().physics_frame
 	pk._pick_up_object(p)
 	var org2: XROrigin3D = null
@@ -822,6 +822,16 @@ func _handle(r: Dictionary) -> Dictionary:
 				out[pid] = Props._props[pid].net_rx
 				if r.get("reset", false): Props._props[pid].net_rx = 0
 			return {"ok": true, "rx": out}
+		"kick":                               # OFFLINE TESTS ONLY: an impulse (N·s) on a prop at a world point (a real push)
+			if Net.online(): return {"ok": false}
+			var pk = Props._props.get(str(r.get("prop", "")))
+			if pk == null: return {"ok": false}
+			var where: Vector3 = _vec(r.get("at")) if r.has("at") else pk.global_position
+			pk.sleeping = false; pk.apply_impulse(_vec(r.get("j")), where - pk.global_position)
+			return {"ok": true}
+		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
+			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
+			return {"ok": jg != null, "joints": jg.state() if jg else {}}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
 			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
@@ -843,7 +853,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "started": true}
 		"holdtest":                           # OFFLINE TESTS ONLY: VR physics-hold with a real XR Tools pickup
 			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}
-			_holdtest(str(r.get("prop")), r.get("path", []), _vec(r.get("throw", [0, 0, 0])), bool(r.get("two", false)))
+			_holdtest(str(r.get("prop")), r.get("path", []), _vec(r.get("throw", [0, 0, 0])), bool(r.get("two", false)), _vec(r.get("grip")) if r.has("grip") else Vector3.INF)
 			return {"ok": true, "started": true}
 		"pushtest":                           # OFFLINE TESTS ONLY: walk a player capsule into a prop
 			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}

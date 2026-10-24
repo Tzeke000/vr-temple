@@ -28,6 +28,18 @@ func _ready() -> void:
 				cam.global_position = Vector3(1.5, 2.0, -26.5); cam.look_at(Vector3(0, 4.2, -13), Vector3.UP)   # from the crowd (stage faces −Z here)
 			"playground":
 				cam.global_position = Vector3(-3.6, 1.7, 10.4); cam.look_at(Vector3(-6.5, 0.7, 7.5), Vector3.UP)
+			"joints", "joints_lamp":
+				var jg = w.get_node("JointGarden")
+				if spot == "joints_lamp":
+					if w.daynight: w.daynight.set_phase(0.62)
+					jg.lever.global_transform = Transform3D(jg.global_transform.basis * Basis(Vector3.RIGHT, deg_to_rad(30.0)), jg.lever.global_position)
+					jg.get_node_or_null("../JointGarden")
+				var d = Props._props.get("jg_door")
+				if d: d.angular_velocity = jg.global_transform.basis.y * 1.5             # open the door a bit for the picture
+				var sw = Props._props.get("jg_swing")
+				if sw: sw.angular_velocity = jg.global_transform.basis.x * 1.2
+				for k in 50: await get_tree().physics_frame
+				cam.global_position = jg.to_global(Vector3(1.2, 2.6, 7.0)); cam.look_at(jg.to_global(Vector3(1.2, 1.0, 0.0)), Vector3.UP)
 			"physics":
 				var pg = w.get_node("PhysicsPlayground")
 				cam.global_position = pg.to_global(Vector3(0, 2.6, 6.5)); cam.look_at(pg.to_global(Vector3(0, 1.4, -1.5)), Vector3.UP)

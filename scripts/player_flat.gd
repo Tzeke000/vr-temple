@@ -211,7 +211,7 @@ func _update_prompt(delta: float) -> void:
 			elif c.has_method("net_set"):
 				var kg: float = c.mass
 				if c.get("fixed"): txt = "E: select (fixed)"
-				elif kg > Strength.capacity(self, 2) * 1.3: txt = "E: drag  (%.0f kg — too heavy to lift)" % kg
+				elif kg > Strength.capacity(self, 2) * 1.3 and c.get("jointed") != true: txt = "E: drag  (%.0f kg — too heavy to lift)" % kg
 				else: txt = "E: grab  (%s)" % (("%.0f g" % (kg * 1000.0)) if kg < 1.0 else ("%.1f kg" % kg))
 			elif c is CollisionObject3D and (c.collision_layer & Layers.CLIMBABLE) != 0 and hit.position.distance_to(from) < 1.4: txt = "Space: climb"
 			elif Seats.find(space, from, fwd, global_position.y, [get_rid()]) != null: txt = "Q: sit"
@@ -474,8 +474,10 @@ func _hold_step(delta: float) -> void:
 	# past what you can lift they stay on the ground and you DRAG them. Desktop = both hands.
 	var max_speed: float = clamp(12.0 / sqrt(max(_held.mass, 0.1)), 0.6, 12.0)   # heavy = slow
 	var want_v := (to * 14.0).limit_length(max_speed)
-	var f: Vector3 = _held.mass * ((want_v - _held.linear_velocity) / max(delta, 0.001) * 0.5 + Vector3(0, Strength.G, 0))
+	var jt: bool = _held.get("jointed") == true                      # a door / lever / seesaw: swing it, don't lift it
+	var f: Vector3 = _held.mass * ((want_v - _held.linear_velocity) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO))
 	_held.apply_central_force(f.limit_length(Strength.max_force(self, 2)))
+	if jt: return                                                    # the hinge decides how it turns
 	# keep it turned the way I set it (relative to where I face); heavy things turn slower
 	var want_b: Basis = Basis(Vector3.UP, _yaw) * _hold_rot
 	var dq: Quaternion = (want_b * _held.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
