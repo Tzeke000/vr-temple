@@ -1,0 +1,15 @@
+import socket,json,time
+exec(open("/tmp/iris_phys/mp/m.py").read().split("# place")[0])
+me.c({"cmd":"move","to":[-8.4,1.5,-2.0]}); t.c({"cmd":"move","to":[-8.0,1.5,-0.9]}); W(14)
+ps=props(); bows=[p for p in ps.values() if p["id"].startswith("range_bow")]; print("bows", bows)
+b=min(bows,key=lambda p:p["dist_m"])
+r=me.c({"cmd":"grab","side":"R","prop":b["id"]}); W(2.5); print("grab", r, [e for e in me.ev() if "grab" in e["type"]])
+def tb(): return props(t).get(b["id"],{}).get("arrow_on")
+print("tester sees arrow before:", tb())
+print(me.c({"cmd":"bow","side":"R","op":"draw"})); W(1.0)
+mid=tb(); print("tester sees arrow while I draw:", mid)
+print(me.c({"cmd":"bow","side":"R","op":"loose","at":[-17.0,1.15,-2.7]})); W(1.0)
+after=tb(); print("tester sees arrow after loose:", after)
+import re
+print("RESULTS"); print("PASS" if mid is True else "FAIL","B1 Tester sees my arrow nocked while drawing")
+print("PASS" if after is False else "FAIL","B2 it clears after the shot")

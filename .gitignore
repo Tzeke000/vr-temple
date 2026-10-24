@@ -1,0 +1,9 @@
+*.log
+shots/
+__pycache__/
+*.bak
+*.new
+k
+mark
+mp/x*/
+mp/*.log

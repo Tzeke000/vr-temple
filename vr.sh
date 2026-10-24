@@ -1,0 +1,59 @@
+#!/bin/bash
+# vr.sh — ONE entry point for the VR temple physics/game work (Iris, 10-24). Everything that took many tool calls today.
+#   vr.sh cc                      compile EVERY game script (bots/server never load rig_xr/player_flat — parse errors hide)
+#   vr.sh up [secs]               offline test bot on ctl :7795 (cloth on); `vr.sh kill` to stop
+#   vr.sh test NAME [NAME..]      run offline suite(s) (harness/NAME.py) on a fresh bot each → PASS/FAIL summary
+#   vr.sh test all                every offline suite (~15 min)
+#   vr.sh mp NAME [NAME..]        multiplayer suite(s) (harness/mp/NAME.py): local server :7801 + me :7795 + Tester :7796
+#   vr.sh mp all                  every MP suite with a PASS/FAIL line
+#   vr.sh regress                 cc + all offline + all MP — run BEFORE any deploy that touched physics/net
+#   vr.sh deploy                  cc gate → export LinuxServer+Windows → temple server → my body → tower pck (if game closed)
+#   vr.sh probe FILE.gd           run a SceneTree script in a BARE Jolt project (repro engine behaviour away from the game)
+#   vr.sh perf [secs]             CPU% of the offline bot over N s (A/B with env, e.g. IRIS_NO_CLOTH=1 vr.sh perf)
+#   vr.sh cmd '{"cmd":"state"}'   one control-socket command to the offline bot (any rig_iris.gd command)
+# Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
+H=/data/projects/vr_iris/harness
+P=/data/projects/vr_iris/project
+G=$HOME/.local/bin/godot
+[ -e /tmp/iris_phys ] || ln -s $H /tmp/iris_phys
+cd $H
+
+summary() {   # $1 = name, $2 = output → one line + the FAIL lines
+  local p f; p=$(grep -c '^PASS' <<<"$2"); f=$(grep -c '^FAIL' <<<"$2")
+  if grep -q 'Traceback' <<<"$2"; then echo "✗ $1: CRASHED"; grep -A3 Traceback <<<"$2" | tail -3
+  elif [ "$p$f" = "00" ]; then echo "· $1: (no PASS/FAIL lines — informational)"; tail -2 <<<"$2"
+  else echo "$([ $f = 0 ] && echo ✓ || echo ✗) $1: $p pass, $f fail"; grep '^FAIL' <<<"$2"; fi
+}
+mpkill() { for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q "7801\|ctl-port=779" && kill $pid; done; true; }
+
+case "$1" in
+  cc) bash $H/cc.sh ;;
+  up) bash $H/run.sh ${2:-600} && echo "bot up on :7795" ;;
+  kill) bash $H/kill.sh; mpkill; echo killed ;;
+  test)
+    shift; names="$*"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest"
+    for n in $names; do bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }
+      summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
+  mp)
+    shift; names="$*"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak"
+    for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
+  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
+  deploy) bash $H/deploy_all.sh ;;
+  probe)
+    [ -f "$2" ] || { echo "usage: vr.sh probe file.gd  (extends SceneTree; quit() at the end)"; exit 1; }
+    B=/tmp/godot_bare; mkdir -p $B
+    printf 'config_version=5\n[physics]\n3d/physics_engine="Jolt Physics"\n[threading]\nworker_pool/max_threads=4\n' > $B/project.godot
+    cp "$2" $B/_probe.gd; timeout ${3:-120} $G --headless --path $B -s _probe.gd 2>&1 | grep -v "^Godot Engine\|^$" ;;
+  perf)
+    bash $H/run.sh $(( ${2:-10} + 60 )) >/dev/null; sleep 8
+    pid=$(pgrep -f "ctl-port=7795" | while read p; do [ "$(cat /proc/$p/comm)" = godot ] && echo $p; done | head -1)
+    t1=$(awk '{print $14+$15}' /proc/$pid/stat); sleep ${2:-10}; t2=$(awk '{print $14+$15}' /proc/$pid/stat)
+    echo "offline bot CPU: $(( (t2 - t1) / ${2:-10} ))% of one core"; bash $H/kill.sh ;;
+  cmd) python3 -c "
+import socket,json,sys
+s=socket.create_connection(('127.0.0.1',7795),timeout=20); f=s.makefile()
+s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
+  *) sed -n '2,15p' "$0" ;;
+esac

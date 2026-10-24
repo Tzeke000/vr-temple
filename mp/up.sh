@@ -1,0 +1,14 @@
+#!/bin/bash
+# local MP test: server :7801, me (bot, ctl 7795), Tester (bot, ctl 7796)
+B=/tmp/iris_phys/mp; G=/home/iris/.local/bin/godot; P=/data/projects/vr_iris/project
+for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q "port=7801\|7801 \|ctl-port=779[56]" && kill $pid; done; sleep 1
+IV="$B/xs/godot/app_userdata/VR Iris/invites"
+cd $P
+(XDG_DATA_HOME=$B/xs timeout ${1:-200} $G --headless --path . -- --server --port=7801 > $B/srv.log 2>&1 &)
+sleep 6
+(XDG_DATA_HOME=$B/xb timeout ${1:-200} $G --headless --path . -- --bot --join=127.0.0.1:7801 --code=$(cat "$IV/iris/invite.txt") --ctl-port=7795 > $B/me.log 2>&1 &)
+(XDG_DATA_HOME=$B/xt timeout ${1:-200} $G --headless --path . -- --bot --join=127.0.0.1:7801 --code=$(cat "$IV/tester/invite.txt") --ctl-port=7796 > $B/tester.log 2>&1 &)
+for i in $(seq 1 40); do grep -q "listening" $B/me.log 2>/dev/null && grep -q "listening" $B/tester.log 2>/dev/null && break; sleep 1; done
+sleep 4
+grep -h "SCRIPT ERROR" -A3 $B/srv.log $B/me.log $B/tester.log | head
+tail -2 $B/srv.log

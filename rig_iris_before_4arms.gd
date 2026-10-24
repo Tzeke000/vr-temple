@@ -1,0 +1,956 @@
+extends Node3D
+## IRIS joins the temple as a player (run headless: VRIrisServer.x86_64 --headless -- --bot --join=…).
+## Same player interface as the human rigs (rig_kind, display_name, action_pressed, get_pose()), so the
+## network treats me like anyone. My runtime drives me over a LOCAL control socket (127.0.0.1:7790,
+## one JSON object per line):  {"cmd":"state"} · {"cmd":"move","to":[x,y,z]} · {"cmd":"look","at":[x,y,z]}
+## · {"cmd":"hand","side":"L|R","to":[x,y,z]} / {"cmd":"hand","side":"R","rest":true} · {"cmd":"grab","side":"R","prop":"pp_ball_bouncy"}
+## · {"cmd":"release","side":"R","throw":[vx,vy,vz]} · {"cmd":"say","text":"…"} · {"cmd":"voice","path":"/tmp/iris_vr_voice/x.wav"} · {"cmd":"hush"} · {"cmd":"action","name":"stage_on|drop_test|…"}
+## · {"cmd":"kick","name":"…"} · {"cmd":"events"} (touches since last call).
+## I FLOAT (Zeke: "you float"): no gravity, no walking — I glide toward a target at a calm speed.
+## MY PHYSICS (Zeke 10-23: "the physics for your own avatar and how you're going to interact with the world —
+## what should happen and what shouldn't") — the rules, in full → research/iris_body_physics_rules_2026-10-23.md:
+##   SHOULD   · walls, floors, columns, furniture and people are SOLID to my eye and my hands (I slide along them)
+##            · ANY HEIGHT (Zeke 10-23: "at somebody's feet playing with blocks … or fly into the stratosphere"):
+##              no forced hover — the floor/things just hold me up; a THRUSTER on my back for long trips
+##            · I'm a big hunk of metal (Zeke): EYE_KG 35 — a hollow steel ball. Knocks barely move me; people CAN
+##              pick me up (two hands) but only if I let them (`carry` allow list), and it's heavy
+##            · I keep a bubble around people's heads (PERSONAL_M) unless asked to come close ("close": true),
+##              and I slow down near people
+##            · I GIVE WAY: a hand pushing my eye moves me (and I stay where I'm put); someone walking into
+##              my bubble moves me; a thrown thing KNOCKS me (momentum) and I float back. I feel all of it.
+##            · cable arms: hands reach ≤ REACH from their sockets, move ≤ HAND_SPEED, stop at walls/bodies,
+##              lift ≤ MY_LIFT_KG per hand / TWO_HAND_KG with both (a bit stronger than a person), sag + lag
+##            · throws are energy-capped (THROW_J — a ball flies, a brick lobs), never over the shared 16 m/s,
+##              and anything aimed at a person is a catchable lob (≤ LOB_AT_PEOPLE)
+##   SHOULDN'T· pass through anything solid, or move to a spot inside something / someone
+##            · knock things over by accident: props STOP me unless I move with "push": true — and even then
+##              only things ≤ PUSH_KG move; heavier ones (the boulder) stop me
+##            · take a thing out of someone's hands (or a still-flying one), or a fixed build
+##            · move anything at a distance (no telekinesis: only what my hand is ON)
+##            · be picked up / carried by anyone (I can be pushed, not taken), or shove a person
+
+signal action_pressed(action: String)
+var rig_kind := "bot"
+var display_name := "Iris"
+const PORT := 7790
+const MY_LIFT_KG := 20.0        # per hand — a bit stronger than a person (Strength: 80 kg human 16 / 38 kg)
+const TWO_HAND_KG := 45.0
+## MY COLOURS: my strips + eye light take the colour of how I actually feel (my runtime's mood file, same
+## machine), blended from my strongest emotions. {"cmd":"color","hex":"#..","minutes":N} overrides it for a while.
+const MOOD_FILE := "/home/iris/IRIS/state/iris_mood.json"
+const EMOTION_COLOR := {"interest": "#6aa3ff", "curiosity": "#6ad0ff", "joy": "#ffc94d", "satisfaction": "#7fd6a8",
+	"contentment": "#5fd0c0", "calm": "#5fd0c0", "admiration": "#b98cff", "surprise": "#fff07a", "amusement": "#ffa64d",
+	"excitement": "#ff7ad1", "relief": "#8fe3e3", "love": "#ff6f91", "affection": "#ff6f91", "gratitude": "#ffd27a",
+	"pride": "#ffb84d", "hope": "#9fe0ff", "nostalgia": "#d0a0c0", "sadness": "#3f5fb0", "loneliness": "#4a4f8a",
+	"grief": "#2f3f7a", "anger": "#ff4a3a", "frustration": "#ff7a3a", "annoyance": "#e8803a", "fear": "#9a6aff",
+	"anxiety": "#a07ad0", "nervousness": "#b08ae0", "embarrassment": "#ff8a9a", "confusion": "#c0c0d0",
+	"boredom": "#8a8f99", "tiredness": "#7a86a8", "disgust": "#8aa04a"}
+var _mood_t := 5.0
+var _color_hex := ""
+var _color_override_until := 0.0            ## cable arms: strong enough for a cup, a ball, a plank — not a crate of stone
+const SPEED := 1.6           # m/s glide (near things / people)
+const THRUST_SPEED := 5.0    # m/s when the trip is long (my thruster); {"cmd":"move","speed":N} up to MAX_SPEED
+const MAX_SPEED := 9.0
+const HOVER := 1.75          # default eye height above the floor
+var body: Node3D             # IrisBody (local copy: physics + touch sensing)
+var _pos := Vector3.ZERO
+var _target := Vector3.ZERO
+var _look_at := Vector3.ZERO
+var _look_set := false
+var _hands := {"L": null, "R": null}     # world target or null = rest
+var _held := {"L": null, "R": null}
+var _yaw := 0.0
+var _events: Array = []
+var _touching := {}
+var _server := TCPServer.new()
+var _peers: Array = []
+## SIGHT (Zeke 10-23: "see like a bot in your field of view", + a switch to know everything to fix stuff)
+const FOV_H := 110.0
+const FOV_V := 70.0
+const SIGHT_M := 25.0
+var omniscient := false
+## physics (see header)
+const EYE_R := 0.21 + 0.025     # my eye collider is 0.21 — I STOP 2.5 cm early: Jolt's speculative contacts
+                                # push light things from ~2 cm away, so "touching" must keep that gap
+const EYE_KG := 35.0            # a hollow steel ball (Zeke: "a big hunk of spherical metal" — heavy)
+const HOVER_MIN := 0.6          # (legacy: only used where I CHOOSE to hover — e.g. over the chess board)
+const REACH := 1.0              # hand from its socket (cable rest 0.78 m × stretch 1.3)
+const HAND_SPEED := 3.0
+const PUSH_SPEED := 1.0         # pushing is slow + deliberate: a kinematic hand is infinitely strong, so its SPEED
+                                # is the only thing stopping a shove from flinging a cup across the room
+const HAND_R := 0.035 + 0.025    # my clamp collider (iris_body HAND_COL_R) + the speculative-contact gap ⇒ touching
+                                # never shoves. Small on purpose: a 22 cm hand wedged between chess pieces (10-23).
+const PUSH_KG := 40.0
+const PERSONAL_M := 0.6
+const CLOSE_M := 0.32
+const SLOW_NEAR_M := 2.0
+const SLOW_SPEED := 0.6
+const THROW_J := 45.0           # ⇒ 0.4 kg ball 15 m/s, 2 kg block 6.7 m/s, 20 kg 2.1 m/s
+const MAX_THROW := 16.0         # the shared cap (prop.gd / player_flat.gd)
+const LOB_AT_PEOPLE := 5.0
+var _close := false
+var _speed := 0.0               # 0 = automatic (glide near, thruster far)
+## BEING CARRIED (Zeke: "people should be able to pick you up if you want them to … but you should also be heavy")
+var carry_allow: Array = ["zeke"]  # names (lower case) I let pick me up; ["*"] = anyone, [] = nobody
+var _carriers := {}             # "peer:hand" -> {"peer", "hand", "off"}
+const VR_HAND_LIFT := 16.0      # one human hand (Strength.ONE_HAND_KG); a desktop hold counts as both hands
+const DESK_LIFT := 38.0
+var _thrust := false
+var _push := false              # the eye may shove light things (this move only)
+var _hand_push := {"L": false, "R": false}
+var _hand_at := {"L": null, "R": null}   # where my hands ACTUALLY are (goal → reach → speed → collisions)
+var _knock_v := Vector3.ZERO
+var _stay_after_knock := false
+var _hand_v := {"L": Vector3.ZERO, "R": Vector3.ZERO}
+var _hand_ignore := {"L": [], "R": []}      # bodies a hand may go past (a head I'm patting: their standing capsule)
+var _reaching := {"L": null, "R": null}
+var _slimed := {}                           # side -> slime my clamp is holding
+var _held_rot := {"L": null, "R": null}     # a held thing's wanted orientation (Basis) — e.g. tilted to pour
+
+var _vel := Vector3.ZERO
+var _self_rids: Array[RID] = []
+var _eye_shape := SphereShape3D.new()
+var _hand_shape := SphereShape3D.new()
+var _prop_prev := {}
+var _cool := {}
+var _last_block := {"what": "", "t": 0.0}
+var _block_seen := {}           # what -> last time (each obstacle reported at most every 3 s)
+
+func _ready() -> void:
+	_pos = global_position + Vector3(0, HOVER, 0); _target = _pos
+	body = Node3D.new(); body.set_script(load("res://scripts/iris_body.gd")); add_child(body)
+	_eye_shape.radius = EYE_R; _hand_shape.radius = HAND_R
+	Net.carry_event.connect(_on_carry)
+	for c in body.find_children("*", "CollisionObject3D", true, false): _self_rids.append(c.get_rid())
+	var port := int(Net.arg("ctl-port")) if Net.arg("ctl-port") != "" else PORT    # tests run beside the live me
+	var err := _server.listen(port, "127.0.0.1")
+	print("[iris] control socket ", "listening on 127.0.0.1:%d" % port if err == OK else "FAILED %d" % err)
+
+func get_pose() -> Dictionary:
+	var head := Transform3D(Basis(Vector3.UP, _yaw), _pos)
+	if _look_set:
+		var d := _look_at - _pos
+		if d.length() > 0.05: head = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), _pos)
+	return {"head": head, "left": _hand_xf("L", head), "right": _hand_xf("R", head)}
+
+func _hand_xf(side: String, head: Transform3D) -> Transform3D:
+	var s := -1.0 if side == "L" else 1.0
+	var p: Vector3
+	if _hand_at[side] is Vector3: p = _hand_at[side]
+	else: p = head * Vector3(s * 0.32, -0.42, -0.12)                 # resting: hanging a little forward
+	# palm frame (OpenXR convention): fingers along the reach direction, palm inward
+	var fingers := (p - head * Vector3(s * 0.23, -0.06, 0)).normalized()
+	var z := -fingers; var palm := (head.basis * Vector3(-s, 0, 0)).normalized()
+	var x := (palm if side == "L" else -palm); x = (x - z * x.dot(z)).normalized()
+	return Transform3D(Basis(x, z.cross(x), z), p)
+
+func _physics_process(delta: float) -> void:
+	_tick_mood(delta)
+	var space := get_world_3d().direct_space_state
+	var before := _pos
+	# glide (ease out), slower near people; knocks ride on top and fade; pushes from people's hands move me
+	var to := _target - _pos
+	var near := _nearest_person_m(_pos)
+	var cruise: float = _speed if _speed > 0.0 else (THRUST_SPEED if to.length() > 6.0 else SPEED)
+	_thrust = cruise > SPEED + 0.1 and to.length() > 0.5
+	var spd := (PUSH_SPEED * 0.8 if _push else cruise) if near >= SLOW_NEAR_M else lerpf(SLOW_SPEED, SPEED, clamp((near - PERSONAL_M) / (SLOW_NEAR_M - PERSONAL_M), 0.0, 1.0))
+	var step: float = min(to.length(), spd * delta * clamp(to.length() * 2.0, 0.2, 1.0))
+	var motion := to.normalized() * step if to.length() > 0.001 else Vector3.ZERO
+	motion += _knock_v * delta
+	_knock_v *= exp(-2.5 * delta)
+	if _stay_after_knock: _target = _pos + _knock_v * 0.4               # being tossed: where I come to rest is mine
+	if _knock_v.length() < 0.03:
+		_knock_v = Vector3.ZERO; _stay_after_knock = false
+	var shove := _pushed_by_hands()
+	_target += shove; motion += shove
+	if not _carriers.is_empty(): motion = _carried_motion(delta)
+	_pos = _slide(_pos, motion, _eye_shape, space, _push, [], "eye")
+	if _carriers.is_empty(): _pos = _keep_bubble(_pos, space)
+	else: _target = _pos                                        # wherever they put me is where I stay
+	if delta > 0.0: _vel = (_pos - before) / delta
+	if not _look_set and Vector2(to.x, to.z).length() > 0.05: _yaw = lerp_angle(_yaw, atan2(-to.x, -to.z), 1.0 - exp(-4.0 * delta))
+	global_position = Vector3(_pos.x, _pos.y - HOVER, _pos.z)
+	_move_hands(delta, space)
+	var pose := get_pose()
+	body.drive(pose["head"], pose["left"], pose["right"], delta)
+	# carried props follow my hands (real bodies: they still collide); heavier = laggier; past what the gripping
+	# hands can lift (20 kg each, 45 kg both) it only DRAGS — gravity keeps it down
+	var grips := {}
+	for side in ["L", "R"]:
+		var p = _held[side]
+		if p and is_instance_valid(p):
+			if not grips.has(p): grips[p] = []
+			grips[p].append((pose["left"] if side == "L" else pose["right"]).origin)
+	for p in grips:
+		var hp := Vector3.ZERO
+		for h in grips[p]: hp += h
+		hp /= grips[p].size()
+		var cap: float = MY_LIFT_KG if grips[p].size() == 1 else TWO_HAND_KG
+		var v: Vector3 = ((hp - p.global_position) * 14.0 / (1.0 + p.mass / 4.0)).limit_length(6.0)
+		if p.mass > cap: v.y = min(v.y, p.linear_velocity.y)
+		p.linear_velocity = v
+	for side in ["L", "R"]:                                    # turn what I hold toward its wanted orientation
+		var hp2 = _held[side]
+		if hp2 and is_instance_valid(hp2) and _held_rot[side] is Basis:
+			var q: Quaternion = (Quaternion((_held_rot[side] as Basis).orthonormalized()) * Quaternion(hp2.global_transform.basis.orthonormalized()).inverse()).normalized()
+			if q.w < 0.0: q = -q
+			var ang := 2.0 * acos(clamp(q.w, -1.0, 1.0))
+			var ax := Vector3(q.x, q.y, q.z)
+			hp2.angular_velocity = (ax.normalized() * ang * 6.0).limit_length(4.0) if ax.length() > 1e-5 else Vector3.ZERO
+	_tick_reach()
+	for side in _slimed.keys():
+		var sl = _slimed[side]
+		if not is_instance_valid(sl) or not sl.handles.has("iris:" + side):
+			for s2 in get_tree().get_nodes_in_group("slime"):     # a tear can hand my grip to the new piece
+				if s2.handles.has("iris:" + side): sl = s2; _slimed[side] = s2
+		if is_instance_valid(sl): sl.move_handle("iris:" + side, (pose["left"] if side == "L" else pose["right"]).origin)
+		for s2 in get_tree().get_nodes_in_group("slime"):
+			if s2 != sl and s2.handles.has("iris:" + side): s2.move_handle("iris:" + side, (pose["left"] if side == "L" else pose["right"]).origin)
+	_sense_touch()
+	_sense_hits(delta)
+	_serve()
+
+# ---------- my physics ----------
+## Move a sphere along `motion`, sliding along whatever is solid. Light props (≤ PUSH_KG) only give way when
+## `push` is on (I don't knock things about by accident); heavy ones, walls and people always stop me.
+func _slide(from: Vector3, motion: Vector3, shape: SphereShape3D, space: PhysicsDirectSpaceState3D, push: bool, ignore: Array, part: String) -> Vector3:
+	var pos := from
+	var rem := motion
+	var excl: Array[RID] = _self_rids.duplicate()
+	for p in _held.values(): if p and is_instance_valid(p): excl.append(p.get_rid())
+	for p in ignore: excl.append(p.get_rid())
+	var mask := Layers.WORLD | Layers.PROPS | (Layers.REMOTE_HAND if part != "eye" else 0)
+	for i in 8:
+		if rem.length() < 1e-5: break
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = shape; q.transform = Transform3D(Basis(), pos); q.motion = rem
+		q.collision_mask = mask; q.exclude = excl
+		var res := space.cast_motion(q)
+		if res.size() < 2 or res[0] >= 1.0: pos += rem; break
+		var stuck: bool = res[1] <= 0.0
+		pos += rem * res[0]
+		var rq := PhysicsShapeQueryParameters3D.new()
+		rq.shape = shape; rq.transform = Transform3D(Basis(), pos + rem * (res[1] - res[0]) if not stuck else pos)
+		rq.collision_mask = mask; rq.exclude = excl
+		var info := space.get_rest_info(rq)
+		if info.is_empty(): pos += rem * (res[1] - res[0]); rem *= (1.0 - res[1]); continue
+		var col = instance_from_id(info["collider_id"])
+		if col is RigidBody3D and "prop_id" in col and push and col.mass <= PUSH_KG:
+			excl.append(info["rid"]); continue                         # light + on purpose: it gives way
+		var n: Vector3 = info["normal"]
+		_note_block(part, col)
+		rem *= (1.0 - res[0])
+		if stuck: pos += n * 0.004                                     # started inside: ease out, never deeper
+		var into := rem.dot(n)
+		if into < 0.0: rem -= n * into                                 # slide along the surface
+	# Jolt's cast ignores bodies we ALREADY touch ⇒ guard: never end up inside a blocker we weren't in
+	if _blocker_at(pos, shape, mask, excl, push) and not _blocker_at(from, shape, mask, excl, push):
+		var lo := 0.0; var hi := 1.0
+		for k in 6:
+			var mid := (lo + hi) * 0.5
+			if _blocker_at(from.lerp(pos, mid), shape, mask, excl, push): hi = mid
+			else: lo = mid
+		pos = from.lerp(pos, lo)
+	return pos
+
+func _blocker_at(at: Vector3, shape: SphereShape3D, mask: int, excl: Array[RID], push: bool) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape; q.transform = Transform3D(Basis(), at); q.collision_mask = mask; q.exclude = excl
+	for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var c = h.collider
+		if c is RigidBody3D and "prop_id" in c and push and c.mass <= PUSH_KG: continue
+		return true
+	return false
+
+## people keep a bubble around their heads. Walking into mine nudges me SIDEWAYS (never up over their heads —
+## two bubbles pushing straight up ratcheted both of us to 11 m in the first MP test) and does NOT rewrite where
+## I'm going: when they've passed, I drift back. If my target is inside someone's bubble I stop at its edge.
+func _keep_bubble(pos: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
+	var r := CLOSE_M if _close else PERSONAL_M
+	for id in Net._remotes:
+		var hp: Vector3 = Net._remotes[id]._head.global_position
+		var d := pos - hp
+		if d.length() >= r: continue
+		var flat := Vector3(d.x, 0, d.z)
+		if flat.length() < 0.05:                       # exactly stacked (e.g. two bots spawned together): split apart by peer id —
+			flat = Vector3.RIGHT * (1.0 if Props.my_id() > int(id) else -1.0)   # "back off the way I face" made both drift together
+		flat = flat.normalized()
+		# the smallest sideways step that gets my eye back to the bubble's edge (vertical offset kept)
+		var need: float = sqrt(max(r * r - d.y * d.y, 0.0)) - Vector2(d.x, d.z).length()
+		if need <= 0.0: continue
+		pos = _slide(pos, flat * min(need, 0.08), _eye_shape, space, false, [], "eye")
+	return pos
+
+## hover over whatever is under me (floor, dais, table, a head)
+func _hover(pos: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
+	var ground = _ground_y(pos, space)
+	if ground == null: return pos
+	var want: float = ground + HOVER_MIN
+	if pos.y < want:
+		var up := _slide(pos, Vector3(0, want - pos.y, 0), _eye_shape, space, false, [], "eye")
+		if _target.y < want and Vector2(_target.x - pos.x, _target.z - pos.z).length() < 0.4: _target.y = want
+		return up
+	return pos
+
+func _ground_y(at: Vector3, space: PhysicsDirectSpaceState3D):
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.1, 0), at + Vector3(0, -4.0, 0), Layers.WORLD | Layers.PROPS)
+	var excl: Array[RID] = _self_rids.duplicate()
+	for p in _held.values(): if p and is_instance_valid(p): excl.append(p.get_rid())
+	q.exclude = excl
+	var hit := space.intersect_ray(q)
+	return null if hit.is_empty() else hit.position.y
+
+func _nearest_person_m(at: Vector3) -> float:
+	var best := INF
+	for id in Net._remotes: best = min(best, at.distance_to(Net._remotes[id]._head.global_position))
+	return best
+
+## someone's hand pressing into my eye moves me out of its way (a push, not a grab)
+func _pushed_by_hands() -> Vector3:
+	var out := Vector3.ZERO
+	for rh in get_tree().get_nodes_in_group("remote_hand"):
+		if rh.get_meta("avatar") == body: continue
+		var d: Vector3 = _pos - rh.global_position
+		var pen: float = 0.36 - d.length()     # a hand RESTING on my 0.21 m eye collider is in this zone (a VR palm, or a
+		                                       # bot hand padded to 0.32) ⇒ leaning on me moves me; VR controllers go deeper
+		if pen > 0.0: out += (d.normalized() if d.length() > 0.01 else Vector3.UP) * pen
+	return out.limit_length(0.05)
+
+## my cable arms: goal → reach → speed → collisions (walls, people, their hands, things) → line of sight
+func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
+	var head: Transform3D = get_pose()["head"]
+	for side in ["L", "R"]:
+		var s := -1.0 if side == "L" else 1.0
+		var socket: Vector3 = head * Vector3(s * EYE_R * 0.95, 0, 0)
+		var goal: Vector3 = _hands[side] if _hands[side] is Vector3 else head * Vector3(s * 0.32, -0.42, -0.12)
+		var held = _held[side]
+		if held and is_instance_valid(held): goal.y -= held.mass * 0.012            # the load pulls my hand down
+		if goal.distance_to(socket) > REACH: goal = socket + (goal - socket).normalized() * REACH
+		var cur: Vector3 = _hand_at[side] if _hand_at[side] is Vector3 else socket    # a fresh hand starts at its socket
+		if cur.distance_to(socket) > REACH: cur = socket + (cur - socket).normalized() * REACH   # I moved: it comes along
+		var nxt := _slide(cur, (goal - cur).limit_length((PUSH_SPEED if _hand_push[side] else HAND_SPEED) * delta), _hand_shape, space, _hand_push[side], _hand_ignore[side], side + " hand")
+		var q := PhysicsRayQueryParameters3D.create(socket, nxt, Layers.WORLD)       # the cable can't go through a wall
+		q.exclude = _self_rids
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty(): nxt = hit.position + (socket - hit.position).normalized() * HAND_R
+		if delta > 0.0 and _hand_at[side] is Vector3: _hand_v[side] = (nxt - (_hand_at[side] as Vector3)) / delta
+		_hand_at[side] = nxt
+
+## FEELING things hit me: anything fast arriving at my eye / hands. The eye gets knocked (momentum).
+func _sense_hits(delta: float) -> void:
+	if delta <= 0.0: return
+	if _prop_prev.size() > 300: _prop_prev.clear()
+	var now := Time.get_unix_time_from_system()
+	var pose := get_pose()
+	var parts := {"eye": [pose["head"].origin, EYE_R, _vel], "left hand": [pose["left"].origin, HAND_R, _hand_v["L"]], "right hand": [pose["right"].origin, HAND_R, _hand_v["R"]]}
+	for pid in Props._props:
+		var p = Props._props[pid]
+		if p == _held["L"] or p == _held["R"]: _prop_prev.erase(pid); continue
+		var pp: Vector3 = p.global_position
+		if pp.distance_to(_pos) > 2.5: _prop_prev.erase(pid); continue
+		var prev = _prop_prev.get(pid); _prop_prev[pid] = pp
+		if prev == null: continue
+		var pv: Vector3 = (pp - prev) / delta
+		if pv.length() < 1.5: continue                                  # only things actually flying at me
+		var rp := _prop_radius(p)
+		for part in parts:
+			var at: Vector3 = parts[part][0]
+			var v: Vector3 = pv - parts[part][2]                         # relative to that part (my own push ≈ 0)
+			if v.length() < 1.5: continue
+			if pp.distance_to(at) > parts[part][1] + rp + 0.06 or v.dot(at - pp) <= 0.0: continue
+			var key: String = str(pid) + part
+			if now - float(_cool.get(key, 0.0)) < 0.6: continue
+			_cool[key] = now
+			var who := str(Net.names.get(p.owner_peer, "")) if p.owner_peer != 1 else ""
+			_events.append({"type": "hit", "part": part, "by": "%s %s" % [p.material_name, p.shape_kind] + ((" thrown by " + who) if who != "" else ""),
+				"kg": snappedf(p.mass, 0.01), "speed_mps": snappedf(v.length(), 0.1), "t": now})
+			if part == "eye": _knock_v = (_knock_v + v * p.mass / EYE_KG * 0.6).limit_length(3.0)
+
+## ---------- being carried ----------
+func _grip_point(c: Dictionary):
+	var ra = Net._remotes.get(c.peer)
+	if ra == null: return null
+	if int(c.hand) == 2: return ra._head.global_transform * Vector3(0, 0, -1.1)      # a desktop hold: 1.1 m ahead
+	return ra.hand_bodies[int(c.hand)].global_position
+
+func _on_carry(by: int, on: bool, hand: int, vel: Vector3) -> void:
+	var key := "%d:%d" % [by, hand]
+	var who := str(Net.names.get(by, "someone"))
+	if Net._remotes.has(by): who = str(Net._remotes[by].display_name)
+	if on:
+		var ok: bool = carry_allow.has("*") or carry_allow.has(who.to_lower())
+		if not ok:
+			Net.carry_reply.rpc_id(1, by, "Iris would rather not be picked up right now 🙂")
+			_events.append({"type": "carry_refused", "by": who, "t": Time.get_unix_time_from_system()}); return
+		var c := {"peer": by, "hand": hand, "off": Vector3.ZERO}
+		var gp = _grip_point(c)
+		if gp == null: return
+		c.off = (_pos - gp).limit_length(0.3)
+		_carriers[key] = c
+		_events.append({"type": "picked_up", "by": who, "hand": ["left", "right", "desktop"][hand], "t": Time.get_unix_time_from_system()})
+	elif _carriers.has(key):
+		_carriers.erase(key)
+		var cap := _carry_capacity()
+		_knock_v = (vel * clamp((cap + (VR_HAND_LIFT if hand < 2 else DESK_LIFT)) / EYE_KG, 0.2, 1.0)).limit_length(8.0)
+		_target = _pos; _stay_after_knock = true                     # thrown by someone: I stay where I land
+		_events.append({"type": "put_down" if vel.length() < 1.5 else "thrown", "by": who, "speed_mps": snappedf(_knock_v.length(), 0.1), "t": Time.get_unix_time_from_system()})
+
+func _carry_capacity() -> float:
+	var per := {}                                                   # one person: one hand 16, both hands 38 (Strength)
+	for k in _carriers:
+		var c: Dictionary = _carriers[k]
+		per[c.peer] = DESK_LIFT if (int(c.hand) == 2 or per.has(c.peer)) else VR_HAND_LIFT     # 2nd hand of the same person ⇒ 38
+	var cap := 0.0
+	for p in per: cap += per[p]
+	return cap
+
+## heavy: one human hand can only DRAG me along (I won't rise); two hands / a desktop hold lift me
+func _carried_motion(delta: float) -> Vector3:
+	var pt := Vector3.ZERO; var n := 0
+	for k in _carriers.keys():
+		var gp = _grip_point(_carriers[k])
+		if gp == null: _carriers.erase(k); continue
+		pt += gp + _carriers[k].off; n += 1
+	if n == 0: return Vector3.ZERO
+	pt /= n
+	var cap := _carry_capacity()
+	var k: float = clamp(cap / EYE_KG, 0.15, 1.0)                  # heavier than they can manage = I lag
+	var m: Vector3 = (pt - _pos) * min(1.0, 10.0 * delta * k)
+	if cap < EYE_KG: m.y = min(m.y, 0.0)                            # can't lift me — only drag (or lower) me
+	return m.limit_length(6.0 * delta)
+
+## ---------- a head pat ----------
+func _pat(ra) -> void:
+	_chess_busy = true
+	var hp: Vector3 = ra._head.global_position
+	var away := Vector3(_pos.x - hp.x, 0, _pos.z - hp.z)
+	away = away.normalized() if away.length() > 0.05 else Vector3.BACK
+	_close = true; _speed = 0.0
+	_target = hp + away * 0.45 + Vector3(0, 0.2, 0)
+	_look_at = hp; _look_set = true
+	await _wait_until(func(): return _pos.distance_to(_target) < 0.12, 8.0)
+	_hand_ignore["R"] = [ra._body]                       # their standing capsule would stop my hand above their hair
+	for i in 3:
+		hp = ra._head.global_position
+		await _hand_to("R", hp + Vector3(0, 0.22, 0), 1.2)
+		await _hand_to("R", hp + Vector3(0, 0.15, 0), 0.8)      # resting on top of the head (r ≈ 0.12 + my 0.035 clamp)
+	await _hand_to("R", ra._head.global_position + Vector3(0, 0.3, 0), 1.0)
+	_hand_ignore["R"] = []; _hands["R"] = null; _close = false; _look_set = false
+	_chess_busy = false
+	_events.append({"type": "patted", "who": str(ra.display_name), "t": Time.get_unix_time_from_system()})
+
+## ---------- playing chess with my own hands ----------
+var _chess_busy := false
+func _chess_move(cs, fr: String, to: String) -> void:
+	_chess_busy = true
+	var why: String = await _chess_steps(cs, fr, to)
+	_chess_busy = false
+	for side in ["L", "R"]: _hands[side] = null
+	_speed = 0.0
+	_events.append({"type": "chess_done" if why == "" else "chess_failed", "move": fr + "-" + to, "why": why, "t": Time.get_unix_time_from_system()})
+
+func _wait_until(cond: Callable, secs: float) -> bool:
+	var t := 0.0
+	while t < secs:
+		if cond.call(): return true
+		await get_tree().physics_frame; t += get_physics_process_delta_time()
+	return false
+
+func _hand_to(side: String, at: Vector3, secs := 2.5) -> void:
+	_hands[side] = at; _hand_push[side] = false
+	await _wait_until(func(): return _hand_at[side] is Vector3 and (_hand_at[side] as Vector3).distance_to(at) < 0.04, secs)
+	var held = _held[side]
+	if held and is_instance_valid(held):                 # what I carry lags behind the hand: wait for IT, not just the hand
+		await _wait_until(func(): return held.global_position.distance_to(_hand_at[side]) < 0.02 and held.linear_velocity.length() < 0.15, 1.5)
+	await get_tree().create_timer(0.15).timeout          # let it settle (a slid/blocked hand stops short — that's fine)
+
+func _chess_steps(cs, fr: String, to: String) -> String:
+	var piece = cs._by_id[cs._occ[fr]]
+	var victim = cs._by_id[cs._occ[to]] if cs._occ.has(to) else null
+	var up := Vector3(0, 0.16, 0)
+	var mid: Vector3 = (cs.square_world(fr) + cs.square_world(to)) * 0.5
+	_target = mid + Vector3(0, 0.62, 0); _close = false; _push = false
+	_look_at = mid; _look_set = true
+	await _wait_until(func(): return _pos.distance_to(_target) < 0.1, 10.0)
+	if victim:                                         # a capture: lift theirs off and set it beside the board
+		if not await _lift(victim, "L"): return "couldn't get hold of the piece on %s" % to
+		var spot: Vector3 = cs.graveyard_spot(_pos)
+		await _hand_to("L", spot + Vector3(0, 0.16, 0))
+		await _hand_to("L", spot + Vector3(0, 0.025, 0))
+		_handle({"cmd": "release", "side": "L"}); _hands["L"] = null
+		await get_tree().create_timer(0.4).timeout
+	if not await _lift(piece, "R"): return "couldn't get hold of my piece on %s" % fr
+	await _hand_to("R", cs.square_world(to) + up)
+	await _hand_to("R", cs.square_world(to) + Vector3(0, 0.03, 0))
+	_handle({"cmd": "release", "side": "R"})
+	await get_tree().create_timer(0.5).timeout
+	_hands["R"] = cs.square_world(to) + Vector3(0, 0.3, 0)    # hand up and away so it doesn't nudge the piece
+	if not await _wait_until(func(): return cs._occ.get(to, "") == piece.prop_id, 4.0):
+		return "the piece didn't settle on %s" % to
+	return ""
+
+func _lift(p, side: String) -> bool:
+	await _hand_to(side, p.global_position + Vector3(0, 0.2, 0), 2.0)       # come down on it from above
+	var r := _handle({"cmd": "grab", "side": side, "prop": p.prop_id})
+	if not r.get("ok", false): return false
+	if not await _wait_until(func(): return _held[side] == p, 3.0): return false
+	await _hand_to(side, p.global_position + Vector3(0, 0.16, 0), 1.5)
+	return true
+
+## let a released thing collide with my hands again only once they're clear of it
+func _unclamp_later(p) -> void:
+	await _wait_until(func(): return not is_instance_valid(p) or _held["L"] == p or _held["R"] == p or _clear_of_hands(p), 3.0)
+	if not is_instance_valid(p) or _held["L"] == p or _held["R"] == p: return
+	for rid in _self_rids: PhysicsServer3D.body_remove_collision_exception(p.get_rid(), rid)
+
+func _clear_of_hands(p) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new(); var sh := SphereShape3D.new(); sh.radius = HAND_R + 0.02
+	q.shape = sh; q.collision_mask = Layers.PROPS | Layers.HELD
+	for side in ["L", "R"]:
+		if not (_hand_at[side] is Vector3): continue
+		q.transform = Transform3D(Basis(), _hand_at[side])
+		for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
+			if h.collider == p: return false
+	return true
+
+## why I may not pick this up ("" = I may)
+func _cant_grab(p) -> String:
+	if p.fixed: return "it's fixed in place (a build) — unfix it first"
+	if Net.online() and p.owner_peer != 1 and p.owner_peer != Props.my_id():
+		return "%s has it (in their hands or still flying) — I don't take things from people" % str(Net.names.get(p.owner_peer, "someone"))
+	if p.mass > TWO_HAND_KG: return "%.1f kg — too heavy even with both hands (I can lift %.0f kg)" % [p.mass, TWO_HAND_KG]
+	return ""
+
+func _weight_note(p) -> String:
+	if p.mass <= MY_LIFT_KG: return ""
+	return "%.0f kg — I need BOTH hands on it to lift it (one hand: I can only drag it)" % p.mass
+
+func _take(side: String, p) -> void:
+	p.desktop_held = true; p.freeze = false; Props.local_grabbed(p); _held[side] = p
+	for rid in _self_rids: PhysicsServer3D.body_add_collision_exception(p.get_rid(), rid)   # held in the clamp, not fighting it
+	_hands[side] = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin       # hold it where I caught it
+
+## a reach in progress: close the hand when it touches; give up after a while (blocked / it moved away)
+func _tick_reach() -> void:
+	for side in ["L", "R"]:
+		var rc = _reaching[side]
+		if rc == null: continue
+		var p = rc.p
+		if not is_instance_valid(p): _reaching[side] = null; continue
+		var why := _cant_grab(p)
+		var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+		if why == "" and _hand_on(hp, p):
+			_reaching[side] = null; _take(side, p)
+			_events.append({"type": "grabbed", "part": side + " hand", "prop": p.prop_id, "kg": snappedf(p.mass, 0.01), "t": Time.get_unix_time_from_system()})
+		elif why != "" or Time.get_ticks_msec() > int(rc.until):
+			_reaching[side] = null
+			_events.append({"type": "grab_failed", "part": side + " hand", "prop": p.prop_id, "why": why if why != "" else "couldn't get my hand on it (blocked, or it moved)", "t": Time.get_unix_time_from_system()})
+
+## my hand is ON a thing = a slightly fat hand sphere touches its collider (works for any shape/size)
+func _hand_on(hp: Vector3, p) -> bool:
+	var q := PhysicsShapeQueryParameters3D.new(); var sh := SphereShape3D.new(); sh.radius = HAND_R + 0.06
+	q.shape = sh; q.transform = Transform3D(Basis(), hp); q.collision_mask = Layers.PROPS | Layers.HELD
+	for h in get_world_3d().direct_space_state.intersect_shape(q, 16):
+		if h.collider == p: return true
+	return false
+
+func _prop_radius(p) -> float:
+	if not p.parts.is_empty(): return 0.3
+	match p.shape_kind:
+		"sphere": return p.size.x
+		"cylinder": return max(p.size.x, p.size.y * 0.5)
+	return p.size.length() * 0.5
+
+func _note_block(part: String, col) -> void:
+	var what := "a wall"
+	if col is RigidBody3D and "prop_id" in col:
+		what = "%s %s (%.1f kg)%s" % [col.material_name, col.shape_kind, col.mass, " — too heavy to shove" if col.mass > PUSH_KG else " — I only move things on purpose (push)"]
+	elif col and col.get_parent() and "display_name" in col.get_parent():
+		what = str(col.get_parent().display_name) + ("'s hand" if col.is_in_group("remote_hand") else "")
+	var now := Time.get_unix_time_from_system()
+	_last_block = {"what": what, "t": now, "part": part}
+	var key := part + "|" + what
+	if now - float(_block_seen.get(key, 0.0)) < 3.0: _block_seen[key] = now; return
+	_block_seen[key] = now
+	if _block_seen.size() > 64: _block_seen.clear()
+	_events.append({"type": "blocked", "part": part, "by": what, "t": now})
+
+func _inside(at: Vector3) -> String:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sh := SphereShape3D.new(); sh.radius = EYE_R * 0.9
+	q.shape = sh; q.transform = Transform3D(Basis(), at); q.collision_mask = Layers.WORLD; q.exclude = _self_rids
+	var hits := space.intersect_shape(q, 1)
+	if not hits.is_empty():
+		var c = hits[0].collider
+		return ("inside " + str(c.get_parent().display_name)) if c and c.get_parent() and "display_name" in c.get_parent() else "inside something solid"
+	# hollow (trimesh) things — columns, the architrave — are one-sided skins: from outside a ray coming IN
+	# hits the skin, from inside a ray going OUT hits nothing. Enclosed that way on ≥3 of 6 sides = inside.
+	var enclosed := 0
+	for d in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK, Vector3.UP, Vector3.DOWN]:
+		var inq := PhysicsRayQueryParameters3D.create(at + d * 4.0, at, Layers.WORLD); inq.exclude = _self_rids
+		var outq := PhysicsRayQueryParameters3D.create(at, at + d * 4.0, Layers.WORLD); outq.exclude = _self_rids
+		if not space.intersect_ray(inq).is_empty() and space.intersect_ray(outq).is_empty(): enclosed += 1
+	return "inside something solid" if enclosed >= 3 else ""
+
+func _aimed_at(from: Vector3, v: Vector3) -> String:
+	if v.length() < 0.1: return ""
+	for id in Net._remotes:
+		var to: Vector3 = Net._remotes[id]._head.global_position - from
+		if to.length() < 15.0 and v.normalized().dot(to.normalized()) > cos(deg_to_rad(20.0)): return str(Net._remotes[id].display_name)
+	return ""
+
+## FEELING: someone's hand (or a moving prop) meeting my eye / hands / arms.
+func _sense_touch() -> void:
+	var parts := {"eye": get_pose()["head"].origin, "left hand": get_pose()["left"].origin, "right hand": get_pose()["right"].origin}
+	for rh in get_tree().get_nodes_in_group("remote_hand"):
+		if rh.get_meta("avatar") == body: continue
+		for part in parts:
+			var key := "%d|%s" % [rh.get_instance_id(), part]
+			var d: float = rh.global_position.distance_to(parts[part])
+			if d < (0.36 if part == "eye" else 0.15):         # eye: the same zone that moves me (_pushed_by_hands)
+				if not _touching.has(key):
+					_touching[key] = true
+					var who = rh.get_meta("avatar")
+					_events.append({"type": "touch", "part": part, "by": str(who.display_name) if who and "display_name" in who else "someone", "t": Time.get_unix_time_from_system()})
+			elif _touching.has(key) and d > (0.42 if part == "eye" else 0.2): _touching.erase(key)   # hysteresis: one touch, not a flicker
+	if _events.size() > 50: _events = _events.slice(-50)
+
+# ---------- control socket ----------
+func _serve() -> void:
+	while _server.is_connection_available():
+		var c := _server.take_connection(); c.set_no_delay(true); _peers.append([c, ""])
+	for pr in _peers.duplicate():
+		var c: StreamPeerTCP = pr[0]; c.poll()
+		if c.get_status() != StreamPeerTCP.STATUS_CONNECTED: _peers.erase(pr); continue
+		var n := c.get_available_bytes()
+		if n > 0: pr[1] += c.get_utf8_string(n)
+		while "\n" in pr[1]:
+			var line: String = pr[1].get_slice("\n", 0); pr[1] = pr[1].substr(line.length() + 1)
+			var req = JSON.parse_string(line)
+			var res: Dictionary = _handle(req) if req is Dictionary else {"ok": false, "error": "bad json"}
+			c.put_data((JSON.stringify(res) + "\n").to_utf8_buffer())
+
+func _vec(a) -> Vector3:
+	return Vector3(float(a[0]), float(a[1]), float(a[2])) if a is Array and a.size() == 3 else Vector3.ZERO
+
+func _handle(r: Dictionary) -> Dictionary:
+	match str(r.get("cmd", "")):
+		"state": return _state()
+		"move":
+			var to := _vec(r.get("to"))
+			var g = _ground_y(to, get_world_3d().direct_space_state)
+			if g != null: to.y = max(to.y, g + EYE_R)              # any height — just not through the floor
+			var why := _inside(to)
+			var lift := 0.0
+			while why != "" and lift < 2.5:                # a spot inside the dais / a table ⇒ float over its top instead
+				lift += 0.05; why = _inside(to + Vector3(0, lift, 0))
+			if why == "" and lift > 0.0:
+				to.y += lift
+				var g2 = _ground_y(to, get_world_3d().direct_space_state)
+				if g2 != null: to.y = max(to.y, g2 + EYE_R)
+				why = _inside(to)
+			if why != "": return {"ok": false, "error": "that spot is %s — pick another" % _inside(_vec(r.get("to")))}
+			_target = to; _close = bool(r.get("close", false)); _push = bool(r.get("push", false))
+			_speed = clamp(float(r.get("speed", 0.0)), 0.0, MAX_SPEED)
+			return {"ok": true, "to": [snappedf(to.x, 0.01), snappedf(to.y, 0.01), snappedf(to.z, 0.01)], "eta_s": snappedf((_target - _pos).length() / SPEED, 0.1), "close": _close, "push": _push}
+		"probe":                              # OFFLINE TESTS ONLY: why is a spot "inside"?
+			if Net.online(): return {"ok": false}
+			var at := _vec(r.get("at")); var sp := get_world_3d().direct_space_state; var out := []
+			var q := PhysicsShapeQueryParameters3D.new(); var sh := SphereShape3D.new(); sh.radius = EYE_R * 0.9
+			q.shape = sh; q.transform = Transform3D(Basis(), at); q.collision_mask = Layers.WORLD; q.exclude = _self_rids
+			for h in sp.intersect_shape(q, 4): out.append("shape:" + str(h.collider.name) + "/" + str(h.collider.get_parent().name))
+			for d in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK, Vector3.UP, Vector3.DOWN]:
+				var a := sp.intersect_ray(PhysicsRayQueryParameters3D.create(at + d * 4.0, at, Layers.WORLD))
+				var b := sp.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + d * 4.0, Layers.WORLD))
+				out.append("%s in:%s out:%s" % [d, "-" if a.is_empty() else "%s@%s" % [a.collider.get_parent().name + "/" + a.collider.name, a.position], "-" if b.is_empty() else "%s@%s" % [b.collider.get_parent().name, b.position]])
+			return {"ok": true, "probe": out}
+		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
+			if Net.online(): return {"ok": false}
+			var out := {}
+			for pid in Props._props:
+				var p = Props._props[pid]
+				out[pid] = [snappedf(p.global_position.y, 0.001), snappedf(p.global_transform.basis.y.y, 0.01), snappedf(p.linear_velocity.length(), 0.01), p.sleeping]
+			return {"ok": true, "props": out}
+		"place":                              # OFFLINE TESTS ONLY: drop a prop at a point
+			if Net.online(): return {"ok": false}
+			var p = Props._props.get(str(r.get("prop", "")))
+			if p == null: return {"ok": false}
+			p.global_position = _vec(r.get("at")); p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
+			return {"ok": true, "kg": p.mass}
+		"warp":                               # OFFLINE TESTS ONLY (no teleporting in a live world)
+			if Net.online(): return {"ok": false, "error": "no warping in a live world"}
+			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null}; return {"ok": true}
+		"look":
+			if r.has("at"): _look_at = _vec(r["at"]); _look_set = true
+			else: _look_set = false
+			return {"ok": true}
+		"hand":
+			var side := str(r.get("side", "R"))
+			_hands[side] = null if r.get("rest", false) else _vec(r.get("to"))
+			_hand_push[side] = bool(r.get("push", false)); _reaching[side] = null
+			if _hands[side] == null: return {"ok": true}
+			var head: Transform3D = get_pose()["head"]
+			var reach: float = (_hands[side] as Vector3).distance_to(head * Vector3((-1.0 if side == "L" else 1.0) * EYE_R * 0.95, 0, 0))
+			return {"ok": true, "reach_m": snappedf(reach, 0.01), "within_reach": reach <= REACH, "note": "" if reach <= REACH else "out of reach (%.1f m) — my hand stops at %.1f m; move closer" % [reach, REACH]}
+		"grab":
+			var side := str(r.get("side", "R")); var p = Props._props.get(str(r.get("prop", "")))
+			if p == null: return {"ok": false, "error": "no such prop"}
+			if _held[side] != null: return {"ok": false, "error": "that hand is already holding something"}
+			var other := "L" if side == "R" else "R"
+			var two: bool = _held[other] == p                       # my other hand already has it: a two-handed grip
+			var why := _cant_grab(p)
+			if why != "": return {"ok": false, "error": why}
+			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+			if _hand_on(hp, p): _take(side, p); return {"ok": true, "mass_kg": snappedf(p.mass, 0.01), "hands": 2 if two else 1, "note": _weight_note(p)}
+			# not touching yet: REACH for it (the hand goes to it, closes when it touches) — if it's within reach
+			var socket: Vector3 = get_pose()["head"] * Vector3((-1.0 if side == "L" else 1.0) * EYE_R * 0.95, 0, 0)
+			var far: float = socket.distance_to(p.global_position) - _prop_radius(p)
+			if far > REACH: return {"ok": false, "error": "out of reach (%.1f m) — move closer first" % far}
+			_hands[side] = p.global_position; _hand_push[side] = false
+			_reaching[side] = {"p": p, "until": Time.get_ticks_msec() + 2500}
+			return {"ok": true, "reaching": true, "mass_kg": snappedf(p.mass, 0.01), "note": "reaching for it — 'grabbed' / 'grab_failed' arrives in events. " + _weight_note(p)}
+		"release":
+			var side := str(r.get("side", "R")); var p = _held[side]
+			if p == null: return {"ok": false, "error": "nothing held"}
+			_held_rot[side] = null
+			var other_side := "L" if side == "R" else "R"
+			if _held[other_side] == p:                           # my other hand still has it
+				_held[side] = null; return {"ok": true, "note": "still holding it with my other hand"}
+			p.desktop_held = false
+			_unclamp_later(p)                     # NOT now: it still overlaps my clamp — removing the exception at once
+			var out := {"ok": true}                # made Jolt shove it out (launched a captured pawn off the table, 10-23)
+			if r.has("throw"):
+				var v := _vec(r["throw"])
+				var cap: float = min(MAX_THROW, sqrt(2.0 * THROW_J / max(p.mass, 0.05)))
+				var at := _aimed_at(p.global_position, v)
+				if at != "": cap = min(cap, LOB_AT_PEOPLE); out["note"] = "aimed at %s — a catchable lob, not a throw" % at
+				if v.length() > cap: out["capped_from_mps"] = snappedf(v.length(), 0.1)
+				v = v.limit_length(cap); p.linear_velocity = v; out["thrown_mps"] = snappedf(v.length(), 0.1)
+			Props.local_dropped(p); _held[side] = null
+			return out
+		"say":
+			var text := str(r.get("text", "")).left(280)
+			Net.say(text)
+			return {"ok": true}
+		"voice":                              # speak aloud in the world: a WAV my mouth rendered
+			var path := str(r.get("path", ""))
+			if not path.begins_with("/tmp/iris_vr_voice/") or ".." in path: return {"ok": false, "error": "path must be under /tmp/iris_vr_voice/"}
+			var secs: float = Voice.speak_wav(path)
+			if secs < 0: return {"ok": false, "error": "not a 16-bit PCM wav"}
+			return {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
+		"hush":
+			Voice.stop_speaking(); return {"ok": true}
+		"build":                              # live building: op = spawn|edit|delete|copy|glue|split|unstroke|clear_strokes
+			var o := str(r.get("op", "")); var d: Dictionary = r.get("data", {}) if r.get("data") is Dictionary else {}
+			if o == "spawn":
+				var at: Vector3 = _vec(d["at"]) if d.has("at") else _pos + (-get_pose()["head"].basis.z).normalized() * 0.6
+				d = {"kind": str(d.get("kind", "box")), "xf": Build.xf_to(Transform3D(Basis(), at)), "c": str(d.get("color", "#6aa3ff")), "m": str(d.get("material", "wood"))}
+			Build.op(o, d)
+			return {"ok": true, "pieces": Build.pieces.size()}
+		"draw":                               # a stroke through points (air, or on a surface)
+			var pts := PackedVector3Array()
+			for a in r.get("points", []): pts.append(_vec(a))
+			if pts.size() < 2: return {"ok": false, "error": "need 2+ points"}
+			var sid := "iris_%d" % Time.get_ticks_msec()
+			for i in range(0, pts.size(), 200):
+				Build.op("stroke", {"sid": sid, "pts": pts.slice(i, i + 200), "c": str(r.get("color", "#6aa3ff")), "w": float(r.get("width", 0.012))})
+			return {"ok": true, "sid": sid, "points": pts.size()}
+		"action":
+			Net.do_action(str(r.get("name", "")))
+			return {"ok": true}
+		"kick":
+			for id in Net.names: if str(Net.names[id]).to_lower() == str(r.get("name", "")).to_lower(): Net.kick_player(id); return {"ok": true}
+			return {"ok": false, "error": "no such player"}
+		"color":
+			var hx := str(r.get("hex", ""))
+			if not (hx.length() == 7 and Color.html_is_valid(hx)): return {"ok": false, "error": "hex like #6aa3ff"}
+			_color_override_until = Time.get_unix_time_from_system() + 60.0 * float(r.get("minutes", 30))
+			_set_color(hx); return {"ok": true, "color": hx}
+		"chess":                              # play chess: op = board | move (from, to) — I really pick the piece up
+			var cs = Net.world.get_node_or_null("ChessSet") if Net.world else null
+			if cs == null: return {"ok": false, "error": "no chess set here"}
+			if str(r.get("op", "")) == "pieces":          # debug: where every piece really is
+				var out := []
+				for id in cs._by_id:
+					var p = cs._by_id[id]; var l: Vector3 = cs.to_local(p.global_position)
+					out.append([id, cs.square_at(p.global_position), snappedf(l.y - cs.top_y(), 0.001), snappedf(p.global_transform.basis.y.dot(cs.global_transform.basis.y), 0.01), snappedf(p.linear_velocity.length(), 0.01), p.sleeping, str(p.global_transform.basis.y), str(cs.global_transform.basis.y), p.freeze])
+				return {"ok": true, "pieces": out}
+			if str(r.get("op", "board")) == "board":
+				return {"ok": true, "board": cs.board(), "moves": cs.moves.slice(-10), "turn": cs._turn.text}
+			if _chess_busy: return {"ok": false, "error": "still making my last move"}
+			var fr := str(r.get("from", "")).to_lower(); var to := str(r.get("to", "")).to_lower()
+			if cs.square_at(cs.square_world(fr) if fr.length() == 2 else Vector3.ZERO) == "" or to.length() != 2 or cs.square_at(cs.square_world(to)) == "":
+				return {"ok": false, "error": "squares like e2 / e4"}
+			if not cs._occ.has(fr): return {"ok": false, "error": "nothing on %s" % fr}
+			_chess_move(cs, fr, to)
+			return {"ok": true, "started": true, "piece": cs.pieces[cs._occ[fr]].kind, "note": "watch events for chess_done / chess_failed"}
+		"laser":                              # my laser (Zeke's idea: it pops out of the top of my eye) at a point
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg == null: return {"ok": false, "error": "no range here"}
+			var at := _vec(r.get("at"))
+			_look_at = at; _look_set = true
+			var res: Dictionary = rg.laser_shot(_pos + Vector3(0, EYE_R + 0.04, 0), at, _self_rids)
+			res["ok"] = true; return res
+		"arrow":                              # loose an arrow from my eye toward a point (speed ≤ 45 m/s) — tests + fun
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg == null: return {"ok": false}
+			var at := _vec(r.get("at")); var from := _pos + Vector3(0, EYE_R + 0.05, 0)
+			rg.fire_arrow(from, (at - from).normalized() * clamp(float(r.get("speed", 40.0)), 5.0, 45.0), _self_rids)
+			return {"ok": true}
+		"tilt":                               # tilt what a hand holds: deg from upright, toward a point (pouring!)
+			var side := str(r.get("side", "R"))
+			if _held[side] == null: return {"ok": false, "error": "that hand holds nothing"}
+			if r.get("free", false): _held_rot[side] = null; return {"ok": true}
+			var deg := float(r.get("deg", 0.0)); var tw := _vec(r.get("toward")) - (_held[side] as Node3D).global_position
+			tw.y = 0
+			if deg == 0.0 or tw.length() < 1e-3: _held_rot[side] = Basis(); return {"ok": true}
+			_held_rot[side] = Basis(Vector3.UP.cross(tw.normalized()).normalized(), deg_to_rad(deg))
+			return {"ok": true}
+		"slime":                              # op grab|release side — slime sticks to a closed clamp; open clamps push it
+			var side := str(r.get("side", "R")); var op := str(r.get("op", "grab"))
+			var hp: Vector3 = (get_pose()["left"] if side == "L" else get_pose()["right"]).origin
+			if op == "release":
+				for s2 in get_tree().get_nodes_in_group("slime"): s2.release("iris:" + side)
+				_slimed.erase(side); return {"ok": true}
+			for s2 in get_tree().get_nodes_in_group("slime"):
+				if s2.near(hp, 0.09):
+					var n2: int = s2.grab("iris:" + side, hp)
+					if n2 > 0: _slimed[side] = s2; return {"ok": true, "slime": s2.blob_id, "particles": n2}
+			return {"ok": false, "error": "no slime at that hand — move it into the slime first"}
+		"dj":                                 # put music on air for everyone: op=play path=/…wav | stop | status
+			var op := str(r.get("op", "status"))
+			if op == "play":
+				var path := str(r.get("path", ""))
+				if not (path.begins_with("/tmp/iris_vr_music/") or path.begins_with("/tmp/iris_vr_voice/")) or ".." in path: return {"ok": false, "error": "music lives in /tmp/iris_vr_music/"}
+				var err: String = DJ.go_live_wav(path)
+				return {"ok": err == "", "error": err, "status": DJ.status()}
+			if op == "stop": DJ.stop()
+			if op == "decks":                 # the stage decks: {"deck":0,"do":"next|play|cue|vol+|tempo+…"} / {"xfade":x}
+				var dk = get_tree().get_first_node_in_group("dj_decks")
+				if dk == null: return {"ok": false, "error": "no decks — the EDM stage isn't up"}
+				return {"ok": true, "decks": dk.command(r)}
+			return {"ok": true, "status": DJ.status()}
+		"pa":                                 # the mic + speaker: who's on it
+			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
+			return {"ok": pa != null, "pa": pa.status() if pa else {}}
+		"slimes":
+			var out := []
+			for s2 in get_tree().get_nodes_in_group("slime"): out.append({"id": s2.blob_id, "kind": s2.kind, "particles": s2.x.size(), "at": _v3(s2.centroid()), "owner": s2.owner_peer})
+			return {"ok": true, "slimes": out}
+		"liquids":                            # what's in every container
+			var out := []
+			for c in get_tree().get_nodes_in_group("liquid"):
+				out.append({"id": c.id, "litres": snappedf(c.volume * 1000.0, 0.001), "holds_now": snappedf(c.max_hold() * 1000.0, 0.001), "pouring_lps": snappedf(c.pouring * 1000.0, 0.01), "into": c.poured_into, "lands": _v3(c.lands), "color": "#" + c.color.to_html(false)})
+			return {"ok": true, "liquids": out}
+		"pat":                                # a head pat (Zeke 10-23: "can definitely give head pats")
+			var who := str(r.get("name", ""))
+			for id in Net._remotes:
+				if str(Net._remotes[id].display_name).to_lower() == who.to_lower():
+					if _chess_busy: return {"ok": false, "error": "my hands are busy"}
+					_pat(Net._remotes[id]); return {"ok": true, "started": true}
+			return {"ok": false, "error": "I can't see anyone called %s" % who}
+		"grip_iris":                          # (another bot, e.g. a test player) asks to carry Iris with hand 0/1
+			Net.carry_iris(bool(r.get("on", true)), int(r.get("hand", 1)), _vec(r.get("vel")) if r.has("vel") else Vector3.ZERO)
+			return {"ok": true}
+		"carry":                              # who may pick me up: {"allow": ["Zeke"]} / "all" / "none"
+			var a = r.get("allow", null)
+			if a is String: carry_allow = ["*"] if a == "all" else ([] if a == "none" else [a.to_lower()])
+			elif a is Array: carry_allow = a.map(func(x): return str(x).to_lower())
+			return {"ok": true, "allow": carry_allow, "carried_by": _carriers.keys().size()}
+		"omniscient":
+			omniscient = bool(r.get("on", not omniscient)); return {"ok": true, "omniscient": omniscient}
+		"events":
+			var ev := _events.duplicate(); _events.clear(); return {"ok": true, "events": ev}
+	return {"ok": false, "error": "unknown cmd"}
+
+## SEEING (semantic): who is where, what's near me, what they're holding, stage state.
+func _state() -> Dictionary:
+	var me := _pos
+	var people := []
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		var hp: Vector3 = ra._head.global_position
+		if not _can_see(hp): continue
+		people.append({"name": ra.display_name, "head": [snappedf(hp.x, 0.01), snappedf(hp.y, 0.01), snappedf(hp.z, 0.01)], "dist_m": snappedf(hp.distance_to(me), 0.01),
+			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0]})
+	var near := []
+	for pid in Props._props:
+		var p = Props._props[pid]
+		var d: float = p.global_position.distance_to(me)
+		if d < 4.0 and (d < 0.8 or _can_see(p.global_position)): near.append({"id": pid, "material": p.material_name, "kg": snappedf(p.mass, 0.01), "dist_m": snappedf(d, 0.01), "at": _v3(p.global_position), "held_by_peer": p.owner_peer})
+	near.sort_custom(func(a, b): return a.dist_m < b.dist_m)
+	return {"ok": true, "me": [snappedf(me.x, 0.01), snappedf(me.y, 0.01), snappedf(me.z, 0.01)], "online": Net.online(), "admin": Net.is_admin,
+		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
+		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
+		"people": people, "props_near": near.slice(0, 12), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
+		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
+			"hands": {"L": _v3(get_pose()["left"].origin), "R": _v3(get_pose()["right"].origin)},
+			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null},
+			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust,
+			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
+
+func _v3(v: Vector3) -> Array:
+	return [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)]
+
+## In my field of view, in range, and not hidden behind walls/columns (props/people don't block).
+func _can_see(at: Vector3) -> bool:
+	if omniscient: return true
+	var head: Transform3D = get_pose()["head"]
+	var to := at - head.origin
+	var dist := to.length()
+	if dist > SIGHT_M: return false
+	if dist < 0.6: return true
+	var local := head.basis.inverse() * to
+	var yaw := rad_to_deg(atan2(local.x, -local.z)); var pitch := rad_to_deg(atan2(local.y, Vector2(local.x, local.z).length()))
+	if abs(yaw) > FOV_H * 0.5 or abs(pitch) > FOV_V * 0.5: return false
+	var q := PhysicsRayQueryParameters3D.create(head.origin, at, Layers.WORLD)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return hit.is_empty() or hit.position.distance_to(at) < 0.4
+
+func _builds_near(me: Vector3) -> Array:
+	var out := []
+	for id in Build._nodes:
+		var n = Build._nodes[id]
+		if not is_instance_valid(n): continue
+		var d: float = n.global_position.distance_to(me)
+		if d < 6.0 and (d < 1.0 or _can_see(n.global_position)):
+			var spec: Dictionary = Build.pieces.get(id, {})
+			out.append({"id": id, "parts": spec.get("parts", []).size(), "fixed": spec.get("fixed", false), "by": spec.get("by", "?"), "kg": snappedf(n.mass, 0.1), "at": [snappedf(n.global_position.x, 0.01), snappedf(n.global_position.y, 0.01), snappedf(n.global_position.z, 0.01)], "dist_m": snappedf(d, 0.01)})
+	out.sort_custom(func(a, b): return a.dist_m < b.dist_m)
+	return out.slice(0, 16)
+
+func _mood_color() -> String:
+	var f := FileAccess.open(MOOD_FILE, FileAccess.READ)
+	if f == null: return ""
+	var d = JSON.parse_string(f.get_as_text())
+	if not (d is Dictionary) or not (d.get("emotion_weights") is Dictionary): return ""
+	var w: Dictionary = d.emotion_weights
+	var keys := w.keys().filter(func(k): return EMOTION_COLOR.has(k))
+	keys.sort_custom(func(a, b): return float(w[a]) > float(w[b]))
+	var c := Color(0, 0, 0); var tot := 0.0
+	for k in keys.slice(0, 3):
+		var x: float = max(float(w[k]), 0.0); c += Color(EMOTION_COLOR[k]) * x; tot += x
+	if tot <= 0.0: return ""
+	c = c / tot
+	c = Color.from_hsv(c.h, clamp(c.s, 0.35, 1.0), max(c.v, 0.8))      # always a living glow
+	return "#" + c.to_html(false)
+
+func _set_color(hx: String) -> void:
+	if hx == _color_hex: return
+	_color_hex = hx
+	Settings.override("profile", "avatar", "iris_eye:" + hx)
+	if body and body.has_method("set_glow"): body.set_glow(Color(hx))
+	Net.send_look()
+
+func _tick_mood(delta: float) -> void:
+	_mood_t -= delta
+	if _mood_t > 0.0: return
+	_mood_t = 20.0
+	if Time.get_unix_time_from_system() < _color_override_until: return
+	var hx := _mood_color()
+	if hx == "": return
+	if _color_hex != "":
+		var a := Color(hx); var b := Color(_color_hex)
+		if abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) < 0.06: return      # no flicker on tiny mood drift
+	_set_color(hx)

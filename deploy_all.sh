@@ -1,0 +1,18 @@
+#!/bin/bash
+# commit is done by caller. Exports server+windows, deploys temple server, restarts my bot, copies pck to tower.
+set -e
+cd /data/projects/vr_iris/project
+/tmp/iris_phys/cc.sh | grep -q "failures: 0" || { echo "CC FAILED"; exit 1; }
+timeout 300 ~/.local/bin/godot --headless --path . --export-release "LinuxServer" ../build_server/VRIrisServer.x86_64 > /tmp/iris_phys/exp_srv.log 2>&1
+timeout 400 ~/.local/bin/godot --headless --path . --export-release "Windows" ../build/VRIris.exe > /tmp/iris_phys/exp_win.log 2>&1
+echo exported
+cd ..
+./deploy_temple_server.sh > /tmp/iris_phys/deploy.log 2>&1 && echo deployed
+systemctl --user stop iris-vr-presence && cp build_server/VRIrisServer.x86_64 build_server/VRIrisServer.pck bot/ && systemctl --user start iris-vr-presence
+running=$(timeout 20 ssh -o BatchMode=yes tower "tasklist /FI \"IMAGENAME eq VRIris.exe\"" 2>&1 | grep -c VRIris.exe || true)
+if [ "$running" = "0" ]; then timeout 150 scp -q build/VRIris.pck "tower:D:/IrisDeliver/VR/VRIris.pck" && echo tower-copied; else echo "TOWER: game is RUNNING — pck NOT copied"; fi
+sleep 18
+python3 -c "
+import socket,json
+s=socket.create_connection(('127.0.0.1',7790),timeout=8); f=s.makefile()
+s.sendall(b'{\"cmd\":\"state\"}\n'); r=json.loads(f.readline()); print('bot online', r.get('online'))"

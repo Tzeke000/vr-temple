@@ -1,0 +1,21 @@
+import socket,json,time
+exec(open("/tmp/iris_phys/mp/m.py").read().split("# place")[0])
+me.c({"cmd":"move","to":[-6.95,1.4,6.75]}); t.c({"cmd":"move","to":[-6.3,1.3,6.5]}); W(12); me.c({"cmd":"hand","side":"R","rest":True}); me.c({"cmd":"hand","side":"L","rest":True}); W(1.5); me.ev()
+a=props(t)["p1"]; print("p1 before (tester)", a)
+r=me.c({"cmd":"grab","side":"R","prop":"p0"}); W(2.5); print("grab", r, [e for e in me.ev() if "grab" in e["type"]])
+me.c({"cmd":"hand","side":"R","to":[-7.1,0.86,7.35]}); W(1.5)
+print("p0 held at", props()["p0"]["at"])
+me.c({"cmd":"hand","side":"R","to":[-6.55,0.86,7.35],"push":True}); W(0.6)
+print("mid: p1 me", props()["p1"], " tester", props(t)["p1"])
+W(1.5)
+b=props(t)["p1"]; print("p1 after (tester)", b)
+me.c({"cmd":"release","side":"R"})
+for k in range(10):
+    W(0.4); print("  p1 mine:", me.c({"cmd":"propat","prop":"p1"}), "owner", props(me)["p1"]["held_by_peer"])
+W(0.1)
+c=props(t)["p1"]; s=props()["p1"]; print("p1 settled: tester", c, " me", s)
+import math
+moved=math.dist(a["at"],b["at"])
+print("RESULTS\nPASS" if moved>0.05 else "RESULTS\nFAIL","C1 held cup pushes a server-owned cup (seen by Tester), moved", round(moved,3))
+print("PASS" if c["held_by_peer"]==1 else "FAIL","C2 claimed cup handed back to the server")
+print("PASS" if math.dist(c["at"],s["at"])<0.03 else "FAIL","C3 Tester and me agree where it ended", round(math.dist(c["at"],s["at"]),3))
