@@ -235,6 +235,10 @@ func _build_buttons() -> void:
 
 ## ---------- control (the DJ's machine decides, everyone follows) ----------
 func _local_cmd(c: Dictionary) -> void:
+	if Net.online() and not Net.is_server and DJ.current_dj != 0 and DJ.current_dj != Props.my_id() and not Net.is_admin:
+		var w = Net.world.player if Net.world else null
+		if w and w.has_method("show_notice"): w.show_notice("%s is DJing — they run the lights" % str(Net.names.get(DJ.current_dj, "someone")))
+		return                                                      # don't change MY lights only (everyone else wouldn't see it)
 	apply(c)
 	if Net.online(): DJ.share_show(c)
 
@@ -258,6 +262,8 @@ func _process(delta: float) -> void:
 	var kick: float = DJ.kick if DJ.music_playing() else (0.5 + 0.5 * cos(fract_beat() * TAU)) * 0.35
 	_energy = lerpf(_energy, DJ.level if DJ.music_playing() else 0.25, clamp(delta * 3.0, 0.0, 1.0))
 	var strobe := _t < strobe_until or (_energy > 0.75 and kick > 0.85 and DJ.music_playing())
+	var calm: bool = bool(Settings.get_value("comfort", "reduce_flashing"))
+	if calm: strobe = false                                            # Comfort ▸ Reduce flashing (default ON): no strobes at all
 	var flash := 1.0 if strobe and fmod(_t * 12.0, 1.0) < 0.35 else 0.0
 	var ph := beat / float(L.beats) * TAU                 # pattern phase: one cycle every `beats` beats
 	# ART-NET: real lighting software drives the fixtures (unless its stage "auto engine" channel says let the show run)
@@ -309,7 +315,7 @@ func _dmx_fixtures(master: float) -> void:
 		var c := Color(ArtNet.ch(a + 3), ArtNet.ch(a + 4), ArtNet.ch(a + 5))
 		var power := ArtNet.ch(a + 2) * master * 2.2 * _daylight_k
 		var st := ArtNet.ch(a + 6)
-		if st > 0.04 and fmod(_t * lerpf(1.0, 20.0, st), 1.0) > 0.4: power = 0.0          # strobe: 1–20 flashes a second
+		if st > 0.04 and not bool(Settings.get_value("comfort", "reduce_flashing")) and fmod(_t * lerpf(1.0, 20.0, st), 1.0) > 0.4: power = 0.0   # strobe 1–20 Hz (off with Reduce flashing)
 		(m.beam as MeshInstance3D).scale = Vector3.ONE * lerpf(0.4, 1.8, ArtNet.ch(a + 7)) if ArtNet.ch(a + 7) > 0.0 else Vector3.ONE
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("color", c)
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("power", power)

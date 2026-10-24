@@ -270,8 +270,8 @@ func _physics_process(delta: float) -> void:
 			held_kg += pk.picked_up_object.mass
 	move.max_speed = float(Settings.get_value("comfort", "move_speed")) * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
 	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
-	move.enabled = not tele
-	if teleport: teleport.enabled = tele
+	move.enabled = not tele and _sit == null          # seated: no walking/teleporting away from your own body
+	if teleport: teleport.enabled = tele and _sit == null
 	for h in [left, right]:
 		var ch = h.get_node_or_null("CollisionHand")
 		if not ch: continue
@@ -279,7 +279,7 @@ func _physics_process(delta: float) -> void:
 		if _prev_pos.has(h) and delta > 0.0: _hand_vel[h] = (p - _prev_pos[h]) / delta
 		_prev_pos[h] = p
 		for rh in get_tree().get_nodes_in_group("remote_hand"):
-			var key := "%s|%d" % [h.name, rh.get_instance_id()]
+			var key: int = rh.get_instance_id() * 2 + (0 if h == left else 1)
 			var d: float = p.distance_to(rh.global_position)
 			if d < 0.14 and not _contacts.has(key):
 				_contacts[key] = true

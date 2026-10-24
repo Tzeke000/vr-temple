@@ -124,8 +124,8 @@ func send_snapshot_to(peer: int) -> void:
 ## Authority reset of a prop (buttons): make sure the server owns it again, wherever it was.
 func take_back(p: Node) -> void:
 	if p.is_picked_up(): p.drop()
-	if p.get("desktop_held") and Net.world and Net.world.player and Net.world.player.get("_held") == p:
-		Net.world.player.desktop_release(false)
+	if p.get("desktop_held") and Net.world and Net.world.player and Net.world.player.has_method("release_prop"):
+		Net.world.player.release_prop(p)
 	if p.owner_peer != 1:
 		_apply_owner(p, 1)
 		if Net.is_server: owner_changed.rpc(p.prop_id, 1)
@@ -139,8 +139,8 @@ func reclaim_from(peer: int) -> void:
 			owner_changed.rpc(id, 1)
 
 func _force_drop(p: Node) -> void:
-	if p.get("desktop_held") and Net.world and Net.world.player and Net.world.player.has_method("desktop_release"):
-		Net.world.player.desktop_release(false)
+	if p.get("desktop_held") and Net.world and Net.world.player and Net.world.player.has_method("release_prop"):
+		Net.world.player.release_prop(p)
 	elif p.is_picked_up():
 		p.drop()
 

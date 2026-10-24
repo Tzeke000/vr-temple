@@ -82,6 +82,13 @@ func _capture(on: bool) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if _menu_layer.visible:
 		return
+	if e is InputEventMouseButton and e.pressed and _held and e.button_index == MOUSE_BUTTON_RIGHT:
+		desktop_release(false); return                                   # right-click: set it down
+	if e is InputEventMouseButton and e.pressed and _held and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		_hold_dist = clamp(_hold_dist + (0.1 if e.button_index == MOUSE_BUTTON_WHEEL_UP else -0.1), 0.5, 2.0); return
+	if e is InputEventMouseMotion and _captured and _held and Input.is_key_pressed(KEY_R):
+		_hold_rot = (Basis(Vector3.UP, e.relative.x * 0.01) * Basis(Vector3.RIGHT, e.relative.y * 0.01) * _hold_rot).orthonormalized()
+		return                                                           # R + mouse: turn what you hold (not your view)
 	if e is InputEventMouseMotion and _captured:
 		var sens: float = MOUSE_SENS * float(Settings.get_value("input", "mouse_sens"))
 		var inv := -1.0 if Settings.get_value("input", "invert_y") else 1.0
@@ -267,6 +274,7 @@ func _physics_process(delta: float) -> void:
 	if _menu_layer.visible:
 		velocity.x = 0; velocity.z = 0
 		move_and_slide()
+		_hold_step(delta); _hold_step_left(delta)                        # keep holding while the menu's open
 		return
 	if Input.is_key_pressed(KEY_W): dir -= transform.basis.z
 	if Input.is_key_pressed(KEY_S): dir += transform.basis.z
@@ -392,6 +400,7 @@ func _my_rids() -> Array[RID]:
 
 func _ignore_me(p: RigidBody3D, on: bool) -> void:
 	if not is_instance_valid(p): return
+	if not on and (p == _held or p == _held_l): return                 # re-grabbed before the timer fired: keep ignoring me
 	for rid in _my_rids():
 		if on: PhysicsServer3D.body_add_collision_exception(p.get_rid(), rid)
 		else: PhysicsServer3D.body_remove_collision_exception(p.get_rid(), rid)
@@ -433,6 +442,15 @@ func _hold_step_left(delta: float) -> void:
 	var dq: Quaternion = (want_b * _held_l.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
 	var ang := dq.get_angle(); var ax := dq.get_axis()
 	if ax.is_finite() and abs(ang) > 0.001: _held_l.angular_velocity = (ax * ang * 10.0).limit_length(clamp(14.0 / sqrt(max(_held_l.mass, 0.1)), 1.0, 14.0))
+
+## let go of THIS prop, whichever hand has it (a lost grab race / a reset button)
+func release_prop(p) -> void:
+	if p == _held: desktop_release(false)
+	elif p == _held_l: _release_left()
+
+func _hands_free() -> void:
+	if _held: desktop_release(false)
+	if _held_l: _release_left()
 
 func desktop_release(throw: bool) -> void:
 	if not _held: return
@@ -548,7 +566,7 @@ func toggle_sit() -> void:
 		_sit = null; collision_layer = _sit_layer
 		global_position = up
 		Net.send_sit(false, Transform3D()); show_notice("Stood up"); return
-	if _held: desktop_release(false)
+	_hands_free()
 	var seat = Seats.find(get_world_3d().direct_space_state, _cam.global_position, -_cam.global_transform.basis.z, global_position.y, [get_rid()])
 	if seat == null:
 		show_notice("Look at something to sit on (25–90 cm high), then Q"); return
@@ -575,7 +593,7 @@ func _climb_step(delta: float) -> bool:
 		_mantle -= delta
 		velocity = Vector3(0, 2.2 if _mantle > 0.3 else 0.4, 0) - transform.basis.z * (0.6 if _mantle > 0.3 else 2.0)
 		move_and_slide(); return true
-	if _held or _menu_layer.visible: _climbing = false; return false
+	if _held or _held_l or _menu_layer.visible: _climbing = false; return false
 	var up_key := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W)
 	var near := _holds_in_reach()
 	if not _climbing:

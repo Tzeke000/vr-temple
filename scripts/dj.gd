@@ -54,6 +54,60 @@ func go_live_line(device: String) -> String:
 	print("[dj] ON AIR — line-in '%s'" % AudioServer.get_input_device())
 	return ""
 
+## ON AIR from ABLETON (Zeke 10-23: "it should come from the speakers, not my microphone"): the free Cockos ReaStream
+## plugin on Ableton's Master track sends its audio as UDP to 127.0.0.1:58710 (research ableton_to_game_audio):
+## 'MRSR' · u32 packet size · 32-byte identifier · u8 channels · u32 sample rate · u16 audio bytes · planar float32.
+## Ableton's soundcard is the clock: encode whenever enough has arrived. The voice mic is never touched.
+const RS_PORT := 58710
+var _rs_udp := PacketPeerUDP.new()
+var _rs_fifo := PackedVector2Array()
+var _rs_rate := 48000
+var _rs_pos := 0.0
+var rs_seen := {}            # identifier -> packets (shown in status: helps set the plugin up)
+var rs_last := -100.0
+func go_live_reastream() -> String:
+	if on_air: stop()
+	if not _rs_udp.is_bound():
+		var err := _rs_udp.bind(RS_PORT, "*", 1 << 20)
+		if err != OK: return "UDP %d is busy (error %d)" % [RS_PORT, err]
+	_encoder().set_process(false)
+	_rs_fifo = PackedVector2Array(); _rs_pos = 0.0
+	_ptt.button_pressed = true
+	on_air = true; source = "reastream"
+	print("[dj] ON AIR — Ableton via ReaStream (UDP %d)" % RS_PORT)
+	return ""
+
+func _pump_reastream() -> void:
+	while _rs_udp.get_available_packet_count() > 0:
+		var p := _rs_udp.get_packet()
+		var ip := _rs_udp.get_packet_ip()
+		if not (ip.begins_with("127.") or ip.begins_with("192.168.") or ip.begins_with("10.") or ip == "::1"): continue
+		if p.size() < 47 or p.slice(0, 4).get_string_from_ascii() != "MRSR": continue
+		var size := p.decode_u32(4)
+		var z := p.find(0, 8)
+		var id := p.slice(8, z if z >= 8 and z < 40 else 40).get_string_from_ascii()
+		rs_seen[id] = int(rs_seen.get(id, 0)) + 1
+		var nch := p.decode_u8(40); _rs_rate = p.decode_u32(41); var nb := p.decode_u16(45)
+		if size > p.size() or nch == 0 or nb % (4 * nch) != 0 or 47 + nb > size or _rs_rate < 8000 or _rs_rate > 192000: continue
+		var f := p.slice(47, 47 + nb).to_float32_array(); var fr: int = f.size() / nch
+		for k in fr: _rs_fifo.append(Vector2(f[k], f[fr + k] if nch > 1 else f[k]))
+		rs_last = Time.get_ticks_msec() / 1000.0
+	var e := _enc
+	var n: int = e.opusencoder.get_required_input_chunk_size()
+	var ratio := float(_rs_rate) / AudioServer.get_input_mix_rate()
+	while _rs_fifo.size() - _rs_pos >= n * ratio + 2:
+		var chunk := PackedVector2Array(); chunk.resize(n)
+		for k in n:
+			var sp := _rs_pos + k * ratio; var j := int(sp)
+			chunk[k] = _rs_fifo[j].lerp(_rs_fifo[j + 1], sp - j)
+		_rs_pos += n * ratio
+		var used := int(_rs_pos); _rs_fifo = _rs_fifo.slice(used); _rs_pos -= used
+		e.opusencoder.process_chunk(chunk)
+		e.processvox(e.opusencoder.get_peak(), 0.0, e.opusencoder.get_current_chunk())
+		e.processtalkstreamends(true)
+		if e.currentlytalking: e.processopuschunk()
+	if _rs_fifo.size() > _rs_rate: _rs_fifo = _rs_fifo.slice(_rs_fifo.size() - _rs_rate / 10); _rs_pos = 0.0    # >1 s behind: catch up
+
 ## ON AIR from a WAV file (me / tests)
 func go_live_wav(path: String) -> String:
 	if on_air: stop()
@@ -122,6 +176,7 @@ func stop() -> void:
 func _process(delta: float) -> void:
 	if on_air and source == "wav": _pump_wav(delta)
 	elif on_air and source == "mix": _pump_mix()
+	elif on_air and source == "reastream": _pump_reastream()
 
 func _pump_wav(delta: float) -> void:
 	var e := _enc
@@ -213,8 +268,10 @@ func _ctrl_down(from: int, packet: PackedByteArray) -> void:
 ## Outputs that appear mid-set (the stage gets summoned) join with a synthesized mid-stream header.
 var _hdr := {}            # dj peer -> last start header (Dictionary)
 var _fi := {}             # dj peer -> last audio frame number
+var _last_pkt := -100.0
 func _hear(from: int, packet: PackedByteArray) -> void:
 	if Net.is_server and Net.online(): return
+	if packet.size() > 2 and packet[0] != 123: _last_pkt = Time.get_ticks_msec() / 1000.0
 	var is_json: bool = packet.size() > 2 and packet[0] == 123 and packet[packet.size() - 1] == 125
 	if is_json:
 		var h = JSON.parse_string(packet.get_string_from_ascii())
@@ -315,8 +372,7 @@ func _show_down(c: Dictionary) -> void:
 
 func music_playing() -> bool:
 	if _decks_playing(): return true
-	for k in _decks: for o in _decks[k]: if is_instance_valid(o.player) and o.player.playing: return true
-	return false
+	return Time.get_ticks_msec() / 1000.0 - _last_pkt < 1.5           # the TwoVoIP player never stops "playing" after a set ends
 
 func _decks_playing() -> bool:
 	var dk = get_tree().get_first_node_in_group("dj_decks")
@@ -343,4 +399,4 @@ func _physics_process(delta: float) -> void:
 func status() -> Dictionary:
 	var listening := []
 	for k in _decks: for o in _decks[k]: listening.append({"from": k, "playing": o.player.playing})
-	return {"on_air": on_air, "source": source, "input_device": AudioServer.get_input_device(), "devices": AudioServer.get_input_device_list(), "listening": listening}
+	return {"reastream_seen": rs_seen, "reastream_live": Time.get_ticks_msec() / 1000.0 - rs_last < 1.0, "on_air": on_air, "source": source, "input_device": AudioServer.get_input_device(), "devices": AudioServer.get_input_device_list(), "listening": listening}

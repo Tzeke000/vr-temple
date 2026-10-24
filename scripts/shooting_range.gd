@@ -138,7 +138,7 @@ func _my_name() -> String:
 func _hit_up(i: int, impulse: float) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or not Net._rate_ok(id, "action") or i < 0 or i >= targets.size() or not is_finite(impulse) or impulse < HIT_J: return
+	if not Net.names.has(id) or not Net._rate_ok(id, "shots") or i < 0 or i >= targets.size() or not is_finite(impulse) or impulse < HIT_J: return
 	_server_hit(i, impulse, str(Net.names[id]))
 
 func _server_hit(i: int, _impulse: float, who: String) -> void:
@@ -184,7 +184,7 @@ func fire_arrow(from: Vector3, v: Vector3, ex: Array[RID] = []) -> void:
 func _arrow_up(from: Vector3, v: Vector3) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or not Net._rate_ok(id, "action") or not from.is_finite() or not v.is_finite() or v.length() > 50.0: return
+	if not Net.names.has(id) or not Net._rate_ok(id, "shots") or not from.is_finite() or not v.is_finite() or v.length() > 65.0: return
 	load("res://scripts/arrow.gd").make(self, from, v, false)         # the server flies it too (no judging)
 	for other in Net.names.keys(): if other != id: _arrow_down.rpc_id(other, from, v)
 
@@ -217,7 +217,7 @@ func laser_shot(from: Vector3, at: Vector3, exclude: Array[RID]) -> Dictionary:
 func _beam_up(from: Vector3, to: Vector3) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or not Net._rate_ok(id, "action") or not from.is_finite() or not to.is_finite() or from.distance_to(to) > 61.0: return
+	if not Net.names.has(id) or not Net._rate_ok(id, "shots") or not from.is_finite() or not to.is_finite() or from.distance_to(to) > 61.0: return
 	for other in Net.names.keys(): if other != id: _beam_down.rpc_id(other, from, to)
 
 @rpc("authority", "unreliable")

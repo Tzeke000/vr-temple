@@ -27,7 +27,7 @@ func _ready() -> void:
 func _set_listen(on: bool) -> void:
 	if on == _listening: return
 	if on:
-		var err := _udp.bind(PORT, "*")
+		var err := _udp.bind(PORT, "127.0.0.1" if Net.arg("server") != "" else "*")   # the server: its own QLC+ only
 		_listening = err == OK
 		print("[artnet] %s" % ("listening on UDP %d" % PORT if _listening else "COULDN'T bind UDP %d (error %d) — is another program holding it?" % [PORT, err]))
 	else:
@@ -50,8 +50,9 @@ func _process(delta: float) -> void:
 			var ip := _udp.get_packet_ip()
 			if not _trusted(ip): continue          # this PC or the home LAN only
 			_parse(p)
-	# THE SERVER's own QLC+ (in the game box, Zeke 10-23: "for the world, not from my PC") → everyone
-	if source == "local" and active() and Net.is_server and Net.online():
+	# THE SERVER's own QLC+ (in the game box, Zeke 10-23: "for the world, not from my PC") → everyone —
+	# unless a DJ/host is sharing their own desk right now (theirs wins; two sources flickered the rig 50×/s)
+	if source == "local" and active() and Net.is_server and Net.online() and Time.get_ticks_msec() / 1000.0 - _last_shared > 2.0:
 		_share_t += delta
 		if _share_t >= 0.04:
 			_share_t = 0.0
@@ -79,25 +80,28 @@ func _parse(p: PackedByteArray) -> void:
 	if uni != 0: return
 	var n: int = min((p[16] << 8) | p[17], p.size() - 18, 512)
 	for i in n: dmx[i] = p[18 + i]
-	last_rx = Time.get_ticks_msec() / 1000.0; source = "local"; frames += 1
+	last_rx = Time.get_ticks_msec() / 1000.0; _last_local = last_rx; source = "local"; frames += 1
 
 @rpc("any_peer", "unreliable_ordered")
 func _up(d: PackedByteArray) -> void:
 	if not Net.is_server or d.size() != USED: return
 	var who := multiplayer.get_remote_sender_id()
-	if not Net.names.has(who) or not Net._rate_ok(who, "props"): return
+	if not Net.names.has(who) or not Net._rate_ok(who, "dmx"): return
 	if DJ.dj_peer != who and not Net.admins.has(who): return               # the DJ (or a host) runs the lights
 	_apply_shared(d)
 	for other in Net.names.keys(): if other != who: _down.rpc_id(other, d)
 
 @rpc("authority", "unreliable_ordered")
 func _down(d: PackedByteArray) -> void:
-	if d.size() == USED and source != "local": _apply_shared(d)
+	if d.size() == USED and Time.get_ticks_msec() / 1000.0 - _last_local > 2.0: _apply_shared(d)   # my own desk wins while it runs
 
+var _last_shared := -100.0
+var _last_local := -100.0
 func _apply_shared(d: PackedByteArray) -> void:
+	_last_shared = Time.get_ticks_msec() / 1000.0
 	for i in USED: dmx[i] = d[i]
-	last_rx = Time.get_ticks_msec() / 1000.0
-	if source != "local" or not active(): source = "shared"
+	last_rx = _last_shared
+	source = "shared"
 
 func status() -> Dictionary:
 	return {"listening": _listening, "active": active(), "source": source, "frames": frames, "first_16": Array(dmx.slice(0, 16)),

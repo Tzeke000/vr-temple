@@ -876,6 +876,7 @@ func _handle(r: Dictionary) -> Dictionary:
 				var err: String = DJ.go_live_wav(path)
 				return {"ok": err == "", "error": err, "status": DJ.status()}
 			if op == "stop": DJ.stop()
+			if op == "reastream": var e2: String = DJ.go_live_reastream(); return {"ok": e2 == "", "error": e2, "status": DJ.status()}
 			if op == "decks":                 # the stage decks: {"deck":0,"do":"next|play|cue|vol+|tempo+…"} / {"xfade":x}
 				var dk = get_tree().get_first_node_in_group("dj_decks")
 				if dk == null: return {"ok": false, "error": "no decks — the EDM stage isn't up"}

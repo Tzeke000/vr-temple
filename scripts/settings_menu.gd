@@ -96,6 +96,7 @@ func _ready() -> void:
 	_slider(p, "Open-mic sensitivity", "audio", "vox_threshold", 0.01, 0.3, 0.01)
 	_dj_row(p)
 	_check(p, "Art-Net in (QLC+ drives the stage lights)", "audio", "artnet_in")
+	_check(p, "Reduce flashing (no strobes — photosensitivity)", "comfort", "reduce_flashing")
 
 	p = _page(tabs, "Graphics")
 	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)
@@ -162,12 +163,15 @@ func _dj_row(parent: Control) -> void:
 	var devs := AudioServer.get_input_device_list()
 	for d in devs: o.add_item(d)
 	o.selected = max(devs.find(str(Settings.get_value("audio", "dj_device"))), 0)
-	o.item_selected.connect(func(i: int): Settings.set_value("audio", "dj_device", devs[i]))
 	h.add_child(o)
+	o.add_item("Ableton (ReaStream plugin)")                 # the last entry = the plugin, not an input device
+	if str(Settings.get_value("audio", "dj_device")) == "reastream": o.selected = devs.size()
+	o.item_selected.connect(func(i: int): Settings.set_value("audio", "dj_device", "reastream" if i >= devs.size() else devs[i]))
 	var b := Button.new(); b.toggle_mode = true; b.text = "ON AIR"; b.button_pressed = DJ.on_air
 	b.toggled.connect(func(on: bool):
-		if on: DJ.go_live_line(devs[o.selected])
-		else: DJ.stop())
+		if not on: DJ.stop(); return
+		var err: String = DJ.go_live_reastream() if o.selected >= devs.size() else DJ.go_live_line(devs[o.selected])
+		if err != "": b.set_pressed_no_signal(false); push_warning(err))
 	h.add_child(b)
 
 func _option(parent: Control, label: String, s: String, k: String, items: Array, by_index := false) -> void:
