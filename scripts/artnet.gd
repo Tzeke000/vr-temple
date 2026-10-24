@@ -50,8 +50,14 @@ func _process(delta: float) -> void:
 			var ip := _udp.get_packet_ip()
 			if not _trusted(ip): continue          # this PC or the home LAN only
 			_parse(p)
+	# THE SERVER's own QLC+ (in the game box, Zeke 10-23: "for the world, not from my PC") → everyone
+	if source == "local" and active() and Net.is_server and Net.online():
+		_share_t += delta
+		if _share_t >= 0.04:
+			_share_t = 0.0
+			_down.rpc(dmx.slice(0, USED))
 	# share my QLC+ frames with everyone while I'm the DJ (or offline: nothing to share)
-	if source == "local" and active() and Net.online() and not Net.is_server:
+	elif source == "local" and active() and Net.online() and not Net.is_server:
 		_share_t += delta
 		if _share_t >= 0.04:
 			_share_t = 0.0
@@ -94,4 +100,5 @@ func _apply_shared(d: PackedByteArray) -> void:
 	if source != "local" or not active(): source = "shared"
 
 func status() -> Dictionary:
-	return {"listening": _listening, "active": active(), "source": source, "frames": frames, "first_16": Array(dmx.slice(0, 16))}
+	return {"listening": _listening, "active": active(), "source": source, "frames": frames, "first_16": Array(dmx.slice(0, 16)),
+		"stage_105_108": Array(dmx.slice(104, 108))}
