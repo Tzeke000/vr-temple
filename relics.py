@@ -17,7 +17,7 @@ def events(): return c({"cmd": "events"}).get("events", [])
 T = {}
 time.sleep(1.0)
 r0 = R()
-print("boot:", json.dumps({k: r0[k] for k in ["lid_deg", "powered", "socket_receiver", "socket_bracket1", "socket_bracket2"]}))
+print("boot:", json.dumps({k: r0[k] for k in ["lid_deg", "powered", "socket_altar", "socket_bracket1", "socket_bracket2"]}))
 
 # ---------------- SWORD
 sw = r0["sword"]; sa = at("relic_sword")
@@ -55,12 +55,29 @@ T["T4 grabbing the torch pulls it out of the bracket (freely: no snag)"] = r1["s
 T["T5 the torch light follows the torch (carried + after)"] = math.dist(mid_state["light"]["at"], mid_state["light"]["expect"]) < 0.12 and math.dist(t["light"]["at"], t["light"]["expect"]) < 0.12
 
 # ---------------- ENERGY CELL into the temporary receiver
-seat = r0["socket_receiver"]["seat"]
+seat = r0["socket_altar"]["seat"]
 c({"cmd": "place", "prop": "relic_cell", "at": add(seat, [0, 0.275 + 0.06, 0]), "rot": [0, 30, 0]})
 time.sleep(1.2)
-r2 = R(); print("cell dropped near socket:", r2["socket_receiver"], "powered", r2["powered"])
-T["C1 the cell dropped near the socket SNAPS in (plug on the seat, frozen, powered)"] = r2["socket_receiver"]["seated"] == "relic_cell" and \
-    r2["socket_receiver"].get("plug_gap_m", 1) < 0.005 and r2["cell"]["frozen"] and r2["powered"]
+r2 = R(); print("cell dropped near socket:", r2["socket_altar"], "powered", r2["powered"])
+T["C1 the cell dropped onto the ALTAR's receptacle SNAPS in (plug on the seat, frozen) — lever still off: NOT powered"] = r2["socket_altar"]["seated"] == "relic_cell" and \
+    r2["socket_altar"].get("plug_gap_m", 1) < 0.005 and r2["cell"]["frozen"] and not r2["powered"] and not r2["lever"]["on"]
+# ---------------- FLOOR LEVER (real VR XR Tools hand on its handle, swung along its arc)
+lvx = c({"cmd": "nodexf", "path": "Relics/FloorLever"})
+def lever_pt(t):
+    th = math.radians(t - 60.0); gy, gz = 0.536, 0.563
+    py = 0.424 + gy * math.cos(th) - gz * math.sin(th); pz = -0.158 + gy * math.sin(th) + gz * math.cos(th)
+    return [lvx["o"][i] + lvx["y"][i] * py + lvx["z"][i] * pz for i in range(3)]
+def swing(a, b, secs=1.2):
+    n = 6; path = [lever_pt(a + (b - a) * (k + 1) / n) + [secs / n] for k in range(n)]
+    c({"cmd": "holdtest", "prop": "relic_lever_arm", "grip": lever_pt(a), "path": path, "throw": [0, 0, 0]})
+    time.sleep(secs + n * 0.45 + 1.2)
+swing(0, 22); rl = R(); print("lever let go at ~22°:", rl["lever"])
+T["P1 DETENT: let go short of the middle, the lever springs back OFF"] = rl["lever"]["throw_deg"] < 3 and not rl["lever"]["on"]
+swing(0, 50); rl = R(); print("lever pulled to ~50°:", rl["lever"], "powered", rl["powered"])
+T["P2 pulled past the middle it snaps ON to its stop (60°)"] = rl["lever"]["on"] and rl["lever"]["throw_deg"] > 57
+T["P3 cell seated + lever ON → the altar POWERS UP"] = rl["powered"]
+time.sleep(2.0); g = R()["gyro"]["core"]; print("core while powered:", g)
+T["P4 …and the gyroscope's core spins up"] = g["w_axis"] > 3.0
 time.sleep(1.0)
 r2b = R(); ca = at("relic_cell")
 T["C2 docked cell stays put (no sag, no drift)"] = math.dist(r2b["cell"]["at"], r2["cell"]["at"]) < 0.002 and r2b["cell"]["frozen"]
@@ -71,12 +88,12 @@ up_pt = add(gR, [0, 0.35, 0]); side_pt = add(up_pt, cross(ca["up"], [0, 1, 0]) i
 aside = sub(seat, at("relic_gyro_outer")["at"]); aside[1] = 0; n = math.hypot(aside[0], aside[2]); aside = [aside[0] / n * 0.75, 0, aside[2] / n * 0.75]
 c({"cmd": "holdtest", "prop": "relic_cell", "grip": gR, "two": True, "path": [up_pt + [0.6], add(up_pt, aside) + [0.7]], "throw": [0, 0, 0]})
 time.sleep(1.0)
-mid = R(); print("cell lifted:", mid["socket_receiver"], mid["cell"]["at"])
+mid = R(); print("cell lifted:", mid["socket_altar"], mid["cell"]["at"])
 time.sleep(1.8)
 ev = [e for e in events() if str(e.get("type", "")).startswith("holdtest")]; print("cell holdtest:", ev[:1])
-r3 = R(); print("cell after pull-out:", r3["socket_receiver"], r3["cell"]["at"], "powered", r3["powered"])
+r3 = R(); print("cell after pull-out:", r3["socket_altar"], r3["cell"]["at"], "powered", r3["powered"])
 T["C3 grabbed with BOTH hands (two grip points)"] = bool(ev) and ev[0].get("two") is True
-T["C4 the grab pulls it OUT of the socket (undocked, unpowered, away from the seat)"] = r3["socket_receiver"]["seated"] == "" and not r3["cell"]["docked"] \
+T["C4 the grab pulls it OUT of the altar (undocked, power drops even with the lever ON, away from the seat)"] = r3["socket_altar"]["seated"] == "" and not r3["cell"]["docked"] \
     and not r3["powered"] and math.dist(r3["cell"]["at"], seat) > 0.5
 # and back in: stand it up where it fell (a player would turn it upright in their hands), carry it over the socket, let go 4 cm above
 time.sleep(1.5)
@@ -86,8 +103,10 @@ ca = at("relic_cell"); g1 = add(ca["at"], [0, 0.1, 0])
 hover = add(seat, [0, 0.275 + 0.04 + 0.1, 0])
 c({"cmd": "holdtest", "prop": "relic_cell", "grip": g1, "path": [add(g1, [0, 0.45, 0]) + [0.6], add(hover, [0, 0.4, 0]) + [0.7], hover + [0.6]], "throw": [0, 0, 0]})
 time.sleep(4.5)
-r4 = R(); print("cell put back:", r4["socket_receiver"], "powered", r4["powered"])
-T["C5 carried back over the socket and let go → it snaps in again"] = r4["socket_receiver"]["seated"] == "relic_cell" and r4["socket_receiver"]["snaps"] >= 2 and r4["powered"]
+r4 = R(); print("cell put back:", r4["socket_altar"], "powered", r4["powered"])
+T["C5 carried back over the altar and let go → it snaps in again (powered again)"] = r4["socket_altar"]["seated"] == "relic_cell" and r4["socket_altar"]["snaps"] >= 2 and r4["powered"]
+swing(60, 10); rl = R(); print("lever pushed back:", rl["lever"], "powered", rl["powered"])
+T["P5 lever pushed back OFF → the altar powers down (reversible)"] = not rl["lever"]["on"] and rl["lever"]["throw_deg"] < 3 and not rl["powered"]
 
 # ---------------- CHEST LID
 la = at("relic_chest_lid"); fwd = cross(la["side"], la["up"])            # the lid's +Z (toward its front edge)
