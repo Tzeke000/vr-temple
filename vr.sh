@@ -3,6 +3,7 @@
 #   vr.sh cc                      compile EVERY game script (bots/server never load rig_xr/player_flat — parse errors hide)
 #   vr.sh up [secs]               offline test bot on ctl :7795 (cloth on); `vr.sh kill` to stop
 #   vr.sh test NAME [NAME..]      run offline suite(s) (harness/NAME.py) on a fresh bot each → PASS/FAIL summary
+#                                 (a suite marked "# vr.sh: no-bot" runs its own game process — e.g. bee.py)
 #   vr.sh test all                every offline suite (~15 min)
 #   vr.sh mp NAME [NAME..]        multiplayer suite(s) (harness/mp/NAME.py): local server :7801 + me :7795 + Tester :7796
 #   vr.sh mp all                  every MP suite with a PASS/FAIL line
@@ -33,12 +34,13 @@ case "$1" in
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner"
-    for n in $names; do bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee"
+    for n in $names; do
+      if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
     shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
   regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
   deploy) bash $H/deploy_all.sh ;;
