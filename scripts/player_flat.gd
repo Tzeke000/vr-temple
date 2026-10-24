@@ -131,6 +131,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			Voice.set_ptt(true)
 		elif e.keycode == KEY_F5 and not e.echo:
 			_toggle_third()
+		elif e.keycode == KEY_F3 and not e.echo:
+			PhysDebug.toggle()                       # physics debug overlay (owners, velocities, holds, joints)
 		elif e.keycode == KEY_SPACE and not e.echo and _sit == null and not _climbing:
 			_jump_queued = 0.15                      # jump on PRESS, with a short grace window
 		elif not e.echo: _build_key(e.keycode)

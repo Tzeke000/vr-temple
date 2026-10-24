@@ -238,6 +238,8 @@ func _build_page(p: VBoxContainer) -> void:
 	pen.add_child(_btn("Medium", func(): Build.pen_width = 0.012))
 	pen.add_child(_btn("Thick", func(): Build.pen_width = 0.03))
 	pen.add_child(_btn("Undo stroke", func(): Build.op("unstroke", {})))
+	var pd := CheckButton.new(); pd.text = "Physics debug (who owns what, velocities, holds)"; pd.button_pressed = PhysDebug.on
+	pd.toggled.connect(func(on): PhysDebug.toggle(on)); pen.add_child(pd)
 	pen.add_child(_btn("Clear my drawings", func(): Build.op("clear_strokes", {})))
 	var help := Label.new(); help.add_theme_font_size_override("font_size", 12)
 	help.text = "Desktop: 1-6 make · E grab/select · Z fix/unfix · G glue · C copy · X delete · [ ] size · P pen (hold click)\nVR: grab to select · pen on ⇒ right trigger draws"

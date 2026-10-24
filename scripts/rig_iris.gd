@@ -784,6 +784,12 @@ func _serve() -> void:
 func _vec(a) -> Vector3:
 	return Vector3(float(a[0]), float(a[1]), float(a[2])) if a is Array and a.size() == 3 else Vector3.ZERO
 
+func _save_frame(path: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if img: img.save_jpg(path, 0.85)
+	print("[iris] frame saved ", path)
+
 func _handle(r: Dictionary) -> Dictionary:
 	match str(r.get("cmd", "")):
 		"state": return _state()
@@ -848,6 +854,20 @@ func _handle(r: Dictionary) -> Dictionary:
 				old.add_transform(dt, xf); neu.add_transform(dt, xf)
 			var truth := v0 + acc * tt
 			return {"ok": true, "truth": snappedf(truth.length(), 0.01), "old_mean4": snappedf(old.linear_velocity().length(), 0.01), "new_fit": snappedf(neu.linear_velocity().length(), 0.01)}
+		"camset":                             # TEST (needs a real display, e.g. xvfb): put a camera somewhere + make it current
+			var cam := get_node_or_null("/root/_TestCam") as Camera3D
+			if cam == null:
+				cam = Camera3D.new(); cam.name = "_TestCam"; get_tree().root.add_child(cam)
+			cam.global_position = _vec(r.get("at")); cam.look_at(_vec(r.get("look")))
+			cam.current = true
+			return {"ok": true}
+		"camsave":                            # TEST: save what the current camera sees (after the next drawn frame)
+			_save_frame(str(r.get("path", "/tmp/iris_phys/shots/cam.jpg")))
+			return {"ok": true, "pending": true}
+		"physdebug":                          # toggle my physics debug overlay (on/off/toggle)
+			if r.get("stats", false): return {"ok": true, "stats": PhysDebug.stats()}
+			var want = null if not r.has("on") else bool(r.on)
+			return {"ok": true, "on": PhysDebug.toggle(want)}
 		"perf":                               # frame costs (ms) — physics tick / process, props awake, objects
 			var awake := 0
 			for pid in Props._props: if not Props._props[pid].sleeping: awake += 1
