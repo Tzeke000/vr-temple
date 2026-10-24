@@ -25,6 +25,7 @@ var _jump_queued := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
 func _ready() -> void:
+	collision_layer = Layers.PLAYER_BODY             # (was WORLD: props' solver contacts plowed them with infinite mass)
 	collision_mask = Layers.WORLD | Layers.PROPS
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new(); cap.height = 1.7; cap.radius = 0.3
@@ -292,15 +293,13 @@ func _physics_process(delta: float) -> void:
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, acc * delta)
 	velocity.x = hv.x; velocity.z = hv.z
 	_step_up(delta)
+	var want_v := velocity                         # what I tried to do (move_and_slide trims the part a prop blocked)
 	move_and_slide()
 	_hold_step(delta)
 	_hold_step_left(delta)
-	# walking into loose objects shoves them (a CharacterBody doesn't push rigid bodies by itself)
-	for i in get_slide_collision_count():
-		var c := get_slide_collision(i)
-		var rb := c.get_collider() as RigidBody3D
-		if rb and rb != _held and not rb.freeze:
-			rb.apply_central_impulse(-c.get_normal() * clamp(velocity.length() * 0.25, 0.0, 3.0))
+	# walking into loose objects shoves them: mass-aware + strength-capped (it used to give a flat ≤3 N·s ⇒ a cup
+	# flew off at ~19 m/s — and since pass 3, a glass would SHATTER from being walked into)
+	Strength.push_props(self, want_v, delta, self, [_held, _held_l])
 
 ## Climb small ledges (≤ 30 cm) instead of being stopped dead by them.
 const STEP_H := 0.3

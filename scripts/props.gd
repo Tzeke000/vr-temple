@@ -176,12 +176,18 @@ func _claim_contacts(delta: float, me: int) -> void:
 			p.contact_monitor = true; p.max_contacts_reported = 8; continue
 		for b in p.get_colliding_bodies():
 			if _claim_n >= CLAIM_PER_S: return
-			if not ("prop_id" in b) or b.owner_peer != 1 or b.get("fixed") == true or not _props.has(b.prop_id) or _props[b.prop_id] != b: continue
-			_claim_n += 1
-			_apply_owner(b, me)                  # live HERE now (optimistic)
-			b.sleeping = false
-			_still[b.prop_id] = 0.0
-			claim.rpc_id(1, b.prop_id)
+			claim_now(b)
+
+## claim one server-owned prop I'm touching (my held/thrown prop hit it, or I walked into it)
+func claim_now(b) -> void:
+	if not _online() or Net.is_server or _claim_n >= CLAIM_PER_S: return
+	if not ("prop_id" in b) or b.owner_peer != 1 or b.get("fixed") == true or not _props.has(b.prop_id) or _props[b.prop_id] != b: return
+	if b.get_meta("broken", false): return
+	_claim_n += 1
+	_apply_owner(b, my_id())                 # live HERE now (optimistic)
+	b.sleeping = false
+	_still[b.prop_id] = 0.0
+	claim.rpc_id(1, b.prop_id)
 
 @rpc("any_peer", "reliable", "call_remote", 2)
 func claim(id: String) -> void:

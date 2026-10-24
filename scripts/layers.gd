@@ -17,5 +17,8 @@ const PLAYER_BODY := 1 << 19
 const CLIMBABLE := 1 << 18      ## L19 XR Tools climbable holds (pickup grab mask includes it)
 const UI := 1 << 22             ## L23 pointable menus (XR Tools pointer default mask includes it)
 const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND     # XR Tools default (L1-5 + L19) + self + remote hands
-## props bump into: the world, each other, players' locomotion bodies, my hands, other people's hands
-const PROP_MASK := WORLD | PROPS | PLAYER_BODY | MY_HANDS | REMOTE_HAND | SELF_BODY | OWN_ARMS
+## props bump into: the world, each other, my hands, other people's hands, my body segments.
+## NOT my locomotion capsule (PLAYER_BODY): Jolt's one-way rule (a body that doesn't scan the other gets zero inverse
+## mass in that contact) means the kinematic capsule no longer PLOWS props with infinite mass — walking into a prop
+## pushes it through Strength.push_props (mass-aware, strength-capped) instead (physics pass 5, 10-24).
+const PROP_MASK := WORLD | PROPS | MY_HANDS | REMOTE_HAND | SELF_BODY | OWN_ARMS

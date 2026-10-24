@@ -537,6 +537,28 @@ func release_prop(p) -> void:
 			_held[side] = null; _held_rot[side] = null
 			_events.append({"type": "released", "side": side, "why": "removed"})
 
+## OFFLINE TESTS ONLY: a stand-in player capsule (layer PLAYER_BODY, like the desktop/VR bodies) walks at `speed`
+## into a prop for `secs` using Strength.push_props — reports how fast the prop went and how far
+func _pushtest(pid: String, speed: float, secs: float) -> void:
+	var p = Props._props.get(pid)
+	var cb := CharacterBody3D.new(); cb.collision_layer = Layers.PLAYER_BODY; cb.collision_mask = Layers.WORLD | Layers.PROPS
+	var cs := CollisionShape3D.new(); var cap := CapsuleShape3D.new(); cap.radius = 0.3; cap.height = 1.7; cs.shape = cap; cs.position = Vector3(0, 0.85, 0)
+	cb.add_child(cs); get_parent().add_child(cb)
+	var floor_y: float = p.global_position.y - 0.25
+	var start: Vector3 = p.global_position + Vector3(-1.2, 0, 0); start.y = max(floor_y, 0.0)
+	cb.global_position = start
+	var p0: Vector3 = p.global_position; var vmax := 0.0
+	for k in int(secs * 60.0):
+		await get_tree().physics_frame
+		cb.velocity = Vector3(speed, cb.velocity.y - 9.8 / 60.0, 0)
+		var want := cb.velocity
+		cb.move_and_slide()
+		Strength.push_props(cb, want, 1.0 / 60.0, null)
+		vmax = max(vmax, p.linear_velocity.length())
+	await get_tree().create_timer(0.8).timeout
+	_events.append({"type": "pushtest", "prop": pid, "kg": snappedf(p.mass, 0.01), "vmax": snappedf(vmax, 0.01), "moved": snappedf(p.global_position.distance_to(p0), 0.01), "player_moved": snappedf(cb.global_position.distance_to(start), 0.01)})
+	cb.queue_free()
+
 func _bowtest(at: Vector3) -> void:
 	var bw = Props._props.get("range_bow_0")
 	bw.desktop_held = true; bw.desktop_draw_start()
@@ -822,6 +844,10 @@ func _handle(r: Dictionary) -> Dictionary:
 		"holdtest":                           # OFFLINE TESTS ONLY: VR physics-hold with a real XR Tools pickup
 			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}
 			_holdtest(str(r.get("prop")), r.get("path", []), _vec(r.get("throw", [0, 0, 0])), bool(r.get("two", false)))
+			return {"ok": true, "started": true}
+		"pushtest":                           # OFFLINE TESTS ONLY: walk a player capsule into a prop
+			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}
+			_pushtest(str(r.get("prop")), float(r.get("speed", 1.4)), float(r.get("secs", 1.5)))
 			return {"ok": true, "started": true}
 		"bowtest":                            # OFFLINE TESTS ONLY: draw a bench bow 1.3 s and loose it at a point (the player path)
 			if Net.online(): return {"ok": false}

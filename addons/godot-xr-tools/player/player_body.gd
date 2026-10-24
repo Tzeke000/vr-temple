@@ -443,30 +443,10 @@ func move_player(p_velocity: Vector3) -> Vector3:
 			player_moved.emit(delta_transform)
 
 	# Check if we collided with rigid bodies and apply impulses to them to move them out of the way
+	# (IRIS TEMPLE PATCH 10-24: XR Tools gave impulse = relative speed × 1 kg, mass-blind ⇒ cups launched at ~6×
+	# walking speed, crates barely moved. Use the temple's mass-aware, strength-capped push instead.)
 	if push_rigid_bodies:
-		for idx in range(get_slide_collision_count()):
-			var with = get_slide_collision(idx)
-			var obj = with.get_collider()
-
-			if obj.is_class("RigidBody3D"):
-				var rb : RigidBody3D = obj
-
-				# Get our relative impact velocity
-				var impact_velocity = p_velocity - rb.linear_velocity
-
-				# Determine the strength of the impulse we're about to give
-				var strength = impact_velocity.dot(-with.get_normal(0)) * push_strength_factor
-
-				# Our impulse is applied in the opposite direction
-				# of the normal of the surface we're hitting
-				var impulse = -with.get_normal(0) * strength
-
-				# Determine the location at which we're hitting in the object local space
-				# but in global orientation
-				var pos = with.get_position(0) - rb.global_transform.origin
-
-				# And apply the impulse
-				rb.apply_impulse(impulse, pos)
+		Strength.push_props(self, p_velocity, get_physics_process_delta_time())
 
 	return velocity
 

@@ -36,3 +36,35 @@ static func avatar_kg(remote) -> float:
 	var b = remote.get("body") if remote else null
 	if b and is_instance_valid(b) and b.get("physique") and b.physique.total_mass > 1.0: return b.physique.total_mass
 	return 75.0
+
+## PUSHING THINGS WITH YOUR BODY (physics pass 5; port of Jolt CharacterVirtual's push, MIT — jrouwe):
+## the impulse that would bring the contact point up to your walking speed along the contact normal, through the
+## prop's EFFECTIVE mass at that point (so a cup is nudged along at your pace, not launched; a crate takes a shove;
+## a boulder barely rolls), capped at what your legs can push (max_force, both hands' worth) this tick, and never
+## driving it down into the floor. `want` = the velocity you were trying to move at (BEFORE the slide).
+## Props someone else simulates are claimed first (Props.claim_now) — then pushed for everyone.
+static func push_props(cb: CharacterBody3D, want: Vector3, delta: float, player = null, skip: Array = []) -> void:
+	if player == null and Net.world: player = Net.world.player
+	var fmax: float = max_force(player, 2) if player else 450.0
+	for i in cb.get_slide_collision_count():
+		var c := cb.get_slide_collision(i)
+		var rb := c.get_collider() as RigidBody3D
+		if rb == null or rb in skip or not ("prop_id" in rb) or rb.get_meta("broken", false): continue
+		if rb.is_picked_up() or rb.get("desktop_held") == true: continue
+		if rb.freeze:
+			if Net.online(): Props.claim_now(rb)                     # someone else's copy: make it mine, push next tick
+			continue
+		var n := c.get_normal()                                     # from the prop toward me
+		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
+		if st == null: continue
+		var r := c.get_position() - (rb.global_position + st.center_of_mass)
+		var v_contact := rb.linear_velocity + rb.angular_velocity.cross(r)
+		var dv := -(want - v_contact).dot(n) * 0.9
+		if dv <= 0.0: continue                                      # moving apart
+		var j := r.cross(n)
+		var inv_eff: float = (st.inverse_inertia_tensor * j).dot(j) + 1.0 / max(rb.mass, 0.01)
+		var imp: float = min(dv / inv_eff, fmax * delta)
+		var w := -n * imp
+		var down := w.dot(Vector3.UP)
+		if down < 0.0: w -= down * Vector3.UP                       # don't shove it into the floor
+		rb.apply_impulse(w, c.get_position() - rb.global_position)

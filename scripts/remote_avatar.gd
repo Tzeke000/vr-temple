@@ -74,7 +74,7 @@ func _ready() -> void:
 	_body.collision_layer = 0       # spawn protection: ghost until we're not overlapping (see _process)
 	add_child(_body)
 	for i in 2:
-		var hb := AnimatableBody3D.new(); hb.top_level = true; hb.sync_to_physics = false
+		var hb := AnimatableBody3D.new(); hb.top_level = true; hb.sync_to_physics = true   # moved IN the physics step (pass 5): pushes carry their real velocity
 		hb.collision_layer = Layers.REMOTE_HAND; hb.collision_mask = 0
 		hb.add_to_group("remote_hand"); hb.set_meta("avatar", self); hb.set_meta("index", i)
 		var hcs := CollisionShape3D.new(); var hbs := BoxShape3D.new(); hbs.size = Vector3(0.09, 0.05, 0.15)
@@ -295,7 +295,6 @@ func _process(delta: float) -> void:
 		_hands[1].global_transform = _hands[1].global_transform.interpolate_with(_tgt[2], k)
 	if _iris_eye_col: _iris_eye_col.global_transform = _head.global_transform
 	for i in 2:
-		hand_bodies[i].global_transform = _hands[i].global_transform
 		var hp: Vector3 = _hands[i].global_position
 		if delta > 0.0: hand_vel[i] = hand_vel[i].lerp((hp - _prev_hand[i]) / delta, 0.5)
 		_prev_hand[i] = hp
@@ -357,10 +356,24 @@ func show_bubble(text: String) -> void:
 	_bubble_t = 3.0 + text.length() * 0.06
 
 func _physics_process(delta: float) -> void:
+	_move_hand_bodies()
 	if Net.is_server and _has_target and not iris and not _look_iris: _press_floor()
 	if _bubble_t > 0.0:
 		_bubble_t -= delta
 		if _bubble_t <= 0.0 and _bubble: _bubble.visible = false
+
+## Their solid hands follow the drawn hands IN the physics step (sync_to_physics): Jolt then moves them kinematically
+## WITH a velocity, so a push/slap transfers real momentum (they used to be teleported in _process — position fixes,
+## no velocity: jolts). A jump of > 0.5 m in one tick (a teleport) is snapped without sweeping through things.
+func _move_hand_bodies() -> void:
+	for i in hand_bodies.size():
+		var hb := hand_bodies[i]
+		if not is_instance_valid(hb) or i >= _hands.size(): continue
+		var to: Transform3D = _hands[i].global_transform
+		if hb.global_position.distance_to(to.origin) > 0.5:
+			hb.sync_to_physics = false; hb.global_transform = to; hb.set_deferred("sync_to_physics", true)
+		else:
+			hb.global_transform = to
 
 ## SERVER (it simulates loose things at rest): this player's weight pushes down on the prop under their feet,
 ## so a seesaw tips and a plank on a ball rolls when someone steps on it.
