@@ -16,7 +16,7 @@ var shape_kind := "box"                  # box | sphere | cylinder
 var size := Vector3(0.2, 0.2, 0.2)       # box: full extents; sphere: x = radius; cylinder: x = radius, y = height
 var color := Color(0.6, 0.45, 0.3)
 var hollow := 0.0                        # 0 = solid; else the fraction of the solid volume that's material (mug ~0.35, ball shell ~0.07)
-var parts: Array = []                    # BUILT pieces (Build): [{k, s:Vector3, c:Color, m, o:Transform3D}] glued into one body
+var parts: Array = []                    # BUILT pieces (Build): [{k, s:Vector3, c:Color, m, o:Transform3D, h: hollow frac}] glued into one body
 var model_path := ""                     # a 3D MODEL as a prop (physics pass 8): its meshes drawn, its convex hull(s) collide
 var model_scale := 1.0
 var open_shell := false                  # an open shell (helmet, bucket, bowl): floods in water — only its material displaces
@@ -423,7 +423,7 @@ func _build_parts() -> void:
 		mi.visibility_range_end = 80.0; mi.visibility_range_end_margin = 8.0
 		mi.transform = pt.o; cs.transform = pt.o
 		add_child(mi); add_child(cs); Solid.decor(mi)
-		var kg: float = vol * DENSITY.get(mname, 800.0)
+		var kg: float = vol * DENSITY.get(mname, 800.0) * float(pt.get("h", 1.0))   # h: fraction that's material (a mug's thin wall)
 		total += kg; com += pt.o.origin * kg
 		fr += FRICTION.get(mname, 0.6) * kg; bo += BOUNCE.get(mname, 0.05) * kg
 	mass = max(total, 0.02)

@@ -42,7 +42,13 @@ var _players: Array[AudioStreamPlayer3D] = []
 var _next := 0
 var _prev_v := {}               # prop id -> Vector3 (velocity last tick)
 var _prev_p := {}               # prop id -> Vector3 (position last tick, for followed props)
+var _prev2_v := {}              ## prop id -> velocity TWO ticks ago: Jolt spreads a fast hit over ~2 ticks (10-24: two mugs
+                                ##   at 9 m/s each measured Δv 3.3 per tick, not the ~4.5 the collision really gave) — breakage
+                                ##   judges the 2-tick change
 var _last := {}                 # prop id -> time of the last sound
+var _rested := {}               ## prop id -> true: it went to sleep AT REST — when it wakes, its last velocity was ZERO
+                                ##   (without this, a mug sitting on the table that gets HIT never heard the hit: its first
+                                ##   awake tick had no previous velocity, so the jump from 0 didn't count — Zeke 10-24)
 var _audio := true
 var _active := {}               ## prop id -> prop: the ones worth looking at this tick
 var _sweep_t := 0.0
@@ -69,7 +75,7 @@ func wake(p) -> void:
 
 ## a prop was moved by hand (respawn, reset): its next velocity change is not a hit
 func forget(id: String) -> void:
-	_prev_v.erase(id); _prev_p.erase(id)
+	_prev_v.erase(id); _prev_p.erase(id); _rested.erase(id); _prev2_v.erase(id)
 
 func _player() -> AudioStreamPlayer3D:
 	if _players.size() < POOL:
@@ -116,11 +122,14 @@ func _physics_process_body(delta: float) -> void:
 		for sid in Props._props:
 			var sp = Props._props[sid]
 			if is_instance_valid(sp) and (not sp.sleeping or sp.follow_moved): _active[sid] = sp
+	var to_judge: Array = []
+	var proxies: Array = []
 	for id in _active.keys():
 		var p = _active[id]
 		if not is_instance_valid(p) or Props._props.get(id) != p: _active.erase(id); continue
 		if (p.freeze and not p.follow_moved and not _prev_v.has(id)) or (not p.freeze and p.sleeping and not _prev_v.has(id)):
 			_active.erase(id); p._watched = false
+			if not p.freeze: _rested[id] = true
 			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = 0   # asleep: stop paying for contact reports
 			continue
 		# cheap skips first (this loop runs over every prop, every tick): a sleeping body I simulate, or a followed copy
@@ -129,7 +138,8 @@ func _physics_process_body(delta: float) -> void:
 			if not p.follow_moved and not _prev_v.has(id): continue
 			p.follow_moved = false
 		elif p.sleeping:
-			if _prev_v.has(id): _prev_v.erase(id); _prev_p.erase(id)
+			if _prev_v.has(id): _prev_v.erase(id); _prev_p.erase(id); _prev2_v.erase(id)
+			_rested[id] = true
 			continue
 		var pos: Vector3 = p.global_position
 		var moving: bool = not p.sleeping
@@ -137,7 +147,7 @@ func _physics_process_body(delta: float) -> void:
 		if p.freeze:                                       # followed (someone else simulates it): observed motion
 			var pp: Vector3 = _prev_p.get(id, pos)
 			_prev_p[id] = pos
-			if pos.distance_to(pp) > 1.0: _prev_v.erase(id); continue        # teleported / reset
+			if pos.distance_to(pp) > 1.0: _prev_v.erase(id); _prev2_v.erase(id); continue        # teleported / reset
 			v = (pos - pp) / delta
 			# moving now — or it JUST stopped (the stop itself can be the hit); a stopped copy then drops out of the set
 			moving = v.length_squared() > 1e-4 or (_prev_v.has(id) and (_prev_v[id] as Vector3).length_squared() > 1e-4)
@@ -145,9 +155,9 @@ func _physics_process_body(delta: float) -> void:
 			v = p.linear_velocity
 			var pp2: Vector3 = _prev_p.get(id, pos)
 			_prev_p[id] = pos
-			if pos.distance_to(pp2) > max(1.0, v.length() * delta * 3.0): _prev_v.erase(id); continue   # teleported (reset, respawn, out-of-world rescue): not a hit
+			if pos.distance_to(pp2) > max(1.0, v.length() * delta * 3.0): _prev_v.erase(id); _prev2_v.erase(id); continue   # teleported (reset, respawn, out-of-world rescue): not a hit
 		if not moving:
-			_prev_v.erase(id); continue
+			_prev_v.erase(id); _prev2_v.erase(id); continue
 		var held: bool = p.is_picked_up() or p.get("desktop_held") == true
 		# contact reports only while they're needed (held: hits vs hand yanks; fast: claims) — with reports on, Jolt's
 		# 1 mm contact cache keeps a SLOW roller rolling forever (bug pass 2, measured); off again once it's slow
@@ -156,7 +166,10 @@ func _physics_process_body(delta: float) -> void:
 			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 8
 			elif not need_cm and p.contact_monitor and v.length_squared() < Props.CLAIM_SPEED * Props.CLAIM_SPEED * 0.5:
 				p.contact_monitor = false; p.max_contacts_reported = 0     # (Jolt keeps reporting while max_contacts_reported > 0)
-		var pv: Vector3 = _prev_v.get(id, v)
+		var pv: Vector3 = _prev_v.get(id, Vector3.ZERO if (_rested.has(id) and not p.freeze) else v)
+		var pv2: Vector3 = _prev2_v.get(id, pv)
+		_rested.erase(id)
+		_prev2_v[id] = pv
 		_prev_v[id] = v
 		var dvv: Vector3 = (v - pv) - g
 		if held and p.get("_hold_dv") != null: dvv -= p._hold_dv           # my own hold spring isn't a hit (#12)
@@ -167,10 +180,54 @@ func _physics_process_body(delta: float) -> void:
 				_last[id] = _t
 				play(pos, str(p.material_name), dv, p.mass, _size(p))
 				_feel(p, dv)
-				if not p.freeze or p.is_picked_up(): Breaks.maybe_break(p, dv)      # only the peer simulating it decides
+				if not p.freeze and dv > 2.0:                                        # my prop hit a breakable copy someone ELSE
+					var o = hit_by(p, dvv)                                             # simulates: it can't feel it — I judge it
+					if o != null and Breaks._is_copy(o) and Breaks.is_breakable(o): proxies.append([o, dv, p])
+				if (not p.freeze or p.is_picked_up()) and Breaks.is_breakable(p):     # only the peer simulating it decides
+					var dvv2: Vector3 = (v - pv2) - g * 2.0
+					if held and p.get("_hold_dv") != null: dvv2 -= p._hold_dv
+					to_judge.append([p, max(dv, dvv2.length()), hit_by(p, dvv)])   # judged AFTER every hit this tick is
+					                                                                  # known: a mug that breaks first vanishes,
+					                                                                  # and the one it hit would see only the floor
 		# (rolling resistance + spin friction now live in prop._integrate_forces, at the velocity level — bug pass 2)
-	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear()
+	for jb in to_judge:
+		if is_instance_valid(jb[0]): Breaks.maybe_break(jb[0], jb[1], jb[2])
+	for px in proxies:
+		if is_instance_valid(px[0]) and is_instance_valid(px[2]): Breaks.maybe_break_proxy(px[0], px[1], px[2])
+	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear(); _prev2_v.clear()
 	if _audio: _roll_sounds(delta)
+
+## WHAT did it hit? (breakage depends on BOTH things — Zeke 10-24). Contacts if they're being reported, else a quick
+## overlap query with its own shapes grown 1.5 cm; prefer the body on the side the velocity change came FROM.
+## → the other node (a prop, a person's hand/body, a static surface) or null
+func hit_by(p, dvv: Vector3) -> Object:
+	var cands: Array = []
+	if p.contact_monitor: cands = p.get_colliding_bodies()
+	if cands.is_empty():
+		var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+		for cs in p.get_children():
+			if not (cs is CollisionShape3D) or cs.shape == null or cs.disabled: continue
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = cs.shape; q.transform = cs.global_transform; q.margin = 0.015
+			q.collision_mask = p.collision_mask; q.exclude = [p.get_rid()]
+			for hit in space.intersect_shape(q, 6):
+				if hit.collider and not cands.has(hit.collider): cands.append(hit.collider)
+	var has_body := false
+	for c in cands: if c is RigidBody3D: has_body = true
+	if not has_body:                                       # what hit it may have JUST shattered (gone from the world already)
+		var now := Time.get_ticks_msec()
+		for rb in Breaks.recent:
+			if is_instance_valid(rb[0]) and rb[0] != p and now - int(rb[1]) < 120 and rb[0].global_position.distance_to(p.global_position) < 0.3:
+				return rb[0]
+	if cands.is_empty(): return null
+	var best = null; var score := -INF
+	var push := -dvv.normalized() if dvv.length() > 1e-4 else Vector3.ZERO     # the hit came from where it was pushed AWAY from
+	for c in cands:
+		if c == p or not (c is Node3D): continue
+		var sc: float = (c.global_position - p.global_position).normalized().dot(push)
+		if c is RigidBody3D: sc += 0.5                                          # a moving thing beats the floor it rests on
+		if sc > score: score = sc; best = c
+	return best
 
 static func _size(p) -> float:
 	var s: Vector3 = p.size

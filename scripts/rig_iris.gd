@@ -824,7 +824,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"propat":                             # OFFLINE TESTS ONLY: one prop's position / velocities / sleep
 			var pq = Props._props.get(str(r.get("prop", "")))
 			if pq == null: return {"ok": false}
-			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass}
+			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass, "up": _v3(pq.global_basis.y), "side": _v3(pq.global_basis.x)}
 		"netrx":                              # tests: how many network states each prop received (reset=true zeroes them)
 			var out := {}
 			for pid in Props._props:
@@ -874,6 +874,11 @@ func _handle(r: Dictionary) -> Dictionary:
 						"inside": sb.is_inside_tree(), "mesh": sb.mesh != null, "gpos": str(sb.global_position), "disable_mode": sb.disable_mode,
 						"proc": sb.can_process(), "vis": sb.is_visible_in_tree(), "mass": sb.total_mass, "pinned0": sb.is_point_pinned(0)}
 			return {"ok": true, "cloth": out}
+		"nodexf":                             # TEST: a world node's global transform (origin + basis axes)
+			var nd = Net.world.get_node_or_null(str(r.get("path", ""))) if Net.world else null
+			if not (nd is Node3D): return {"ok": false}
+			var g: Transform3D = nd.global_transform
+			return {"ok": true, "o": _v3(g.origin), "x": _v3(g.basis.x), "y": _v3(g.basis.y), "z": _v3(g.basis.z)}
 		"griptest":                           # TEST grip points: a fake hand near / far from a prop's grip → point or free grab
 			var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false, "error": "no prop"}
@@ -918,7 +923,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
-			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "rollers": Impacts.rollers_state()}
+			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "judged": Breaks.judged.slice(-int(r.get("n", 8))), "rollers": Impacts.rollers_state()}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
 			if Net.online(): return {"ok": false}
 			var out := {}
@@ -930,6 +935,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			if Net.online(): return {"ok": false}
 			var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false}
+			if r.has("rot"): var e := _vec(r.rot); p.global_basis = Basis.from_euler(Vector3(deg_to_rad(e.x), deg_to_rad(e.y), deg_to_rad(e.z)))
 			p.global_position = _vec(r.get("at")); p.linear_velocity = _vec(r.get("v", [0, 0, 0])); p.angular_velocity = _vec(r.get("w", [0, 0, 0])); p.sleeping = false
 			Impacts.forget(p.prop_id)
 			return {"ok": true, "kg": p.mass}

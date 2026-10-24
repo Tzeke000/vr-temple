@@ -210,6 +210,7 @@ func claim_now(b) -> void:
 	if b.get_meta("broken", false): return
 	_claim_n += 1
 	_apply_owner(b, my_id())                 # live HERE now (optimistic)
+	b.set_meta("claimed_at", Time.get_ticks_msec())          # (Breaks: it was a frozen copy when the hit landed — it never felt it)
 	b.sleeping = false
 	_still[b.prop_id] = 0.0
 	claim.rpc_id(1, b.prop_id)

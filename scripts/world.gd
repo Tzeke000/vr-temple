@@ -487,6 +487,15 @@ func _process(delta: float) -> void:
 			print("PREVIEW SAVED ", _preview)
 			get_tree().quit()
 
+## a ceramic mug as parts (centre at its middle; handle on +X): body Ø 8.4 cm × 10 cm, ~0.33 kg with its 30% wall
+static func mug_parts(col: Color) -> Array:
+	var c := "ceramic"
+	return [
+		{"k": "cylinder", "s": Vector3(0.042, 0.10, 0), "c": col, "m": c, "o": Transform3D(), "h": 0.3},
+		{"k": "box", "s": Vector3(0.034, 0.011, 0.014), "c": col, "m": c, "o": Transform3D(Basis(), Vector3(0.055, 0.03, 0))},
+		{"k": "box", "s": Vector3(0.034, 0.011, 0.014), "c": col, "m": c, "o": Transform3D(Basis(), Vector3(0.055, -0.03, 0))},
+		{"k": "box", "s": Vector3(0.011, 0.071, 0.014), "c": col, "m": c, "o": Transform3D(Basis(), Vector3(0.0715, 0, 0))}]
+
 func _mat(base: Color, rough: float, emit := Color.BLACK, emit_e := 0.0, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = base
@@ -556,8 +565,17 @@ func _build_playground() -> void:
 		add_child(p); Props.register(p)
 	var t := TABLE_POS + Vector3(0, top_h, 0)
 	# on the table: cups, a bottle, a metal bar, small blocks
-	add.call("cylinder", "ceramic", Vector3(0.04, 0.10, 0), Color(0.92, 0.9, 0.86), t + Vector3(-0.5, 0.05, -0.15), 0.35)
-	add.call("cylinder", "ceramic", Vector3(0.04, 0.10, 0), Color(0.55, 0.7, 0.9), t + Vector3(-0.38, 0.05, -0.15), 0.35)
+	# MUGS WITH HANDLES (Zeke 10-24: "the handle should stop it from rolling"): a hollow ceramic body + a C-shaped handle,
+	# so a mug knocked on its side rolls until the handle comes round and props it — then it stops, like a real one
+	var mug := func(col: Color, at: Vector3, yaw: float):
+		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+		p.prop_id = "p%d" % n[0]; n[0] += 1
+		p.parts = mug_parts(col); p.color = col
+		p.grips = [{"at": Vector3(0.066, 0, 0), "curl": Vector2(0.9, 0.85), "reach": 0.09}]   # fingers through the handle
+		p.position = at; p.rotation.y = yaw
+		add_child(p); Props.register(p)
+	mug.call(Color(0.92, 0.9, 0.86), t + Vector3(-0.5, 0.05, -0.15), 0.4)
+	mug.call(Color(0.55, 0.7, 0.9), t + Vector3(-0.38, 0.05, -0.15), 2.2)
 	add.call("cylinder", "glass", Vector3(0.035, 0.26, 0), Color(0.4, 0.75, 0.5), t + Vector3(-0.2, 0.13, 0.1), 0.2)
 	add.call("box", "metal", Vector3(0.3, 0.03, 0.03), Color(0.7, 0.72, 0.75), t + Vector3(0.05, 0.016, -0.2))
 	for i in 4:
@@ -573,6 +591,9 @@ func _build_playground() -> void:
 	add.call("sphere", "rubber", Vector3(0.11, 0, 0), Color(0.85, 0.15, 0.15), TABLE_POS + Vector3(0.9, 0.12, -0.7), 0.07)
 	add.call("sphere", "foam", Vector3(0.15, 0, 0), Color(0.95, 0.85, 0.2), TABLE_POS + Vector3(0.4, 0.16, -0.8))
 	add.call("sphere", "stone", Vector3(0.17, 0, 0), Color(0.45, 0.44, 0.42), TABLE_POS + Vector3(-0.4, 0.18, -0.8))
+	# a PLASTIC BOTTLE (Zeke 10-24: "a plastic bottle thrown at a big ceramic mug — neither breaks, it bounces off"):
+	# thin PET, ~40 g — light and soft, so it can't break a mug and nothing breaks it (added LAST: earlier ids unchanged)
+	add.call("cylinder", "plastic", Vector3(0.033, 0.22, 0), Color(0.75, 0.88, 0.95), t + Vector3(0.0, 0.11, 0.28), 0.05)
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
 const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple

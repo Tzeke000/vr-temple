@@ -6,7 +6,23 @@ extends Node
 ##  · The server makes it official for everyone: the prop vanishes (no collision), each player spawns the same burst of
 ##    shards locally (seeded, cosmetic, they fall and fade) + a shatter sound, and a glass spills what it held.
 ##  · It comes back whole at its home spot after RESPAWN_S (the server decides; late joiners just see it whole).
-const LIMIT := {"glass": 4.6, "ceramic": 5.2}
+const LIMIT := {"glass": 4.6, "ceramic": 5.2}      ## the velocity change that breaks it against something HARD and HEAVY (a wall)
+## BOTH THINGS DECIDE (Zeke 10-24: "a ceramic mug thrown at another ceramic mug — they both break; a plastic bottle thrown
+## at a big ceramic mug — neither breaks, the bottle bounces off … apply that to everything"). What cracks a mug is the
+## PEAK FORCE of the contact. Hertz contact: F ∝ m_eff^(3/5)·v^(6/5) (m_eff = m₁m₂/(m₁+m₂)), and a soft partner
+## stretches the contact out (lower peak). Calibrated so a hit on a wall keeps the old limits, a hit by something else
+## is judged as the equivalent wall hit:
+##     v_eq = Δv · √((m_self + m_other)/m_other) · hardness(other)^(5/6)
+##  · two equal mugs: a real THROW (12 m/s) breaks BOTH; a 5–9 m/s toss doesn't (measured 10-24: a thrown mug lands
+##    off-centre and spins, so each only gets Δv ≈ 3.3 at 9 m/s, ≈ 4+ at 12)
+##  · a 40 g plastic bottle into a 330 g mug: the mug's Δv is tiny and plastic is soft → no break; the bottle bounces
+##  · a mug dropped 2 m onto carpet survives (soft), onto stone it doesn't; a hand slap needs ~10 m/s to break a glass
+const HARD := {"glass": 1.0, "ceramic": 1.0, "stone": 1.0, "metal": 1.0, "marble": 1.0, "tile": 1.0, "ice": 1.0,
+	"wood": 0.75, "plastic": 0.45, "bouncy": 0.3, "rubber": 0.25, "foam": 0.06,
+	"carpet": 0.35, "grass": 0.4, "sand": 0.2, "slime": 0.05, "flesh": 0.4}
+var judged: Array = []           ## the last judgements (tests): [{id, dv, eff, other, kg_other, hard}]
+var recent: Array = []           ## [[prop, msec]] what broke in the last moments — the thing it hit may only NOTICE the hit
+                                 ##   a tick later, when this one is already gone (Impacts.hit_by looks here)
 const RESPAWN_S := 12.0
 const SHARDS := 10
 const SHARD_LIFE := 5.0
@@ -16,9 +32,69 @@ var count := 0
 func is_breakable(p) -> bool:
 	return LIMIT.has(str(p.material_name)) and not str(p.prop_id).begins_with("b") and p.has_meta("home")
 
-## called by Impacts on the peer that simulates the prop
-func maybe_break(p, dv: float) -> void:
-	if not is_breakable(p) or broken.has(p.prop_id) or dv < float(LIMIT[str(p.material_name)]): return
+## how hard (unyielding) a thing is, 0..1
+static func hardness(o) -> float:
+	if o == null or not is_instance_valid(o): return 1.0
+	if o.has_meta("surface"): return float(HARD.get(str(o.get_meta("surface")), 1.0))
+	if o.get("material_name") != null: return float(HARD.get(str(o.material_name), 0.8))
+	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.OWN_ARMS)) != 0:
+		return float(HARD.flesh)                                  # a hand, an arm, a body
+	if o is CharacterBody3D: return float(HARD.flesh)
+	return 1.0
+
+## the equivalent hit-a-wall velocity change (see LIMIT)
+static func equivalent_dv(p, dv: float, other) -> float:
+	var ratio := 1.0
+	if other is RigidBody3D and is_instance_valid(other) and not other.get("jointed"):
+		var mb: float = max(other.mass, 0.001)
+		if _is_copy(other): ratio = sqrt(mb / (p.mass + mb))     # it hit a FROZEN copy (someone else simulates it): it bounced off
+		else: ratio = sqrt((p.mass + mb) / mb)                    # it like a wall — the free collision would have given it less
+	return dv * ratio * pow(hardness(other), 5.0 / 6.0)
+
+## a followed copy: frozen here because another peer simulates it (it can't feel a hit on THIS peer)
+static func _is_copy(o) -> bool:
+	if not (o is RigidBody3D) or o.get("prop_id") == null or o.get_meta("broken", false): return false
+	if o.freeze and not o.is_picked_up(): return true
+	return o.has_meta("claimed_at") and Time.get_ticks_msec() - int(o.get_meta("claimed_at")) < 150   # claimed BY this hit
+
+## PROXY JUDGEMENT (10-24, MP test): my fast prop hits a breakable prop that another peer simulates — here it's a frozen
+## copy, so it never feels the hit and its own simulator never sees it. I judge it for them from momentum: in the free
+## collision it would have got Δv_B ≈ Δv_A·m_A/(m_A+m_B) (Δv_A measured against the frozen copy ≈ the wall-like change),
+## then the usual equivalent-wall rule; the server checks my hitter is really there before it breaks it.
+func maybe_break_proxy(victim, dv_hitter: float, hitter) -> void:
+	if not is_breakable(victim) or broken.has(victim.prop_id) or not is_instance_valid(hitter): return
+	var ma: float = max(hitter.mass, 0.001); var mb: float = max(victim.mass, 0.001)
+	var dvb := dv_hitter * ma / (ma + mb)
+	var eff := dvb * sqrt((ma + mb) / ma) * pow(hardness(hitter), 5.0 / 6.0)
+	judged.append({"id": victim.prop_id, "dv": snappedf(dvb, 0.01), "eff": snappedf(eff, 0.01), "other": str(hitter.name), "kg_other": snappedf(ma, 0.001), "hard": snappedf(hardness(hitter), 0.01), "proxy": true})
+	if judged.size() > 30: judged.pop_front()
+	if eff < float(LIMIT[str(victim.material_name)]): return
+	var v: Vector3 = hitter.linear_velocity * (ma / (ma + mb))
+	if not Net.online(): _do_break(victim.prop_id, victim.global_position, v, randi()); return
+	if Net.is_server: var sd := randi(); _do_break(victim.prop_id, victim.global_position, v, sd); _break_down.rpc(victim.prop_id, victim.global_position, v, sd); return
+	_break_hit_up.rpc_id(1, victim.prop_id, hitter.prop_id, victim.global_position, v)
+
+@rpc("any_peer", "reliable")
+func _break_hit_up(id: String, hitter_id: String, at: Vector3, v: Vector3) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	var p = Props._props.get(id); var h = Props._props.get(hitter_id)
+	if p == null or h == null or not Net.names.has(who) or not Net._rate_ok(who, "grab") or broken.has(id): return
+	if h.owner_peer != who or not at.is_finite() or not v.is_finite() or v.length() > 40.0: return
+	var href: Vector3 = h._net_target.origin if h._has_net_target else h.global_position
+	if p.global_position.distance_to(at) > 1.0 or href.distance_to(at) > 2.0 + v.length() * 0.25: return   # really next to it
+	var seed := randi()
+	_do_break(id, at, v, seed)
+	_break_down.rpc(id, at, v, seed)
+
+## called by Impacts on the peer that simulates the prop; `other` = what it hit (null = unknown → judged like a wall)
+func maybe_break(p, dv: float, other = null) -> void:
+	if not is_breakable(p) or broken.has(p.prop_id): return
+	var eff := equivalent_dv(p, dv, other)
+	judged.append({"id": p.prop_id, "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "other": str(other.name) if other else "",
+		"kg_other": snappedf(other.mass, 0.001) if other is RigidBody3D else -1.0, "hard": snappedf(hardness(other), 0.01)})
+	if judged.size() > 30: judged.pop_front()
+	if eff < float(LIMIT[str(p.material_name)]): return
 	if p.freeze and not p.is_picked_up(): return                      # a followed copy: its simulator decides
 	var v: Vector3 = p.linear_velocity
 	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi()); return
@@ -47,6 +123,8 @@ func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false) 
 	if p == null or broken.has(id): return
 	broken[id] = Time.get_ticks_msec() / 1000.0
 	count += 1
+	recent.append([p, Time.get_ticks_msec()])
+	if recent.size() > 8: recent.pop_front()
 	# let go of it wherever it is held
 	if p.is_picked_up(): p.drop()
 	var pl = Net.world.player if Net.world else null
