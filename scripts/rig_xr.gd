@@ -298,9 +298,43 @@ func show_notice(t: String) -> void:
 ## Touch: when one of my hands meets another player's hand — high-five, fist-bump, a tap — I feel
 ## a buzz and hear a slap whose loudness follows how hard we hit. They detect the same contact on
 ## their side from their own view, so both people feel it. (Grabbing/holding hands = with avatars.)
+## PHYSICS HOLD visuals (prop.gd): a held thing that's blocked (table, wall) or too heavy to follow stays where
+## physics puts it — my hand stays ON it, a faint ghost shows where my real hand is (BONELAB), and I feel a
+## strain rumble when I'm at the limit of my strength.
+var _ghosts: Array[MeshInstance3D] = []
+var _strain_t := [0.0, 0.0]
+func _hold_visuals(delta: float) -> void:
+	for i in 2:
+		if i >= _hand_boxes.size(): return
+		var h: XRController3D = left if i == 0 else right
+		var ch = h.get_node_or_null("CollisionHand")
+		var box := _hand_boxes[i]
+		if ch == null: continue
+		if _ghosts.size() <= i:
+			var g := MeshInstance3D.new(); g.mesh = box.mesh
+			var gm := StandardMaterial3D.new(); gm.albedo_color = Color(0.7, 0.85, 1.0, 0.22)
+			gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			g.material_override = gm; g.visible = false; ch.add_child(g); Solid.decor(g)
+			_ghosts.append(g)
+		var pk = _pickup(i)
+		var obj = pk.picked_up_object if pk and is_instance_valid(pk.picked_up_object) else null
+		var apart: bool = obj != null and obj.get("phys_hold") == true and obj.hold_gap > 0.04
+		if apart:
+			var pose: Transform3D = obj.hand_pose_for(pk)
+			box.global_transform = pose * pk.transform.affine_inverse()       # the hand sits on the object at its grip
+		elif box.transform != Transform3D():
+			box.transform = Transform3D()
+		_ghosts[i].visible = apart and box.visible
+		var strain: float = obj.strain if obj != null and obj.get("strain") != null else 0.0
+		_strain_t[i] -= delta
+		if strain > 0.0 and _strain_t[i] <= 0.0:
+			_strain_t[i] = 0.12
+			haptic("L" if i == 0 else "R", 0.08 + 0.22 * strain, 0.05, 60.0)
+
 func _physics_process(delta: float) -> void:
 	_slime_follow()
 	_auto_nock()
+	_hold_visuals(delta)
 	# what I'm carrying slows me (Strength)
 	var held_kg := 0.0
 	for h in [left, right]:

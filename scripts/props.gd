@@ -144,10 +144,57 @@ func _force_drop(p: Node) -> void:
 	elif p.is_picked_up():
 		p.drop()
 
+# ---------- collision ownership ----------
+## COLLISION OWNERSHIP (Normcore-style auto-claim; research vr_game_best_practices §4.3). Props I don't own are
+## FROZEN copies on my machine, so a stick I'm holding (physical holding, prop.gd) or a ball I threw would hit a
+## server-owned crate and stop dead as if it were a wall. Instead: a prop I'm simulating that's held or moving
+## and touches a server-owned prop CLAIMS it — optimistically (it goes live here at once and gets knocked over);
+## the server confirms, or refuses and sends me its true position. Claims cascade (a claimed can knocks the
+## next) and hand themselves back after SETTLE_S like any throw. Never takes a prop from another player.
+const CLAIM_SPEED := 0.25
+const CLAIM_PER_S := 8
+var _claim_t := 0.0
+var _claim_n := 0
+
+func _claim_contacts(delta: float, me: int) -> void:
+	_claim_t += delta
+	if _claim_t > 1.0: _claim_t = 0.0; _claim_n = 0
+	for id in _props:
+		var p = _props[id]
+		if p.owner_peer != me or p.freeze: continue
+		var active: bool = p.is_picked_up() or p.get("desktop_held") == true \
+			or p.linear_velocity.length() > CLAIM_SPEED or p.angular_velocity.length() > 2.0
+		if not active: continue
+		if not p.contact_monitor:
+			p.contact_monitor = true; p.max_contacts_reported = 8; continue
+		for b in p.get_colliding_bodies():
+			if _claim_n >= CLAIM_PER_S: return
+			if not ("prop_id" in b) or b.owner_peer != 1 or b.get("fixed") == true or not _props.has(b.prop_id) or _props[b.prop_id] != b: continue
+			_claim_n += 1
+			_apply_owner(b, me)                  # live HERE now (optimistic)
+			b.sleeping = false
+			_still[b.prop_id] = 0.0
+			claim.rpc_id(1, b.prop_id)
+
+@rpc("any_peer", "reliable", "call_remote", 2)
+func claim(id: String) -> void:
+	if not Net.is_server or not _props.has(id): return
+	var who := multiplayer.get_remote_sender_id()
+	if not Net.names.has(who): return
+	var p = _props[id]
+	if p.owner_peer == who: return
+	if p.owner_peer != 1 or p.get("fixed") == true or not Net._rate_ok(who, "claim"):
+		owner_changed.rpc_id(who, id, p.owner_peer)                                   # refused: back to following
+		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]])   # …from where it really is
+		return
+	_apply_owner(p, who)
+	owner_changed.rpc(id, who)
+
 # ---------- streaming ----------
 func _physics_process(delta: float) -> void:
 	if not _online(): return
 	var me := my_id()
+	if not Net.is_server: _claim_contacts(delta, me)
 	# hand settled props back to the server
 	if not Net.is_server:
 		for id in _still.keys():

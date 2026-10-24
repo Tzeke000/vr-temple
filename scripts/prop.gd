@@ -87,8 +87,135 @@ func _weigh_grab() -> void:
 
 ## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
 const MAX_THROW := 16.0
+const THROW_STROKE_M := 0.7       # how far an arm pushes a throw: v ≤ √(2·F·stroke/m) — heavy things can't be flicked
 func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3) -> void:
-	super.let_go(by, p_linear_velocity.limit_length(MAX_THROW), p_angular_velocity.limit_length(30.0))
+	var cap := MAX_THROW
+	if phys_hold and _grab_driver and not _grab_driver.secondary:              # the LAST hand lets go = the throw
+		var pl = _holder()
+		var hands := 2 if _hold_hands >= 2 else 1
+		cap = min(cap, sqrt(2.0 * Strength.max_force(pl, hands) * THROW_STROKE_M / max(mass, 0.02)) if pl else MAX_THROW)
+	super.let_go(by, p_linear_velocity.limit_length(cap), p_angular_velocity.limit_length(30.0))
+	if not is_picked_up() and phys_hold:
+		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
+
+## ── PHYSICS HOLD (Zeke 10-23 "work on the physics engine"; research vr_game_best_practices §2.3) ──────────────
+## XR Tools holds things KINEMATICALLY: its grab driver teleports the body onto the hand every tick, so a held
+## sword passes through tables and walls and a 15 kg block weighs nothing. Blade & Sorcery / BONELAB keep it a
+## REAL body pulled toward the hand by a spring + damper with a strength limit. Here the driver still works out
+## where the hand(s) want it (both hands blended, ranged-grab lerp) but no longer moves it; every tick the body
+## gets the force + torque that would bring the GRIP to the hand — capped by YOUR strength (Strength.max_force,
+## one or two hands) and a wrist-torque limit. So held things:
+##   · stop on tables and walls, push other props, clink against other people's hands
+##   · lag and sag when heavy, droop when long and held by one end (gravity acts about the grip)
+##   · can't be thrown faster than your arms could push that mass
+##   · slip out of your grip if dragged far from your hand (stuck behind a wall)
+## Off-switch: Comfort ▸ Physical holding (falls back to XR Tools' rigid hold).
+const HOLD_MASK := Layers.WORLD | Layers.PROPS | Layers.REMOTE_HAND
+const FOLLOW := 30.0              # 1/s grip catch-up while not force-limited (~33 ms)
+const FOLLOW_ROT := 24.0
+const WRIST_M := 0.12             # torque limit = force limit × this lever (wrist + forearm)
+const JUMP_M := 0.25              # the target moved this far in ONE tick ⇒ the player teleported / snap-turned: carry it rigidly
+const SLIP_M := 0.6               # grip this far from the hand for SLIP_S ⇒ it slips out
+const SLIP_S := 0.5
+var phys_hold := false
+var hold_gap := 0.0               ## metres between hand and grip (rig_xr shows the hand on the object + a ghost)
+var strain := 0.0                 ## 0..1 how hard you're straining (force/torque at the limit) — haptics
+var _hold_hands := 1
+var _hold_prev := Transform3D()
+var _hold_has_prev := false
+var _slip_t := 0.0
+
+func pick_up(by: Node3D) -> void:
+	super.pick_up(by)
+	if is_picked_up() and not phys_hold and by is XRToolsFunctionPickup \
+			and bool(Settings.get_value("comfort", "physics_hold")):
+		phys_hold = true
+		freeze = false; collision_mask = HOLD_MASK; can_sleep = false
+		_grab_driver.remote_path = NodePath()                  # the driver computes the target; we move the body
+	if phys_hold and by is XRToolsFunctionPickup:
+		# XR Tools copies the held thing's colliders onto the hand so the hand+object stop at walls as one rigid
+		# lump. The real body does that now — the copies would block the hand at the controller pose instead
+		_strip_copies.call_deferred(by)
+
+func _strip_copies(by) -> void:
+	if is_instance_valid(by) and by.has_method("_remove_copied_collisions") and by.get("picked_up_object") == self:
+		by._remove_copied_collisions()
+		_hold_has_prev = false; _slip_t = 0.0; hold_gap = 0.0; strain = 0.0
+
+func _holder():
+	return Net.world.player if Net.world else null
+
+## where THIS hand should appear: on the object at its grip (hand = object × grab)
+func hand_pose_for(by: Node3D) -> Transform3D:
+	if not _grab_driver: return Transform3D()
+	var g = _grab_driver.get_grab(by)
+	return global_transform * g.transform if g else Transform3D()
+
+func _hold_step(delta: float) -> void:
+	var d := _grab_driver
+	if d == null or not is_instance_valid(d.primary) or delta <= 0.0: return
+	if freeze: freeze = false                                   # nothing else may re-freeze a held body
+	var T: Transform3D = d.global_transform
+	for g in [d.primary, d.secondary]:
+		if g and is_instance_valid(g) and g.collision_hand: g.collision_hand.set_held_weight(0.0)   # weight lives HERE now
+	# player teleported / snap-turned / platform moved: carry it along rigidly (no flinging, no lag)
+	if _hold_has_prev and _hold_prev.origin.distance_to(T.origin) > JUMP_M:
+		var dx := T * _hold_prev.affine_inverse()
+		global_transform = dx * global_transform
+		linear_velocity = dx.basis * linear_velocity; angular_velocity = dx.basis * angular_velocity
+		_hold_prev = T
+		return
+	var tv := Vector3.ZERO; var tw := Vector3.ZERO
+	if _hold_has_prev:
+		tv = (T.origin - _hold_prev.origin) / delta
+		tw = _rotvec(T.basis.orthonormalized() * _hold_prev.basis.orthonormalized().inverse()) / delta
+	_hold_prev = T; _hold_has_prev = true
+	var st := PhysicsServer3D.body_get_direct_state(get_rid())
+	if st == null: return
+	var grav: Vector3 = st.total_gravity
+	var pl = _holder()
+	_hold_hands = 2 if d.secondary else 1
+	var fmax: float = Strength.max_force(pl, _hold_hands) if pl else 300.0
+	var tmax: float = fmax * WRIST_M
+	# grip point(s) in the object's frame (hand = object × grab ⇒ the hand sits at grab.origin)
+	var lp: Vector3 = d.primary.transform.origin
+	if d.secondary and is_instance_valid(d.secondary): lp = (lp + d.secondary.transform.origin) * 0.5
+	var grip_now: Vector3 = global_transform * lp
+	var grip_want: Vector3 = T * lp
+	var com: Vector3 = global_position + st.center_of_mass
+	# ── linear: bring the grip to the hand (force at the centre of mass; rotation handled below)
+	var err := grip_want - grip_now
+	hold_gap = err.length()
+	var v_grip := linear_velocity + angular_velocity.cross(grip_now - com)
+	var f := mass * ((tv + err * FOLLOW - v_grip) / delta - grav)
+	var f_used := f.limit_length(fmax)
+	apply_central_force(f_used)
+	# ── angular: wrist torque toward the hand's orientation, fighting gravity's torque ABOUT THE GRIP
+	var werr := _rotvec(T.basis.orthonormalized() * global_basis.orthonormalized().inverse())
+	var alpha := (tw + werr * FOLLOW_ROT - angular_velocity) / delta
+	var inv_i: Basis = st.inverse_inertia_tensor
+	var tau := Vector3.ZERO
+	if abs(inv_i.determinant()) > 1e-12: tau = inv_i.inverse() * alpha
+	var tau_g := (com - grip_now).cross(mass * grav)            # what gravity does to a thing held at the grip
+	var tau_used := (tau - tau_g).limit_length(tmax)
+	apply_torque(tau_used + tau_g)
+	var sat: float = max(f.length() / max(fmax, 1.0), (tau - tau_g).length() / max(tmax, 0.01))
+	strain = clamp((sat - 0.85) / 0.15, 0.0, 1.0)
+	# dragged too far (wedged behind a wall, too heavy to follow): it slips out of your grip
+	_slip_t = _slip_t + delta if hold_gap > SLIP_M else 0.0
+	if _slip_t > SLIP_S:
+		_slip_t = 0.0
+		drop()
+		if pl and pl.has_method("show_notice"): pl.show_notice("it slipped out of your grip")
+
+## rotation (basis) → rotation vector (axis × angle, shortest way)
+static func _rotvec(b: Basis) -> Vector3:
+	var q := b.get_rotation_quaternion()
+	if q.w < 0.0: q = -q
+	var s := Vector3(q.x, q.y, q.z)
+	var sl := s.length()
+	if sl < 1e-7: return Vector3.ZERO
+	return s / sl * (2.0 * atan2(sl, q.w))
 
 ## A built piece: one rigid body, one mesh + collider per part, mass + centre of mass from the parts.
 func _build_parts() -> void:
@@ -155,6 +282,9 @@ func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
 	while _pb.size() > 16: _pb.pop_front()
 
 func _physics_process(delta: float) -> void:
+	if phys_hold:
+		if is_picked_up(): _hold_step(delta); return
+		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
 	if not (_has_net_target and owner_peer != Props.my_id() and not is_picked_up()): _play_t = -1.0; return
 	if _pb.size() >= 2:
 		var newest: float = _pb.back()[0]

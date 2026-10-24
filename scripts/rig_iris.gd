@@ -482,6 +482,61 @@ func _nocktest(at: Vector3, draw: float) -> void:
 	_events.append({"type": "nocktest_fired", "loaded_after": bw.loaded})
 	hand.queue_free(); bw.held_by_test = false
 
+## OFFLINE TESTS ONLY: a REAL XR Tools pickup on a stand-in controller grabs a prop (the VR physics-hold path) and
+## walks it along a path: [x, y, z, secs] moves the hand; secs = 0 teleports the whole rig (origin) by that offset
+func _holdtest(pid: String, path: Array, throw_v: Vector3, two_hands := false) -> void:
+	var p = Props._props.get(pid)
+	var org := XROrigin3D.new(); get_parent().add_child(org)
+	var ctl := XRController3D.new(); ctl.tracker = "right_hand"; org.add_child(ctl)
+	var pk = load("res://addons/godot-xr-tools/functions/function_pickup.tscn").instantiate()
+	pk.ranged_enable = false
+	ctl.add_child(pk)
+	ctl.global_position = p.global_position + Vector3(0, 0.04, 0)
+	await get_tree().physics_frame
+	pk._pick_up_object(p)
+	var org2: XROrigin3D = null
+	if two_hands:                                                   # a second real pickup grabs it too (two-handed)
+		var ctl2 := XRController3D.new(); ctl2.tracker = "left_hand"; org.add_child(ctl2)
+		var pk2 = load("res://addons/godot-xr-tools/functions/function_pickup.tscn").instantiate()
+		pk2.ranged_enable = false; ctl2.add_child(pk2)
+		ctl2.global_position = p.global_position + Vector3(0.15, 0.04, 0)
+		await get_tree().physics_frame
+		pk2._pick_up_object(p)
+		ctl2.set_meta("follow", ctl2.global_position - ctl.global_position)
+		org2 = org; org.set_meta("ctl2", ctl2)
+	_events.append({"type": "holdtest_grab", "two": p._grab_driver != null and p._grab_driver.secondary != null, "held": p.is_picked_up(), "phys": p.get("phys_hold"), "kg": snappedf(p.mass, 0.01), "at": p.global_position})
+	for st in path:
+		var to := Vector3(st[0], st[1], st[2]); var secs: float = float(st[3])
+		if secs <= 0.0:
+			org.global_position += to
+			await get_tree().physics_frame; await get_tree().physics_frame
+			_events.append({"type": "holdtest_jump", "hand": ctl.global_position, "prop": p.global_position, "gap": snappedf(p.hold_gap, 0.001)})
+			continue
+		var from := ctl.global_position; var n := int(max(1.0, secs * 90.0))
+		for k in n:
+			await get_tree().physics_frame
+			ctl.global_position = from.lerp(to, float(k + 1) / n)
+			if org.has_meta("ctl2"): org.get_meta("ctl2").global_position = ctl.global_position + org.get_meta("ctl2").get_meta("follow")
+		for k in 40: await get_tree().physics_frame
+		_events.append({"type": "holdtest_at", "hand": ctl.global_position, "prop": p.global_position, "gap": snappedf(p.hold_gap, 0.001),
+			"strain": snappedf(p.strain, 0.01), "held": p.is_picked_up(), "tilt": snappedf(rad_to_deg(p.global_basis.y.angle_to(Vector3.UP)), 0.1)})
+	if org.has_meta("ctl2"):
+		var pk2 = org.get_meta("ctl2").get_child(0)
+		if p.is_picked_up(): p.let_go(pk2, Vector3.ZERO, Vector3.ZERO)
+		pk2.picked_up_object = null
+	if p.is_picked_up():
+		p.let_go(pk, throw_v, Vector3.ZERO); pk.picked_up_object = null
+		await get_tree().physics_frame
+		_events.append({"type": "holdtest_throw", "asked": throw_v.length(), "got": snappedf(p.linear_velocity.length(), 0.01), "phys_after": p.get("phys_hold")})
+	org.queue_free()
+
+## something I hold is being deleted (a build piece removed, a prop reset): let go of it in every hand
+func release_prop(p) -> void:
+	for side in SIDES:
+		if _held[side] == p:
+			_held[side] = null; _held_rot[side] = null
+			_events.append({"type": "released", "side": side, "why": "removed"})
+
 func _bowtest(at: Vector3) -> void:
 	var bw = Props._props.get("range_bow_0")
 	bw.desktop_held = true; bw.desktop_draw_start()
@@ -752,6 +807,10 @@ func _handle(r: Dictionary) -> Dictionary:
 			if Net.online(): return {"ok": false}
 			_nocktest(_vec(r.get("at")), float(r.get("draw", 0.55)))
 			return {"ok": true, "started": true}
+		"holdtest":                           # OFFLINE TESTS ONLY: VR physics-hold with a real XR Tools pickup
+			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}
+			_holdtest(str(r.get("prop")), r.get("path", []), _vec(r.get("throw", [0, 0, 0])), bool(r.get("two", false)))
+			return {"ok": true, "started": true}
 		"bowtest":                            # OFFLINE TESTS ONLY: draw a bench bow 1.3 s and loose it at a point (the player path)
 			if Net.online(): return {"ok": false}
 			_bowtest(_vec(r.get("at")))
@@ -774,6 +833,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"grab":
 			var side := str(r.get("side", "R")); var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false, "error": "no such prop"}
+			if _held[side] != null and not is_instance_valid(_held[side]): _held[side] = null; _held_rot[side] = null   # it was deleted
 			if _held[side] != null: return {"ok": false, "error": "that hand is already holding something"}
 			var two := false                                           # another of my hands already has it: a shared grip
 			for o in SIDES: if o != side and _held[o] == p: two = true

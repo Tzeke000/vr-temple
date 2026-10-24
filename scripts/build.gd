@@ -330,7 +330,8 @@ func _free_node(id: String) -> void:
 	if n and is_instance_valid(n):
 		if selected == n: selected = null
 		if n.is_picked_up(): n.drop()
-		if Net.world and Net.world.player and Net.world.player.get("_held") == n: Net.world.player.desktop_release(false)
+		var pl = Net.world.player if Net.world else null
+		if pl and pl.has_method("release_prop"): pl.release_prop(n)      # (was `_held == n` — a Dictionary on my bot body ⇒ crash ⇒ ghost duplicate)
 		Props.unregister(id)
 		n.queue_free()
 	_nodes.erase(id)
