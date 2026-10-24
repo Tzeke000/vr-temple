@@ -28,6 +28,11 @@ var model_part := ""                     # MODEL PARTS (10-24, Zeke's Meshy prop
 var mass_kg := 0.0                       # > 0: the real-world mass (a model's hull-volume estimate is only a guess)
 var com_local := Vector3.INF             # finite: a custom centre of mass (a sword balances just in front of its guard)
 var docked := false                      # seated in a SOCKET (socket.gd): frozen in place on every peer until someone grabs it
+var model_collider := ""                 # a model drawn as-is but colliding as a PRIMITIVE: "sphere" (a beach ball) | "box" (a die:
+                                         # Jolt's convex radius = its bevel) — also gives it the primitive's air drag / Magnus / rolling
+var bounce := -1.0                       # ≥ 0: restitution override (a shield 0, a beach ball 0.8)
+var air_cd := -1.0                       # > 0: drag coefficient override (a football flies nose-first: ~0.2, not a box's 1.05)
+var axis_damp := Vector3.ZERO            # per-LOCAL-axis angular damping, 1/s (a football: spin about its long axis lasts, wobble dies)
 # sync state (Props)
 var owner_peer := 1
 var desktop_held := false
@@ -111,6 +116,11 @@ func _weigh_grab() -> void:
 var _watched := false
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if not _watched: _watched = true; Impacts.wake(self)
+	if axis_damp != Vector3.ZERO and not freeze and st.angular_velocity.length() > 0.05:
+		var bb := st.transform.basis.orthonormalized()
+		var wl: Vector3 = bb.inverse() * st.angular_velocity
+		var k := (Vector3.ONE - axis_damp * st.step).clamp(Vector3.ZERO, Vector3.ONE)
+		st.angular_velocity = bb * (wl * k)
 	if _roll_mu > 0.0 and not freeze and not phys_hold and not desktop_held: _resist(st)
 	if not freeze and not phys_hold and not desktop_held and _air_area > 0.0: _air(st)
 
@@ -128,7 +138,7 @@ func _air(st: PhysicsDirectBodyState3D) -> void:
 	var c: float = 0.5 * RHO_AIR * _air_cd * _air_area / max(mass, 0.01)
 	var new_spd: float = spd / (1.0 + c * spd * st.step)
 	st.linear_velocity = v + v / spd * (new_spd - spd)
-	if shape_kind == "sphere" and parts.is_empty() and model_path == "":
+	if shape_kind == "sphere" and parts.is_empty():
 		var w: Vector3 = st.angular_velocity
 		if w.length() > 0.5:
 			var w_perp: Vector3 = w - v * (w.dot(v) / (spd * spd))
@@ -485,7 +495,7 @@ func _build_model() -> void:
 	for mi in all_mi:
 		Solid.decor(mi)
 		if mi.mesh == null: continue
-		if not proxies.is_empty() and not (mi in proxies):
+		if model_collider != "" or (not proxies.is_empty() and not (mi in proxies)):
 			var vb: AABB = (inv * mi.global_transform) * mi.mesh.get_aabb()
 			box = vb if first else box.merge(vb); first = false
 			continue
@@ -505,18 +515,42 @@ func _build_model() -> void:
 		var bb: AABB = xf * ab                                                    # its box in my frame
 		if proxies.is_empty(): box = bb if first else box.merge(bb); first = false
 		if mi in proxies: mi.get_parent().remove_child(mi); mi.queue_free()       # a proxy is collision only
+	if model_collider != "":
+		for mi in proxies: mi.get_parent().remove_child(mi); mi.queue_free()
 	shape_kind = "box"; size = box.size if not first else size              # (buoyancy / wind / sound radius read size; bug sweep 3)
+	if model_collider == "sphere":                                     # the ball's centre is my origin (a valve may stick out)
+		var r: float = max(box.size.x, box.size.z) * 0.5
+		var ss := SphereShape3D.new(); ss.radius = r
+		var cs := CollisionShape3D.new(); cs.shape = ss; add_child(cs)
+		shape_kind = "sphere"; size = Vector3(r, 0, 0); vol = 4.0 / 3.0 * PI * pow(r, 3)
+	elif model_collider == "box":
+		var bs := BoxShape3D.new(); bs.size = box.size; bs.margin = min(box.size.x, min(box.size.y, box.size.z)) * 0.1
+		var cs := CollisionShape3D.new(); cs.shape = bs; cs.position = box.get_center(); add_child(cs)
+		vol = box.size.x * box.size.y * box.size.z
 	if hollow > 0.0: vol *= hollow
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.05)
 	if mass_kg > 0.0: mass = mass_kg
 	if com_local.is_finite():
 		center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; center_of_mass = com_local
+	if model_collider == "sphere": _hollow_inertia()
+	if model_collider != "" or air_cd > 0.0: _aero()          # (other models keep no drag: an AABB is a poor drag area for a blade)
 	var pm := PhysicsMaterial.new()
 	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
+	if bounce >= 0.0: pm.bounce = bounce
 	physics_material_override = pm
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))
 	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
+
+## a model prop's air drag (+ Magnus and rolling for a sphere) — the same rules as a primitive of its shape
+func _aero() -> void:
+	match shape_kind:
+		"sphere": _air_area = PI * size.x * size.x; _air_cd = 0.47
+		_: _air_area = (size.x * size.y + size.y * size.z + size.x * size.z) / 3.0; _air_cd = 1.05
+	if air_cd > 0.0: _air_cd = air_cd
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; linear_damp = 0.0
+	if shape_kind == "sphere":
+		_roll_mu = float(Impacts.ROLL.get(material_name, 0.006)); _roll_r = size.x
 
 ## Jolt rounds every convex shape by its margin (default 0.04 m): a 1.2 cm chess-piece base became a rocking
 ## puck and every piece stood 15–36° crooked (10-23). Small shapes get a margin that fits them.

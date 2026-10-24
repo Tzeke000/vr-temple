@@ -1,0 +1,95 @@
+extends Node3D
+## PLAY CORNER beside the physics playground (Zeke's Meshy props, 10-24 round 2; his notes in world_objects/incoming/LIHP/notes.txt):
+##   HEAVY BAG   45 kg, 0.35 × 0.91 m body on its chains, hanging from a steel gallows by a 6-DOF joint at the hook: swings
+##               freely on X/Z (±45°), barely twists, angular + linear damping = the heavy, quickly-settling boxing-bag swing. Collider = the
+##               bag body only (a round convex hull, capsule-like); the chains don't collide.
+##   BEACH BALL  0.5 m, 0.05 kg, a primitive SPHERE collider, bounce 0.8; prop._air's real quadratic drag (+ Magnus) makes it
+##               float: terminal speed ≈ 3 m/s, a slapped ball drifts and curves.
+##   FOOTBALL    0.28 m, 0.41 kg, ONE convex hull (true prolate shape: it bounces unpredictably), bounce 0.5, low nose-first drag
+##               (Cd 0.2). Spin about the LONG axis keeps going (a spiral holds), wobble about the short axes is damped out.
+##   DICE        3 × 30 mm, 32 g plastic, BOX colliders with a 3 mm convex radius (= the bevel), uniform density: they tumble,
+##               roll and settle on a face.
+const P := "res://props/"
+const BAG_AT := Vector3(0, 0, -0.6)
+const HOOK_H := 2.0
+var props := {}
+var bag_joint: Generic6DOFJoint3D
+
+func _block(size: Vector3, at: Vector3, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size
+	mi.mesh = b; mi.position = at; mi.material_override = m; add_child(mi); Solid.box(mi)
+	return mi
+
+func _prop(id: String, glb: String, xf: Transform3D, mat_name: String, kg: float) -> RigidBody3D:
+	var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+	p.prop_id = id; p.model_path = P + glb; p.material_name = mat_name; p.mass_kg = kg; p.transform = xf
+	return p
+
+func _add(k: String, p: RigidBody3D) -> RigidBody3D:
+	add_child(p); Props.register(p); props[k] = p
+	return p
+
+func _ready() -> void:
+	var steel := StandardMaterial3D.new(); steel.albedo_color = Color(0.2, 0.21, 0.23); steel.metallic = 0.8; steel.roughness = 0.4
+	var wood := PBR.mat("wood", 1.0, Color(0.55, 0.42, 0.3))
+	var sign := Label3D.new(); sign.text = "BALLS · BAG · DICE"; sign.font_size = 64; sign.pixel_size = 0.005; sign.outline_size = 12
+	sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(0, 2.75, -0.6); add_child(sign)
+	# the gallows: two steel posts + a beam, the bag on its hook
+	for sx in [-0.8, 0.8]: _block(Vector3(0.08, HOOK_H + 0.2, 0.08), BAG_AT + Vector3(sx, (HOOK_H + 0.2) * 0.5, 0), steel)
+	var beam := _block(Vector3(1.7, 0.1, 0.1), BAG_AT + Vector3(0, HOOK_H + 0.15, 0), steel)
+	for sx in [-0.8, 0.8]: _block(Vector3(0.5, 0.05, 0.5), BAG_AT + Vector3(sx, 0.025, 0), steel)          # feet
+	var hook := BAG_AT + Vector3(0, HOOK_H, 0)
+	var bag := _add("bag", _prop("play_bag", "punching_bag/punching_bag.glb", Transform3D(Basis(), hook), "rubber", 45.0))
+	bag.jointed = true
+	bag.angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; bag.angular_damp = 1.5
+	bag.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; bag.linear_damp = 0.5     # the SWING is mostly the body moving on its
+	                                                                                # chains — angular damping alone barely slowed it
+	bag.grips = [{"at": Vector3(0, -0.5, 0.18), "curl": Vector2(0.6, 0.5), "reach": 0.25}]
+	bag_joint = Generic6DOFJoint3D.new(); bag_joint.position = hook; add_child(bag_joint)
+	bag_joint.node_a = bag_joint.get_path_to(beam.get_child(0)); bag_joint.node_b = bag_joint.get_path_to(bag)
+	for ax in ["x", "z"]:
+		bag_joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(-45.0))
+		bag_joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(45.0))
+	bag_joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(-8.0))
+	bag_joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(8.0))
+	# BEACH BALL on the floor, FOOTBALL + DICE on a low table
+	var bb := _prop("play_beachball", "beach_ball/beach_ball.glb", Transform3D(Basis(), Vector3(1.6, 0.252, 0.6)), "plastic", 0.05)
+	bb.model_collider = "sphere"; bb.bounce = 0.8; bb.hollow = 0.02                  # a thin vinyl shell: I = ⅔·m·r²
+	_add("beachball", bb)
+	var t := Vector3(-1.5, 0, 0.5)
+	_block(Vector3(0.9, 0.05, 0.6), t + Vector3(0, 0.725, 0), wood)
+	for sx in [-0.38, 0.38]: _block(Vector3(0.08, 0.7, 0.5), t + Vector3(sx, 0.35, 0), wood)
+	var fb := _prop("play_football", "football/football.glb", Transform3D(Basis(Vector3.UP, 0.4), t + Vector3(-0.15, 0.75 + 0.083, 0)), "rubber", 0.41)
+	fb.bounce = 0.5; fb.air_cd = 0.2
+	fb.axis_damp = Vector3(0.05, 1.5, 1.5)                              # long axis = local X: the spiral lasts, the wobble dies
+	fb.grips = []
+	_add("football", fb)
+	for i in 3:
+		var d := _prop("play_die_%d" % (i + 1), "dice/die.glb", Transform3D(Basis.from_euler(Vector3(0, 0.6 * i, 0)), t + Vector3(0.15 + i * 0.07, 0.75 + 0.0155, 0.1 - i * 0.05)), "plastic", 0.032)
+		d.model_collider = "box"; d.bounce = 0.35
+		_add("die%d" % (i + 1), d)
+
+## which face is up on a die: 1..6 by the model's pips (the local axis pointing up; "settled" = within 5°)
+func die_face_up(p) -> Dictionary:
+	var b: Basis = p.global_basis.orthonormalized()
+	var best := ""; var bd := -2.0
+	for k in {"+x": b.x, "-x": -b.x, "+y": b.y, "-y": -b.y, "+z": b.z, "-z": -b.z}.keys():
+		var v: Vector3 = {"+x": b.x, "-x": -b.x, "+y": b.y, "-y": -b.y, "+z": b.z, "-z": -b.z}[k]
+		if v.dot(Vector3.UP) > bd: bd = v.dot(Vector3.UP); best = k
+	return {"axis": best, "flat_deg": snappedf(rad_to_deg(acos(clamp(bd, -1.0, 1.0))), 0.1)}
+
+func state() -> Dictionary:
+	var out := {}
+	var bag = props.get("bag")
+	if bag:
+		out["bag_swing_deg"] = snappedf(rad_to_deg(bag.global_basis.y.normalized().angle_to(Vector3.UP)), 0.1)
+		out["bag_hook_drift_m"] = snappedf(bag.global_position.distance_to(to_global(BAG_AT + Vector3(0, HOOK_H, 0))), 0.0001)
+	for k in props:
+		var p = props[k]
+		var e := {"id": p.prop_id, "kg": snappedf(p.mass, 0.001), "shape": p.shape_kind, "bounce": snappedf(p.physics_material_override.bounce, 0.01),
+			"at": [snappedf(p.global_position.x, 0.001), snappedf(p.global_position.y, 0.001), snappedf(p.global_position.z, 0.001)],
+			"v": snappedf(p.linear_velocity.length(), 0.01), "w": snappedf(p.angular_velocity.length(), 0.01), "sleeping": p.sleeping,
+			"shapes": p.get_children().filter(func(c): return c is CollisionShape3D).size()}
+		if k.begins_with("die"): e["face"] = die_face_up(p)
+		out[k] = e
+	return out

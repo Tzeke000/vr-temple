@@ -100,6 +100,13 @@ func _ready() -> void:
 	relics.position = RELICS_POS                        # Zeke's Meshy props (10-24): NW floor, clear of the range + the EDM stage spot
 	relics.rotation.y = atan2(SPAWN.x - RELICS_POS.x, SPAWN.z - RELICS_POS.z)
 	add_child(relics)
+	var train := Node3D.new(); train.set_script(load("res://scripts/training.gd")); train.name = "TrainingCorner"
+	train.position = TRAINING_POS                       # Zeke's Meshy weapons + dummy (10-24 round 2): W of the relics, N of the range
+	train.rotation.y = atan2(SPAWN.x - TRAINING_POS.x, SPAWN.z - TRAINING_POS.z)
+	add_child(train)
+	var play := Node3D.new(); play.set_script(load("res://scripts/play_corner.gd")); play.name = "PlayCorner"
+	play.transform = phys.transform * Transform3D(Basis(), Vector3(9.6, 0, 0.4))   # past the crash-test dummy's end of the playground
+	add_child(play)
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
 	mirror.position = Vector3(-3.4, 0, 11.6)          # just behind-left of the spawn
 	mirror.rotation.y = atan2(SPAWN.x - mirror.position.x, SPAWN.z + 0.3 - mirror.position.z)    # glass faces the spawn
@@ -520,6 +527,7 @@ const WATER_POS := Vector3(-9.5, 0, 10.8)
 const SLIME_POS := Vector3(-8.0, 0, 13.4)
 const PA_POS := Vector3(4.0, 0, 7.6)
 const JOINTS_POS := Vector3(13.0, 0, -4.0)
+const TRAINING_POS := Vector3(-17.5, 0, -7.5)  # training corner (dagger, mace, shield, wing-chun dummy) — 10-24 round 2
 const RELICS_POS := Vector3(-11.0, 0, -12.0)  # Zeke's Meshy props: gyroscope, chest, sword, flask, torches, energy cell (10-24)
 const FIELDS_POS := Vector3(18.0, 0, -12.0)   # moon zone / fan / magnet (physics pass 7)    # hinges & levers (physics pass 6), beside the physics playground
 ## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.

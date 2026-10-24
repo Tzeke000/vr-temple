@@ -4,7 +4,8 @@ extends Node3D
 ## decimated, textures baked to 1024, real-world metres, origin set, COL_* convex colliders) — see profiles/vr_iris.md.
 ##   GYROSCOPE    nested gimbal on a stand (gyroscope.gd): strike or grab a ring, it spins on its own hinge
 ##   ENERGY CELL  6 kg, two handles = two grip points; its end prongs PLUG into a socket (socket.gd)
-##   RECEIVER     ⚠ TEMPORARY — a placeholder socket for the cell until the power altar exists (it glows when powered)
+##   POWER ALTAR  (round 2) the cell docks into its receptacle (socket.gd); with the FLOOR LEVER thrown it powers up:
+##                glow + light + hum, and the gyroscope's core spins up. Pull the lever back / the cell out: it winds down.
 ##   TORCHES      two, resting in wall brackets (sockets too): pull one out — real flame + flickering light that goes with it
 ##   CHEST        heavy oak chest (static), its LID on a real hinge; open inside — put things in it
 ##   SWORD        arming sword, 1.2 kg, balanced just in front of the guard, grip on the hilt
@@ -17,9 +18,6 @@ var chest_body: StaticBody3D
 var lid_joint: HingeJoint3D
 var gyro: Node3D
 var _cell_mat: StandardMaterial3D
-var _recv_light: OmniLight3D
-var _recv_glow: StandardMaterial3D
-var _recv_label: Label3D
 
 func _mat(c: Color, rough := 0.7, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.metallic = metal; return m
@@ -52,7 +50,7 @@ func _ready() -> void:
 	_gyroscope()
 	_chest(stone)
 	_table(stone)
-	_cell_and_receiver(stone, iron)
+	_cell_and_altar(stone, iron)
 	_torches(stone, iron)
 
 # ---------------------------------------------------------------- gyroscope
@@ -124,12 +122,19 @@ func _table(stone: Material) -> void:
 	fl.add_child(lq)
 	_add(fl); props["flask"] = fl
 
-# ---------------------------------------------------------------- energy cell + the TEMPORARY receiver
+# ---------------------------------------------------------------- energy cell + the POWER ALTAR + the floor lever
 const CELL_STAND_AT := Vector3(-0.8, 0, 1.25)
-const RECV_AT := Vector3(0.8, 0, 1.25)
-const RECV_H := 0.75
+const ALTAR_AT := Vector3(0.8, 0, 1.25)
+const ALTAR_SEAT := 0.735          ## the cell's prong tips sit here (build meta: collar top 0.90, inner ledge 0.78, pit 0.72)
+const LEVER_AT := Vector3(2.15, 0, 1.55)
 const CELL_HALF := 0.275
-func _cell_and_receiver(stone: Material, iron: Material) -> void:
+const CORE_SPIN := 5.0             ## rad/s the gyroscope's core spins up to while the altar is powered
+var altar: StaticBody3D
+var lever: Node3D
+var _altar_mat: StandardMaterial3D
+var _altar_light: OmniLight3D
+var _hum: AudioStreamPlayer3D
+func _cell_and_altar(stone: Material, _iron: Material) -> void:
 	_block(Vector3(0.36, 0.4, 0.36), CELL_STAND_AT + Vector3(0, 0.2, 0), stone)
 	var cell := _prop("relic_cell", "energy_cell/energy_cell.glb", Transform3D(Basis(Vector3.UP, 0.5), CELL_STAND_AT + Vector3(0, 0.4 + CELL_HALF + 0.003, 0)), "metal", 6.0)
 	cell.grips = [{"at": Vector3(0.136, 0.019, 0), "curl": Vector2(0.95, 0.85), "reach": 0.12},
@@ -138,32 +143,35 @@ func _cell_and_receiver(stone: Material, iron: Material) -> void:
 	cell.set_meta("plugs", [{"at": Vector3(0, -CELL_HALF, 0), "dir": Vector3.DOWN}, {"at": Vector3(0, CELL_HALF, 0), "dir": Vector3.UP}])
 	_add(cell); props["cell"] = cell
 	_cell_mat = _glow_material(cell)
-	# ⚠ TEMPORARY receiver: hazard-striped plinth + collar + a socket on top. The power altar will replace it.
-	_block(Vector3(0.42, RECV_H, 0.42), RECV_AT + Vector3(0, RECV_H * 0.5, 0), stone)
-	for k in 4:
-		var stripe := MeshInstance3D.new(); var sb := BoxMesh.new(); sb.size = Vector3(0.43, 0.05, 0.43)
-		stripe.mesh = sb; stripe.position = RECV_AT + Vector3(0, 0.12 + k * 0.16, 0)
-		stripe.material_override = _mat(Color(0.95, 0.75, 0.05) if k % 2 == 0 else Color(0.08, 0.08, 0.08), 0.6)
-		add_child(stripe); Solid.decor(stripe)
-	var collar := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.085; tm.outer_radius = 0.12
-	collar.mesh = tm; collar.position = RECV_AT + Vector3(0, RECV_H + 0.012, 0)
-	_recv_glow = _mat(Color(0.2, 0.3, 0.4), 0.4, 0.6); _recv_glow.emission_enabled = true; _recv_glow.emission = Color(0.3, 0.75, 1.0)
-	_recv_glow.emission_energy_multiplier = 0.0
-	collar.material_override = _recv_glow; add_child(collar); Solid.decor(collar)
-	_recv_light = OmniLight3D.new(); _recv_light.position = RECV_AT + Vector3(0, RECV_H + 0.35, 0); _recv_light.light_color = Color(0.4, 0.75, 1.0)
-	_recv_light.omni_range = 3.0; _recv_light.light_energy = 0.0; _recv_light.shadow_enabled = false; add_child(_recv_light)
-	_recv_label = Label3D.new(); _recv_label.font_size = 34; _recv_label.pixel_size = 0.003; _recv_label.outline_size = 8
-	_recv_label.modulate = Color(1.0, 0.82, 0.2); _recv_label.position = RECV_AT + Vector3(0, 1.45, 0)
-	_recv_label.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	add_child(_recv_label)
-	var s := Node3D.new(); s.set_script(load("res://scripts/socket.gd")); s.name = "TempReceiver"
-	s.tag = "energy_cell"; s.position = RECV_AT + Vector3(0, RECV_H + 0.004, 0)
-	add_child(s); sockets["receiver"] = s
-	s.docked.connect(func(p): _powered(p, true))
-	s.undocked.connect(func(p): _powered(p, false))
-	_powered(null, false)
+	# THE POWER ALTAR (Zeke's Meshy model): static, its receptacle takes the cell (socket.gd at the real hole)
+	altar = StaticBody3D.new(); altar.name = "PowerAltar"; altar.position = ALTAR_AT
+	altar.rotation.y = 0.3
+	add_child(altar)
+	var inst: Node3D = load(P + "power_altar/power_altar.glb").instantiate(); altar.add_child(inst)
+	for c in inst.get_children():
+		if str(c.name).begins_with("COL_"): inst.remove_child(c); c.free()
+		elif c is MeshInstance3D: Solid.decor(c)
+	var cs := CollisionShape3D.new(); var cyl := CylinderShape3D.new(); cyl.radius = 0.36; cyl.height = 0.78
+	cs.shape = cyl; cs.position = Vector3(0, 0.39, 0); altar.add_child(cs)                    # solid to the ledge (the hole stays open)
+	altar.set_meta("surface", "stone")
+	_altar_mat = _glow_material(inst)
+	_altar_light = OmniLight3D.new(); _altar_light.position = Vector3(0, 1.3, 0); _altar_light.light_color = Color(0.4, 0.75, 1.0)
+	_altar_light.omni_range = 5.0; _altar_light.light_energy = 0.0; _altar_light.shadow_enabled = false; altar.add_child(_altar_light)
+	_hum = AudioStreamPlayer3D.new(); _hum.stream = _hum_stream(); _hum.volume_db = -14.0; _hum.unit_size = 3.0
+	_hum.position = Vector3(0, 0.8, 0); altar.add_child(_hum)
+	var s := Node3D.new(); s.set_script(load("res://scripts/socket.gd")); s.name = "AltarSocket"
+	s.tag = "energy_cell"; s.position = Vector3(0, ALTAR_SEAT, 0)
+	altar.add_child(s); sockets["altar"] = s
+	s.docked.connect(func(_p): _update_power())
+	s.undocked.connect(func(_p): _update_power())
+	# THE FLOOR LEVER beside it: cell seated + lever thrown = the altar wakes
+	lever = Node3D.new(); lever.set_script(load("res://scripts/floor_lever.gd")); lever.name = "FloorLever"
+	lever.id = "relic_lever"; lever.position = LEVER_AT; lever.rotation.y = -0.35
+	add_child(lever); props["lever_arm"] = lever.arm
+	lever.toggled.connect(func(_on): _update_power())
+	_update_power()
 
-## the cell's own glow, as a per-instance material we can brighten when it's powered
+## the cell's / altar's own glow, as a per-instance material we can brighten when powered
 func _glow_material(p: Node) -> StandardMaterial3D:
 	for mi in p.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null or mi.mesh.get_surface_count() == 0: continue
@@ -174,15 +182,42 @@ func _glow_material(p: Node) -> StandardMaterial3D:
 			return d
 	return null
 
-var powered := false
-func _powered(p, on: bool) -> void:
-	powered = on
-	_recv_light.light_energy = 1.6 if on else 0.0
-	_recv_glow.emission_energy_multiplier = 3.0 if on else 0.0
-	if _cell_mat: _cell_mat.emission_energy_multiplier = 3.0 if on else 1.0
-	_recv_label.text = ("⚡ POWERED\n" if on else "") + "TEMPORARY RECEIVER\n(the power altar replaces me)"
+## a cheap looping 55 Hz mains-ish hum (generated once, 1 s of 16-bit PCM)
+static func _hum_stream() -> AudioStreamWAV:
+	var rate := 22050; var data := PackedByteArray(); data.resize(rate * 2)
+	for i in rate:
+		var t := float(i) / rate
+		var v := 0.45 * sin(TAU * 55.0 * t) + 0.25 * sin(TAU * 110.0 * t) + 0.08 * sin(TAU * 165.0 * t)
+		data.encode_s16(i * 2, int(clamp(v, -1.0, 1.0) * 20000.0))
+	var w := AudioStreamWAV.new(); w.format = AudioStreamWAV.FORMAT_16_BITS; w.mix_rate = rate; w.stereo = false
+	w.data = data; w.loop_mode = AudioStreamWAV.LOOP_FORWARD; w.loop_begin = 0; w.loop_end = rate
+	return w
 
-# ---------------------------------------------------------------- torches in wall brackets
+var powered := false
+## POWER = the cell seated in the altar AND the lever thrown. Every peer works it out from synced facts (the seated prop, the
+## lever arm's pose), so everyone sees the same thing. Reversible: pull the lever back or the cell out and it all winds down.
+func _update_power() -> void:
+	var on: bool = sockets["altar"].seated != null and lever != null and lever.on
+	var changed := on != powered
+	powered = on
+	_altar_light.light_energy = 2.2 if on else 0.0
+	if _altar_mat: _altar_mat.emission_energy_multiplier = 4.0 if on else (1.0 if sockets["altar"].seated != null else 0.35)
+	if _cell_mat: _cell_mat.emission_energy_multiplier = 3.0 if on else 1.0
+	if on and not _hum.playing and DisplayServer.get_name() != "headless": _hum.play()
+	if not on and _hum.playing: _hum.stop()
+	if changed: Impacts.play(altar.global_position + Vector3(0, 0.9, 0), "metal", 3.0 if on else 1.5, 0.5, 0.1)
+
+## while powered, the gyroscope's CORE spins up (torque toward CORE_SPIN about its own axis, on whoever simulates it)
+func _physics_process(_delta: float) -> void:
+	if not powered or gyro == null: return
+	var core = gyro.rings.get("core"); var inner = gyro.rings.get("inner")
+	if core == null or core.freeze or (Net.online() and core.owner_peer != Props.my_id()): return
+	var ax: Vector3 = (inner.global_basis * Vector3.UP).normalized()
+	var w: float = core.angular_velocity.dot(ax)
+	if w < CORE_SPIN:
+		core.sleeping = false
+		core.apply_torque(ax * clamp((CORE_SPIN - w) * 0.004, 0.0, 0.01))        # ~1 s to spin up (core I ≈ 0.0014 kg·m²)
+
 const TORCH_PLUG := 0.30          ## where the bracket ring holds the handle (m above the handle's end)
 const TORCH_FLAME := 0.55
 func _torches(stone: Material, iron: Material) -> void:
@@ -213,7 +248,7 @@ func _torches(stone: Material, iron: Material) -> void:
 
 # ---------------------------------------------------------------- tests + my body's senses
 func state() -> Dictionary:
-	var out := {"lid_deg": snappedf(lid_deg(), 0.1), "powered": powered, "gyro": gyro.state() if gyro else {}}
+	var out := {"lid_deg": snappedf(lid_deg(), 0.1), "powered": powered, "gyro": gyro.state() if gyro else {}, "lever": lever.state() if lever else {}}
 	for k in sockets: out["socket_" + k] = sockets[k].state()
 	for k in props:
 		var p = props[k]

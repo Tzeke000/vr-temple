@@ -1,0 +1,127 @@
+extends Node3D
+## TRAINING CORNER (Zeke's Meshy weapons, 10-24 round 2; his physics notes in world_objects/incoming/WTWC/notes.txt):
+##   DAGGER  0.33 m, 0.3 kg, one grip on the hilt; compound slab colliders along hilt + blade; CCD (every prop has it).
+##   MACE    two-handed, 1.1 m, 3.0 kg; TWO grips (by the pommel + higher on the leather wrap); centre of mass 0.80 m up
+##           (toward the flanged head) — swings with real momentum, sags when held at the butt.
+##   SHIELD  0.75 m round, 5.5 kg, ONE thin convex hull, ZERO bounce; grip on the back handle; hangs on a wall peg (socket.gd).
+##   DUMMY   wing-chun style post: the feet are fixed to the floor, the post (25 kg, incl. its coil) sits on a 6-DOF joint
+##           (tilt ±25°, no twist) with an angular SPRING (k 1500 N·m/rad, light damping) — strike a peg and it whips back
+##           and snaps forward, ringing down in about a second.
+## All are synced Props. Layout faces +Z (toward the spawn).
+const P := "res://props/"
+const DUMMY_AT := Vector3(2.4, 0, -0.2)
+const DUMMY_PIVOT := 0.288            ## build meta: top of the stem under the coil
+const SPRING_K := 1500.0
+const SPRING_C := 60.0
+const TILT_DEG := 25.0
+var props := {}
+var sockets := {}
+var dummy_post: RigidBody3D
+
+func _block(size: Vector3, at: Vector3, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size
+	mi.mesh = b; mi.position = at; mi.material_override = m; add_child(mi); Solid.box(mi)
+	return mi
+
+func _prop(id: String, glb: String, xf: Transform3D, mat_name: String, kg: float) -> RigidBody3D:
+	var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+	p.prop_id = id; p.model_path = P + glb; p.material_name = mat_name; p.mass_kg = kg; p.transform = xf
+	return p
+
+func _ready() -> void:
+	var wood := PBR.mat("wood", 1.0, Color(0.55, 0.42, 0.3))
+	var stone := PBR.mat("sandstone", 1.5, Color(0.72, 0.68, 0.62))
+	var sign := Label3D.new(); sign.text = "TRAINING"; sign.font_size = 80; sign.pixel_size = 0.005; sign.outline_size = 14
+	sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(0, 2.55, -1.15); add_child(sign)
+	# the weapon wall: a plank board on two posts, a peg for the shield
+	_block(Vector3(2.4, 1.7, 0.08), Vector3(-0.3, 1.15, -1.1), wood)
+	for sx in [-1.45, 0.85]: _block(Vector3(0.12, 2.1, 0.12), Vector3(sx, 1.05, -1.1), wood)
+	var peg := Vector3(-0.9, 1.35, -1.06)
+	var s := Node3D.new(); s.set_script(load("res://scripts/socket.gd")); s.name = "ShieldPeg"
+	s.tag = "shield"; s.snap_r = 0.15; s.pull_n = 20.0
+	s.transform = Transform3D(Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN), peg)        # +Y out of the board (+Z)
+	add_child(s); sockets["peg"] = s
+	var pm := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.015; cm.bottom_radius = 0.015; cm.height = 0.1
+	pm.mesh = cm; pm.rotation_degrees = Vector3(90, 0, 0); pm.position = peg + Vector3(0, 0, 0.0); pm.material_override = wood; add_child(pm); Solid.decor(pm)
+	# SHIELD on its peg, face out (+Z). Plug = the back handle, pointing into the wall (−Z).
+	var grip := Vector3(0, 0.008, -0.09)
+	var plug := Vector3(0, 0.008, -0.118)                                 # just behind the rim, so the shield hangs clear of the board
+	var sh := _prop("train_shield", "shield/shield.glb", Transform3D(Basis(), peg - plug), "wood", 5.5)
+	sh.bounce = 0.0
+	sh.grips = [{"at": grip, "curl": Vector2(0.95, 0.85), "reach": 0.14}]
+	sh.set_meta("plug_tag", "shield"); sh.set_meta("plugs", [{"at": plug, "dir": Vector3.FORWARD}])
+	add_child(sh); Props.register(sh); props["shield"] = sh
+	# the weapon table: mace + dagger lying on it
+	var t := Vector3(0.2, 0, 0.05)
+	_block(Vector3(1.35, 0.06, 0.55), t + Vector3(0, 0.77, 0), wood)
+	for sx in [-0.55, 0.55]: _block(Vector3(0.1, 0.74, 0.45), t + Vector3(sx, 0.37, 0), stone)
+	var flat := Basis(Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0))             # length (model Y) along +X, flat face up
+	var mace := _prop("train_mace", "mace/mace.glb", Transform3D(Basis(Vector3.BACK, -PI * 0.5), t + Vector3(-0.55, 0.8 + 0.115, -0.08)), "metal", 3.0)
+	mace.com_local = Vector3(0, 0.80, 0)                                 # toward the flanged head (shaft 1 kg + head 2 kg)
+	mace.grips = [{"at": Vector3(0, 0.12, 0), "curl": Vector2(0.95, 0.85)}, {"at": Vector3(0, 0.55, 0), "curl": Vector2(0.95, 0.85)}]
+	add_child(mace); Props.register(mace); props["mace"] = mace
+	var dg := _prop("train_dagger", "dagger/dagger.glb", Transform3D(flat.rotated(Vector3.UP, 0.2), t + Vector3(0.25, 0.8 + 0.02, 0.15)), "metal", 0.3)
+	dg.com_local = Vector3.ZERO                                          # the model's origin is the guard: a dagger balances there
+	dg.grips = [{"at": Vector3(0, 0.045, 0), "curl": Vector2(0.95, 0.85)}]
+	dg.continuous_cd = true
+	add_child(dg); Props.register(dg); props["dagger"] = dg
+	_dummy()
+
+func _dummy() -> void:
+	var base := StaticBody3D.new(); base.name = "DummyBase"; base.position = DUMMY_AT; add_child(base)
+	var inst: Node3D = load(P + "training_dummy/training_dummy.glb").instantiate(); base.add_child(inst)
+	for c in inst.get_children():
+		if c.name == "dummy_post": inst.remove_child(c); c.free()
+		elif str(c.name).begins_with("COL_dummy_base") and c is MeshInstance3D:
+			var cs := CollisionShape3D.new(); cs.shape = (c as MeshInstance3D).mesh.create_convex_shape(true, true); cs.transform = c.transform; base.add_child(cs)
+			inst.remove_child(c); c.free()
+		elif c is MeshInstance3D: Solid.decor(c)
+	base.set_meta("surface", "wood")
+	var pivot := DUMMY_AT + Vector3(0, DUMMY_PIVOT, 0)
+	dummy_post = _prop("train_dummy_post", "training_dummy/training_dummy.glb", Transform3D(Basis(Vector3.UP, 0.4), pivot), "wood", 25.0)
+	dummy_post.model_part = "dummy_post"; dummy_post.jointed = true
+	dummy_post.com_local = Vector3(0, 0.6, 0)        # on its axis: the hull-derived COM sat off-centre (lopsided pegs) and held it 0.7° over
+	add_child(dummy_post); Props.register(dummy_post); props["dummy"] = dummy_post
+	dummy_post.angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; dummy_post.angular_damp = 0.0   # the spring's own damping does it
+	var j := Generic6DOFJoint3D.new(); j.position = pivot; add_child(j)
+	j.node_a = j.get_path_to(base); j.node_b = j.get_path_to(dummy_post)
+	var lim := deg_to_rad(TILT_DEG)
+	for ax in ["x", "z"]:
+		j.call("set_flag_" + ax, Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+		j.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, -lim)
+		j.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, lim)
+	j.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+	j.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, 0.0); j.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, 0.0)
+
+## how far the post leans (deg)
+func dummy_tilt() -> float:
+	return rad_to_deg(dummy_post.global_basis.y.normalized().angle_to(global_basis.y.normalized())) if dummy_post else 0.0
+
+## the spring: on whoever simulates the post (everyone else follows its synced pose)
+func _physics_process(_delta: float) -> void:
+	var p := dummy_post
+	if p == null or p.freeze or (Net.online() and p.owner_peer != Props.my_id()): return
+	var u: Vector3 = p.global_basis.y.normalized(); var up: Vector3 = global_basis.y.normalized()
+	var ang: float = u.angle_to(up)
+	var w: Vector3 = p.angular_velocity
+	if ang < 0.012 and w.length() < 0.05: return                         # upright (< 0.7°) and still: hands off, let it SLEEP
+	                                                                     # (a 0.002 dead-band kept it awake + streaming forever)
+	var ax := u.cross(up)
+	var t := Vector3.ZERO
+	if ax.length() > 1e-6: t = ax.normalized() * SPRING_K * ang
+	var w_tilt: Vector3 = w - up * w.dot(up)
+	p.apply_torque(t - w_tilt * SPRING_C)
+
+func state() -> Dictionary:
+	var out := {"dummy_tilt_deg": snappedf(dummy_tilt(), 0.1), "dummy_w": snappedf(dummy_post.angular_velocity.length(), 0.01),
+		"dummy_drift_m": snappedf(dummy_post.global_position.distance_to(to_global(DUMMY_AT + Vector3(0, DUMMY_PIVOT, 0))), 0.0001),
+		"socket_peg": sockets["peg"].state()}
+	for k in props:
+		var p = props[k]
+		out[k] = {"id": p.prop_id, "kg": snappedf(p.mass, 0.001), "bounce": snappedf(p.physics_material_override.bounce, 0.01) if p.physics_material_override else -1.0,
+			"grips": p.grips.size(), "ccd": p.continuous_cd, "docked": p.docked, "shapes": p.get_children().filter(func(c): return c is CollisionShape3D).size(),
+			"com_world": _v(p.global_transform * (p.center_of_mass if p.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO))}
+	return out
+
+static func _v(v: Vector3) -> Array:
+	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]

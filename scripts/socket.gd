@@ -1,5 +1,5 @@
 extends Node3D
-## SOCKET / DOCK (10-24, built for Zeke's precursor ENERGY CELL — the coming POWER ALTAR just places one of these and
+## SOCKET / DOCK (10-24, built for Zeke's precursor ENERGY CELL — the POWER ALTAR (relics.gd) uses one at its receptacle,
 ## listens to its signals; the relic torches use it for their wall brackets too). A magnetic receptacle, VR-socket style.
 ##  · Its SEAT is this node: a plug goes IN along the seat's −Y (+Y = straight out of the socket).
 ##  · A prop takes part when it has meta "plug_tag" == my `tag` and meta "plugs" = [{"at": Vector3, "dir": Vector3}, …] in its

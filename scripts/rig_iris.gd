@@ -933,7 +933,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "dummy": dm.state()}
 		"relics":                             # Zeke's Meshy props: gyroscope rings, chest lid, sockets (cell, torches), torch lights
 			var rl = Net.world.get_node_or_null("Relics") if Net.world else null
-			return {"ok": rl != null, "relics": rl.state() if rl else {}}
+			var tc = Net.world.get_node_or_null("TrainingCorner") if Net.world else null
+			var pc = Net.world.get_node_or_null("PlayCorner") if Net.world else null
+			return {"ok": rl != null, "relics": rl.state() if rl else {}, "training": tc.state() if tc else {}, "play": pc.state() if pc else {}}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}

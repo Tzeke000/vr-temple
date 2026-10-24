@@ -7,7 +7,8 @@ AVATARS
 - "Seed-san" © VirtualCast, Inc. — VRM Public License 1.0 (https://vrm.dev/licenses/1.0/), provided "as is" without warranty. https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san
 - "VRM1_Constraint_Twist_Sample" © 2022 pixiv Inc. — VRM Public License 1.0.
 
-RELICS (props/sword, potion_flask, chest, torch, energy_cell, gyroscope)
+RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy_cell, gyroscope, power_altar, floor_lever,
+  dagger, mace, shield, training_dummy, punching_bag, beach_ball, football, dice)
 - Made by Zeke with Meshy AI (meshy.ai), 2026-10-24; cut down for VR by Iris (Blender).
 
 ENGINE & ADD-ONS
