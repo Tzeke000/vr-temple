@@ -27,6 +27,7 @@ Build="*res://scripts/build.gd"
 Water="*res://scripts/water.gd"
 Slimes="*res://scripts/slimes.gd"
 DJ="*res://scripts/dj.gd"
+ArtNet="*res://scripts/artnet.gd"
 
 [editor_plugins]
 

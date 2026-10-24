@@ -877,6 +877,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			var c := {}
 			for k in ["look", "lasers", "strobe"]: if r.has(k): c[k] = r[k]
 			if not c.is_empty(): sh._local_cmd(c)
+			if r.has("artnet"): Settings.override("audio", "artnet_in", bool(r.artnet))
 			return {"ok": true, "show": sh.state()}
 		"pa":                                 # the mic + speaker: who's on it
 			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null

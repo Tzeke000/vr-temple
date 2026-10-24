@@ -9,7 +9,8 @@ extends Node3D
 ##    machine chooses the look (and its buttons: LOOK ▶, LASERS, STROBE) and shares it, so everyone sees the same show;
 ##    intensity is analysed locally from the music each person hears (in sync with their own audio).
 
-const ARCH_R := 4.2
+const ARCH_R := 5.9              # Zeke 10-23: the arch must be TALLER + WIDER than the wall so neither hides the other
+const LEG_H := 3.2               # straight legs, then the half-circle: inner edge clears the wall's corners (±5, 5.85)
 const ARCH_Z := -0.95
 const N_MOVERS := 10
 const N_LASERS := 4
@@ -52,10 +53,10 @@ func _ready() -> void:
 	_build_arch()
 	for i in N_MOVERS:
 		var a := lerpf(deg_to_rad(165.0), deg_to_rad(15.0), float(i) / (N_MOVERS - 1))
-		movers.append(_mover(Vector3(cos(a) * ARCH_R, sin(a) * ARCH_R - 0.18, ARCH_Z), i % 3 == 0))
+		movers.append(_mover(Vector3(cos(a) * ARCH_R, LEG_H + sin(a) * ARCH_R - 0.18, ARCH_Z), i % 3 == 0))
 	for i in N_LASERS:
 		var a: float = [deg_to_rad(120.0), deg_to_rad(60.0), deg_to_rad(150.0), deg_to_rad(30.0)][i]
-		lasers.append(_laser(Vector3(cos(a) * ARCH_R, sin(a) * ARCH_R - 0.15, ARCH_Z + 0.12)))
+		lasers.append(_laser(Vector3(cos(a) * ARCH_R, LEG_H + sin(a) * ARCH_R - 0.15, ARCH_Z + 0.12)))
 	_build_buttons()
 
 ## ---------- building ----------
@@ -136,24 +137,33 @@ func _build_arch() -> void:
 	var steel := _mat(Color(0.75, 0.76, 0.78), 0.35, 0.9)
 	_led_mat = StandardMaterial3D.new(); _led_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_led_mat.albedo_color = Color(0.1, 0.9, 1.0)
-	var segs := 28
-	for i in segs:
-		var a0 := PI * i / segs; var a1 := PI * (i + 1) / segs
-		for dz in [-0.15, 0.15]:
-			var p0 := Vector3(cos(a0) * ARCH_R, sin(a0) * ARCH_R, ARCH_Z + dz); var p1 := Vector3(cos(a1) * ARCH_R, sin(a1) * ARCH_R, ARCH_Z + dz)
-			_tube(p0, p1, 0.05, steel)
-			var q0 := p0 * Vector3(0.93, 0.93, 1) + Vector3(0, 0, 0); var q1 := p1 * Vector3(0.93, 0.93, 1)
-			q0.z = p0.z; q1.z = p1.z
-			_tube(q0, q1, 0.05, steel)
-		var m := Vector3(cos((a0 + a1) * 0.5) * ARCH_R, sin((a0 + a1) * 0.5) * ARCH_R, ARCH_Z)
-		_tube(m + Vector3(0, 0, -0.15), m + Vector3(0, 0, 0.15), 0.025, steel)
-		# an LED strip along the front of the arch (it glows in the show's colours)
-		var e0 := Vector3(cos(a0) * ARCH_R * 0.965, sin(a0) * ARCH_R * 0.965, ARCH_Z + 0.2)
-		var e1 := Vector3(cos(a1) * ARCH_R * 0.965, sin(a1) * ARCH_R * 0.965, ARCH_Z + 0.2)
-		_tube(e0, e1, 0.03, _led_mat)
+	# the path: up the left leg, over the half-circle, down the right leg (x, y) — a box-section truss along it
+	var path: Array = []
+	for k in 5: path.append(Vector2(-ARCH_R, LEG_H * k / 4.0))
+	for k in range(1, 33): var a := PI - PI * k / 32.0; path.append(Vector2(cos(a) * ARCH_R, LEG_H + sin(a) * ARCH_R))
+	for k in range(1, 5): path.append(Vector2(ARCH_R, LEG_H * (4 - k) / 4.0))
+	for i in path.size() - 1:
+		var p0: Vector2 = path[i]; var p1: Vector2 = path[i + 1]
+		var n0 := _inward(p0) * 0.32; var n1 := _inward(p1) * 0.32                 # second chord, 32 cm toward the inside
+		for dz in [-0.18, 0.18]:
+			_tube(Vector3(p0.x, p0.y, ARCH_Z + dz), Vector3(p1.x, p1.y, ARCH_Z + dz), 0.05, steel)
+			_tube(Vector3(p0.x + n0.x, p0.y + n0.y, ARCH_Z + dz), Vector3(p1.x + n1.x, p1.y + n1.y, ARCH_Z + dz), 0.05, steel)
+		var m := (p0 + p1) * 0.5
+		_tube(Vector3(m.x, m.y, ARCH_Z - 0.18), Vector3(m.x, m.y, ARCH_Z + 0.18), 0.025, steel)
+		var mi := m + _inward(m) * 0.32
+		_tube(Vector3(m.x, m.y, ARCH_Z), Vector3(mi.x, mi.y, ARCH_Z), 0.025, steel)
+		# the LED strip on the inside edge, facing the crowd
+		_tube(Vector3(p0.x + n0.x, p0.y + n0.y, ARCH_Z + 0.24), Vector3(p1.x + n1.x, p1.y + n1.y, ARCH_Z + 0.24), 0.035, _led_mat)
 	for sx in [-1.0, 1.0]:                                   # base plates
-		var bp := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(0.7, 0.06, 0.7)
-		bp.mesh = bb; bp.position = Vector3(sx * ARCH_R * 0.965, 0.03, ARCH_Z); bp.material_override = steel; add_child(bp); Solid.decor(bp)
+		var bp := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(0.9, 0.08, 0.9)
+		bp.mesh = bb; bp.position = Vector3(sx * (ARCH_R - 0.16), 0.04, ARCH_Z); bp.material_override = steel; add_child(bp); Solid.decor(bp)
+		var leg := MeshInstance3D.new(); var lb := BoxMesh.new(); lb.size = Vector3(0.45, LEG_H, 0.45)  # one solid post per leg (you bump it)
+		leg.mesh = lb; leg.position = Vector3(sx * (ARCH_R - 0.16), LEG_H * 0.5, ARCH_Z); leg.visible = false; add_child(leg); Solid.box(leg)
+
+## toward the inside of the arch at a path point
+func _inward(p: Vector2) -> Vector2:
+	if p.y <= LEG_H + 0.001: return Vector2(-sign(p.x), 0.0)
+	return -(p - Vector2(0, LEG_H)).normalized()
 
 func _tube(a: Vector3, b: Vector3, r: float, mat: Material) -> void:
 	var mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = r; cm.bottom_radius = r; cm.height = a.distance_to(b); cm.radial_segments = 8
@@ -185,13 +195,13 @@ func _mover(at: Vector3, real_light: bool) -> Dictionary:
 	var lens := MeshInstance3D.new(); var lm := CylinderMesh.new(); lm.top_radius = 0.085; lm.bottom_radius = 0.085; lm.height = 0.02
 	lens.mesh = lm; lens.rotation_degrees = Vector3(90, 0, 0); lens.position = Vector3(0, 0, -0.16)
 	var lmat := StandardMaterial3D.new(); lmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; lens.material_override = lmat; head.add_child(lens); Solid.decor(lens)
-	var beam := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.06; cm.bottom_radius = 1.1; cm.height = 14.0; cm.radial_segments = 16; cm.cap_top = false; cm.cap_bottom = false
-	beam.mesh = cm; beam.rotation_degrees = Vector3(90, 0, 0); beam.position = Vector3(0, 0, -7.17)
+	var beam := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.06; cm.bottom_radius = 1.5; cm.height = 18.0; cm.radial_segments = 16; cm.cap_top = false; cm.cap_bottom = false
+	beam.mesh = cm; beam.rotation_degrees = Vector3(90, 0, 0); beam.position = Vector3(0, 0, -9.17)
 	var sh := Shader.new(); sh.code = BEAM_SHADER; var bmat := ShaderMaterial.new(); bmat.shader = sh
 	beam.material_override = bmat; beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; head.add_child(beam); Solid.decor(beam)
 	var spot: SpotLight3D = null
 	if real_light:
-		spot = SpotLight3D.new(); spot.spot_range = 16.0; spot.spot_angle = 9.0; spot.light_energy = 0.0; spot.shadow_enabled = false
+		spot = SpotLight3D.new(); spot.spot_range = 22.0; spot.spot_angle = 9.0; spot.light_energy = 0.0; spot.shadow_enabled = false
 		head.add_child(spot)
 	return {"node": base, "head": head, "spot": spot, "beam_mat": bmat, "lens_mat": lmat, "beam": beam}
 
@@ -234,7 +244,7 @@ func apply(c: Dictionary) -> void:
 	if c.has("strobe"): strobe_until = _t + clamp(float(c.strobe), 0.0, 5.0)
 
 func state() -> Dictionary:
-	return {"look": LOOKS[look].name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
+	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": LOOKS[look].name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
 		"lasers": lasers_on, "music": DJ.music_playing(), "looks": LOOKS.map(func(l): return l.name)}
 
 ## ---------- the engine ----------
@@ -250,6 +260,14 @@ func _process(delta: float) -> void:
 	var strobe := _t < strobe_until or (_energy > 0.75 and kick > 0.85 and DJ.music_playing())
 	var flash := 1.0 if strobe and fmod(_t * 12.0, 1.0) < 0.35 else 0.0
 	var ph := beat / float(L.beats) * TAU                 # pattern phase: one cycle every `beats` beats
+	# ART-NET: real lighting software drives the fixtures (unless its stage "auto engine" channel says let the show run)
+	var dmx_on: bool = ArtNet.active() and ArtNet.ch(108) < 0.5
+	var master: float = ArtNet.ch(105) if ArtNet.active() else 1.0
+	if dmx_on:
+		_dmx_fixtures(master)
+		_lasers_dmx(master)
+		_screen(pal, kick, flash, int(ArtNet.ch(106) * 4.99), ArtNet.ch(107) * master)
+		return
 	for i in movers.size():
 		var m: Dictionary = movers[i]
 		var pt := _pattern(L.move, i, movers.size(), ph)
@@ -259,19 +277,56 @@ func _process(delta: float) -> void:
 		(m.head as Node3D).look_at(hp + global_transform.basis * dir, Vector3.UP if abs(dir.y) < 0.98 else Vector3.FORWARD)
 		var c: Color = pal[(i + int(beat)) % pal.size()] if L.move in ["cross", "bally", "wave"] else pal[i % pal.size()]
 		if strobe: c = Color.WHITE
-		var power := (0.35 + _energy * 0.9 + kick * 0.9) * (flash if strobe else 1.0) * _daylight_k
+		var power := (0.35 + _energy * 0.9 + kick * 0.9) * (flash if strobe else 1.0) * _daylight_k * master
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("color", c)
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("power", power)
 		(m.lens_mat as StandardMaterial3D).albedo_color = c * (0.4 + power)
 		if m.spot: m.spot.light_color = c; m.spot.light_energy = 4.0 * power
+		(m.beam as MeshInstance3D).scale = Vector3.ONE
 	_lasers(L.laser, pal, ph, kick)
-	_screen_mat.set_shader_parameter("t", _t); _screen_mat.set_shader_parameter("kick", kick)
-	_screen_mat.set_shader_parameter("level", _energy); _screen_mat.set_shader_parameter("beat", beat)
-	_screen_mat.set_shader_parameter("mode", int(L.screen)); _screen_mat.set_shader_parameter("flash", flash * 0.6)
-	_screen_mat.set_shader_parameter("c1", pal[0]); _screen_mat.set_shader_parameter("c2", pal[1 % pal.size()])
+	_screen(pal, kick, flash, int(L.screen), master)
+	_screen_light.light_color = (pal[0] as Color).lerp(pal[1 % pal.size()], 0.5); _screen_light.light_energy = (0.4 + kick * 1.5) * master
+	_led_mat.albedo_color = (pal[int(beat) % pal.size()] as Color) * (0.6 + kick * 0.8) * master
+
+func _screen(pal: Array, kick: float, flash: float, mode: int, bright: float) -> void:
+	_screen_mat.set_shader_parameter("t", _t); _screen_mat.set_shader_parameter("kick", kick * bright)
+	_screen_mat.set_shader_parameter("level", _energy * bright); _screen_mat.set_shader_parameter("beat", beat)
+	_screen_mat.set_shader_parameter("mode", mode); _screen_mat.set_shader_parameter("flash", flash * 0.6)
+	_screen_mat.set_shader_parameter("c1", (pal[0] as Color) * bright); _screen_mat.set_shader_parameter("c2", (pal[1 % pal.size()] as Color) * bright)
 	_screen_mat.set_shader_parameter("bands", DJ.bands16() if DJ.music_playing() else _idle_bands())
-	_screen_light.light_color = (pal[0] as Color).lerp(pal[1 % pal.size()], 0.5); _screen_light.light_energy = 0.4 + kick * 1.5
-	_led_mat.albedo_color = (pal[int(beat) % pal.size()] as Color) * (0.6 + kick * 0.8)
+
+## ---------- DMX-driven (QLC+ via ArtNet.gd; patch in artnet.gd) ----------
+func _dmx_fixtures(master: float) -> void:
+	for i in movers.size():
+		var m: Dictionary = movers[i]; var a := 1 + i * 8
+		var pan := (ArtNet.ch(a) - 0.5) * 180.0; var tilt := (ArtNet.ch(a + 1) - 0.5) * 120.0
+		var base := Vector3(0, -1.0, 1.1).normalized()
+		var dir := Basis(Vector3.UP, deg_to_rad(pan)) * Basis(Vector3.RIGHT, deg_to_rad(tilt)) * base
+		var hp: Vector3 = (m.head as Node3D).global_position
+		(m.head as Node3D).look_at(hp + global_transform.basis * dir, Vector3.UP if abs(dir.y) < 0.98 else Vector3.FORWARD)
+		var c := Color(ArtNet.ch(a + 3), ArtNet.ch(a + 4), ArtNet.ch(a + 5))
+		var power := ArtNet.ch(a + 2) * master * 2.2 * _daylight_k
+		var st := ArtNet.ch(a + 6)
+		if st > 0.04 and fmod(_t * lerpf(1.0, 20.0, st), 1.0) > 0.4: power = 0.0          # strobe: 1–20 flashes a second
+		(m.beam as MeshInstance3D).scale = Vector3.ONE * lerpf(0.4, 1.8, ArtNet.ch(a + 7)) if ArtNet.ch(a + 7) > 0.0 else Vector3.ONE
+		(m.beam_mat as ShaderMaterial).set_shader_parameter("color", c)
+		(m.beam_mat as ShaderMaterial).set_shader_parameter("power", power)
+		(m.lens_mat as StandardMaterial3D).albedo_color = c * (0.3 + power)
+		if m.spot: m.spot.light_color = c; m.spot.light_energy = 4.0 * power
+	_led_mat.albedo_color = Color(ArtNet.ch(4), ArtNet.ch(5), ArtNet.ch(6)) * master
+	_screen_light.light_energy = 0.4 * master
+
+var _laser_ph := [0.0, 0.0, 0.0, 0.0]
+func _lasers_dmx(master: float) -> void:
+	var modes := ["off", "fan", "scan", "tunnel", "wave"]
+	for li in lasers.size():
+		var a := 81 + li * 6
+		var mode: String = modes[int(ArtNet.ch(a + 1) * 4.99)]
+		_laser_ph[li] += get_process_delta_time() * lerpf(0.2, 6.0, ArtNet.ch(a + 5))
+		var one: Array = [Color(ArtNet.ch(a + 2), ArtNet.ch(a + 3), ArtNet.ch(a + 4))]
+		var keep := lasers_on; lasers_on = ArtNet.ch(a) * master > 0.02
+		_laser_one(li, mode, one, _laser_ph[li], ArtNet.ch(a) * master * 2.0)
+		lasers_on = keep
 
 func fract_beat() -> float:
 	return beat - floor(beat)
@@ -291,11 +346,14 @@ func _pattern(kind: String, i: int, n: int, ph: float) -> Vector2:
 	return Vector2.ZERO
 
 func _lasers(mode: String, pal: Array, ph: float, kick: float) -> void:
-	for li in lasers.size():
+	for li in lasers.size(): _laser_one(li, mode, [(pal[li % pal.size()] as Color).lerp(Color(0.2, 1.0, 0.3), 0.5)], ph, -1.0, kick)
+
+func _laser_one(li: int, mode: String, cols: Array, ph: float, power_override := -1.0, kick := 0.0) -> void:
+	if true:
 		var L: Dictionary = lasers[li]
 		var on := lasers_on and mode != "off"
-		(L.mat as ShaderMaterial).set_shader_parameter("color", (pal[li % pal.size()] as Color).lerp(Color(0.2, 1.0, 0.3), 0.5))
-		(L.mat as ShaderMaterial).set_shader_parameter("power", (2.5 + kick * 3.0) if on else 0.0)
+		(L.mat as ShaderMaterial).set_shader_parameter("color", cols[0])
+		(L.mat as ShaderMaterial).set_shader_parameter("power", ((2.5 + kick * 3.0) if power_override < 0.0 else power_override) if on else 0.0)
 		for k in LASER_BEAMS:
 			var pv: Node3D = L.beams[k]
 			pv.visible = on

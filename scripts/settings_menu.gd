@@ -95,6 +95,7 @@ func _ready() -> void:
 	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])
 	_slider(p, "Open-mic sensitivity", "audio", "vox_threshold", 0.01, 0.3, 0.01)
 	_dj_row(p)
+	_check(p, "Art-Net in (QLC+ drives the stage lights)", "audio", "artnet_in")
 
 	p = _page(tabs, "Graphics")
 	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)

@@ -8,8 +8,8 @@ var _beams: Array[SpotLight3D] = []
 var _emat: StandardMaterial3D
 
 ## Footprint (local, incl. the stop pedestal) — world.gd keeps this clear of people + walls.
-const FOOTPRINT_MIN := Vector3(-5.2, 0.0, -2.3)      # incl. the LED wall behind + the arch truss (stage_show.gd)
-const FOOTPRINT_MAX := Vector3(5.2, 6.0, 2.7)
+const FOOTPRINT_MIN := Vector3(-6.5, 0.0, -2.3)      # incl. the LED wall behind + the (big) arch truss (stage_show.gd)
+const FOOTPRINT_MAX := Vector3(6.5, 9.6, 2.7)
 
 func _ready() -> void:
 	_emat = _mk(Color(0.1, 0.9, 1.0), 0.5, Color(0.1, 0.9, 1.0), 3.0)

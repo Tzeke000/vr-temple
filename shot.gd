@@ -25,7 +25,7 @@ func _ready() -> void:
 				var shw = get_tree().get_first_node_in_group("stage_show")
 				if shw and spot == "stage_night": shw.apply({"look": 3})
 				for k in 30: await get_tree().process_frame
-				cam.global_position = Vector3(1.5, 2.0, -23.5); cam.look_at(Vector3(0, 2.6, -13), Vector3.UP)   # from the crowd (stage faces −Z here)
+				cam.global_position = Vector3(1.5, 2.0, -26.5); cam.look_at(Vector3(0, 4.2, -13), Vector3.UP)   # from the crowd (stage faces −Z here)
 			"playground":
 				cam.global_position = Vector3(-3.6, 1.7, 10.4); cam.look_at(Vector3(-6.5, 0.7, 7.5), Vector3.UP)
 			"physics":
