@@ -65,6 +65,9 @@ func _offline() -> void:
 	var sym := _claw_symmetry(b)
 	info.append("hands: left %d / right %d verts; CLAW verts (> 6 cm past the wrist) exact(<1 mm) %.1f%% of %d; whole hand worst %.4f m (wrist seam); bounds Δ %.4f m" % [sym[0], sym[1], sym[2] * 100.0, sym[5], sym[3], sym[4]])
 	T["B3 LEFT claw = exact mirror of the RIGHT (claw verts 100% within 1 mm; wrist seam ≤ 2 cm; bounds within 1 cm)"] = sym[0] > 300 and abs(sym[0] - sym[1]) <= 12 and sym[5] > 200 and sym[2] >= 0.999 and sym[3] <= 0.02 and sym[4] <= 0.01
+	var ms := _mouth_symmetry(b)
+	info.append("mouth: %d mirror pairs (< 1 mm) beside/under the beak, %.1f%% share the intact left mandible's paint (UVs)" % [ms[0], ms[1] * 100.0])
+	T["B3b the clipped-looking RIGHT mandible now wears the LEFT one's geometry + paint (≥ 300 pairs, ≥ 90% same UVs)"] = ms[0] >= 300 and ms[1] >= 0.9
 	# ---- first person: my own bee — body visible to my eyes (8) + mirror (2); the head only in mirrors
 	var me := Node3D.new(); me.set_script(load("res://scripts/avatar_body.gd")); me.top_level = true; me.is_self = true
 	add_child(me)
@@ -262,6 +265,41 @@ func _claw_symmetry(b) -> Array:
 	for p in R: ra = ra.expand(p)
 	var bd: float = max((la.position - ra.position).abs().length(), (la.end - ra.end).abs().length())
 	return [L.size(), R.size(), float(exact) / max(nclaw, 1), worst, bd, nclaw]
+
+## the mouth (Zeke 10-24): verts beside/under the beak (Head/UpperChest/Chest), left (+x) vs the mirrored right; a pair
+## within 1 mm "shares the paint" when both carry the same UV. Returns [pairs, share with the same UV].
+func _mouth_symmetry(b) -> Array:
+	var L := []; var R := []
+	for mi in b.model.find_children("*", "MeshInstance3D", true, false):
+		var skin: Skin = mi.skin
+		if skin == null or mi.mesh == null: continue
+		for si in mi.mesh.get_surface_count():
+			var a: Array = mi.mesh.surface_get_arrays(si)
+			var V: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var UVs: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+			var Bo = a[Mesh.ARRAY_BONES]; var W = a[Mesh.ARRAY_WEIGHTS]
+			if Bo == null or W == null: continue
+			var per: int = Bo.size() / V.size()
+			for i in V.size():
+				var p: Vector3 = V[i]
+				if abs(p.x) < 0.012 or abs(p.x) > 0.08 or p.y < 1.44 or p.y > 1.545 or p.z < 0.30 or p.z > 0.41: continue
+				var bi := 0; var bw := -1.0
+				for k in per:
+					if W[i * per + k] > bw: bw = W[i * per + k]; bi = Bo[i * per + k]
+				var nm := skin.get_bind_name(bi)
+				if nm == "": nm = b.skel.get_bone_name(skin.get_bind_bone(bi))
+				if not nm in ["Head", "UpperChest", "Chest"]: continue
+				if p.x > 0: L.append([p, UVs[i]])
+				else: R.append([p * Vector3(-1, 1, 1), UVs[i]])
+	var pairs := 0; var same := 0
+	for l in L:                     # (split verts: a point has one vertex per UV-seam corner — any of them may match)
+		var near := false; var hit := false
+		for r in R:
+			if (l[0] as Vector3).distance_to(r[0]) < 0.001:
+				near = true
+				if (l[1] as Vector2).distance_to(r[1]) < 1e-4: hit = true; break
+		if near: pairs += 1
+		if hit: same += 1
+	return [pairs, float(same) / max(pairs, 1)]
 
 # ------------------------------------------------------------------------------------------------ online
 func _find(name_: String):
