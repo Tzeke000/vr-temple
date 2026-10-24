@@ -15,6 +15,7 @@ var volume := 0.0                    # m³
 var color := Color(0.55, 0.78, 0.95, 0.55)
 var shell_kg := 0.2
 var infinite := false                # a fountain/tap: never runs dry
+var sealed := false                  # stoppered (a corked potion flask): sloshes but never pours — it spills only if it BREAKS
 var id := ""
 var prop: RigidBody3D
 var _liq: MeshInstance3D
@@ -122,7 +123,7 @@ func _physics_process(delta: float) -> void:
 	_last_o = o; _last_up = b.y; _last_v = volume; _last_wob = _wob.length()
 	pouring = 0.0; poured_into = ""
 	if volume <= 1e-7: _draw_stream([]); _show(); return
-	var excess := volume - max_hold()
+	var excess := 0.0 if sealed else volume - max_hold()
 	var path := []
 	if excess > 1e-7:
 		var rate: float = min(excess / 0.18 + 2e-5, 6e-4)              # m³/s (≈ 0.6 L/s max)
@@ -193,6 +194,10 @@ func _show() -> void:
 	var tl := _tilt(); var c := _level_c(tl[0])
 	var d: Vector2 = tl[1]
 	var on_axis: Vector3 = global_transform * Vector3(0, -height * 0.5 + c, 0)   # the plane passes through the axis at c
+	if sealed:      # a stoppered vessel can be turned upside down: the liquid sits at whatever end is LOW (fill ≈ linear in height)
+		var uy: float = abs(global_transform.basis.y.normalized().y)
+		var e: float = uy * height * 0.5 + sqrt(max(1.0 - uy * uy, 0.0)) * radius
+		on_axis = global_transform.origin + Vector3(0, -e + 2.0 * e * clamp(volume / capacity(), 0.0, 1.0), 0)
 	var n := Vector3(_wob.x, 1.0, _wob.y).normalized()
 	_mat.set_shader_parameter("plane_point", on_axis)
 	_mat.set_shader_parameter("plane_normal", n)

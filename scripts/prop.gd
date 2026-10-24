@@ -23,6 +23,11 @@ var open_shell := false                  # an open shell (helmet, bucket, bowl):
 var fixed := false                       # BUILT pieces: anchored in place (can't be grabbed until unfixed)
 var jointed := false                     # on a hinge/joint (door, lever, seesaw, swing): the joint carries its weight —
                                          # you swing it, you don't lift it (no lift limit, no gravity compensation)
+var model_part := ""                     # MODEL PARTS (10-24, Zeke's Meshy props): keep only this named node of the model (+ its
+                                         # COL_<part>_* pieces) — e.g. one ring of the gyroscope, the chest's lid
+var mass_kg := 0.0                       # > 0: the real-world mass (a model's hull-volume estimate is only a guess)
+var com_local := Vector3.INF             # finite: a custom centre of mass (a sword balances just in front of its guard)
+var docked := false                      # seated in a SOCKET (socket.gd): frozen in place on every peer until someone grabs it
 # sync state (Props)
 var owner_peer := 1
 var desktop_held := false
@@ -457,17 +462,33 @@ func _hollow_inertia() -> void:
 ## A MODEL PROP (gap #8 "only box/sphere/cylinder props — no way to turn a model into a physics prop"): the model
 ## is drawn as-is; each mesh gets a simplified CONVEX HULL collider (scale baked into the hull points — Jolt dislikes
 ## scaled shapes); mass = material density × the hulls' volume estimate (× hollow for shells like a helmet).
+## COLLISION PROXIES (10-24): a model may carry its own simplified collision as meshes named COL_* (built in Blender: a
+## sword = blade/guard/grip slabs, a gyroscope ring = convex chunks of the band) — then ONLY those become hulls (and are
+## removed from view); otherwise every visual mesh gets one hull as before.
 func _build_model() -> void:
 	var ps: PackedScene = load(model_path)
 	var inst: Node3D = ps.instantiate()
 	inst.scale = Vector3.ONE * model_scale
+	if model_part != "":
+		var keep: Node3D = inst.get_node_or_null(NodePath(model_part))
+		for c in inst.get_children():
+			if c.name != model_part and not str(c.name).begins_with("COL_%s_" % model_part): inst.remove_child(c); c.free()
+		if keep and keep.transform != Transform3D():                 # the part's own origin (a lid's hinge line) = my origin
+			var back := keep.transform.affine_inverse()
+			for c in inst.get_children(): c.transform = back * c.transform
 	add_child(inst)
 	var vol := 0.0
 	var inv := global_transform.affine_inverse()
 	var box := AABB(); var first := true
-	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+	var all_mi := inst.find_children("*", "MeshInstance3D", true, false)
+	var proxies := all_mi.filter(func(m): return str(m.name).begins_with("COL_"))
+	for mi in all_mi:
 		Solid.decor(mi)
 		if mi.mesh == null: continue
+		if not proxies.is_empty() and not (mi in proxies):
+			var vb: AABB = (inv * mi.global_transform) * mi.mesh.get_aabb()
+			box = vb if first else box.merge(vb); first = false
+			continue
 		var hull := mi.mesh.create_convex_shape(true, true) as ConvexPolygonShape3D
 		if hull == null: continue
 		var xf: Transform3D = inv * mi.global_transform
@@ -482,10 +503,14 @@ func _build_model() -> void:
 		var ab: AABB = mi.mesh.get_aabb()
 		vol += ab.size.x * sc.x * ab.size.y * sc.y * ab.size.z * sc.z * 0.55     # a hull fills ~half its box
 		var bb: AABB = xf * ab                                                    # its box in my frame
-		box = bb if first else box.merge(bb); first = false
+		if proxies.is_empty(): box = bb if first else box.merge(bb); first = false
+		if mi in proxies: mi.get_parent().remove_child(mi); mi.queue_free()       # a proxy is collision only
 	shape_kind = "box"; size = box.size if not first else size              # (buoyancy / wind / sound radius read size; bug sweep 3)
 	if hollow > 0.0: vol *= hollow
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.05)
+	if mass_kg > 0.0: mass = mass_kg
+	if com_local.is_finite():
+		center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; center_of_mass = com_local
 	var pm := PhysicsMaterial.new()
 	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
 	physics_material_override = pm

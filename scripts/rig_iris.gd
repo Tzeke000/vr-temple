@@ -208,6 +208,16 @@ func _physics_process(delta: float) -> void:
 		var hp := Vector3.ZERO
 		for h in grips[p]: hp += h
 		hp /= grips[p].size()
+		if p.jointed and _grab_off.has(p):
+			# a HINGED thing (door, lever, chest lid, gyroscope ring): its origin sits on the hinge, so pulling the origin
+			# toward my hand did nothing — pull the point I'm HOLDING instead (an impulse there; the hinge decides the rest)
+			var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+			var gp: Vector3 = p.global_transform * (_grab_off[p] as Vector3)
+			var com: Vector3 = p.global_position + (st.center_of_mass if st else Vector3.ZERO)
+			var vp: Vector3 = p.linear_velocity + p.angular_velocity.cross(gp - com)
+			var want: Vector3 = ((hp - gp) * 10.0).limit_length(4.0)
+			p.apply_impulse((want - vp) * p.mass * 0.2, gp - p.global_position)
+			continue
 		var cap: float = [0.0, MY_LIFT_KG, TWO_HAND_KG, 65.0, 85.0][min(grips[p].size(), 4)]   # more arms on it, more lift
 		var v: Vector3 = ((hp - p.global_position) * 14.0 / (1.0 + p.mass / 4.0)).limit_length(6.0)
 		if p.mass > cap: v.y = min(v.y, p.linear_velocity.y)
@@ -674,8 +684,10 @@ func _weight_note(p) -> String:
 	if p.mass <= MY_LIFT_KG: return ""
 	return "%.0f kg — I need BOTH hands on it to lift it (one hand: I can only drag it)" % p.mass
 
+var _grab_off := {}               ## prop -> the point I'm holding it by (its own frame)
 func _take(side: String, p) -> void:
 	p.desktop_held = true; p.freeze = false; Props.local_grabbed(p); _held[side] = p
+	_grab_off[p] = p.global_transform.affine_inverse() * _hand_pos(side)     # where I took hold (hinged things are pulled there)
 	for rid in _self_rids: PhysicsServer3D.body_add_collision_exception(p.get_rid(), rid)   # held in the clamp, not fighting it
 	_hands[side] = _hand_pos(side)                                                          # hold it where I caught it
 
@@ -919,6 +931,9 @@ func _handle(r: Dictionary) -> Dictionary:
 				var b: RigidBody3D = dm.bodies.get(str(r.get("part", "chest")))
 				if b: b.sleeping = false; b.apply_central_impulse(_vec(r.get("kick"))); dm.hit(_vec(r.get("kick")).length(), b.global_position)
 			return {"ok": true, "dummy": dm.state()}
+		"relics":                             # Zeke's Meshy props: gyroscope rings, chest lid, sockets (cell, torches), torch lights
+			var rl = Net.world.get_node_or_null("Relics") if Net.world else null
+			return {"ok": rl != null, "relics": rl.state() if rl else {}}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}

@@ -43,7 +43,7 @@ func _apply_owner(p: Node, peer: int) -> void:
 	if p.is_picked_up() or p.get("desktop_held"): return
 	p.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	var was_frozen: bool = p.freeze
-	p.freeze = (_online() and peer != my_id()) or p.get("fixed") == true
+	p.freeze = (_online() and peer != my_id()) or p.get("fixed") == true or p.get("docked") == true   # (docked: seated in a socket)
 	if was_frozen and not p.freeze and p.get("_net_lv") != null:
 		p.linear_velocity = p._net_lv; p.angular_velocity = p._net_av    # a claimed ball keeps rolling, not stop dead (#5)
 
@@ -163,7 +163,7 @@ func take_back(p: Node) -> void:
 	if p.owner_peer != 1:
 		_apply_owner(p, 1)
 		if Net.is_server: owner_changed.rpc(p.prop_id, 1)
-	if not p.get_meta("broken", false) and p.get("fixed") != true: p.freeze = false
+	if not p.get_meta("broken", false) and p.get("fixed") != true and p.get("docked") != true: p.freeze = false
 
 ## A player left: their props come home to the server.
 func reclaim_from(peer: int) -> void:
@@ -206,7 +206,7 @@ func _claim_contacts(delta: float, me: int) -> void:
 ## claim one server-owned prop I'm touching (my held/thrown prop hit it, or I walked into it)
 func claim_now(b) -> void:
 	if not _online() or Net.is_server or _claim_n >= CLAIM_PER_S: return
-	if not ("prop_id" in b) or b.owner_peer != 1 or b.get("fixed") == true or not _props.has(b.prop_id) or _props[b.prop_id] != b: return
+	if not ("prop_id" in b) or b.owner_peer != 1 or b.get("fixed") == true or b.get("docked") == true or not _props.has(b.prop_id) or _props[b.prop_id] != b: return
 	if b.get_meta("broken", false): return
 	_claim_n += 1
 	_apply_owner(b, my_id())                 # live HERE now (optimistic)
