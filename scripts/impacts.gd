@@ -107,7 +107,7 @@ func _physics_process(delta: float) -> void:
 func _physics_process_body(delta: float) -> void:
 	if delta <= 0.0: return
 	_t += delta
-	var g := Vector3(0, -9.81, 0) * delta
+	var g := Vector3(0, -Strength.G, 0) * delta
 	# ACTIVE SET: only props that are awake / being moved by the network are visited each tick (props report in via
 	# wake(); a slow full sweep twice a second catches anything that slipped past). Idle cost ≈ 0 instead of 121 visits.
 	_sweep_t -= delta

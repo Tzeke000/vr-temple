@@ -9,7 +9,7 @@ class_name Strength
 ##   · YOUR weight presses on what you stand on (seesaws tip, a plank on a ball rolls) — the server applies it
 const ONE_HAND_KG := 16.0
 const TWO_HAND_KG := 38.0
-const G := 9.81
+const G := 9.80665           ## standard gravity, Earth (= project default_gravity)
 
 static func body_kg(player) -> float:
 	var ob = player.get("own_body") if player else null

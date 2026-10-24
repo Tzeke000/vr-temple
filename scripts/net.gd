@@ -26,7 +26,7 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm", "lanes_test"]
 const HOST_ONLY := ["make_day", "make_night", "prop_storm"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
@@ -725,7 +725,7 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 			if world and world.daynight:
 				world.daynight.set_phase(0.12 if action == "make_day" else 0.62)
 				if is_server: daytime.rpc(world.daynight.phase)
-		"drop_test", "reset_cans":
+		"drop_test", "reset_cans", "lanes_test":
 			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
 			if ps: ps.call(action)
 		"prop_storm":                      # host diagnostics: every server-owned prop hops at once (sync stress test)

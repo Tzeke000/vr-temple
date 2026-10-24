@@ -9,7 +9,7 @@ extends Node3D
 
 const N := 20
 const PR := 0.02                     # particle collision radius
-const G := Vector3(0, -9.81, 0)
+const G := Vector3(0, -9.80665, 0)
 var blob_id := ""
 var kind := "runny"                  # runny | putty
 var color := Color(0.35, 1.0, 0.45, 0.8)

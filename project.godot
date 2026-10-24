@@ -37,6 +37,8 @@ enabled=PackedStringArray("res://addons/vrm/plugin.cfg", "res://addons/Godot-MTo
 
 [physics]
 
+3d/default_gravity=9.80665
+
 3d/physics_engine="Jolt Physics"
 common/physics_ticks_per_second=90
 common/max_physics_steps_per_frame=12

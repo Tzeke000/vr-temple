@@ -26,6 +26,7 @@ var daynight: Node
 var player: Node   ## the local player rig (player_flat.gd or rig_xr.gd)
 
 func _ready() -> void:
+	Surfaces.tag_tree.call_deferred(self)          # every floor/table/wall gets its surface material (grip, bounce, rolling)
 	# headless (the dedicated server + my body) has no screen: don't spin the main loop flat out (load test
 	# 10-23: an uncapped headless loop burned 0.7–1.3 cores doing nothing). Physics still ticks at its own rate.
 	if DisplayServer.get_name() == "headless" and Net.arg("nettest") == "" and OS.get_environment("IRIS_NO_FPS_CAP") == "":

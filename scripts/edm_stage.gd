@@ -15,6 +15,7 @@ func _ready() -> void:
 	_emat = _mk(Color(0.1, 0.9, 1.0), 0.5, Color(0.1, 0.9, 1.0), 3.0)
 	_build()
 	_build_stairs()
+	Surfaces.tag_tree.call_deferred(self)
 	# everything you can see on the stage is solid (platform already has its own body)
 	for c in get_children():
 		if c is MeshInstance3D and not c.get_meta("solid", false): Solid.box(c)

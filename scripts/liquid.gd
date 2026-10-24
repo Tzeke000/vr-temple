@@ -147,12 +147,12 @@ func _stream_path() -> Array:
 	var lip := _lip()
 	var out: Vector3 = (_lip() - global_transform * Vector3(0, height * 0.5, 0)); out.y = 0
 	var head: float = max(volume - max_hold(), 0.0) / (PI * radius * radius)   # how far the level stands over the lip
-	var v0: Vector3 = (out.normalized() if out.length() > 1e-4 else Vector3.FORWARD) * clamp(sqrt(2.0 * 9.81 * head), 0.15, 0.7)
+	var v0: Vector3 = (out.normalized() if out.length() > 1e-4 else Vector3.FORWARD) * clamp(sqrt(2.0 * Strength.G * head), 0.15, 0.7)
 	var pts := [lip]; var p := lip; var v := v0
 	var space := get_world_3d().direct_space_state
 	for i in 14:
 		var dt := 0.035
-		var np: Vector3 = p + v * dt; v += Vector3(0, -9.81, 0) * dt
+		var np: Vector3 = p + v * dt; v += Vector3(0, -Strength.G, 0) * dt
 		var q := PhysicsRayQueryParameters3D.create(p, np, Layers.WORLD | Layers.PROPS | Layers.HELD)
 		if prop: q.exclude = [prop.get_rid()]
 		var h := space.intersect_ray(q)

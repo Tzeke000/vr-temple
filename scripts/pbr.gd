@@ -22,5 +22,6 @@ static func mat(name: String, meters_per_tile := 2.0, tint := Color.WHITE) -> St
 	m.uv1_triplanar_sharpness = 4.0
 	m.uv1_scale = Vector3.ONE / meters_per_tile
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.resource_name = name                      # (Surfaces reads it: sandstone → stone, wood → wood …)
 	_cache[key] = m
 	return m

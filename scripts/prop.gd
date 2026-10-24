@@ -155,6 +155,7 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 	var n: Vector3 = hit.normal
 	var dt: float = st.step
 	var g: float = st.total_gravity.length()                     # (the moon zone is 1.62, not 9.81)
+	var mu: float = _roll_mu * Surfaces.roll_mult(hit.collider)  # what I roll ON matters: stone ×1, grass ×5, carpet ×3.5, ice ×0.3
 	var base := Vector3.ZERO                                     # brake relative to what I roll ON (a tray, the seesaw)
 	if hit.collider is RigidBody3D: base = (hit.collider as RigidBody3D).linear_velocity
 	v -= base; sp = v.length()
@@ -169,8 +170,8 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 	# 0.35 m/s² — a real ball also "settles" quickly at the end of a roll (surface grit) — and it comes to rest.
 	var k := 1.0
 	if sp > 1e-4:
-		var a: float = _roll_mu * g * 0.7
-		if sp < 0.2: a = max(a, 0.35 * g / 9.81)
+		var a: float = mu * g * 0.7
+		if sp < 0.2: a = max(a, 0.35 * g / Strength.G)
 		k = max(0.0, 1.0 - a * dt / sp)
 		if sp < 0.01: k = 0.0                                   # the last crawl: stop, so Jolt can sleep it
 	# SPIN about the contact normal (a top, a coin): torsional friction

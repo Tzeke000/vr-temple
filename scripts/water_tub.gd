@@ -6,7 +6,7 @@ extends Node3D
 ## Applied by whoever SIMULATES the prop (server for things at rest, the holder/thrower otherwise) — no sync needed.
 
 const RHO := 1000.0
-const G := 9.81
+const G := 9.80665
 const INNER := Vector3(1.1, 0.42, 0.65)      # inner size (x, depth, z); the floor is the ground
 const LEVEL := 0.32                          # water surface height above the floor
 var _water: MeshInstance3D

@@ -4,7 +4,7 @@ extends Node3D
 ## The SHOOTER's copy judges hits (knock-down targets, pushing props it owns); every other peer flies the same arrow
 ## for the look. Sticks into things when fast enough and it hits roughly point-first; falls/ricochets otherwise.
 
-const G := Vector3(0, -9.81, 0)
+const G := Vector3(0, -9.80665, 0)   # standard gravity (Earth)
 const MASS := 0.03
 const K_DRAG := 5e-5            # ½·ρ·Cd·A for a slim arrow (research §4)
 const LEN := 0.72

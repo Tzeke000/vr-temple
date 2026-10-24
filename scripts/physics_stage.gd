@@ -72,6 +72,44 @@ func _ready() -> void:
 	add_child(bl)
 	# --- climbing wall (VR: grab the holds with grip and pull yourself up) ---
 	_climb_wall(stone)
+	# --- SURFACE LANES (Zeke 10-24: friction for surfaces): the same rubber ball rolled on stone / ice / grass / carpet ---
+	_surface_lanes()
+
+const LANES := [["STONE", "stone", Color(0.62, 0.6, 0.57)], ["ICE", "ice", Color(0.75, 0.9, 1.0)],
+	["GRASS", "grass", Color(0.25, 0.55, 0.2)], ["CARPET", "carpet", Color(0.55, 0.15, 0.18)]]
+const LANE_X0 := -5.2
+const LANE_DX := -0.8
+const LANE_Z0 := -2.0
+const LANE_LEN := 5.0
+var lane_balls: Array = []
+func _surface_lanes() -> void:
+	for i in LANES.size():
+		var L: Array = LANES[i]
+		var x := LANE_X0 + i * LANE_DX
+		var m := StandardMaterial3D.new(); m.albedo_color = L[2]; m.roughness = 0.15 if L[1] == "ice" else 0.95
+		if L[1] == "ice": m.metallic_specular = 1.0
+		var slab := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.6, 0.02, LANE_LEN)
+		slab.mesh = bm; slab.material_override = m; slab.position = Vector3(x, 0.01, LANE_Z0 + LANE_LEN * 0.5); add_child(slab)
+		var sb := Solid.box(slab); Surfaces.tag(sb, L[1])
+		var rail_m := StandardMaterial3D.new(); rail_m.albedo_color = Color(0.35, 0.3, 0.25)
+		for side in [-1, 1]:
+			var r := MeshInstance3D.new(); var rm := BoxMesh.new(); rm.size = Vector3(0.04, 0.06, LANE_LEN)
+			r.mesh = rm; r.material_override = rail_m; r.position = Vector3(x + side * 0.32, 0.03, LANE_Z0 + LANE_LEN * 0.5); add_child(r)
+			Surfaces.tag(Solid.box(r), "wood")
+		var lab := Label3D.new(); lab.text = L[0]; lab.font_size = 34; lab.pixel_size = 0.0025; lab.outline_size = 8
+		lab.position = Vector3(x, 0.45, LANE_Z0 - 0.25); lab.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(lab)
+		lane_balls.append(_prop("pp_lane_ball_%d" % i, "sphere", "rubber", Vector3(0.05, 0, 0), Color(0.95, 0.85, 0.2), Vector3(x, 0.08, LANE_Z0 + 0.15), 0.0))
+	_button("LANE TEST", "lanes_test", Vector3(LANE_X0 + 1.0, 0, LANE_Z0 - 0.6))
+
+## the same push for every lane ball: watch where each stops (stone far, ice farthest — it slides —, grass short, carpet shortest-ish)
+func lanes_test() -> void:
+	for i in lane_balls.size():
+		var p = lane_balls[i]
+		Props.take_back(p)
+		p.global_transform = Transform3D(Basis(), to_global(Vector3(LANE_X0 + i * LANE_DX, 0.08, LANE_Z0 + 0.15)))
+		p.angular_velocity = Vector3.ZERO
+		p.linear_velocity = global_transform.basis * Vector3(0, 0, 2.6); p.sleeping = false
+		Props.snap(p); Impacts.forget(p.prop_id)
 
 func _kg(m: float) -> String:
 	return ("%.0f g" % (m * 1000.0)) if m < 1.0 else ("%.1f kg" % m)

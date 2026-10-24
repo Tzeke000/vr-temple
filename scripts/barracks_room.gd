@@ -36,6 +36,7 @@ func _ready() -> void:
 	_m.wall = _mat(Color(0.86, 0.83, 0.74), 0.9)
 	_m.rail = _mat(Color(0.55, 0.38, 0.22), 0.6)
 	_m.floor = _mat(Color(0.74, 0.68, 0.56), 0.55)
+	_m.floor.set_meta("surface", "tile")                 # (a hard floor; not modelled on anything known about the real one)
 	_m.ceil = _mat(Color(0.93, 0.93, 0.9), 0.95)
 	_m.grid = _mat(Color(0.8, 0.8, 0.78), 0.6)
 	_m.dresser = _mat(Color(0.42, 0.36, 0.3), 0.7)
