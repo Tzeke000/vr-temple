@@ -57,3 +57,9 @@ openxr/enabled=true
 openxr/startup_alert=false
 openxr/foveation_level=3
 shaders/enabled=true
+
+[threading]
+
+; 10-24: Jolt fans its jobs over EVERY worker and idle workers spin — on the 36-thread server my headless body burned
+; ~1 core doing nothing (1.8 with cloth). Capped: 34% (41% with cloth). See cloth.gd.
+worker_pool/max_threads=4

@@ -18,6 +18,8 @@ const MOON_H := 4.0
 const MOON_G := 1.62
 const FAN_AT := Vector3(0.6, 0, -0.4)       # the fan blows along local +Z, tilted up 45° so light things lift
 const FAN_LEN := 5.0
+const FLAG_AT := Vector3(0.15, 0, 0.75)     # the pole: its flag sits in the jet's core ~1.4 m out (≈10 m/s there)
+var flag: SoftBody3D
 const FAN_R := 0.75
 const WIND := 16.0                           # m/s at the blades — a big blower (9 m/s couldn't lift a 0.22 kg foam ball: ½ρCdA·v² ≈ 1.3 N < its 2.1 N weight)
 const MAG_AT := Vector3(4.2, 0, 0)
@@ -39,6 +41,7 @@ func _ready() -> void:
 	add_child(sign)
 	_moon()
 	_fan(stone)
+	_flag()
 	_magnet(stone)
 
 func _label(text: String, at: Vector3) -> void:
@@ -112,6 +115,33 @@ func _fan(stone: Material) -> void:
 	fan_lever.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-34.0)), FAN_AT + Vector3(-1.1, 0.47, 0.6))
 	fan_lever.set_meta("home", fan_lever.global_transform)
 	_label("FAN\nlever toward you = ON", FAN_AT + Vector3(-1.1, 1.25, 0.6))
+
+## the fan jet's wind (m/s, a vector) at a point — the same jet that pushes props; cloth reads it (cloth.gd extra_wind)
+func wind_at(pos: Vector3) -> Vector3:
+	if not fan_on or _fan_dir == Vector3.ZERO: return Vector3.ZERO
+	var fan_o: Vector3 = to_global(FAN_AT + Vector3(0, 1.1 + FAN_R, 0))
+	var fan_d: Vector3 = (global_transform.basis * _fan_dir).normalized()
+	var rel := pos - fan_o
+	var along := rel.dot(fan_d)
+	if along <= 0.0 or along >= FAN_LEN: return Vector3.ZERO
+	var radial := (rel - fan_d * along).length()
+	var spread := FAN_R + along * 0.15
+	if radial >= spread: return Vector3.ZERO
+	return fan_d * WIND * (1.0 - along / FAN_LEN) * (1.0 - radial / spread * 0.6)
+
+## CLOTH: a flag on a pole standing in the fan's jet — limp in the breeze, streaming when the fan is on
+func _flag() -> void:
+	var pole := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.025; cm.bottom_radius = 0.03; cm.height = 3.1
+	pole.mesh = cm; pole.position = FLAG_AT + Vector3(0, 1.55, 0)
+	var steel := StandardMaterial3D.new(); steel.albedo_color = Color(0.7, 0.72, 0.75); steel.metallic = 0.7; steel.roughness = 0.4
+	pole.material_override = steel; add_child(pole)
+	flag = SoftBody3D.new(); flag.set_script(load("res://scripts/cloth.gd")); flag.name = "Flag"
+	flag.cloth_size = Vector2(0.6, 0.9); flag.cells = Vector2i(8, 12); flag.pin_edge = "top"   # a top-pinned sheet turned 90°: its
+	flag.rotation.z = PI * 0.5                                  # pinned edge runs up the pole (a left-pinned sheet trips Jolt: see cloth.gd)
+	flag.color = Color(0.12, 0.35, 0.75); flag.trim = Color(0.95, 0.95, 0.95); flag.wind = Vector3(0.8, 0, 0.4); flag.gust = 0.7
+	flag.position = FLAG_AT + Vector3(0.45 + 0.03, 2.75, 0)
+	flag.extra_wind = wind_at
+	add_child(flag)
 
 func fan_lever_deg() -> float:
 	if fan_lever == null: return 0.0

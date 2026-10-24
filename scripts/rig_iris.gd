@@ -864,6 +864,16 @@ func _handle(r: Dictionary) -> Dictionary:
 		"camsave":                            # TEST: save what the current camera sees (after the next drawn frame)
 			_save_frame(str(r.get("path", "/tmp/iris_phys/shots/cam.jpg")))
 			return {"ok": true, "pending": true}
+		"cloth":                              # every cloth (soft body) in the world: points, centre, lowest point
+			var out := {}
+			for sb in get_tree().root.find_children("*", "SoftBody3D", true, false):
+				if sb.has_method("state"): out[str(sb.name)] = sb.state()
+				if r.get("debug", false):
+					var rid: RID = sb.get_physics_rid()
+					out[str(sb.name) + "_dbg"] = {"rid_valid": rid.is_valid(), "srv_p0": str(PhysicsServer3D.soft_body_get_point_global_position(rid, 0)),
+						"inside": sb.is_inside_tree(), "mesh": sb.mesh != null, "gpos": str(sb.global_position), "disable_mode": sb.disable_mode,
+						"proc": sb.can_process(), "vis": sb.is_visible_in_tree(), "mass": sb.total_mass, "pinned0": sb.is_point_pinned(0)}
+			return {"ok": true, "cloth": out}
 		"griptest":                           # TEST grip points: a fake hand near / far from a prop's grip → point or free grab
 			var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false, "error": "no prop"}

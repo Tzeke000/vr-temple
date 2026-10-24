@@ -17,6 +17,8 @@ const LAMP_AT := Vector3(0.3, 0, 0.3)
 const SEESAW_AT := Vector3(1.6, 0, 0.6)
 const SWING_AT := Vector3(4.6, 0, 0)
 const BAG_AT := Vector3(3.05, 0, -0.75)
+const CURTAIN_AT := Vector3(-3.75, 0, 0)
+var curtain: SoftBody3D
 var lever: RigidBody3D
 var _lamp: OmniLight3D
 var _bulb: StandardMaterial3D
@@ -33,6 +35,7 @@ func _ready() -> void:
 	_seesaw(stone)
 	_swing(wood)
 	_punching_bag(wood)
+	_curtain(wood)
 
 # ---------- helpers ----------
 func _block(size: Vector3, at: Vector3, m: Material) -> StaticBody3D:
@@ -66,6 +69,20 @@ static func _box(size: Vector3, at: Vector3, col: Color, mat := "wood") -> Dicti
 	return {"k": "box", "s": size, "c": col, "m": mat, "o": Transform3D(Basis(), at)}
 
 # ---------- the pieces ----------
+## CLOTH: a curtained doorway next to the door — walk through it, push it aside with your hand, throw a ball at it
+func _curtain(wood: Material) -> void:
+	var w := 0.95; var h := 2.0
+	_block(Vector3(0.1, h + 0.1, 0.1), CURTAIN_AT + Vector3(-w * 0.5 - 0.06, (h + 0.1) * 0.5, 0), wood)
+	_block(Vector3(0.1, h + 0.1, 0.1), CURTAIN_AT + Vector3(w * 0.5 + 0.06, (h + 0.1) * 0.5, 0), wood)
+	_block(Vector3(w + 0.22, 0.1, 0.1), CURTAIN_AT + Vector3(0, h + 0.15, 0), wood)
+	curtain = SoftBody3D.new(); curtain.set_script(load("res://scripts/cloth.gd")); curtain.name = "Curtain"
+	curtain.cloth_size = Vector2(w, h - 0.12); curtain.cells = Vector2i(10, 20); curtain.pin_edge = "top"
+	curtain.color = Color(0.45, 0.08, 0.1); curtain.trim = Color(0.9, 0.72, 0.3); curtain.emblem = false
+	curtain.wind = Vector3(0.25, 0, 0.15); curtain.gust = 0.3
+	curtain.position = CURTAIN_AT + Vector3(0, h + 0.1 - (h - 0.12) * 0.5, 0.07)
+	add_child(curtain)
+
+
 func _door(wood: Material) -> void:
 	var w := 0.9; var h := 2.0
 	var post := _block(Vector3(0.12, h + 0.1, 0.12), DOOR_AT + Vector3(-w * 0.5 - 0.07, (h + 0.1) * 0.5, 0), wood)

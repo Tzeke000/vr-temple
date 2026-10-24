@@ -75,6 +75,14 @@ func _ready() -> void:
 	_climb_wall(stone)
 	# --- SURFACE LANES (Zeke 10-24: friction for surfaces): the same rubber ball rolled on stone / ice / grass / carpet ---
 	_surface_lanes()
+	# --- CLOTH BANNERS on the back wall (soft bodies: they sway, and you can push them / throw things at them) ---
+	for bx in [-3.0, 3.0]:
+		var rod := MeshInstance3D.new(); var rm := CylinderMesh.new(); rm.top_radius = 0.015; rm.bottom_radius = 0.015; rm.height = 1.0
+		rod.mesh = rm; rod.rotation.z = PI * 0.5; rod.position = WALL + Vector3(bx + 0.5, 3.62, 0.45); add_child(rod)
+		var bn := SoftBody3D.new(); bn.set_script(load("res://scripts/cloth.gd")); bn.name = "Banner_%d" % int(bx)
+		bn.cloth_size = Vector2(0.85, 1.7); bn.cells = Vector2i(8, 16)
+		bn.color = Color(0.5, 0.08, 0.12) if bx < 0 else Color(0.1, 0.3, 0.2); bn.wind = Vector3(0.4, 0, 0.5); bn.gust = 0.4
+		bn.position = WALL + Vector3(bx + 0.5, 3.6 - 0.85, 0.45); add_child(bn)
 	# --- CRASH-TEST DUMMY (a ragdoll on a stand): punch it, throw things, shoot it — STAND UP re-mounts it ---
 	var dummy := Node3D.new(); dummy.set_script(load("res://scripts/ragdoll.gd")); dummy.name = "Dummy"
 	dummy.position = DUMMY_AT; add_child(dummy)
