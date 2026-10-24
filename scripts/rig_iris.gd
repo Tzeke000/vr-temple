@@ -457,6 +457,31 @@ func _carried_motion(delta: float) -> Vector3:
 	if cap < EYE_KG: m.y = min(m.y, 0.0)                            # can't lift me — only drag (or lower) me
 	return m.limit_length(6.0 * delta)
 
+func _nocktest(at: Vector3, draw: float) -> void:
+	var bw = Props._props.get("range_bow_1"); var arrow = Props._props.get("range_arrow_0")
+	var hand := Node3D.new(); get_parent().add_child(hand)
+	var fwd := (at - _pos).normalized()
+	bw.freeze = true; bw.held_by_test = true
+	bw.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), _pos + fwd * 0.6)     # bow −Z toward the target
+	arrow.freeze = true
+	var nk: Vector3 = bw.nock_world()
+	arrow.global_transform = Transform3D(Basis.looking_at(Vector3.UP.cross(fwd).normalized(), Vector3.UP).rotated(Vector3.UP.cross(fwd).normalized(), 0.0), nk)
+	# shaft along +Y in arrow space with the nock at +Y: point −Y (the tip) along fwd
+	var y := -fwd; var x := y.cross(Vector3.UP).normalized(); var z := x.cross(y)
+	arrow.global_transform = Transform3D(Basis(x, y, z), nk - y * 0.39 + (-fwd) * 0.0)
+	arrow.global_position += (nk - arrow.nock_point())
+	hand.global_position = nk
+	var ok: bool = bw.try_nock_item(arrow, hand)
+	_events.append({"type": "nocktest", "nocked": ok, "arrow_home": arrow.global_position.distance_to(arrow.home.origin) < 0.01})
+	if not ok: hand.queue_free(); return
+	for k in 30:                                                   # pull back over half a second
+		await get_tree().physics_frame
+		hand.global_position = nk - fwd * (draw * (k + 1) / 30.0)
+	await get_tree().create_timer(0.2).timeout
+	bw.vr_release()
+	_events.append({"type": "nocktest_fired", "loaded_after": bw.loaded})
+	hand.queue_free(); bw.held_by_test = false
+
 func _bowtest(at: Vector3) -> void:
 	var bw = Props._props.get("range_bow_0")
 	bw.desktop_held = true; bw.desktop_draw_start()
@@ -723,6 +748,10 @@ func _handle(r: Dictionary) -> Dictionary:
 			if p == null: return {"ok": false}
 			p.global_position = _vec(r.get("at")); p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
 			return {"ok": true, "kg": p.mass}
+		"nocktest":                           # OFFLINE TESTS ONLY: the VR path with a stand-in hand — nock a rack arrow, draw, loose
+			if Net.online(): return {"ok": false}
+			_nocktest(_vec(r.get("at")), float(r.get("draw", 0.55)))
+			return {"ok": true, "started": true}
 		"bowtest":                            # OFFLINE TESTS ONLY: draw a bench bow 1.3 s and loose it at a point (the player path)
 			if Net.online(): return {"ok": false}
 			_bowtest(_vec(r.get("at")))
@@ -942,7 +971,7 @@ func _state() -> Dictionary:
 	return {"ok": true, "me": [snappedf(me.x, 0.01), snappedf(me.y, 0.01), snappedf(me.z, 0.01)], "online": Net.online(), "admin": Net.is_admin,
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
-		"people": people, "props_near": near.slice(0, 12), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
+		"people": people, "props_near": near.slice(0, 20), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
 			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},
 			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null, "U": _held["U"].prop_id if _held["U"] else null, "D": _held["D"].prop_id if _held["D"] else null},

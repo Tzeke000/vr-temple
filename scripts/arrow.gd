@@ -57,6 +57,7 @@ func _physics_process(delta: float) -> void:
 		global_position = to; _face(); return
 	global_position = h.position
 	var spd := vel.length()
+	if judge and OS.get_environment("IRIS_ARROWDBG") != "": print("[arrowdbg] hit %s at %s speed %.1f" % [str(h.collider.name if h.collider else "?") + "/" + str(h.collider.get_parent().name if h.collider and h.collider.get_parent() else ""), h.position, spd])
 	var col: Object = h.collider
 	if judge:
 		if col and col.has_meta("range_target"):

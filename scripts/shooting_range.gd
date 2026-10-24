@@ -60,8 +60,21 @@ func _build_lane() -> void:
 	var sign_ := Label3D.new(); sign_.text = "SHOOTING RANGE\nknock 'em down — they pop back up"; sign_.pixel_size = 0.0025
 	sign_.font_size = 48; sign_.outline_size = 10; sign_.position = Vector3(0, 2.9, -16.25); add_child(sign_)
 
-## throwing balls + two bows on the bench (real props, ids stable on every peer)
+## throwing balls + two bows + a bin of 12 real arrows on the bench (real props, ids stable on every peer)
+func _arrow_bin(at: Vector3) -> void:
+	var dark := _mat(Color(0.25, 0.18, 0.12), 0.8)
+	for spec in [[Vector3(0.24, 0.02, 0.18), Vector3(0, 0.01, 0)], [Vector3(0.24, 0.24, 0.015), Vector3(0, 0.12, -0.09)],
+			[Vector3(0.24, 0.24, 0.015), Vector3(0, 0.12, 0.09)], [Vector3(0.015, 0.24, 0.18), Vector3(-0.12, 0.12, 0)], [Vector3(0.015, 0.24, 0.18), Vector3(0.12, 0.12, 0)]]:
+		_box(spec[0], at + spec[1], dark)
+	for k in 12:
+		var a := RigidBody3D.new(); a.set_script(load("res://scripts/arrow_item.gd")); a.prop_id = "range_arrow_%d" % k
+		var p := at + Vector3(-0.08 + (k % 4) * 0.053, 0.02 + 0.39 + 0.003, -0.05 + (k / 4) * 0.05)
+		a.transform = Transform3D(Basis(), p); a.home = Transform3D(Basis(), to_global(p)) if is_inside_tree() else Transform3D(Basis(), p)
+		add_child(a); Props.register(a)
+		a.home = a.global_transform
+
 func _props_on_bench() -> void:
+	_arrow_bin(Vector3(-0.95, 0.93, 0.45))
 	for i in 2:
 		var bw := RigidBody3D.new(); bw.set_script(load("res://scripts/bow.gd")); bw.prop_id = "range_bow_%d" % i
 		bw.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.55 + i * 0.3, 0.96, 0.45))
@@ -173,6 +186,7 @@ func _refresh_board() -> void:
 
 ## ---------- arrows: the shooter flies + judges its own; everyone else flies a copy for the look ----------
 func fire_arrow(from: Vector3, v: Vector3, ex: Array[RID] = []) -> void:
+	if OS.get_environment("IRIS_ARROWDBG") != "": print("[arrowdbg] fire from %s v %s (%.1f m/s)" % [from, v, v.length()])
 	var Arrow = load("res://scripts/arrow.gd")
 	Arrow.make(self, from, v, true, ex)
 	if Net.online():

@@ -184,7 +184,45 @@ func _carry_release(i: int) -> void:
 	var pose := palm.get_pose()
 	Net.carry_iris(false, i, pose.linear_velocity if pose else Vector3.ZERO)
 
-## BOW: your free hand's grip on the string of a bow your OTHER hand holds = draw; let go = shoot
+## ARROWS (B&S-style): an arrow held in one hand, its nock brought to the string of a bow in the OTHER hand ⇒ it clicks
+## on and that hand is now drawing (keep gripping, pull back, let go). The quiver: grip behind your shoulder.
+var _pickups := [null, null]
+func _pickup(i: int):
+	if _pickups[i] == null or not is_instance_valid(_pickups[i]):
+		_pickups[i] = (left if i == 0 else right).find_child("FunctionPickup", true, false)
+	return _pickups[i]
+
+func _auto_nock() -> void:
+	for i in 2:
+		if _drawing[i] != null: continue
+		var pk = _pickup(i)
+		var obj = pk.picked_up_object if pk and is_instance_valid(pk.picked_up_object) else null
+		if obj == null or not obj.has_meta("arrow_item"): continue
+		var other: XRController3D = right if i == 0 else left
+		for bw in get_tree().get_nodes_in_group("bow"):
+			if bw.is_picked_up() and bw.get_picked_up_by_controller() == other and bw.try_nock_item(obj, palm_l if i == 0 else palm_r):
+				_drawing[i] = bw; break
+
+func _try_quiver(i: int) -> bool:
+	var pk = _pickup(i)
+	if pk == null or is_instance_valid(pk.picked_up_object): return false
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	var head := camera.global_transform
+	var spot: Vector3 = head * Vector3(0.12 if i == 1 else -0.12, -0.12, 0.2)            # just behind that shoulder
+	if palm.global_position.distance_to(spot) > 0.25: return false
+	var best = null; var bd := INF
+	for a in get_tree().get_nodes_in_group("arrow_item"):
+		if a.free_to_take():
+			var d: float = a.global_position.distance_to(palm.global_position)
+			if d < bd: bd = d; best = a
+	if best == null: return false
+	best.global_transform = Transform3D(palm.global_transform.basis * Basis(Vector3.RIGHT, -PI * 0.5), palm.global_position)
+	best.linear_velocity = Vector3.ZERO
+	pk._pick_up_object(best)
+	haptic("L" if i == 0 else "R", 0.3, 0.04)
+	return true
+
+## BOW: your free hand's grip on the string of a bow your OTHER hand holds (an arrow already on it) = draw; let go = shoot
 var _drawing := [null, null]
 func _try_draw(i: int) -> bool:
 	var palm: XRController3D = palm_l if i == 0 else palm_r
@@ -197,7 +235,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
-		if not _try_draw(i) and not _try_slime(i): _try_carry(i)
+		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i): _try_carry(i)
 	if b == "ax_button" and hand == "left":
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
@@ -262,6 +300,7 @@ func show_notice(t: String) -> void:
 ## their side from their own view, so both people feel it. (Grabbing/holding hands = with avatars.)
 func _physics_process(delta: float) -> void:
 	_slime_follow()
+	_auto_nock()
 	# what I'm carrying slows me (Strength)
 	var held_kg := 0.0
 	for h in [left, right]:
