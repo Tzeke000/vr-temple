@@ -15,6 +15,7 @@ const DROP := Vector3(-3.0, 2.4, 3.0)
 const RANGE_SHELF := Vector3(4.5, 1.0, -3.5)
 const THROW_LINE := Vector3(4.5, 0, 2.2)
 const WALL := Vector3(-0.5, 0, -4.2)
+const DUMMY_AT := Vector3(6.4, 0, -0.6)
 var balls := {}
 var cans: Array = []
 var _can_home: Array = []
@@ -74,6 +75,10 @@ func _ready() -> void:
 	_climb_wall(stone)
 	# --- SURFACE LANES (Zeke 10-24: friction for surfaces): the same rubber ball rolled on stone / ice / grass / carpet ---
 	_surface_lanes()
+	# --- CRASH-TEST DUMMY (a ragdoll on a stand): punch it, throw things, shoot it — STAND UP re-mounts it ---
+	var dummy := Node3D.new(); dummy.set_script(load("res://scripts/ragdoll.gd")); dummy.name = "Dummy"
+	dummy.position = DUMMY_AT; add_child(dummy)
+	_button("STAND UP", "ragdoll_reset", DUMMY_AT + Vector3(0.9, 0, 0.6))
 
 const LANES := [["STONE", "stone", Color(0.62, 0.6, 0.57)], ["ICE", "ice", Color(0.75, 0.9, 1.0)],
 	["GRASS", "grass", Color(0.25, 0.55, 0.2)], ["CARPET", "carpet", Color(0.55, 0.15, 0.18)]]
@@ -100,6 +105,10 @@ func _surface_lanes() -> void:
 		lab.position = Vector3(x, 0.45, LANE_Z0 - 0.25); lab.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(lab)
 		lane_balls.append(_prop("pp_lane_ball_%d" % i, "sphere", "rubber", Vector3(0.05, 0, 0), Color(0.95, 0.85, 0.2), Vector3(x, 0.08, LANE_Z0 + 0.15), 0.0))
 	_button("LANE TEST", "lanes_test", Vector3(LANE_X0 + 1.0, 0, LANE_Z0 - 0.6))
+
+func ragdoll_reset() -> void:
+	var d = get_node_or_null("Dummy")
+	if d: d.stand_up()
 
 ## the same push for every lane ball: watch where each stops (stone far, ice farthest — it slides —, grass short, carpet shortest-ish)
 func lanes_test() -> void:

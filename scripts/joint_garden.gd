@@ -16,6 +16,7 @@ const LEVER_AT := Vector3(-0.5, 0, 0.8)
 const LAMP_AT := Vector3(0.3, 0, 0.3)
 const SEESAW_AT := Vector3(1.6, 0, 0.6)
 const SWING_AT := Vector3(4.6, 0, 0)
+const BAG_AT := Vector3(3.05, 0, -0.75)
 var lever: RigidBody3D
 var _lamp: OmniLight3D
 var _bulb: StandardMaterial3D
@@ -31,6 +32,7 @@ func _ready() -> void:
 	_lever(stone)
 	_seesaw(stone)
 	_swing(wood)
+	_punching_bag(wood)
 
 # ---------- helpers ----------
 func _block(size: Vector3, at: Vector3, m: Material) -> StaticBody3D:
@@ -124,6 +126,25 @@ func _swing(wood: Material) -> void:
 	seat.angular_damp = 0.15                                # a swing keeps going a good while
 	_hinge(bar, seat, SWING_AT + Vector3(0, top, 0), Vector3.RIGHT, 0.0, 0.0, false)
 
+## A PUNCHING BAG on a real rope (rope_chain.gd): 25 kg, hangs 1.2 m on the rope from a gallows arm — punch it, shove
+## it, swing it into the seesaw. The bag is a synced prop on the rope; you can grab it (it's jointed: the rope holds it).
+func _punching_bag(wood: Material) -> void:
+	var top := BAG_AT + Vector3(0, 2.75, 0)
+	_block(Vector3(0.12, 2.85, 0.12), BAG_AT + Vector3(0, 1.425, -0.55), wood)              # post
+	var arm := _block(Vector3(0.1, 0.1, 0.7), BAG_AT + Vector3(0, 2.8, -0.25), wood)           # arm over the bag
+	var bag := _part_prop("jg_bag", [
+		{"k": "cylinder", "s": Vector3(0.17, 0.75, 0), "c": Color(0.45, 0.12, 0.1), "m": "rubber", "o": Transform3D()},
+		{"k": "cylinder", "s": Vector3(0.12, 0.05, 0), "c": Color(0.15, 0.15, 0.15), "m": "rubber", "o": Transform3D(Basis(), Vector3(0, 0.4, 0))}],
+		Transform3D(Basis(), top + Vector3(0, -1.2 - 0.425, 0)))
+	bag.mass = 25.0
+	bag.angular_damp = 0.6
+	var rope := Node3D.new(); rope.set_script(load("res://scripts/rope_chain.gd"))
+	rope.top = to_global(top); rope.length = 1.2; rope.segments = 8
+	rope.anchor_body = arm; rope.end_body = bag; rope.weight_bearing = true
+	add_child(rope)
+	_rope = rope
+
+var _rope: Node3D
 # ---------- the lamp follows the lever (every peer reads the same synced lever) ----------
 func lever_deg() -> float:
 	if lever == null: return 0.0
@@ -141,6 +162,7 @@ func _physics_process(_delta: float) -> void:
 
 func state() -> Dictionary:
 	var out := {"lever_deg": snappedf(lever_deg(), 0.1), "lamp_on": lamp_on}
+	if _rope: out["rope"] = Array(_rope.points()).map(func(v): return [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)])
 	for id in ["jg_door", "jg_seesaw", "jg_swing"]:
 		var p = Props._props.get(id)
 		if p: out[id] = {"at": [snappedf(p.global_position.x, 0.01), snappedf(p.global_position.y, 0.01), snappedf(p.global_position.z, 0.01)],

@@ -65,6 +65,10 @@ func _physics_process(delta: float) -> void:
 			if rg: rg.hit(int(col.get_meta("range_target")), MASS * spd, "arrow")
 		elif col is RigidBody3D and "prop_id" in col and (not Net.online() or col.owner_peer == Props.my_id()):
 			col.apply_impulse(vel * MASS, h.position - col.global_position)
+	if col is RigidBody3D and col.has_meta("ragdoll") and (not Net.online() or Net.is_server) and not col.freeze:
+		col.apply_impulse(vel * MASS * 2.0, h.position - col.global_position)     # the dummy: whoever simulates it (the server)
+		var rd = col.get_parent()
+		if rd and rd.has_method("hit"): rd.hit(MASS * spd, h.position)
 	var n: Vector3 = h.normal
 	var head_on: float = -vel.normalized().dot(n)
 	var hard: bool = col is RigidBody3D and "material_name" in col and col.material_name in ["stone", "metal", "glass"]

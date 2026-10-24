@@ -26,7 +26,7 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm", "lanes_test"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm", "lanes_test", "ragdoll_reset"]
 const HOST_ONLY := ["make_day", "make_night", "prop_storm"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
@@ -618,6 +618,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	var shw = get_tree().get_first_node_in_group("stage_show")
 	if shw: DJ._show_down.rpc_id(id, {"look": shw.look, "lasers": shw.lasers_on, "speed": shw.shared_speed})   # (+ build speed, sweep 4 #12)
 	Slimes.send_all_to(id)
+	for rd in get_tree().get_nodes_in_group("ragdoll"): rd.send_to(id)
 	Props.send_snapshot_to(id)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
@@ -725,7 +726,7 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 			if world and world.daynight:
 				world.daynight.set_phase(0.12 if action == "make_day" else 0.62)
 				if is_server: daytime.rpc(world.daynight.phase)
-		"drop_test", "reset_cans", "lanes_test":
+		"drop_test", "reset_cans", "lanes_test", "ragdoll_reset":
 			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
 			if ps: ps.call(action)
 		"prop_storm":                      # host diagnostics: every server-owned prop hops at once (sync stress test)

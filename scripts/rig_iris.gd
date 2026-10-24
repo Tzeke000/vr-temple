@@ -858,6 +858,13 @@ func _handle(r: Dictionary) -> Dictionary:
 				"systems_us": load("res://scripts/perf_stats.gd").avg, "impacts_active": Impacts._active.size(),
 				"props_processing": Props._props.values().filter(func(q): return q.is_physics_processing()).size(),
 				"sample_processing": Props._props.values().filter(func(q): return q.is_physics_processing()).slice(0, 6).map(func(q): return [q.prop_id, q.freeze, q._pb.size(), snappedf(q._play_t, 0.01), q.owner_peer])}
+		"dummy":                              # the crash-test dummy: state / kick a part (offline) / stand up
+			var dm = get_tree().get_first_node_in_group("ragdoll")
+			if dm == null: return {"ok": false}
+			if r.has("kick") and not Net.online():
+				var b: RigidBody3D = dm.bodies.get(str(r.get("part", "chest")))
+				if b: b.sleeping = false; b.apply_central_impulse(_vec(r.get("kick"))); dm.hit(_vec(r.get("kick")).length(), b.global_position)
+			return {"ok": true, "dummy": dm.state()}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
