@@ -109,8 +109,15 @@ func is_mine() -> bool:
 	if prop == null: return true
 	return not Net.online() or prop.owner_peer == Props.my_id() or (Net.is_server and prop.owner_peer == 1)
 
+var _last_key := ""
 func _physics_process(delta: float) -> void:
 	_slosh(delta)
+	# at rest, nothing to do (bug sweep 10-23: 5 cups did the full integral + shader updates every tick)
+	var b: Basis = global_transform.basis
+	var o: Vector3 = global_transform.origin
+	var key := "%.3f|%.3f|%.3f|%.3f|%.3f|%.3f|%.6f|%.3f|%.3f" % [o.x, o.y, o.z, b.y.x, b.y.y, b.y.z, volume, _wob.x, _wob.y]
+	if key == _last_key and pouring == 0.0: return
+	_last_key = key
 	pouring = 0.0; poured_into = ""
 	if volume <= 1e-7: _draw_stream([]); _show(); return
 	var excess := volume - max_hold()

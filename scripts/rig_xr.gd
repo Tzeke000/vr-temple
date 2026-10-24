@@ -232,8 +232,8 @@ func _apply_settings() -> void:
 	turn.smooth_turn_speed = float(Settings.get_value("comfort", "smooth_turn_speed"))
 	move.max_speed = float(Settings.get_value("comfort", "move_speed"))
 	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
-	move.enabled = not tele
-	if teleport: teleport.enabled = tele
+	move.enabled = not tele and _sit == null           # seated = no walking or teleporting away from your own body
+	if teleport: teleport.enabled = tele and _sit == null
 	vignette.visible = bool(Settings.get_value("comfort", "vignette"))
 	# being solid to yourself is a FACT of the game (Zeke 10-22), not a setting — HAND_MASK always includes SELF_BODY
 	display_name = Settings.get_value("profile", "name")
@@ -286,7 +286,7 @@ func _physics_process(delta: float) -> void:
 				var rv: Vector3 = rh.get_meta("avatar").hand_vel[rh.get_meta("index")]
 				var speed: float = (_hand_vel.get(h, Vector3.ZERO) - rv).length()
 				var strength: float = clamp(speed / 2.5, 0.0, 1.0)
-				h.trigger_haptic_pulse("haptic", 0.0, 0.3 + 0.7 * strength, 0.05 + 0.1 * strength, 0.0)
+				haptic("L" if h == left else "R", 0.3 + 0.7 * strength, 0.05 + 0.1 * strength)        # respects Comfort ▸ Haptics
 				if speed > 0.5: ClapSound.play_at(get_parent(), (p + rh.global_position) * 0.5, strength)
 			elif d > 0.2 and _contacts.has(key):
 				_contacts.erase(key)

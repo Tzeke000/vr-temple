@@ -30,6 +30,9 @@ func _ready() -> void:
 	release_mode = ReleaseMode.UNFROZEN
 	collision_layer = Layers.PROPS
 	collision_mask = Layers.PROP_MASK
+	# XR Tools captured its "original" layers in @onready BEFORE this ran (= the RigidBody defaults 1/1) and restores
+	# them on every drop ⇒ VR could grab each prop only ONCE (bug sweep 10-23). Make them the real ones.
+	original_collision_layer = collision_layer; original_collision_mask = collision_mask
 	picked_up_layer = Layers.HELD
 	continuous_cd = true                              # thrown things don't tunnel through walls
 	can_sleep = true

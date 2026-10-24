@@ -58,8 +58,9 @@ func local_dropped(p: Node) -> void:
 func request_own(id: String) -> void:
 	if not Net.is_server or not _props.has(id): return
 	var who := multiplayer.get_remote_sender_id()
-	if not Net.names.has(who) or not Net._rate_ok(who, "action"): return
+	if not Net.names.has(who): return
 	var p = _props[id]
+	if not Net._rate_ok(who, "grab"): owner_changed.rpc_id(who, id, p.owner_peer); return     # answer even a dropped request
 	if p.owner_peer == 1 or p.owner_peer == who or not Net.names.has(p.owner_peer):
 		_apply_owner(p, who)
 		owner_changed.rpc(id, who)

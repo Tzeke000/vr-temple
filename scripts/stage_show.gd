@@ -361,13 +361,13 @@ func _laser_one(li: int, mode: String, cols: Array, ph: float, power_override :=
 			var v := float(k) / (LASER_BEAMS - 1) * 2.0 - 1.0
 			var yaw := 0.0; var pitch := 0.0
 			match mode:
-				"fan": yaw = v * 35.0 + sin(ph) * 10.0; pitch = -3.0 + sin(ph * 0.5) * 2.5     # just over the crowd's heads
-				"scan": yaw = sin(ph * 2.0 + li) * 50.0; pitch = -2.5 + v * 1.5
+				"fan": yaw = v * 35.0 + sin(ph) * 10.0; pitch = 13.0 + sin(ph * 0.5) * 2.5     # from ~9 m up: down to head height ~25 m out
+				"scan": yaw = sin(ph * 2.0 + li) * 50.0; pitch = 13.0 + v * 1.5
 				"tunnel":
 					var a := ph * 0.5 + TAU * k / LASER_BEAMS
-					yaw = cos(a) * 18.0; pitch = -1.5 + sin(a) * 6.0
-				"wave": yaw = v * 40.0; pitch = -3.0 + sin(ph + v * 3.0) * 3.0
-			pv.rotation_degrees = Vector3(-pitch, -yaw + (1.0 if li % 2 == 0 else -1.0) * 8.0, 0)   # +X rotation tips the beam DOWN
+					yaw = cos(a) * 18.0; pitch = 12.0 + sin(a) * 5.0
+				"wave": yaw = v * 40.0; pitch = 13.0 + sin(ph + v * 3.0) * 3.0
+			pv.rotation_degrees = Vector3(pitch, -yaw + (1.0 if li % 2 == 0 else -1.0) * 8.0, 0)   # beams point +Z: a +X rotation tips them DOWN ⇒ pitch > 0 = down
 
 ## BPM + beat phase from kick onsets in the music I'm hearing (or 120 bpm when nothing's playing)
 func _beat_clock(delta: float) -> void:
@@ -399,7 +399,7 @@ func _beat_clock(delta: float) -> void:
 func _i_lead() -> bool:
 	if not Net.online(): return true
 	if DJ.on_air: return true
-	if DJ.current_dj == 0 and Net.is_server: return true
+	if Net.is_server: return DJ.dj_peer == 0               # the server only leads while nobody's on air
 	return false
 
 func _idle_bands() -> Array:

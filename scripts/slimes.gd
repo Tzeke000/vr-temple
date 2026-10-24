@@ -31,6 +31,14 @@ func settled(s) -> void:
 	if Net.online() and not Net.is_server and s.owner_peer == Props.my_id():
 		_state_up.rpc_id(1, s.blob_id, s.x); _give_back.rpc_id(1, s.blob_id)
 
+## a player left: blobs they were holding / simulating come back to the server
+func reclaim_from(peer: int) -> void:
+	for id in _blobs:
+		var s = _blobs[id]
+		if s.owner_peer == peer:
+			s.owner_peer = 1; s.handles.clear(); s._awake = 2.0
+			_owner_down.rpc(id, 1)
+
 func split(s, mask: PackedByteArray, new_id: String) -> void:
 	_apply_split(s.blob_id, mask, new_id)
 	if Net.online():
@@ -125,7 +133,8 @@ func _all_down(rows: Array) -> void:
 	for r in rows:
 		if _blobs.has(r[0]):
 			var s = _blobs[r[0]]
-			if s.x.size() == r[2].size(): s.x = r[2]; s._net_target = r[2]
+			s.x = r[2]; s.v = PackedVector3Array(); s.v.resize(r[2].size()); s._net_target = r[2].duplicate()
+			if s.q.size() != r[2].size(): s._reset_rest()          # it was torn before I joined
 		elif _parent():
 			spawn(_parent(), r[0], r[1], Vector3.ZERO, r[2])
 

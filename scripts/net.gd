@@ -31,7 +31,7 @@ const HOST_ONLY := ["make_day", "make_night"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0], "arms": [15.0, 30.0],
-	"props": [25.0, 50.0], "slime": [25.0, 50.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
+	"props": [25.0, 50.0], "slime": [25.0, 50.0], "water": [12.0, 24.0], "music": [70.0, 120.0], "grab": [10.0, 20.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
 var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
 var _strikes := {}              ## server: peer_id -> flood strikes
 
@@ -580,6 +580,9 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	for sid in sits: peer_sit.rpc_id(id, sid, true, sits[sid])
 	Build.send_all_to(id)              # built pieces must exist before the props snapshot names them
 	Water.send_all_to(id)
+	DJ._dj_is.rpc_id(id, DJ.dj_peer)
+	var shw = get_tree().get_first_node_in_group("stage_show")
+	if shw: DJ._show_down.rpc_id(id, {"look": shw.look, "lasers": shw.lasers_on})
 	Slimes.send_all_to(id)
 	Props.send_snapshot_to(id)
 	for other in names.keys():
@@ -678,6 +681,8 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 			if is_server: set_stage.rpc(true, xf)
 		"stage_off":
 			if not stage_on: return
+			if sender != 0 and DJ.dj_peer != 0 and sender != DJ.dj_peer and not admins.has(sender):
+				_notify(sender, "%s is DJing — only they (or a host) can end the stage" % str(names.get(DJ.dj_peer, "someone"))); return
 			_apply_stage(false, stage_xf)
 			if is_server: set_stage.rpc(false, stage_xf)
 		"make_day", "make_night":
@@ -742,6 +747,13 @@ func carry_reply(to: int, text: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if str(names.get(id, "")) != "Iris" or not names.has(to) or not _rate_ok(id, "action"): return
 	tell.rpc_id(to, text.left(160))
+	carry_refused.rpc_id(to)
+
+@rpc("authority", "reliable")
+func carry_refused() -> void:
+	if world and world.player:
+		if "_carrying_iris" in world.player: world.player._carrying_iris = false
+		if "_carrying" in world.player: world.player._carrying = [false, false]
 
 ## Iris's top + bottom arms (only her body has them): she sends their tip targets ~15 Hz, everyone's copy follows
 @rpc("any_peer", "unreliable_ordered")
@@ -970,6 +982,8 @@ func _on_peer_disconnected(id: int) -> void:
 		admins.erase(id)
 		sits.erase(id)
 		Props.reclaim_from(id)
+		Slimes.reclaim_from(id)
+		if DJ.dj_peer == id: DJ.dj_peer = 0; DJ.current_dj = 0; DJ._dj_is.rpc(0)
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()

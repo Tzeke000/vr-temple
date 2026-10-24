@@ -94,6 +94,8 @@ func _process(delta: float) -> void:
 		_nocked.global_transform = Transform3D(Basis.looking_at(_vr_aim(), Vector3.UP), global_transform * nock)
 		if int(d * 50) != int(_last_d * 50): Haptics.pulse("R", 0.1 + 0.4 * d / DRAW_MAX, 0.02); Haptics.pulse("L", 0.1 + 0.4 * d / DRAW_MAX, 0.02)
 		_last_d = d
+	elif desk_draw >= 0.0 and not desktop_held and not is_picked_up():
+		desk_draw = -1.0; _nocked.visible = false; _draw_string(Vector3(0, 0, STRING_Z))   # dropped mid-draw
 	elif desk_draw >= 0.0:
 		_desk_t += delta
 		desk_draw = 1.0 - exp(-_desk_t / 0.45)                       # full draw ≈ 1.2 s
@@ -105,4 +107,5 @@ var _last_d := 0.0
 
 func _fire(from: Vector3, v: Vector3) -> void:
 	var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
-	if rg: rg.fire_arrow(from, v, [get_rid()])
+	var ex: Array[RID] = [get_rid()]                  # fire_arrow wants Array[RID] — an untyped literal made EVERY shot fail
+	if rg: rg.fire_arrow(from, v, ex)

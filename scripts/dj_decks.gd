@@ -11,6 +11,9 @@ var xfade := 0.0                 # −1 = all A … +1 = all B
 var _xlabel: Label3D
 var _quiet_t := 0.0
 
+func _exit_tree() -> void:
+	if DJ.on_air and DJ.source == "mix": DJ.stop()          # the stage went away under me: don't stream silence
+
 func _ready() -> void:
 	add_to_group("dj_decks")
 	_scan()

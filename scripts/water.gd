@@ -58,7 +58,7 @@ func _physics_process(delta: float) -> void:
 func _moves_up(rows: Array) -> void:
 	if not Net.is_server: return
 	var who := multiplayer.get_remote_sender_id()
-	if not Net.names.has(who) or not Net._rate_ok(who, "action") or rows.size() > 16: return
+	if not Net.names.has(who) or not Net._rate_ok(who, "water") or rows.size() > 16: return
 	for r in rows:
 		if not (r is Array and r.size() == 3 and r[0] is String and r[1] is String and (r[2] is float)): continue
 		var src = _by_id(r[0]); var dst = _by_id(r[1]) if r[1] != "" else null
@@ -79,4 +79,10 @@ func _volumes_down(rows: Array) -> void:
 func send_all_to(peer: int) -> void:
 	var rows := []
 	for c in get_tree().get_nodes_in_group("liquid"): rows.append([c.id, c.volume, c.color])
-	_volumes_down.rpc_id(peer, rows)
+	_volumes_snapshot.rpc_id(peer, rows)
+
+@rpc("authority", "reliable")
+func _volumes_snapshot(rows: Array) -> void:                  # the late-joiner copy must arrive (reliable)
+	for r in rows:
+		var c = _by_id(r[0])
+		if c: c.volume = r[1]; c.color = r[2]

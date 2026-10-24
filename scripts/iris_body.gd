@@ -27,6 +27,7 @@ var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
 var _eye_body: AnimatableBody3D
+var _draw_acc := 1.0
 ## THRUSTER on my back (Zeke 10-23: "you also have four arms and a thruster behind you"): a nozzle that glows
 ## and throws a flame when I move fast — worked out from my own motion, so every peer sees it with no new packets
 var _nozzle: Node3D
@@ -92,7 +93,7 @@ func _ready() -> void:
 			body.add_child(bcs); add_child(body)
 		_arms[key] = {"p": [], "q": [], "dir": dir, "mesh": mi, "tip": tip, "body": body}
 
-var hand_vel := [Vector3.ZERO, Vector3.ZERO]      # remote_hand contract (touch strength)
+var hand_vel := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]   # remote_hand contract — index 0..3 (L R U D)
 var display_name := "Iris"
 
 func _build_thruster() -> void:
@@ -135,6 +136,12 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 
 func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: float, up = null, down = null) -> void:
 	_t += delta; _head = head
+	_draw_acc += delta
+	var draw_now := false
+	if not _headless and _draw_acc >= 1.0 / 30.0:
+		_draw_acc = 0.0
+		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+		draw_now = cam == null or cam.global_position.distance_to(head.origin) < 30.0
 	_eye.global_transform = head
 	if _eye_body: _eye_body.global_transform = head
 	if _nozzle: _tick_thruster(head, delta)
@@ -152,7 +159,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		elif key == "U": tip_target = up
 		elif key == "D": tip_target = down
 		_simulate(a, root, out, seg, tip_target, delta)
-		if not _headless: _draw(a)      # nobody looks at my cables on a headless body: skip the mesh rebuild
+		if draw_now: _draw(a)            # ≤30 Hz, and not at all when I'm far away / headless (bug sweep 10-23: VR frame time)
 		var p: Array = a.p
 		var tip_dir: Vector3 = ((p[N - 1] as Vector3) - (p[N - 2] as Vector3)).normalized()
 		var tb := Basis.looking_at(tip_dir, Vector3.UP if abs(tip_dir.y) < 0.95 else Vector3.FORWARD)

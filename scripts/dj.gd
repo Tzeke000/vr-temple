@@ -9,6 +9,7 @@ extends Node
 ## One DJ at a time (the server enforces it). Late joiners get a mid-stream header.
 const BITRATE := 128000
 var on_air := false
+var _voice_device := ""
 var source := ""
 var _enc: Node = null
 var _mic_btn := Button.new()
@@ -43,6 +44,7 @@ func _encoder() -> Node:
 func go_live_line(device: String) -> String:
 	if on_air: stop()
 	var e := _encoder()
+	_voice_device = AudioServer.get_input_device()                    # put it back when I go off air
 	if device != "" and device in AudioServer.get_input_device_list(): AudioServer.set_input_device(device)
 	if Voice.mic: Voice.mic.set_process(false)                      # the voice mic would eat half the frames
 	_mic_btn.button_pressed = true                                   # activates the input device
@@ -112,6 +114,7 @@ func stop() -> void:
 		_enc.set_process(false)
 	if source == "line":
 		_mic_btn.button_pressed = false
+		if _voice_device != "": AudioServer.set_input_device(_voice_device)
 		if Voice.mic and not Voice._feed_only and not Voice._test_tone: Voice.mic.set_process(true)
 	_wav = null; source = ""
 	print("[dj] off air")
@@ -164,8 +167,11 @@ func _on_player_arrived(id: int) -> void:
 
 func _server_ok(who: int, packet: PackedByteArray) -> bool:
 	if not Net.names.has(who) or packet.size() > 4000: return false
-	if dj_peer != 0 and dj_peer != who and Net.names.has(dj_peer): return false     # one DJ at a time
-	if dj_peer != who: dj_peer = who; _dj_is.rpc(who)
+	if dj_peer != 0 and dj_peer != who and Net.names.has(dj_peer):          # one DJ at a time — tell them, once in a while
+		if Time.get_ticks_msec() - int(_told.get(who, 0)) > 10000:
+			_told[who] = Time.get_ticks_msec(); Net.tell.rpc_id(who, "%s is DJing right now — you're not on air" % str(Net.names.get(dj_peer, "someone")))
+		return false
+	if dj_peer != who: dj_peer = who; current_dj = who; _dj_is.rpc(who)
 	return true
 
 @rpc("authority", "reliable")
@@ -176,7 +182,7 @@ func _dj_is(peer: int) -> void:
 func _up(packet: PackedByteArray) -> void:
 	if not Net.is_server: return
 	var who := multiplayer.get_remote_sender_id()
-	if not _server_ok(who, packet) or not Net._rate_ok(who, "voice"): return
+	if not _server_ok(who, packet) or not Net._rate_ok(who, "music"): return
 	for other in Net.names.keys(): if other != who: _down.rpc_id(other, who, packet)
 
 @rpc("any_peer", "reliable", "call_remote", 1)
@@ -185,7 +191,7 @@ func _ctrl_up(packet: PackedByteArray) -> void:
 	var who := multiplayer.get_remote_sender_id()
 	if not _server_ok(who, packet) or not Net._rate_ok(who, "ctrl"): return
 	var txt := packet.get_string_from_ascii()
-	if "talkingtimeend" in txt: dj_peer = 0; _dj_is.rpc(0)          # the footer: they've gone off air
+	if "talkingtimeend" in txt: dj_peer = 0; current_dj = 0; _dj_is.rpc(0)   # the footer: they've gone off air
 	for other in Net.names.keys(): if other != who: _ctrl_down.rpc_id(other, who, packet)
 
 @rpc("any_peer", "reliable", "call_remote", 1)
@@ -252,6 +258,7 @@ var _kick_mean := 0.0
 var kick := 0.0           # 0..1, jumps on kick drums, decays
 var level := 0.0          # 0..1 overall loudness
 var current_dj := 0      # who's on air (the server tells everyone)
+var _told := {}
 var _cap: AudioEffectCapture
 func _ready() -> void:
 	# the decks' bus: the DJ hears it directly, and its capture is what goes on air (source "mix")
@@ -267,12 +274,17 @@ func _ready() -> void:
 	AudioServer.add_bus_effect(bi, a); _an_idx = AudioServer.get_bus_effect_count(bi) - 1
 
 ## 16 log-spaced bands 40 Hz … 16 kHz (the LED wall's spectrum bars)
+var _bands := []
 func bands16() -> Array:
-	var out := []
+	if _bands.size() != 16: _bands.resize(16)
+	var mix := _decks_playing() and _an_mix_idx >= 0
+	if _an_idx < 0 and not mix: _bands.fill(0.0); return _bands
+	var inst = AudioServer.get_bus_effect_instance(AudioServer.get_bus_index("DJMix" if mix else "Music"), _an_mix_idx if mix else _an_idx)
 	for i in 16:
 		var lo := 40.0 * pow(400.0, i / 16.0); var hi := 40.0 * pow(400.0, (i + 1) / 16.0)
-		out.append(clamp(band(lo, hi) * (6.0 + i * 1.5), 0.0, 1.0))
-	return out
+		var m: Vector2 = inst.get_magnitude_for_frequency_range(lo, hi) if inst else Vector2.ZERO
+		_bands[i] = clamp((m.x + m.y) * 0.5 * (6.0 + i * 1.5), 0.0, 1.0)
+	return _bands
 
 ## the stage show's look/lasers/strobe: chosen by the DJ (or the server when nobody's on air), seen by everyone
 func share_show(c: Dictionary) -> void:

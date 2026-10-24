@@ -152,7 +152,12 @@ func graveyard_spot(from: Vector3) -> Vector3:
 	return to_global(Vector3(side * 0.37, TABLE_H, -0.33 + (n % 12) * 0.055))
 
 ## AUTHORITY (server / offline): everything home
+@rpc("authority", "reliable")
+func _cleared() -> void:
+	moves.clear(); _occ = _home_by_square(); _pending = {}; _refresh_labels()
+
 func reset() -> void:
+	if Net.online() and Net.is_server: _cleared.rpc()
 	for id in pieces:
 		var p = _by_id[id]
 		Props.take_back(p)

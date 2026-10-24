@@ -11,4 +11,5 @@ func get_segment() -> Array:
 	return [to_global(Vector3(0, 0, 0.04)), to_global(Vector3(0, 0, -0.12))]
 
 func buzz() -> void:
-	if controller: controller.trigger_haptic_pulse("haptic", 0.0, 0.6, 0.08, 0.0)
+	var k := float(Settings.get_value("comfort", "haptics"))
+	if controller and k > 0.0: controller.trigger_haptic_pulse("haptic", 0.0, clamp(0.6 * k, 0.0, 1.0), 0.08, 0.0)

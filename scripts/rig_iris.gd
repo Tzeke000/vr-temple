@@ -457,6 +457,12 @@ func _carried_motion(delta: float) -> Vector3:
 	if cap < EYE_KG: m.y = min(m.y, 0.0)                            # can't lift me — only drag (or lower) me
 	return m.limit_length(6.0 * delta)
 
+func _bowtest(at: Vector3) -> void:
+	var bw = Props._props.get("range_bow_0")
+	bw.desktop_held = true; bw.desktop_draw_start()
+	await get_tree().create_timer(1.3).timeout
+	bw.desktop_fire(_pos, (at - _pos).normalized()); bw.desktop_held = false
+
 ## ---------- a head pat ----------
 func _pat(ra) -> void:
 	_chess_busy = true
@@ -717,6 +723,10 @@ func _handle(r: Dictionary) -> Dictionary:
 			if p == null: return {"ok": false}
 			p.global_position = _vec(r.get("at")); p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
 			return {"ok": true, "kg": p.mass}
+		"bowtest":                            # OFFLINE TESTS ONLY: draw a bench bow 1.3 s and loose it at a point (the player path)
+			if Net.online(): return {"ok": false}
+			_bowtest(_vec(r.get("at")))
+			return {"ok": true, "started": true}
 		"warp":                               # OFFLINE TESTS ONLY (no teleporting in a live world)
 			if Net.online(): return {"ok": false, "error": "no warping in a live world"}
 			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null, "U": null, "D": null}; return {"ok": true}

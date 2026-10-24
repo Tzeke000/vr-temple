@@ -138,7 +138,7 @@ func _my_name() -> String:
 func _hit_up(i: int, impulse: float) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or not Net._rate_ok(id, "action") or i < 0 or i >= targets.size() or not is_finite(impulse): return
+	if not Net.names.has(id) or not Net._rate_ok(id, "action") or i < 0 or i >= targets.size() or not is_finite(impulse) or impulse < HIT_J: return
 	_server_hit(i, impulse, str(Net.names[id]))
 
 func _server_hit(i: int, _impulse: float, who: String) -> void:
