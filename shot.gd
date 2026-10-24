@@ -18,9 +18,14 @@ func _ready() -> void:
 				m._on_panel("HIGH")                                               # turn it on for the picture
 				cam.global_position = m._glass.global_position + n * 2.6 + Vector3(0, 0.2, 0) + m.global_transform.basis.x * 0.9
 				cam.look_at(m._glass.global_position, Vector3.UP)
-			"stage":
+			"stage", "stage_night":
+				if spot == "stage_night" and w.daynight: w.daynight.set_phase(0.62)
 				w.set_stage(true, Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -13)))
-				cam.global_position = Vector3(2.5, 2.2, -4.5); cam.look_at(Vector3(0, 1.8, -13), Vector3.UP)
+				for k in 90: await get_tree().process_frame          # let the show run a moment (lights moving, wall drawing)
+				var shw = get_tree().get_first_node_in_group("stage_show")
+				if shw and spot == "stage_night": shw.apply({"look": 3})
+				for k in 30: await get_tree().process_frame
+				cam.global_position = Vector3(0.8, 2.3, -3.2); cam.look_at(Vector3(0, 2.6, -13), Vector3.UP)
 			"playground":
 				cam.global_position = Vector3(-3.6, 1.7, 10.4); cam.look_at(Vector3(-6.5, 0.7, 7.5), Vector3.UP)
 			"physics":

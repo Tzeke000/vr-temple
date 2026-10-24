@@ -247,6 +247,7 @@ func _ensure_outputs(from: int) -> void:
 
 ## ---------- what the music is doing right now (for lights): a spectrum analyzer on the Music bus ----------
 var _an_idx := -1
+var _an_mix_idx := -1     # the DJ's own decks (DJMix) — the DJ hears them directly, not through the stream
 var _kick_mean := 0.0
 var kick := 0.0           # 0..1, jumps on kick drums, decays
 var level := 0.0          # 0..1 overall loudness
@@ -258,18 +259,63 @@ func _ready() -> void:
 		AudioServer.add_bus(); var di := AudioServer.bus_count - 1
 		AudioServer.set_bus_name(di, "DJMix"); AudioServer.set_bus_send(di, "Master")
 		_cap = AudioEffectCapture.new(); _cap.buffer_length = 0.5; AudioServer.add_bus_effect(di, _cap)
+		var da := AudioEffectSpectrumAnalyzer.new(); da.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_1024; da.buffer_length = 0.1
+		AudioServer.add_bus_effect(di, da); _an_mix_idx = AudioServer.get_bus_effect_count(di) - 1
 	var bi := AudioServer.get_bus_index("Music")
 	if bi == -1: return
 	var a := AudioEffectSpectrumAnalyzer.new(); a.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_1024; a.buffer_length = 0.1
 	AudioServer.add_bus_effect(bi, a); _an_idx = AudioServer.get_bus_effect_count(bi) - 1
 
+## 16 log-spaced bands 40 Hz … 16 kHz (the LED wall's spectrum bars)
+func bands16() -> Array:
+	var out := []
+	for i in 16:
+		var lo := 40.0 * pow(400.0, i / 16.0); var hi := 40.0 * pow(400.0, (i + 1) / 16.0)
+		out.append(clamp(band(lo, hi) * (6.0 + i * 1.5), 0.0, 1.0))
+	return out
+
+## the stage show's look/lasers/strobe: chosen by the DJ (or the server when nobody's on air), seen by everyone
+func share_show(c: Dictionary) -> void:
+	if not Net.online(): return
+	if Net.is_server: _show_down.rpc(c)
+	else: _show_up.rpc_id(1, c)
+
+static func _show_ok(c: Dictionary) -> bool:
+	if c.size() > 3: return false
+	for k in c: if not k in ["look", "lasers", "strobe"]: return false
+	return true
+
+@rpc("any_peer", "reliable")
+func _show_up(c: Dictionary) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if not Net.names.has(who) or not Net._rate_ok(who, "action") or not _show_ok(c): return
+	if dj_peer != 0 and dj_peer != who and not Net.admins.has(who): return          # the DJ (or a host) runs the lights
+	var sh = get_tree().get_first_node_in_group("stage_show")
+	if sh: sh.apply(c)
+	for other in Net.names.keys(): if other != who: _show_down.rpc_id(other, c)
+
+@rpc("authority", "reliable")
+func _show_down(c: Dictionary) -> void:
+	if not _show_ok(c): return
+	var sh = get_tree().get_first_node_in_group("stage_show")
+	if sh: sh.apply(c)
+
 func music_playing() -> bool:
+	if _decks_playing(): return true
 	for k in _decks: for o in _decks[k]: if is_instance_valid(o.player) and o.player.playing: return true
 	return false
 
+func _decks_playing() -> bool:
+	var dk = get_tree().get_first_node_in_group("dj_decks")
+	if dk == null: return false
+	for d in dk.decks: if d.player.playing: return true
+	return false
+
 func band(lo: float, hi: float) -> float:
-	if _an_idx < 0: return 0.0
-	var inst = AudioServer.get_bus_effect_instance(AudioServer.get_bus_index("Music"), _an_idx)
+	var mix := _decks_playing() and _an_mix_idx >= 0
+	if _an_idx < 0 and not mix: return 0.0
+	var inst = AudioServer.get_bus_effect_instance(AudioServer.get_bus_index("DJMix" if mix else "Music"), _an_mix_idx if mix else _an_idx)
 	if inst == null: return 0.0
 	var m: Vector2 = inst.get_magnitude_for_frequency_range(lo, hi)
 	return (m.x + m.y) * 0.5

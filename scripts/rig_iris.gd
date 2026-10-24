@@ -871,6 +871,13 @@ func _handle(r: Dictionary) -> Dictionary:
 				if dk == null: return {"ok": false, "error": "no decks — the EDM stage isn't up"}
 				return {"ok": true, "decks": dk.command(r)}
 			return {"ok": true, "status": DJ.status()}
+		"show":                               # the stage show: {"look": i} / {"lasers": bool} / {"strobe": secs} / status
+			var sh = get_tree().get_first_node_in_group("stage_show")
+			if sh == null: return {"ok": false, "error": "the EDM stage isn't up"}
+			var c := {}
+			for k in ["look", "lasers", "strobe"]: if r.has(k): c[k] = r[k]
+			if not c.is_empty(): sh._local_cmd(c)
+			return {"ok": true, "show": sh.state()}
 		"pa":                                 # the mic + speaker: who's on it
 			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
 			return {"ok": pa != null, "pa": pa.status() if pa else {}}

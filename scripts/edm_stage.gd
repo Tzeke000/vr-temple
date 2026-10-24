@@ -8,8 +8,8 @@ var _beams: Array[SpotLight3D] = []
 var _emat: StandardMaterial3D
 
 ## Footprint (local, incl. the stop pedestal) — world.gd keeps this clear of people + walls.
-const FOOTPRINT_MIN := Vector3(-3.4, 0.0, -1.6)
-const FOOTPRINT_MAX := Vector3(3.4, 4.3, 2.7)
+const FOOTPRINT_MIN := Vector3(-5.2, 0.0, -2.3)      # incl. the LED wall behind + the arch truss (stage_show.gd)
+const FOOTPRINT_MAX := Vector3(5.2, 6.0, 2.7)
 
 func _ready() -> void:
 	_emat = _mk(Color(0.1, 0.9, 1.0), 0.5, Color(0.1, 0.9, 1.0), 3.0)
@@ -73,33 +73,13 @@ func _build() -> void:
 	for sx in [-2.6, 2.6]:
 		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.8, 0.3); mk.add_to_group("dj_speaker"); add_child(mk)
 
-	# truss with moving/pulsing light beams
-	var truss := MeshInstance3D.new()
-	var tb := BoxMesh.new(); tb.size = Vector3(6.4, 0.2, 0.2)
-	truss.mesh = tb
-	truss.position = Vector3(0, 4.0, 0)
-	truss.material_override = _mk(Color(0.1, 0.1, 0.1), 0.5, Color.BLACK, 0.0, 0.8)
-	add_child(truss)
-	var cols := [Color(0.1, 0.9, 1.0), Color(1.0, 0.2, 0.7), Color(0.6, 0.3, 1.0), Color(0.2, 1.0, 0.5)]
-	for i in range(4):
-		var beam := SpotLight3D.new()
-		beam.position = Vector3(-2.4 + i * 1.6, 3.9, 0)
-		beam.rotation_degrees = Vector3(-70, 0, 0)
-		beam.light_color = cols[i]
-		beam.light_energy = 6.0
-		beam.spot_range = 12.0
-		beam.spot_angle = 18.0
-		add_child(beam)
-		_beams.append(beam)
+	# the show: LED wall, arch truss, moving heads, lasers + the engine that drives them from the music
+	var show := Node3D.new(); show.set_script(load("res://scripts/stage_show.gd")); show.name = "Show"; add_child(show)
 
 func _process(delta: float) -> void:
 	_t += delta
 	var beat := 0.5 + 0.5 * sin(_t * TAU * 2.0)   # ~120 bpm pulse when nothing's playing…
 	if DJ.music_playing(): beat = clamp(DJ.kick * 0.85 + DJ.level * 0.4, 0.0, 1.2)   # …the real music's kick when it is
-	for i in range(_beams.size()):
-		var b := _beams[i]
-		b.light_energy = 2.0 + beat * 7.0
-		b.rotation_degrees.y = sin(_t * 0.8 + i) * 35.0
 	if _emat:
 		_emat.emission_energy_multiplier = 1.5 + beat * 4.0
 

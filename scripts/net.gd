@@ -98,6 +98,8 @@ func _self_test() -> void:
 		var rl := 0.0; var rr := 0.0
 		for f in fr: rl += f.x * f.x; rr += f.y * f.y
 		print("[nettest] VOICE RMS left %.4f right %.4f" % [sqrt(rl / max(fr.size(), 1)), sqrt(rr / max(fr.size(), 1))])
+		var shw = get_tree().get_first_node_in_group("stage_show")
+		if shw: print("[nettest] SHOW ", shw.state())
 		for f in fr:
 			peak = max(peak, abs(f.x))
 			if (f.x > 0.0) != (prev > 0.0): zc += 1
