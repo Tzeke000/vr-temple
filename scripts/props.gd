@@ -23,6 +23,11 @@ func _online() -> bool:
 func register(p: Node) -> void:
 	_props[p.prop_id] = p
 	_apply_owner(p, 1)
+	if p.is_inside_tree():                     # where it lives (Breaks respawns it here, whole and refilled)
+		p.set_meta("home", p.global_transform)
+		for lq in p.get_children():
+			if lq.is_in_group("liquid") or lq.get("volume") != null and lq.has_method("capacity"):
+				lq.set_meta("home_v", lq.volume); lq.set_meta("home_c", lq.color)
 
 func unregister(id: String) -> void:
 	_props.erase(id); _still.erase(id)

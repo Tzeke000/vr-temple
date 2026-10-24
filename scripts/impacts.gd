@@ -43,8 +43,7 @@ var _t := 0.0
 
 func _ready() -> void:
 	_audio = DisplayServer.get_name() != "headless"
-	if Net.arg("server") != "": set_physics_process(false); return       # the dedicated server simulates, nobody listens there
-	if not _audio: return
+	if not _audio: return                  # headless (the server, bots): still JUDGES hits (breakage) — just no sound
 	for mat in FAMILY:
 		for fam in FAMILY[mat]:
 			if _streams.has(fam): continue
@@ -115,6 +114,7 @@ func _physics_process(delta: float) -> void:
 				_last[id] = _t
 				play(pos, str(p.material_name), dv, p.mass, _size(p))
 				_feel(p, dv)
+				if not p.freeze or p.is_picked_up(): Breaks.maybe_break(p, dv)      # only the peer simulating it decides
 		if not p.freeze and not held and str(p.shape_kind) in ["sphere", "cylinder"] and p.parts.is_empty() and p.get_contact_count() > 0:
 			_roll(p, delta)                                # (flat faces already get torsional friction from Jolt's contact points)
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear()

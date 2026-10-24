@@ -29,6 +29,7 @@ Slimes="*res://scripts/slimes.gd"
 DJ="*res://scripts/dj.gd"
 ArtNet="*res://scripts/artnet.gd"
 Impacts="*res://scripts/impacts.gd"
+Breaks="*res://scripts/breaks.gd"
 
 [editor_plugins]
 

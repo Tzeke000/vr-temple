@@ -795,7 +795,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			if pq == null: return {"ok": false}
 			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
-			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8)))}
+			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
 			if Net.online(): return {"ok": false}
 			var out := {}
