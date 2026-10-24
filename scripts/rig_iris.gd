@@ -790,6 +790,12 @@ func _handle(r: Dictionary) -> Dictionary:
 				var b := sp.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + d * 4.0, Layers.WORLD))
 				out.append("%s in:%s out:%s" % [d, "-" if a.is_empty() else "%s@%s" % [a.collider.get_parent().name + "/" + a.collider.name, a.position], "-" if b.is_empty() else "%s@%s" % [b.collider.get_parent().name, b.position]])
 			return {"ok": true, "probe": out}
+		"propat":                             # OFFLINE TESTS ONLY: one prop's position / velocities / sleep
+			var pq = Props._props.get(str(r.get("prop", "")))
+			if pq == null: return {"ok": false}
+			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass}
+		"impacts":                            # what I've heard hit something (material, how hard): the impact system
+			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8)))}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
 			if Net.online(): return {"ok": false}
 			var out := {}
@@ -801,7 +807,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			if Net.online(): return {"ok": false}
 			var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false}
-			p.global_position = _vec(r.get("at")); p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
+			p.global_position = _vec(r.get("at")); p.linear_velocity = _vec(r.get("v", [0, 0, 0])); p.angular_velocity = _vec(r.get("w", [0, 0, 0])); p.sleeping = false
 			return {"ok": true, "kg": p.mass}
 		"nocktest":                           # OFFLINE TESTS ONLY: the VR path with a stand-in hand — nock a rack arrow, draw, loose
 			if Net.online(): return {"ok": false}
