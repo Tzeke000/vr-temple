@@ -25,7 +25,13 @@ const QUIET := {"foam": -14.0, "rubber": -4.0, "bouncy": -4.0, "plastic": -2.0}
 ## rolling-resistance coefficient μr (dimensionless) on a hard floor — rubber/foam deform, steel barely does
 const ROLL := {"rubber": 0.02, "bouncy": 0.012, "foam": 0.06, "plastic": 0.008, "wood": 0.006, "stone": 0.005,
 	"ceramic": 0.004, "glass": 0.003, "metal": 0.002}
+## a CYLINDER rolling on its side (a knocked-over mug/glass/can): real ones aren't perfect cylinders (handles, tapers,
+## rims) — they wobble to a stop in a second or two. An ideal Jolt cylinder with μr 0.004 instead rolled on for metres
+## (Jolt's contact settling even fed it ~0.2 mm-worth of energy) — bug pass 10-24, the claim test's cup never settled.
+const ROLL_CYL := {"metal": 0.012, "plastic": 0.02}
+const ROLL_CYL_DEFAULT := 0.03
 const SPIN_R := 0.012           # contact patch radius for torsional friction (m)
+const SETTLE_DAMP := 6.0
 const MIN_DV := 0.55            # m/s of velocity change that counts as a hit
 const POOL := 16
 const HEAR_M := 30.0
@@ -122,8 +128,11 @@ func _physics_process(delta: float) -> void:
 				play(pos, str(p.material_name), dv, p.mass, _size(p))
 				_feel(p, dv)
 				if not p.freeze or p.is_picked_up(): Breaks.maybe_break(p, dv)      # only the peer simulating it decides
-		if not p.freeze and not held and str(p.shape_kind) in ["sphere", "cylinder"] and p.parts.is_empty() and p.get_contact_count() > 0:
+		var round_on: bool = not p.freeze and not held and str(p.shape_kind) in ["sphere", "cylinder"] and p.parts.is_empty() and p.get_contact_count() > 0
+		if round_on:
 			_roll(p, delta)                                # (flat faces already get torsional friction from Jolt's contact points)
+		elif p.angular_damp == SETTLE_DAMP and not p.jointed:
+			p.angular_damp = 0.0                           # thrown / picked up again: spin freely
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear()
 	if _audio: _roll_sounds(delta)
 
@@ -137,7 +146,14 @@ static func _size(p) -> float:
 ## rolling resistance + torsional (spin) friction for the round things I simulate
 func _roll(p, delta: float) -> void:
 	var w: Vector3 = p.angular_velocity
-	if w.length_squared() < 0.09 and p.linear_velocity.length_squared() < 0.0025: return   # nearly still: let Jolt put it to sleep (a torque would wake it)
+	# CRAWL → REST: Jolt's contact settling can feed a round thing on its side a few mm/s forever (it never sleeps, never
+	# goes back to the server). Writing a velocity WAKES a body, so instead raise its angular damping while it crawls —
+	# Jolt applies that internally and lets it sleep. Back to normal the moment it's moving or off the surface.
+	if not p.jointed:
+		var crawl: bool = w.length() * p.size.x < 0.03 and p.linear_velocity.length() < 0.03
+		var want: float = SETTLE_DAMP if crawl else 0.0
+		if p.angular_damp != want: p.angular_damp = want
+		if crawl: return                                   # no torque at all now: a torque WAKES it, and it must be allowed to sleep
 	var kind := str(p.shape_kind)
 	var r: float = p.size.x
 	var n := Vector3.UP
@@ -150,7 +166,8 @@ func _roll(p, delta: float) -> void:
 	var tau := Vector3.ZERO
 	if kind == "sphere" or kind == "cylinder":
 		var w_roll := w - n * w.dot(n)                     # rolling part (axis in the floor plane)
-		var mr: float = float(ROLL.get(str(p.material_name), 0.006)) * nf * r
+		var mu: float = float(ROLL.get(str(p.material_name), 0.006)) if kind == "sphere" else float(ROLL_CYL.get(str(p.material_name), ROLL_CYL_DEFAULT))
+		var mr: float = mu * nf * r
 		if w_roll.length() > 1e-3:
 			var stop: float = (I * w_roll).length() / delta          # never more than what stops it this tick
 			tau -= w_roll.normalized() * min(mr, stop)

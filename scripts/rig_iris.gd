@@ -845,6 +845,13 @@ func _handle(r: Dictionary) -> Dictionary:
 				old.add_transform(dt, xf); neu.add_transform(dt, xf)
 			var truth := v0 + acc * tt
 			return {"ok": true, "truth": snappedf(truth.length(), 0.01), "old_mean4": snappedf(old.linear_velocity().length(), 0.01), "new_fit": snappedf(neu.linear_velocity().length(), 0.01)}
+		"perf":                               # frame costs (ms) — physics tick / process, props awake, objects
+			var awake := 0
+			for pid in Props._props: if not Props._props[pid].sleeping: awake += 1
+			return {"ok": true, "physics_ms": snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.01),
+				"process_ms": snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.01), "fps": Performance.get_monitor(Performance.TIME_FPS),
+				"props": Props._props.size(), "awake": awake, "objects": Performance.get_monitor(Performance.OBJECT_COUNT),
+				"active_bodies": Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), "pairs": Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS)}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
