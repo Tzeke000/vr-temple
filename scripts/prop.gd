@@ -19,6 +19,7 @@ var hollow := 0.0                        # 0 = solid; else the fraction of the s
 var parts: Array = []                    # BUILT pieces (Build): [{k, s:Vector3, c:Color, m, o:Transform3D}] glued into one body
 var model_path := ""                     # a 3D MODEL as a prop (physics pass 8): its meshes drawn, its convex hull(s) collide
 var model_scale := 1.0
+var open_shell := false                  # an open shell (helmet, bucket, bowl): floods in water — only its material displaces
 var fixed := false                       # BUILT pieces: anchored in place (can't be grabbed until unfixed)
 var jointed := false                     # on a hinge/joint (door, lever, seesaw, swing): the joint carries its weight —
                                          # you swing it, you don't lift it (no lift limit, no gravity compensation)
@@ -92,6 +93,12 @@ func _weigh_grab() -> void:
 		if is_picked_up() and not (_grab_driver and _grab_driver.secondary):
 			drop(); pl.show_notice("%.0f kg — use both hands" % mass)
 
+## Godot calls this for every AWAKE body each physics step (whoever woke it: a hit, a grab, a reset, a script) —
+## the cheapest reliable way to tell the impact system "watch me" (sleeping_state_changed misses script wake-ups).
+var _watched := false
+func _integrate_forces(_state: PhysicsDirectBodyState3D) -> void:
+	if not _watched: _watched = true; Impacts.wake(self)
+
 ## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
 const MAX_THROW := 16.0
 const THROW_STROKE_M := 0.7       # how far an arm pushes a throw: v ≤ √(2·F·stroke/m) — heavy things can't be flicked
@@ -131,9 +138,15 @@ var _hold_hands := 1
 var _hold_prev := Transform3D()
 var _hold_has_prev := false
 var _slip_t := 0.0
+var _hold_dv := Vector3.ZERO      ## the velocity change my hold spring gave it this tick (not a hit)
+var _net_lv := Vector3.ZERO       ## last velocities from the network (kept OFF the frozen body — a kinematic body's
+var _net_av := Vector3.ZERO       ##   velocity becomes a conveyor-belt surface velocity in Jolt; bug sweep 3 #5)
 
 func pick_up(by: Node3D) -> void:
 	super.pick_up(by)
+	set_physics_process(true)
+	if is_picked_up() and not bool(Settings.get_value("comfort", "physics_hold")):
+		collision_layer = 0                                     # rigid (comfort-off) hold: a kinematic ghost, plows nothing
 	if is_picked_up() and not phys_hold and by is XRToolsFunctionPickup \
 			and bool(Settings.get_value("comfort", "physics_hold")):
 		phys_hold = true
@@ -196,7 +209,9 @@ func _hold_step(delta: float) -> void:
 	var v_grip := linear_velocity + angular_velocity.cross(grip_now - com)
 	var f := mass * ((tv + err * FOLLOW - v_grip) / delta - grav)
 	var f_used := f.limit_length(fmax)
-	apply_central_force(f_used)
+	if jointed: apply_force(f_used, grip_now - global_position)   # on a hinge the LEVER ARM matters (bug sweep 3 #3)
+	else: apply_central_force(f_used)
+	_hold_dv = f_used / max(mass, 0.01) * delta                     # Impacts subtracts my own hold push (#12)
 	# ── angular: wrist torque toward the hand's orientation, fighting gravity's torque ABOUT THE GRIP
 	var werr := _rotvec(T.basis.orthonormalized() * global_basis.orthonormalized().inverse())
 	var alpha := (tw + werr * FOLLOW_ROT - angular_velocity) / delta
@@ -288,6 +303,7 @@ func _build_model() -> void:
 	add_child(inst)
 	var vol := 0.0
 	var inv := global_transform.affine_inverse()
+	var box := AABB(); var first := true
 	for mi in inst.find_children("*", "MeshInstance3D", true, false):
 		Solid.decor(mi)
 		if mi.mesh == null: continue
@@ -304,6 +320,9 @@ func _build_model() -> void:
 		add_child(cs)
 		var ab: AABB = mi.mesh.get_aabb()
 		vol += ab.size.x * sc.x * ab.size.y * sc.y * ab.size.z * sc.z * 0.55     # a hull fills ~half its box
+		var bb: AABB = xf * ab                                                    # its box in my frame
+		box = bb if first else box.merge(bb); first = false
+	shape_kind = "box"; size = box.size if not first else size              # (buoyancy / wind / sound radius read size; bug sweep 3)
 	if hollow > 0.0: vol *= hollow
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.05)
 	var pm := PhysicsMaterial.new()
@@ -323,6 +342,14 @@ static func _small_margin(sh: Shape3D, sz: Vector3, kind: String) -> void:
 		_: smallest = min(sz.x, min(sz.y, sz.z))
 	if smallest < 0.4: sh.margin = clamp(smallest * 0.05, 0.0005, 0.01)
 
+## forget the network playback (teleport / respawn / new owner): snap to `xf` (or stay put) and follow fresh states
+func net_reset(xf = null) -> void:
+	_pb.clear(); _play_t = -1.0
+	if xf is Transform3D:
+		global_transform = xf; _net_target = xf; _has_net_target = true
+	else:
+		_has_net_target = false
+
 ## Network follow (non-owners): SNAPSHOT INTERPOLATION like the players (research §4.1) — the owner's states
 ## carry its clock; I play them back 100 ms behind its newest, so a thrown thing flies at true speed instead
 ## of rubber-banding after each packet. Old exp-smoothing stays as the fallback (no timestamps).
@@ -330,22 +357,30 @@ const NET_DELAY := 0.15          # 3 × the 20 Hz send interval: survives two lo
 var _pb := []                     ## [[t, xf], …]
 var _play_t := -1.0
 var net_rx := 0                    ## states received (tests: does every prop get its turn?)
+var follow_moved := false          ## the network playback moved me this tick (Impacts only looks at followed copies that moved)
 func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
 	net_rx += 1
 	_net_target = xf; _has_net_target = true
-	linear_velocity = lv; angular_velocity = av
+	_net_lv = lv; _net_av = av
+	if not freeze: linear_velocity = lv; angular_velocity = av
+	set_physics_process(true)
 	if t < 0.0: _pb.clear(); return
 	if not _pb.is_empty() and t <= _pb.back()[0]:
-		if t < _pb.back()[0] - 1.0: _pb.clear()          # a new owner with a different clock
+		if t < _pb.back()[0] - 0.25: _pb.clear()         # a new owner with a different clock
 		else: return
-	_pb.append([t, xf, lv])
+	# Hermite moves the body ORIGIN: use the origin's velocity (lv is the centre of mass's — hinged props differ)
+	var com_l: Vector3 = center_of_mass if center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO
+	_pb.append([t, xf, lv - av.cross(xf.basis * com_l)])
 	while _pb.size() > 16: _pb.pop_front()
 
 func _physics_process(delta: float) -> void:
 	if phys_hold:
 		if is_picked_up(): _hold_step(delta); return
 		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
-	if not (_has_net_target and owner_peer != Props.my_id() and not is_picked_up()): _play_t = -1.0; return
+	if not (_has_net_target and owner_peer != Props.me and not is_picked_up()):
+		_play_t = -1.0
+		if not is_picked_up(): set_physics_process(false)        # nothing to do until a state arrives / it's grabbed (perf, #6)
+		return
 	if _pb.size() >= 2:
 		var newest: float = _pb.back()[0]
 		var target: float = newest - NET_DELAY
@@ -354,6 +389,8 @@ func _physics_process(delta: float) -> void:
 		_play_t = min(_play_t, newest)
 		while _pb.size() > 2 and _pb[1][0] <= _play_t: _pb.pop_front()
 		var a: Array = _pb[0]; var b: Array = _pb[1]
+		if _play_t >= newest and (b[1] as Transform3D).is_equal_approx(global_transform):
+			set_physics_process(false); return                     # settled on the newest state: stop rewriting it every tick
 		var span: float = max(b[0] - a[0], 0.001)
 		var f: float = clamp((_play_t - a[0]) / span, 0.0, 1.0)
 		var xa: Transform3D = a[1]; var xb: Transform3D = b[1]
@@ -365,6 +402,11 @@ func _physics_process(delta: float) -> void:
 			var f2 := f * f; var f3 := f2 * f
 			pos = xa.origin * (2 * f3 - 3 * f2 + 1) + va * span * (f3 - 2 * f2 + f) + xb.origin * (-2 * f3 + 3 * f2) + vb * span * (f3 - f2)
 		global_transform = Transform3D(xa.basis.orthonormalized().slerp(xb.basis.orthonormalized(), f), pos)
+		if not follow_moved: follow_moved = true; if not _watched: _watched = true; Impacts.wake(self)
 		return
 	var k := 1.0 - exp(-18.0 * delta)
-	global_transform = global_transform.interpolate_with(_net_target, k)
+	if global_transform.origin.distance_squared_to(_net_target.origin) > 1e-8 or not global_transform.basis.is_equal_approx(_net_target.basis):
+		global_transform = global_transform.interpolate_with(_net_target, k)
+		if not follow_moved: follow_moved = true; if not _watched: _watched = true; Impacts.wake(self)
+	else:
+		set_physics_process(false)

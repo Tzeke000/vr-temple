@@ -33,9 +33,8 @@ func _inside_xz(local: Vector3, margin: float) -> bool:
 
 func _physics_process(delta: float) -> void:
 	var surf_y := global_position.y + LEVEL
-	for id in Props._props:
-		var p: RigidBody3D = Props._props[id]
-		if p.freeze or p.sleeping: continue                    # kinematic copies (someone else simulates it) / asleep
+	for p in Impacts._active.values():                     # awake props only (the impact system keeps that set; #6)
+		if not is_instance_valid(p) or p.freeze or p.sleeping: continue   # kinematic copies (someone else simulates it) / asleep
 		var l := to_local(p.global_position)
 		if not _inside_xz(l, 0.2) or p.global_position.y - 0.5 > surf_y: continue
 		var sub := _submerged(p, surf_y)                       # [volume m³, centre]
@@ -47,6 +46,8 @@ func _physics_process(delta: float) -> void:
 
 ## outer volume (what displaces water) — NOT the material volume: a hollow ball displaces its whole sphere
 static func _outer_volume(p) -> float:
+	if p.get("open_shell") == true:                        # an open shell (a helmet) floods: only its metal displaces water
+		return p.mass / float(p.DENSITY.get(p.material_name, 1000.0))
 	if not p.parts.is_empty():
 		var v := 0.0
 		for pt in p.parts:

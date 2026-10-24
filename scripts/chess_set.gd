@@ -163,6 +163,7 @@ func reset() -> void:
 		Props.take_back(p)
 		p.transform = _home_xf(pieces[id].home, pieces[id].kind)
 		p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
+		Props.snap(p)                                              # followers jump there (no glide, no phantom clatter)
 	moves.clear(); _occ = _home_by_square(); _pending = {}; _refresh_labels()
 
 func _home_by_square() -> Dictionary:

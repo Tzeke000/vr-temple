@@ -11,6 +11,20 @@ const FIT_N := 7                      # ≈ 75 ms at 90 Hz
 func _init(count: int = FIT_N) -> void:
 	super(max(count, FIT_N))
 
+## XR Tools samples every RENDER frame; a physically-held body only moves on 90 Hz physics ticks, so on a 120/144 Hz
+## headset some samples repeat the same pose — a staircase that makes the fit's end slope noisy (bug sweep 3: 0.68–1.26×
+## at 144 Hz). Fold a frame with no motion into the next real sample's time step instead.
+var _pending_dt := 0.0
+func add_transform(delta: float, transform: Transform3D) -> void:
+	if _has_last_transform and transform.origin.is_equal_approx(_last_transform.origin) and transform.basis.is_equal_approx(_last_transform.basis):
+		_pending_dt += delta
+		return
+	super.add_transform(delta + _pending_dt, transform)
+	_pending_dt = 0.0
+
+func clear() -> void:
+	super.clear(); _pending_dt = 0.0
+
 func linear_velocity() -> Vector3:
 	var n: int = _time_deltas.size()
 	var mean: Vector3 = super.linear_velocity()

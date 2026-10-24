@@ -218,6 +218,9 @@ func _try_quiver(i: int) -> bool:
 	if best == null: return false
 	best.global_transform = Transform3D(palm.global_transform.basis * Basis(Vector3.RIGHT, -PI * 0.5), palm.global_position)
 	best.linear_velocity = Vector3.ZERO
+	# a PRECISE grab (keeps the pose just set: shaft along the hand) — XR Tools only does that for objects already in its
+	# grab area, which the teleported arrow isn't until the next physics step (bug sweep 3 #11)
+	if not pk._object_in_grab_area.has(best): pk._object_in_grab_area.append(best)
 	pk._pick_up_object(best)
 	haptic("L" if i == 0 else "R", 0.3, 0.04)
 	return true
@@ -277,7 +280,12 @@ func _apply_settings() -> void:
 	display_name = Settings.get_value("profile", "name")
 
 func get_pose() -> Dictionary:
-	return {"head": camera.global_transform, "left": palm_l.global_transform, "right": palm_r.global_transform, "curl": curl()}
+	return {"head": camera.global_transform, "left": _palm_pose(0), "right": _palm_pose(1), "curl": curl()}
+
+## the palm pose my avatar (and everyone else) sees: on the held object while it's blocked, else my real palm
+func _palm_pose(i: int) -> Transform3D:
+	var pp: XRController3D = palm_l if i == 0 else palm_r
+	return _hand_on_obj[i] if _hand_on_obj[i] is Transform3D else pp.global_transform
 
 ## finger curl for my avatar + everyone else: (left grip, left trigger, right grip, right trigger)
 func curl() -> Vector4:
@@ -302,6 +310,7 @@ func show_notice(t: String) -> void:
 ## physics puts it — my hand stays ON it, a faint ghost shows where my real hand is (BONELAB), and I feel a
 ## strain rumble when I'm at the limit of my strength.
 var _ghosts: Array[MeshInstance3D] = []
+var _hand_on_obj := [null, null]                ## where my avatar's hand should be drawn while a held thing is blocked
 var _strain_t := [0.0, 0.0]
 func _hold_visuals(delta: float) -> void:
 	for i in 2:
@@ -324,7 +333,10 @@ func _hold_visuals(delta: float) -> void:
 			box.global_transform = pose * pk.transform.affine_inverse()       # the hand sits on the object at its grip
 		elif box.transform != Transform3D():
 			box.transform = Transform3D()
-		_ghosts[i].visible = apart and box.visible
+		_ghosts[i].visible = apart                                          # (also with an avatar: its hand goes onto the object, #10)
+		# where the controller WOULD be if the hand were on the object at its grip, then my palm relative to that controller
+		var palm_rel: Transform3D = h.global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
+		_hand_on_obj[i] = (obj.hand_pose_for(pk) * pk.transform.affine_inverse() * ch.transform.affine_inverse() * palm_rel) if apart else null
 		var strain: float = obj.strain if obj != null and obj.get("strain") != null else 0.0
 		_strain_t[i] -= delta
 		if strain > 0.0 and _strain_t[i] <= 0.0:
@@ -339,7 +351,7 @@ func _physics_process(delta: float) -> void:
 	var held_kg := 0.0
 	for h in [left, right]:
 		var pk = h.find_child("FunctionPickup", true, false)
-		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D:
+		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D and pk.picked_up_object.get("jointed") != true:
 			held_kg += pk.picked_up_object.mass
 	move.max_speed = float(Settings.get_value("comfort", "move_speed")) * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
 	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
@@ -443,4 +455,4 @@ func _process(delta: float) -> void:
 	if own_body and own_body.ready_ok:
 		own_body.talk_level = Voice.level()
 		own_body.curl = curl()
-		own_body.drive(camera.global_transform, palm_l.global_transform, palm_r.global_transform, global_position.y, delta)
+		own_body.drive(camera.global_transform, _palm_pose(0), _palm_pose(1), global_position.y, delta)

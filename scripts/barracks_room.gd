@@ -132,7 +132,7 @@ func _furniture() -> void:
 		# a real PROP now (physics pass 8: model props): pick it up, turn it over, set it down, knock it off the dresser
 		var helm := RigidBody3D.new(); helm.set_script(load("res://scripts/prop.gd"))
 		helm.prop_id = "barracks_helmet"; helm.model_path = "res://props/spartan_helmet/helmet.glb"; helm.model_scale = 0.95
-		helm.material_name = "metal"; helm.hollow = 0.05                    # a thin bronze/steel shell, ~2–3 kg
+		helm.material_name = "metal"; helm.hollow = 0.05; helm.open_shell = true   # a thin bronze shell — it floods + sinks in water
 		helm.transform = Transform3D(Basis(Vector3.UP, -0.6), Vector3(dc.x - 0.22, 0.76 + 0.245, dc.z + 0.02))   # faces into the room
 		add_child(helm); Props.register(helm)
 		helm.mass = 2.2                                                       # a real bronze Corinthian helmet: ~1.5–2.5 kg

@@ -51,10 +51,13 @@ static func push_props(cb: CharacterBody3D, want: Vector3, delta: float, player 
 		var rb := c.get_collider() as RigidBody3D
 		if rb == null or rb in skip or not ("prop_id" in rb) or rb.get_meta("broken", false): continue
 		if rb.is_picked_up() or rb.get("desktop_held") == true: continue
+		var n := c.get_normal()                                     # from the prop toward me
+		if n.dot(Vector3.UP) > 0.7:                                 # I'm STANDING on it, not pushing it (bug sweep 3 #2):
+			if not rb.freeze: rb.apply_force(Vector3(0, -body_kg(player) * G, 0), c.get_position() - rb.global_position)
+			continue                                                # my weight presses on it (the server does that for its own props)
 		if rb.freeze:
 			if Net.online(): Props.claim_now(rb)                     # someone else's copy: make it mine, push next tick
 			continue
-		var n := c.get_normal()                                     # from the prop toward me
 		var st := PhysicsServer3D.body_get_direct_state(rb.get_rid())
 		if st == null: continue
 		var r := c.get_position() - (rb.global_position + st.center_of_mass)

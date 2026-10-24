@@ -375,8 +375,9 @@ func share_show(c: Dictionary) -> void:
 	else: _show_up.rpc_id(1, c)
 
 static func _show_ok(c: Dictionary) -> bool:
-	if c.size() > 3: return false
-	for k in c: if not k in ["look", "lasers", "strobe"]: return false
+	if c.size() > 4: return false
+	for k in c: if not k in ["look", "lasers", "strobe", "speed"]: return false
+	if c.has("speed") and not (c.speed is float or c.speed is int): return false
 	return true
 
 @rpc("any_peer", "reliable")

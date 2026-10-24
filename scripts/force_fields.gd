@@ -1,4 +1,5 @@
 extends Node3D
+const _PERF = preload("res://scripts/perf_stats.gd")
 ## FORCE FIELDS — PHYSICS PASS 7 (gap #9: "no gravity zones, fans, wind, magnets"). Local +Z faces the visitors.
 ##  · MOON ZONE — a glowing column where gravity is the Moon's (1.62 m/s², 1/6 g). Jolt does this natively: an Area3D
 ##    that REPLACES gravity (Area3D.gravity_space_override). Thrown things float in slow arcs; a dropped ball takes
@@ -25,6 +26,7 @@ var fan_lever: RigidBody3D
 var _blades: Node3D
 var _fan_dir := Vector3.ZERO
 var fan_on := false
+var _was_on := false
 var _mag_tip := Vector3.ZERO
 static var _self: Node3D
 
@@ -131,6 +133,11 @@ func _magnet(stone: Material) -> void:
 
 # ---------- the forces ----------
 func _physics_process(delta: float) -> void:
+	var _t0 := Time.get_ticks_usec()
+	_physics_process_body(delta)
+	_PERF.add("fields", Time.get_ticks_usec() - _t0)
+
+func _physics_process_body(delta: float) -> void:
 	# the fan's state = its lever (every peer reads the same synced lever)
 	var a := fan_lever_deg()
 	if not fan_on and a > 22.0: fan_on = true
@@ -139,10 +146,19 @@ func _physics_process(delta: float) -> void:
 	var fan_o: Vector3 = to_global(FAN_AT + Vector3(0, 1.1 + FAN_R, 0))
 	var fan_d: Vector3 = (global_transform.basis * _fan_dir).normalized()
 	var mag: Vector3 = to_global(_mag_tip)
-	for id in Props._props:
-		var p = Props._props[id]
-		if p.freeze or not is_instance_valid(p) or p.get_meta("broken", false): continue
+	# only AWAKE props can be pushed around — the impact system already keeps that set (Impacts._active); a sleeping prop
+	# resting in the jet when the fan switches ON gets woken once (it then stays awake while the wind pushes it)
+	if fan_on and not _was_on:
+		for id in Props._props:
+			var q = Props._props[id]
+			if is_instance_valid(q) and not q.freeze and q.global_position.distance_squared_to(fan_o) < (FAN_LEN + 1.0) * (FAN_LEN + 1.0):
+				q.sleeping = false; Impacts.wake(q)
+	_was_on = fan_on
+	var c: Vector3 = global_position
+	for p in Impacts._active.values():
+		if not is_instance_valid(p) or p.freeze or p.get_meta("broken", false): continue
 		var pos: Vector3 = p.global_position
+		if pos.distance_squared_to(c) > 100.0: continue
 		if fan_on:
 			var rel := pos - fan_o
 			var along := rel.dot(fan_d)

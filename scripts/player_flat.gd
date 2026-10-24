@@ -21,6 +21,7 @@ var _pitch := 0.0
 var _cam: Camera3D
 var _captured := false
 var _coyote := 0.0
+var _grab_local := Vector3.ZERO
 var _jump_queued := 0.0
 var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
 
@@ -285,7 +286,7 @@ func _physics_process(delta: float) -> void:
 	dir.y = 0
 	dir = dir.normalized()
 	var speed := RUN if (Input.is_key_pressed(KEY_SHIFT)) else WALK
-	var carried := (_held.mass if _held and is_instance_valid(_held) else 0.0) + (_held_l.mass if _held_l and is_instance_valid(_held_l) else 0.0)
+	var carried := (_held.mass if _held and is_instance_valid(_held) and _held.get("jointed") != true else 0.0) + (_held_l.mass if _held_l and is_instance_valid(_held_l) and _held_l.get("jointed") != true else 0.0)
 	if carried > 0.0: speed *= Strength.carry_slow(self, carried)
 	if Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL): speed *= 0.5
 	# accelerate / brake instead of instant start-stop (crossplay research #4)
@@ -382,6 +383,7 @@ func _grab_looked_at() -> bool:
 	if hit.collider.get("fixed"):
 		Build.select(hit.collider); show_notice("Selected %s (fixed — Z to unfix)" % hit.collider.prop_id); return true
 	_held = hit.collider; _heavy_told = false; _hold_dist = clamp(from.distance_to(hit.position), 0.7, HOLD_DIST)
+	_grab_local = _held.global_transform.affine_inverse() * hit.position      # where on it I took hold (hinged things pivot about it)
 	_hold_rot = (Basis(Vector3.UP, _yaw).inverse() * _held.global_basis).orthonormalized()
 	_held.set("desktop_held", true)
 	_held.freeze = false
@@ -469,7 +471,9 @@ func _hold_step(delta: float) -> void:
 	if not _held: return
 	if not is_instance_valid(_held): _held = null; return
 	var target := _cam.global_position - _cam.global_transform.basis.z * _hold_dist + (_cam.global_transform.basis.x * 0.3 if _held_l else Vector3.ZERO)
-	var to := target - _held.global_position
+	var jt0: bool = _held.get("jointed") == true
+	var grip: Vector3 = _held.global_transform * _grab_local if jt0 else _held.global_position
+	var to := target - grip
 	if to.length() > 2.5: desktop_release(false); return        # snagged on something: let go
 	# Your arms are a force-limited spring (Strength): light things follow, heavy ones lag and sag,
 	# past what you can lift they stay on the ground and you DRAG them. Desktop = both hands.
@@ -477,8 +481,8 @@ func _hold_step(delta: float) -> void:
 	var want_v := (to * 14.0).limit_length(max_speed)
 	var jt: bool = _held.get("jointed") == true                      # a door / lever / seesaw: swing it, don't lift it
 	var f: Vector3 = _held.mass * ((want_v - _held.linear_velocity) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO))
+	if jt: _held.apply_force(f.limit_length(Strength.max_force(self, 2)), grip - _held.global_position); return   # on a hinge: at the grip (#3)
 	_held.apply_central_force(f.limit_length(Strength.max_force(self, 2)))
-	if jt: return                                                    # the hinge decides how it turns
 	# keep it turned the way I set it (relative to where I face); heavy things turn slower
 	var want_b: Basis = Basis(Vector3.UP, _yaw) * _hold_rot
 	var dq: Quaternion = (want_b * _held.global_basis.orthonormalized().inverse()).get_rotation_quaternion()

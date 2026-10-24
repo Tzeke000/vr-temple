@@ -118,6 +118,7 @@ func drop_test() -> void:
 		Props.take_back(p)
 		p.global_position = to_global(DROP + Vector3(-1.0 + i * 0.5, 0, 0))
 		p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO; p.sleeping = false
+		Props.snap(p)
 		i += 1
 
 func reset_cans() -> void:
@@ -126,3 +127,4 @@ func reset_cans() -> void:
 		Props.take_back(c)
 		c.global_transform = Transform3D(Basis(), to_global(_can_home[i]))
 		c.linear_velocity = Vector3.ZERO; c.angular_velocity = Vector3.ZERO; c.sleeping = false
+		Props.snap(c)

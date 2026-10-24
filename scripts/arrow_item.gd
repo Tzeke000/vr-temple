@@ -39,4 +39,5 @@ func return_home() -> void:
 	global_transform = home
 	linear_velocity = Vector3.ZERO; angular_velocity = Vector3.ZERO
 	sleeping = false
+	Props.snap(self)                                    # others see it vanish to the rack, not streak there
 	Props.local_dropped(self)

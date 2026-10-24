@@ -1,4 +1,5 @@
 extends Node
+const _PERF = preload("res://scripts/perf_stats.gd")
 ## Impacts — autoload. PHYSICS PASS 2 (Zeke 10-24 "keep doing passes on the physics engine").
 ##  · IMPACT SOUNDS: every prop that hits something makes the sound of its material, as loud as the hit (Kenney
 ##    "Impact Sounds", CC0 — assets/sfx/impact). Detected from the body's velocity change each tick (Jolt's contact
@@ -43,6 +44,8 @@ var _prev_v := {}               # prop id -> Vector3 (velocity last tick)
 var _prev_p := {}               # prop id -> Vector3 (position last tick, for followed props)
 var _last := {}                 # prop id -> time of the last sound
 var _audio := true
+var _active := {}               ## prop id -> prop: the ones worth looking at this tick
+var _sweep_t := 0.0
 var heard: Array = []           ## the last impacts (tests + my body): [{id, mat, dv, kg, cls}]
 var count := 0
 var _t := 0.0
@@ -59,6 +62,10 @@ func _ready() -> void:
 				var path := SFX + "%s_%03d.ogg" % [fam, k]
 				if ResourceLoader.exists(path): arr.append(load(path))
 			_streams[fam] = arr
+
+## a prop woke up / the network moved it: look at it every tick until it's still again
+func wake(p) -> void:
+	_active[p.prop_id] = p
 
 ## a prop was moved by hand (respawn, reset): its next velocity change is not a hit
 func forget(id: String) -> void:
@@ -93,12 +100,37 @@ func play(at: Vector3, mat: String, dv: float, kg: float, size_m: float) -> void
 	p.play()
 
 func _physics_process(delta: float) -> void:
+	var _t0 := Time.get_ticks_usec()
+	_physics_process_body(delta)
+	_PERF.add("impacts", Time.get_ticks_usec() - _t0)
+
+func _physics_process_body(delta: float) -> void:
 	if delta <= 0.0: return
 	_t += delta
 	var g := Vector3(0, -9.81, 0) * delta
-	for id in Props._props:
-		var p = Props._props[id]
-		if not is_instance_valid(p): continue
+	# ACTIVE SET: only props that are awake / being moved by the network are visited each tick (props report in via
+	# wake(); a slow full sweep twice a second catches anything that slipped past). Idle cost ≈ 0 instead of 121 visits.
+	_sweep_t -= delta
+	if _sweep_t <= 0.0:
+		_sweep_t = 0.5
+		for sid in Props._props:
+			var sp = Props._props[sid]
+			if is_instance_valid(sp) and (not sp.sleeping or sp.follow_moved): _active[sid] = sp
+	for id in _active.keys():
+		var p = _active[id]
+		if not is_instance_valid(p) or Props._props.get(id) != p: _active.erase(id); continue
+		if (p.freeze and not p.follow_moved and not _prev_v.has(id)) or (not p.freeze and p.sleeping and not _prev_v.has(id)):
+			_active.erase(id); p._watched = false
+			if p.contact_monitor and p.sleeping: p.contact_monitor = false   # asleep: stop paying for contact reports (#6)
+			continue
+		# cheap skips first (this loop runs over every prop, every tick): a sleeping body I simulate, or a followed copy
+		# that the network playback didn't move this tick, has nothing to hear
+		if p.freeze:
+			if not p.follow_moved and not _prev_v.has(id): continue
+			p.follow_moved = false
+		elif p.sleeping:
+			if _prev_v.has(id): _prev_v.erase(id); _prev_p.erase(id)
+			continue
 		var pos: Vector3 = p.global_position
 		var moving: bool = not p.sleeping
 		var v: Vector3
@@ -120,7 +152,9 @@ func _physics_process(delta: float) -> void:
 			p.contact_monitor = true; p.max_contacts_reported = 4
 		var pv: Vector3 = _prev_v.get(id, v)
 		_prev_v[id] = v
-		var dv := ((v - pv) - (g if not held else Vector3.ZERO)).length()
+		var dvv: Vector3 = (v - pv) - g
+		if held and p.get("_hold_dv") != null: dvv -= p._hold_dv           # my own hold spring isn't a hit (#12)
+		var dv := dvv.length()
 		if dv >= MIN_DV and dv < 40.0 and _t - float(_last.get(id, -1.0)) > 0.08:
 			if held and (p.freeze or p.get_contact_count() == 0): pass       # a yank of the hand, not a hit
 			else:

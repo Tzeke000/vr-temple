@@ -31,16 +31,18 @@ func _break_up(id: String, at: Vector3, v: Vector3) -> void:
 	var who := multiplayer.get_remote_sender_id()
 	var p = Props._props.get(id)
 	if p == null or not Net.names.has(who) or not Net._rate_ok(who, "grab") or broken.has(id): return
-	if p.owner_peer != who or not at.is_finite() or not v.is_finite() or at.distance_to(p.global_position) > 3.0: return
+	# the server's copy plays back 150 ms+ behind a fast throw (3–4 m at 12–16 m/s): check against the NEWEST state it has
+	var ref: Vector3 = p._net_target.origin if p._has_net_target else p.global_position
+	if p.owner_peer != who or not at.is_finite() or not v.is_finite() or at.distance_to(ref) > 3.0 + v.length() * 0.25: return
 	var seed := randi()
 	_do_break(id, at, v, seed)
 	_break_down.rpc(id, at, v, seed)
 
 @rpc("authority", "reliable")
-func _break_down(id: String, at: Vector3, v: Vector3, seed: int) -> void:
-	_do_break(id, at, v, seed)
+func _break_down(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
+	_do_break(id, at, v, seed, silent)
 
-func _do_break(id: String, at: Vector3, v: Vector3, seed: int) -> void:
+func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
 	var p = Props._props.get(id)
 	if p == null or broken.has(id): return
 	broken[id] = Time.get_ticks_msec() / 1000.0
@@ -53,6 +55,7 @@ func _do_break(id: String, at: Vector3, v: Vector3, seed: int) -> void:
 	for lq in p.get_children():
 		if lq.has_meta("home_v") and lq.volume > 0.0 and lq.is_mine(): Water.transfer(lq, null, lq.volume)
 	_set_whole(p, false)
+	if silent: return                                              # a late joiner: it's just already broken
 	_shards(p, at, v, seed)
 	Impacts.play(at, str(p.material_name), 6.0, 2.0, 0.3)          # the heavy smash
 	Impacts.play(at + Vector3(0, 0.05, 0), str(p.material_name), 3.0, 0.4, 0.1)   # + the tinkle
@@ -112,7 +115,7 @@ func _respawn(id: String) -> void:
 	broken.erase(id)
 	var p = Props._props.get(id)
 	if p == null: return
-	p.global_transform = p.get_meta("home")
+	p.net_reset(p.get_meta("home"))                                # snap home, drop the old playback (no blink at the wall)
 	Impacts.forget(id)
 	_set_whole(p, true)
 	Props._apply_owner(p, 1)                                     # whole again, back at home, the server's
@@ -124,4 +127,4 @@ func _respawn(id: String) -> void:
 
 ## a late joiner: what's broken right now (so they don't see a whole one that isn't there)
 func send_all_to(peer: int) -> void:
-	for id in broken: _break_down.rpc_id(peer, id, Props._props[id].global_position if Props._props.has(id) else Vector3.ZERO, Vector3.ZERO, 0)
+	for id in broken: _break_down.rpc_id(peer, id, Props._props[id].global_position if Props._props.has(id) else Vector3.ZERO, Vector3.ZERO, 0, true)

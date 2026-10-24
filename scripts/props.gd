@@ -1,4 +1,5 @@
 extends Node
+const _PERF = preload("res://scripts/perf_stats.gd")
 ## Props — autoload. Multiplayer for every loose physics object.
 ## Ownership model (VRChat/BONELAB-style): ONE peer simulates each prop and streams it; everyone
 ## else follows it kinematically. The server owns everything at rest. Grabbing a prop makes the
@@ -11,6 +12,7 @@ const SETTLE_S := 1.0
 var _props := {}          ## id -> prop node
 var _accum := 0.0
 var _still := {}          ## id -> seconds still while I own it (not held)
+var me := 1               ## my peer id, cached once per tick (props read it every tick — bug sweep 3 #6)
 
 func my_id() -> int:
 	var mp := multiplayer.multiplayer_peer
@@ -33,11 +35,16 @@ func unregister(id: String) -> void:
 	_props.erase(id); _still.erase(id)
 
 func _apply_owner(p: Node, peer: int) -> void:
+	var changed: bool = p.owner_peer != peer
 	p.owner_peer = peer
+	if changed and p.has_method("net_reset"): p.net_reset()      # old playback states belong to the old owner (#9)
 	if p.get_meta("broken", false): return                # shards right now: stays frozen + uncollidable until Breaks respawns it
 	if p.is_picked_up() or p.get("desktop_held"): return
 	p.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	var was_frozen: bool = p.freeze
 	p.freeze = (_online() and peer != my_id()) or p.get("fixed") == true
+	if was_frozen and not p.freeze and p.get("_net_lv") != null:
+		p.linear_velocity = p._net_lv; p.angular_velocity = p._net_av    # a claimed ball keeps rolling, not stop dead (#5)
 
 ## Joined / left a server: the server owns everything again.
 func reset_owners() -> void:
@@ -91,6 +98,7 @@ func give_back(id: String, xf: Transform3D) -> void:
 	p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
 	_apply_owner(p, 1)
 	owner_changed.rpc(id, 1)
+	snap(p)                                                     # everyone lands exactly on the resting pose (#9 twitch)
 
 @rpc("any_peer", "unreliable_ordered", "call_remote", 2)
 func states_up(batch: Array) -> void:
@@ -136,7 +144,7 @@ func take_back(p: Node) -> void:
 	if p.owner_peer != 1:
 		_apply_owner(p, 1)
 		if Net.is_server: owner_changed.rpc(p.prop_id, 1)
-	p.freeze = false
+	if not p.get_meta("broken", false) and p.get("fixed") != true: p.freeze = false
 
 ## A player left: their props come home to the server.
 func reclaim_from(peer: int) -> void:
@@ -166,9 +174,8 @@ var _claim_n := 0
 func _claim_contacts(delta: float, me: int) -> void:
 	_claim_t += delta
 	if _claim_t > 1.0: _claim_t = 0.0; _claim_n = 0
-	for id in _props:
-		var p = _props[id]
-		if p.owner_peer != me or p.freeze: continue
+	for p in Impacts._active.values():                         # only awake props can be touching anything new (#6)
+		if not is_instance_valid(p) or p.owner_peer != me or p.freeze: continue
 		var active: bool = p.is_picked_up() or p.get("desktop_held") == true \
 			or p.linear_velocity.length() > CLAIM_SPEED or p.angular_velocity.length() > 2.0
 		if not active: continue
@@ -205,6 +212,12 @@ func claim(id: String) -> void:
 
 # ---------- streaming ----------
 func _physics_process(delta: float) -> void:
+	var _t0 := Time.get_ticks_usec()
+	_physics_process_body(delta)
+	_PERF.add("props", Time.get_ticks_usec() - _t0)
+
+func _physics_process_body(delta: float) -> void:
+	me = my_id()
 	_out_of_bounds(delta)
 	if not _online(): return
 	var me := my_id()
@@ -219,6 +232,7 @@ func _physics_process(delta: float) -> void:
 			if _still[id] > SETTLE_S:
 				_still.erase(id)
 				give_back.rpc_id(1, id, p.global_transform)
+				_apply_owner(p, 1)                                  # mine no longer: a regrab now asks the server properly (#lower)
 	_accum += delta
 	if _accum < 1.0 / SEND_HZ: return
 	_accum = 0.0
@@ -279,5 +293,31 @@ func _out_of_bounds(delta: float) -> void:
 			_still.erase(id); give_back.rpc_id(1, id, home)
 		else:
 			p.global_transform = home; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
-			if _online(): states_down.rpc([[id, home, Vector3.ZERO, Vector3.ZERO, -1.0]])
+			snap(p)
 		print("[props] %s fell out of the world — back home" % id)
+
+
+# ---------- teleports (bug sweep 3 #8/#9) ----------
+## A prop was TELEPORTED (reset button, respawn, out-of-world rescue, rack return): followers must SNAP there, not glide
+## (a glide reads as a hit — phantom clatter — and old playback states make it blink back). Call AFTER moving it.
+func snap(p) -> void:
+	Impacts.forget(p.prop_id)
+	if not _online(): return
+	if Net.is_server: _snap_down.rpc(p.prop_id, p.global_transform)
+	elif p.owner_peer == my_id(): _snap_up.rpc_id(1, p.prop_id, p.global_transform)
+
+@rpc("any_peer", "reliable", "call_remote", 2)
+func _snap_up(id: String, xf: Transform3D) -> void:
+	if not Net.is_server or not _props.has(id): return
+	var who := multiplayer.get_remote_sender_id()
+	var p = _props[id]
+	if not Net.names.has(who) or p.owner_peer != who or not Net._xf_ok(xf) or not Net._rate_ok(who, "grab"): return
+	p.net_reset(xf); Impacts.forget(id)
+	for other in Net.names.keys(): if other != who: _snap_down.rpc_id(other, id, xf)
+
+@rpc("authority", "reliable", "call_remote", 2)
+func _snap_down(id: String, xf: Transform3D) -> void:
+	if not _props.has(id): return
+	var p = _props[id]
+	if p.owner_peer == my_id() and not p.freeze: return         # I simulate it: mine is the truth
+	p.net_reset(xf); Impacts.forget(id)

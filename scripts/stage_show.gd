@@ -33,6 +33,7 @@ var movers: Array = []           # {node, head, spot (or null), beam_mat}
 var lasers: Array = []           # {node, beams: [MeshInstance3D], mat}
 var look := 0
 var lasers_on := true
+var shared_speed := 1.0          ## the leader's move-speed (builds speed things up) — shared, so everyone's lights stay in phase
 var strobe_until := 0.0
 var _screen_mat: ShaderMaterial
 var _screen_light: OmniLight3D
@@ -246,6 +247,7 @@ func apply(c: Dictionary) -> void:
 	if c.has("look"): look = clamp(int(c.look), 0, LOOKS.size() - 1); _beats_in_look = 0.0
 	if c.has("lasers"): lasers_on = bool(c.lasers)
 	if c.has("strobe"): strobe_until = _t + clamp(float(c.strobe), 0.0, 5.0)
+	if c.has("speed"): shared_speed = clamp(float(c.speed), 0.25, 4.0)
 
 func state() -> Dictionary:
 	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": (LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]).name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
@@ -272,7 +274,7 @@ func _process(delta: float) -> void:
 	var hz: float = lerpf(2.0, 16.0, desk.strobe) if desk.strobe > 0.0 else 12.0
 	var flash := 1.0 if strobe and fmod(_t * hz, 1.0) < 0.35 else 0.0
 	# pattern phase: one cycle every `beats` beats, × the desk / build speed (the offset keeps it continuous on a change)
-	var mult: float = desk.speed if desk.speed > 0.0 else (lerpf(1.0, 2.0, clamp(_build_t / 8.0, 0.0, 1.0)) if section == "build" else 1.0)
+	var mult: float = desk.speed if desk.speed > 0.0 else shared_speed      # (a per-player build ramp drifted everyone out of phase)
 	if abs(mult - _cur_mult) > 1e-4:
 		_ph_off += beat / float(L.beats) * TAU * (_cur_mult - mult); _cur_mult = mult
 	var ph := beat / float(L.beats) * TAU * mult + _ph_off
@@ -366,7 +368,7 @@ func _read_desk() -> void:
 	v = b.call(112); desk.strobe = 0.0 if v == 0 else v / 255.0
 	v = b.call(113); desk.laser = "" if v < 8 else DESK_LASERS[clampi((v - 8) / 40, 0, DESK_LASERS.size() - 1)]
 	v = b.call(114); desk.speed = 0.0 if v == 0 else pow(4.0, (v - 128) / 127.0)
-	desk.dim = b.call(115) / 255.0
+	v = b.call(115); desk.dim = 1.0 if v == 0 else v / 255.0           # 0 = auto (full) like every desk channel — an idle desk mustn't black out the stage
 	desk.hit = b.call(116) >= 128
 	var drop: bool = b.call(117) >= 128
 	if drop and not _drop_was: _drop_now()                           # the DROP button
@@ -441,7 +443,10 @@ func _director(delta: float) -> void:
 	_build_t = _build_t + delta if section == "build" else 0.0
 	if section == "drop": _drop_beats += bpm / 60.0 * delta
 	else: _drop_beats = 0.0
-	if not _i_lead() or desk.look > 0: return                      # a look picked on the desk overrides the director
+	if not _i_lead(): return
+	var want_speed := 1.6 if section == "build" else 1.0
+	if want_speed != shared_speed: _local_cmd({"speed": want_speed})          # builds speed the moves up — for everyone
+	if desk.look > 0: return                                       # a look picked on the desk overrides the director
 	if section != was and (section in ["break", "drop"] or (was == "idle" and section == "main")):
 		if section == "drop": _drop_now()
 		else: _local_cmd({"look": _pick(section), "lasers": section != "break"})
