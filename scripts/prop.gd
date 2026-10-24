@@ -66,6 +66,11 @@ func _ready() -> void:
 	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.02)
 	_hollow_inertia()
 	_roll_r = size.x
+	match shape_kind:
+		"sphere": _air_area = PI * size.x * size.x; _air_cd = 0.47
+		"cylinder": _air_area = (PI * size.x * size.x + 2.0 * size.x * size.y) * 0.5; _air_cd = 0.8
+		_: _air_area = (size.x * size.y + size.y * size.z + size.x * size.z) / 3.0; _air_cd = 1.05
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; linear_damp = 0.0      # real air drag replaces the flat 10 %/s
 	if shape_kind == "sphere": _roll_mu = float(Impacts.ROLL.get(material_name, 0.006))
 	elif shape_kind == "cylinder": _roll_mu = float(Impacts.ROLL_CYL.get(material_name, Impacts.ROLL_CYL_DEFAULT))
 	var pm := PhysicsMaterial.new()
@@ -102,6 +107,29 @@ var _watched := false
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if not _watched: _watched = true; Impacts.wake(self)
 	if _roll_mu > 0.0 and not freeze and not phys_hold and not desktop_held: _resist(st)
+	if not freeze and not phys_hold and not desktop_held and _air_area > 0.0: _air(st)
+
+## AIR (research real_physics §2, applied 10-24): REAL quadratic drag F = −½ρ·Cd·A·|v|v instead of Godot's flat 10 %/s
+## "damping" (which slowed a thrown brick as much as a beach ball). Exact one-step solution for dv/dt = −c·v² — it can
+## never reverse a throw. Balls also get MAGNUS lift ½ρ·A·C_L·|v|²·(ω⊥×v)^ — throw with spin and it curves — with the
+## measured baseball fit C_L = 1.12·S/(0.583 + 2.333·S), S = r|ω⊥|/|v| (Nathan; formula only, the code is GPL).
+const RHO_AIR := 1.225
+var _air_area := -1.0
+var _air_cd := 1.0
+func _air(st: PhysicsDirectBodyState3D) -> void:
+	var v: Vector3 = st.linear_velocity
+	var spd: float = v.length()
+	if spd < 0.3: return
+	var c: float = 0.5 * RHO_AIR * _air_cd * _air_area / max(mass, 0.01)
+	var new_spd: float = spd / (1.0 + c * spd * st.step)
+	st.linear_velocity = v + v / spd * (new_spd - spd)
+	if shape_kind == "sphere" and parts.is_empty() and model_path == "":
+		var w: Vector3 = st.angular_velocity
+		if w.length() > 0.5:
+			var w_perp: Vector3 = w - v * (w.dot(v) / (spd * spd))
+			var S: float = size.x * w_perp.length() / spd
+			var cl: float = 1.12 * S / (0.583 + 2.333 * S)
+			st.apply_central_force(0.5 * RHO_AIR * _air_area * cl * spd * spd * w_perp.cross(v).normalized())
 
 ## ROLLING RESISTANCE + SPIN FRICTION at the VELOCITY level (bug pass 2): Jolt has neither, and a resisting TORQUE
 ## doesn't work at low speed under Jolt's contact friction (a steel ball levelled off at 0.09 m/s and rolled forever).
