@@ -248,8 +248,10 @@ func apply(c: Dictionary) -> void:
 	if c.has("strobe"): strobe_until = _t + clamp(float(c.strobe), 0.0, 5.0)
 
 func state() -> Dictionary:
-	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": LOOKS[look].name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
-		"lasers": lasers_on, "music": DJ.music_playing(), "looks": LOOKS.map(func(l): return l.name)}
+	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": (LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]).name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
+		"lasers": lasers_on, "music": DJ.music_playing(), "looks": LOOKS.map(func(l): return l.name),
+		"section": section, "energy_fast": snappedf(_e_fast, 0.01), "energy_main": snappedf(_e_main, 0.01),
+		"bass_vs_main": snappedf(_b_fast / max(_b_main, 1e-5), 0.01), "desk": desk}
 
 ## ---------- the engine ----------
 func _process(delta: float) -> void:
@@ -257,20 +259,28 @@ func _process(delta: float) -> void:
 	_beat_clock(delta)
 	var day: bool = Net.world != null and Net.world.daynight != null and Net.world.daynight.is_day()
 	_daylight_k = lerpf(_daylight_k, 0.45 if day else 1.0, clamp(delta, 0.0, 1.0))     # beams wash out the floor in daylight
-	var L: Dictionary = LOOKS[look]
-	var pal: Array = PALETTES[L.pal]
-	var kick: float = DJ.kick if DJ.music_playing() else (0.5 + 0.5 * cos(fract_beat() * TAU)) * 0.35
-	_energy = lerpf(_energy, DJ.level if DJ.music_playing() else 0.25, clamp(delta * 3.0, 0.0, 1.0))
-	var strobe := _t < strobe_until or (_energy > 0.75 and kick > 0.85 and DJ.music_playing())
+	_read_desk()
+	_director(delta)
+	var L: Dictionary = LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]
+	var pal: Array = _desk_palette(PALETTES[L.pal])
+	var kick: float = (DJ.kick * desk.react if DJ.music_playing() else (0.5 + 0.5 * cos(fract_beat() * TAU)) * 0.35)
+	kick = clamp(kick, 0.0, 1.0)
+	_energy = lerpf(_energy, clamp(DJ.level * desk.react, 0.0, 1.0) if DJ.music_playing() else 0.25, clamp(delta * 3.0, 0.0, 1.0))
+	var strobe: bool = _t < strobe_until or (_energy > 0.75 and kick > 0.85 and DJ.music_playing()) or desk.hit or desk.strobe > 0.0
 	var calm: bool = bool(Settings.get_value("comfort", "reduce_flashing"))
 	if calm: strobe = false                                            # Comfort ▸ Reduce flashing (default ON): no strobes at all
-	var flash := 1.0 if strobe and fmod(_t * 12.0, 1.0) < 0.35 else 0.0
-	var ph := beat / float(L.beats) * TAU                 # pattern phase: one cycle every `beats` beats
+	var hz: float = lerpf(2.0, 16.0, desk.strobe) if desk.strobe > 0.0 else 12.0
+	var flash := 1.0 if strobe and fmod(_t * hz, 1.0) < 0.35 else 0.0
+	# pattern phase: one cycle every `beats` beats, × the desk / build speed (the offset keeps it continuous on a change)
+	var mult: float = desk.speed if desk.speed > 0.0 else (lerpf(1.0, 2.0, clamp(_build_t / 8.0, 0.0, 1.0)) if section == "build" else 1.0)
+	if abs(mult - _cur_mult) > 1e-4:
+		_ph_off += beat / float(L.beats) * TAU * (_cur_mult - mult); _cur_mult = mult
+	var ph := beat / float(L.beats) * TAU * mult + _ph_off
 	# ART-NET: real lighting software drives the fixtures (unless its stage "auto engine" channel says let the show run)
 	# ch 108 = CONTROL: 128+ = QLC+ drives; below = my engine (and then DMX is ignored entirely) — an idle QLC+
 	# sending all zeros must NOT black the stage out (it did, 10-23: the startup scene didn't run headless)
 	var dmx_on: bool = ArtNet.active() and ArtNet.ch(108) >= 0.5
-	var master: float = ArtNet.ch(105) if dmx_on else 1.0
+	var master: float = ArtNet.ch(105) if dmx_on else desk.dim
 	if dmx_on:
 		_dmx_fixtures(master)
 		_lasers_dmx(master)
@@ -291,7 +301,7 @@ func _process(delta: float) -> void:
 		(m.lens_mat as StandardMaterial3D).albedo_color = c * (0.4 + power)
 		if m.spot: m.spot.light_color = c; m.spot.light_energy = 4.0 * power
 		(m.beam as MeshInstance3D).scale = Vector3.ONE
-	_lasers(L.laser, pal, ph, kick)
+	_lasers(desk.laser if desk.laser != "" else L.laser, pal, ph, kick)
 	_screen(pal, kick, flash, int(L.screen), master)
 	_screen_light.light_color = (pal[0] as Color).lerp(pal[1 % pal.size()], 0.5); _screen_light.light_energy = (0.4 + kick * 1.5) * master
 	_led_mat.albedo_color = (pal[int(beat) % pal.size()] as Color) * (0.6 + kick * 0.8) * master
@@ -335,6 +345,116 @@ func _lasers_dmx(master: float) -> void:
 		var keep := lasers_on; lasers_on = ArtNet.ch(a) * master > 0.02
 		_laser_one(li, mode, one, _laser_ph[li], ArtNet.ch(a) * master * 2.0)
 		lasers_on = keep
+
+## ---------- THE DESK (QLC+ web desk, Zeke 10-23: "strobe, laser patterns, colour picker, an auto mode") ----------
+## While QLC+ is on (control < 128 = my engine runs), the stage fixture's extra channels STEER my engine instead of
+## replacing it; 0 always means "automatic". Every player gets the same DMX (server broadcast), so all see the same.
+const DESK_COLORS := [Color(1, 0.08, 0.08), Color(1, 0.45, 0.05), Color(1, 0.9, 0.1), Color(0.1, 1, 0.25), Color(0.05, 0.95, 1),
+	Color(0.1, 0.25, 1), Color(0.6, 0.15, 1), Color(1, 0.2, 0.7), Color(1, 0.97, 0.92)]          # + 10 = rainbow
+const DESK_LASERS := ["off", "fan", "scan", "tunnel", "wave"]
+var desk := {"look": 0, "color": 0, "hue": -1.0, "strobe": 0.0, "laser": "", "speed": 0.0, "dim": 1.0, "hit": false, "drop": false, "react": 1.0}
+var _drop_was := false
+func _read_desk() -> void:
+	var on: bool = ArtNet.active() and ArtNet.ch(108) < 0.5
+	if not on:
+		desk = {"look": 0, "color": 0, "hue": -1.0, "strobe": 0.0, "laser": "", "speed": 0.0, "dim": 1.0, "hit": false, "drop": false, "react": 1.0}
+		_drop_was = false; return
+	var b := func(addr: int) -> int: return ArtNet.dmx[addr - 1]
+	var v: int = b.call(109); desk.look = 0 if v < 8 else 1 + clampi((v - 8) / 30, 0, LOOKS.size() - 1)
+	v = b.call(110); desk.color = 0 if v < 8 else 1 + clampi((v - 8) / 24, 0, DESK_COLORS.size())
+	v = b.call(111); desk.hue = -1.0 if v == 0 else (v - 1) / 254.0
+	v = b.call(112); desk.strobe = 0.0 if v == 0 else v / 255.0
+	v = b.call(113); desk.laser = "" if v < 8 else DESK_LASERS[clampi((v - 8) / 40, 0, DESK_LASERS.size() - 1)]
+	v = b.call(114); desk.speed = 0.0 if v == 0 else pow(4.0, (v - 128) / 127.0)
+	desk.dim = b.call(115) / 255.0
+	desk.hit = b.call(116) >= 128
+	var drop: bool = b.call(117) >= 128
+	if drop and not _drop_was: _drop_now()                           # the DROP button
+	_drop_was = drop
+	v = b.call(118); desk.react = 1.0 if v == 0 else lerpf(0.3, 2.5, v / 255.0)
+
+func _desk_palette(pal: Array) -> Array:
+	if desk.hue >= 0.0:                                              # the colour picker (hue fader) wins
+		var c := Color.from_hsv(desk.hue, 0.95, 1.0)
+		return [c, Color.from_hsv(fmod(desk.hue + 0.06, 1.0), 0.8, 1.0)]
+	if desk.color == 0: return pal
+	if desk.color > DESK_COLORS.size():                              # rainbow: hues march with the beat
+		var out := []
+		for k in 4: out.append(Color.from_hsv(fmod(beat * 0.125 + k * 0.25, 1.0), 0.9, 1.0))
+		return out
+	var c2: Color = DESK_COLORS[desk.color - 1]
+	return [c2, c2.lerp(Color.WHITE, 0.25)]
+
+## ---------- AUTO DIRECTOR: reads the music like my Blender song analyzer, but live ----------
+## It learns the GROOVE's loudness + bass (only while the groove plays, so a breakdown can't drag the reference down):
+##   breakdown = well under the groove → calm looks, lasers off · build = loudness climbing (bass pulled) → moves ×2
+##   drop = the bass slams back in after ≥4 s of breakdown/build → a hype look, lasers on, a strobe hit · main = groove
+## Looks change every phrase (16 beats; 32 in a breakdown), picked from the pool that fits the energy. Every player
+## works out the section from what they hear (speed); only the leader (DJ on air / server) changes looks for all.
+const POOL := {"idle": [0, 2, 5], "main": [0, 1, 3, 2], "break": [7, 5, 2], "build": [1, 4, 0], "drop": [4, 6, 1]}
+var section := "idle"
+var _e_fast := 0.0
+var _b_fast := 0.0
+var _e_main := 0.0               # the groove's loudness / bass — learnt ONLY in main/drop, so a breakdown can't drag it down
+var _b_main := 0.0
+var _play_t := 0.0
+var _quiet_t := 0.0              # how long we've been in a breakdown / build (a drop needs one first)
+var _build_t := 0.0
+var _trend: Array = []
+var _trend_t := 0.0
+var _drop_beats := 0.0
+var _ph_off := 0.0
+var _cur_mult := 1.0
+func _director(delta: float) -> void:
+	var playing: bool = DJ.music_playing()
+	var lv: float = clamp(DJ.level * desk.react, 0.0, 1.0) if playing else 0.0
+	_e_fast = lerpf(_e_fast, lv, clamp(delta / 0.6, 0.0, 1.0))
+	_b_fast = lerpf(_b_fast, DJ.bass if playing else 0.0, clamp(delta / 0.5, 0.0, 1.0))
+	_trend_t += delta
+	if _trend_t >= 0.5:
+		_trend_t = 0.0; _trend.append(_e_fast)
+		if _trend.size() > 8: _trend.pop_front()
+	var rising: bool = _trend.size() >= 8 and _trend.back() - _trend.front() > max(0.06, _e_main * 0.2)
+	var was := section
+	_play_t = _play_t + delta if playing else 0.0
+	if not playing or (_e_fast < 0.01 and _play_t > 3.0):
+		section = "idle"; _e_main = 0.0; _b_main = 0.0; _quiet_t = 0.0
+	elif _play_t < 4.0:                                                 # learning the groove first
+		section = "main"
+		_e_main = lerpf(_e_main, _e_fast, clamp(delta / 1.0, 0.0, 1.0)); _b_main = lerpf(_b_main, _b_fast, clamp(delta / 1.0, 0.0, 1.0))
+	else:
+		var bass_back: bool = _b_fast > _b_main * 0.7 and _e_fast > _e_main * 0.7
+		match section:
+			"break", "build":
+				_quiet_t += delta
+				if bass_back and _quiet_t > 4.0: section = "drop"                 # the bass slams back in after a breakdown/build
+				elif bass_back: section = "main"
+				elif rising: section = "build"
+			"drop":
+				if _drop_beats >= 16.0: section = "main"
+			_:
+				if _e_fast < _e_main * 0.55: section = "break"; _quiet_t = 0.0
+				elif rising and _b_fast < _b_main * 0.5: section = "build"; _quiet_t = 0.0   # a riser over a pulled bass
+				else: section = "main"
+		if section in ["main", "drop"]:                                  # keep learning the groove (≈ 8 s memory)
+			_e_main = lerpf(_e_main, _e_fast, clamp(delta / 8.0, 0.0, 1.0)); _b_main = lerpf(_b_main, _b_fast, clamp(delta / 8.0, 0.0, 1.0))
+	_build_t = _build_t + delta if section == "build" else 0.0
+	if section == "drop": _drop_beats += bpm / 60.0 * delta
+	else: _drop_beats = 0.0
+	if not _i_lead() or desk.look > 0: return                      # a look picked on the desk overrides the director
+	if section != was and (section in ["break", "drop"] or (was == "idle" and section == "main")):
+		if section == "drop": _drop_now()
+		else: _local_cmd({"look": _pick(section), "lasers": section != "break"})
+	elif _beats_in_look >= (32.0 if section == "break" else 16.0):
+		_local_cmd({"look": _pick(section), "lasers": section != "break"})
+
+func _pick(sec: String) -> int:
+	var pool: Array = POOL.get(sec, POOL.main).filter(func(i): return i != look)
+	return pool[randi() % pool.size()] if not pool.is_empty() else (look + 1) % LOOKS.size()
+
+func _drop_now() -> void:
+	if not _i_lead(): return
+	_local_cmd({"look": _pick("drop"), "lasers": true, "strobe": 1.2})
 
 func fract_beat() -> float:
 	return beat - floor(beat)
@@ -400,8 +520,6 @@ func _beat_clock(delta: float) -> void:
 		bpm = lerpf(bpm, 120.0, clamp(delta * 0.5, 0.0, 1.0))
 	var adv := bpm / 60.0 * delta
 	beat += adv; _beats_in_look += adv
-	if _beats_in_look >= 16.0 and _i_lead():                     # auto-advance — only the one who leads decides
-		_local_cmd({"look": (look + 1) % LOOKS.size()})
 
 ## who chooses the looks: the DJ on air; offline, me; with nobody on air, the server (shared to everyone)
 func _i_lead() -> bool:

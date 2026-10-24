@@ -8,9 +8,12 @@ extends Node
 ## PATCH (1-based DMX addresses, matching the QLC+ files in D:\IrisDeliver\VR\QLC+):
 ##   moving heads 1-10 : 8 ch each from 1   — pan, tilt, dimmer, red, green, blue, strobe, zoom
 ##   lasers 1-4        : 6 ch each from 81  — dimmer, pattern, red, green, blue, speed
-##   stage             : 4 ch from 105      — master, wall mode, wall brightness, CONTROL (≥128 = QLC+ drives; lower = my engine)
+##   stage             : 14 ch from 105     — master, wall mode, wall brightness, CONTROL (≥128 = QLC+ drives; lower = my engine)
+##                                          then THE DESK (Zeke 10-23), steering my music-reactive engine — 0 = automatic:
+##                                          109 look · 110 colour preset · 111 hue · 112 strobe · 113 laser pattern ·
+##                                          114 move speed · 115 dimmer · 116 strobe hit · 117 DROP · 118 reactivity
 const PORT := 6454
-const USED := 108
+const USED := 118
 var dmx := PackedByteArray()          # 512 slots, index 0 = DMX address 1
 var last_rx := -100.0                 # engine time of the last frame (local or shared)
 var source := ""                      # "local" (my QLC+) | "shared" (the DJ's, via the server)
@@ -105,4 +108,4 @@ func _apply_shared(d: PackedByteArray) -> void:
 
 func status() -> Dictionary:
 	return {"listening": _listening, "active": active(), "source": source, "frames": frames, "first_16": Array(dmx.slice(0, 16)),
-		"stage_105_108": Array(dmx.slice(104, 108))}
+		"stage_105_118": Array(dmx.slice(104, 118))}

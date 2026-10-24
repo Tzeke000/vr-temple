@@ -177,6 +177,30 @@ func _process(delta: float) -> void:
 	if on_air and source == "wav": _pump_wav(delta)
 	elif on_air and source == "mix": _pump_mix()
 	elif on_air and source == "reastream": _pump_reastream()
+	if on_air and source != "mix" and _enc: _analyze_own(_enc.opusencoder.get_current_chunk())
+
+## The DJ doesn't hear their own set through the game (Ableton / line-in / a WAV go straight out), so the Music-bus
+## analyzer on THEIR machine heard silence — and the DJ's machine is the one that leads the light show. Analyse the
+## outgoing audio itself: loudness (RMS) and a kick estimate from a ~150 Hz low-pass (time domain, one chunk/frame).
+var _own_t := -100.0
+var _own_rms := 0.0
+var _own_low := 0.0
+var _lp := 0.0
+var _own_last_chunk = null
+func _analyze_own(chunk) -> void:
+	if not (chunk is PackedVector2Array) or chunk.is_empty() or chunk == _own_last_chunk: return
+	_own_last_chunk = chunk
+	var a := 1.0 - exp(-TAU * 150.0 / 48000.0)
+	var s2 := 0.0; var l2 := 0.0
+	for v in chunk:
+		var m: float = (v.x + v.y) * 0.5
+		_lp += a * (m - _lp)
+		s2 += m * m; l2 += _lp * _lp
+	_own_rms = sqrt(s2 / chunk.size()); _own_low = sqrt(l2 / chunk.size())
+	_own_t = Time.get_ticks_msec() / 1000.0
+
+func _own_fresh() -> bool:
+	return on_air and source != "mix" and Time.get_ticks_msec() / 1000.0 - _own_t < 0.5 and _own_rms > 0.003
 
 func _pump_wav(delta: float) -> void:
 	var e := _enc
@@ -314,6 +338,7 @@ var _an_mix_idx := -1     # the DJ's own decks (DJMix) — the DJ hears them dir
 var _kick_mean := 0.0
 var kick := 0.0           # 0..1, jumps on kick drums, decays
 var level := 0.0          # 0..1 overall loudness
+var bass := 0.0           # raw low-band (≤150 Hz) loudness — only compared with itself (drops = the bass coming back)
 var current_dj := 0      # who's on air (the server tells everyone)
 var _told := {}
 var _cap: AudioEffectCapture
@@ -371,7 +396,7 @@ func _show_down(c: Dictionary) -> void:
 	if sh: sh.apply(c)
 
 func music_playing() -> bool:
-	if _decks_playing(): return true
+	if _decks_playing() or _own_fresh(): return true
 	return Time.get_ticks_msec() / 1000.0 - _last_pkt < 1.5           # the TwoVoIP player never stops "playing" after a set ends
 
 func _decks_playing() -> bool:
@@ -389,12 +414,20 @@ func band(lo: float, hi: float) -> float:
 	return (m.x + m.y) * 0.5
 
 func _physics_process(delta: float) -> void:
-	if _an_idx < 0 or not music_playing(): kick = move_toward(kick, 0.0, delta * 3.0); level = move_toward(level, 0.0, delta); return
+	if _own_fresh():                                     # I'm the DJ: read my own outgoing audio
+		_kick_mean = lerpf(_kick_mean, _own_low, clamp(delta * 1.5, 0.0, 1.0))
+		var hit0: float = clamp((_own_low - _kick_mean * 1.25) / max(_kick_mean, 1e-4), 0.0, 1.0)
+		kick = max(kick - delta * 4.0, hit0)
+		level = lerpf(level, clamp(_own_rms * 3.5, 0.0, 1.0), clamp(delta * 8.0, 0.0, 1.0))
+		bass = _own_low
+		return
+	if _an_idx < 0 or not music_playing(): kick = move_toward(kick, 0.0, delta * 3.0); level = move_toward(level, 0.0, delta); bass = 0.0; return
 	var k := band(40.0, 120.0)
 	_kick_mean = lerpf(_kick_mean, k, clamp(delta * 1.5, 0.0, 1.0))
 	var hit: float = clamp((k - _kick_mean * 1.25) / max(_kick_mean, 1e-4), 0.0, 1.0)      # a rise above the running mean = a kick
 	kick = max(kick - delta * 4.0, hit)
 	level = lerpf(level, clamp(band(40.0, 16000.0) * 8.0, 0.0, 1.0), clamp(delta * 8.0, 0.0, 1.0))
+	bass = band(40.0, 150.0)
 
 func status() -> Dictionary:
 	var listening := []
