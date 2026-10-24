@@ -45,7 +45,7 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move · Shift run · Space jump · C crouch · F5 3rd person · Tab menu (Build: 1-6, P pen) · Esc free mouse"
+	lbl.text = "WASD move · Shift run · Space jump · C crouch · E grab (right hand) · T grab (left hand) · F5 3rd person · Tab menu (Build: 1-6, P pen) · Esc free mouse"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -109,6 +109,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			_capture(false)
 		elif e.keycode == KEY_F:
 			_capture(not _captured)
+		elif e.keycode == KEY_T and not e.echo:                  # LEFT hand (Zeke 10-23: "one in each hand")
+			if _held_l: _release_left()
+			else: _grab_left()
 		elif e.keycode == KEY_E and not e.echo:
 			if _carrying_iris: _carrying_iris = false; Net.carry_iris(false, 2)
 			elif _held: desktop_release(false)
@@ -272,7 +275,8 @@ func _physics_process(delta: float) -> void:
 	dir.y = 0
 	dir = dir.normalized()
 	var speed := RUN if (Input.is_key_pressed(KEY_SHIFT)) else WALK
-	if _held and is_instance_valid(_held): speed *= Strength.carry_slow(self, _held.mass)
+	var carried := (_held.mass if _held and is_instance_valid(_held) else 0.0) + (_held_l.mass if _held_l and is_instance_valid(_held_l) else 0.0)
+	if carried > 0.0: speed *= Strength.carry_slow(self, carried)
 	if Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL): speed *= 0.5
 	# accelerate / brake instead of instant start-stop (crossplay research #4)
 	var want := Vector3(dir.x * speed, 0, dir.z * speed)
@@ -282,6 +286,7 @@ func _physics_process(delta: float) -> void:
 	_step_up(delta)
 	move_and_slide()
 	_hold_step(delta)
+	_hold_step_left(delta)
 	# walking into loose objects shoves them (a CharacterBody doesn't push rigid bodies by itself)
 	for i in get_slide_collision_count():
 		var c := get_slide_collision(i)
@@ -363,6 +368,7 @@ func _carry_looked_at() -> bool:
 func _grab_looked_at() -> bool:
 	var from := _cam.global_position
 	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 2.6, Layers.PROPS)
+	if _held_l and is_instance_valid(_held_l): q.exclude = [_held_l.get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty() or not hit.collider.has_method("net_set"): return false
 	if hit.collider.get("fixed"):
@@ -371,14 +377,69 @@ func _grab_looked_at() -> bool:
 	_hold_rot = (Basis(Vector3.UP, _yaw).inverse() * _held.global_basis).orthonormalized()
 	_held.set("desktop_held", true)
 	_held.freeze = false
+	_ignore_me(_held, true)
 	Props.local_grabbed(_held)
 	return true
+
+## what I hold doesn't collide with ME (my capsule + my own avatar's body parts) — swinging a held thing through
+## yourself used to shove you across the map (10-23 two-hands test)
+func _my_rids() -> Array[RID]:
+	var out: Array[RID] = [get_rid()]
+	var ob = get("own_body")
+	if ob and is_instance_valid(ob):
+		for c in ob.find_children("*", "CollisionObject3D", true, false): out.append(c.get_rid())
+	return out
+
+func _ignore_me(p: RigidBody3D, on: bool) -> void:
+	if not is_instance_valid(p): return
+	for rid in _my_rids():
+		if on: PhysicsServer3D.body_add_collision_exception(p.get_rid(), rid)
+		else: PhysicsServer3D.body_remove_collision_exception(p.get_rid(), rid)
+
+## ---------- the LEFT hand: T grabs what you look at, T again sets it down (one hand's strength, no throw) ----------
+var _held_l: RigidBody3D = null
+var _hold_rot_l := Basis()
+func _grab_left() -> void:
+	var from := _cam.global_position
+	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 2.6, Layers.PROPS)
+	if _held and is_instance_valid(_held): q.exclude = [_held.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty() or not hit.collider.has_method("net_set") or hit.collider.get("fixed"): show_notice("Look at something you can pick up (T = left hand)"); return
+	_held_l = hit.collider
+	_hold_rot_l = (Basis(Vector3.UP, _yaw).inverse() * _held_l.global_basis).orthonormalized()
+	_held_l.set("desktop_held", true); _held_l.freeze = false
+	_ignore_me(_held_l, true)
+	Props.local_grabbed(_held_l)
+
+func _release_left() -> void:
+	if not _held_l: return
+	var p := _held_l; _held_l = null
+	if is_instance_valid(p):
+		p.set("desktop_held", false); Props.local_dropped(p)
+		get_tree().create_timer(0.6).timeout.connect(func(): _ignore_me(p, false))
+
+func _hold_step_left(delta: float) -> void:
+	if not _held_l: return
+	if not is_instance_valid(_held_l): _held_l = null; return
+	var b := _cam.global_transform.basis
+	var target := _cam.global_position - b.z * 0.85 - b.x * 0.32 - b.y * 0.18     # held a bit to your left
+	var to := target - _held_l.global_position
+	if to.length() > 2.5: _release_left(); return
+	var max_speed: float = clamp(12.0 / sqrt(max(_held_l.mass, 0.1)), 0.6, 12.0)
+	var want_v := (to * 14.0).limit_length(max_speed)
+	var f: Vector3 = _held_l.mass * ((want_v - _held_l.linear_velocity) / max(delta, 0.001) * 0.5 + Vector3(0, Strength.G, 0))
+	_held_l.apply_central_force(f.limit_length(Strength.max_force(self, 1)))     # ONE hand's strength
+	var want_b: Basis = Basis(Vector3.UP, _yaw) * _hold_rot_l
+	var dq: Quaternion = (want_b * _held_l.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
+	var ang := dq.get_angle(); var ax := dq.get_axis()
+	if ax.is_finite() and abs(ang) > 0.001: _held_l.angular_velocity = (ax * ang * 10.0).limit_length(clamp(14.0 / sqrt(max(_held_l.mass, 0.1)), 1.0, 14.0))
 
 func desktop_release(throw: bool) -> void:
 	if not _held: return
 	var p := _held
 	_held = null
 	p.set("desktop_held", false)
+	get_tree().create_timer(0.6).timeout.connect(func(): _ignore_me(p, false))
 	if throw:
 		# release speed: a quick tap lobs, a full 0.6 s charge throws hard; light things don't fly off at 90 m/s
 		# any more and nobody (desktop or VR) out-throws MAX_THROW (crossplay fairness)
@@ -389,7 +450,7 @@ func desktop_release(throw: bool) -> void:
 func _hold_step(delta: float) -> void:
 	if not _held: return
 	if not is_instance_valid(_held): _held = null; return
-	var target := _cam.global_position - _cam.global_transform.basis.z * _hold_dist
+	var target := _cam.global_position - _cam.global_transform.basis.z * _hold_dist + (_cam.global_transform.basis.x * 0.3 if _held_l else Vector3.ZERO)
 	var to := target - _held.global_position
 	if to.length() > 2.5: desktop_release(false); return        # snagged on something: let go
 	# Your arms are a force-limited spring (Strength): light things follow, heavy ones lag and sag,

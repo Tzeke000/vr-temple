@@ -316,6 +316,24 @@ func _self_test() -> void:
 			cup.linear_velocity = Vector3.ZERO
 		print("[nettest] carried p0 to %s (owner %d, me %d)" % [cup.global_position, cup.owner_peer, multiplayer.get_unique_id()])
 		cup.desktop_held = false; Props.local_dropped(cup)
+	if arg("nettest") == "twohands":        # desktop: E-grab one thing, T-grab another, carry both
+		var pl = world.player
+		var aim := func(at: Vector3):
+			var to: Vector3 = at - pl._cam.global_position
+			pl._yaw = atan2(-to.x, -to.z); pl._pitch = atan2(to.y, Vector2(to.x, to.z).length()); pl._apply_look()
+		pl.global_position = world.TABLE_POS + Vector3(-0.3, 0, -1.0)
+		await get_tree().create_timer(0.5).timeout
+		aim.call(Props._props["p0"].global_position); await get_tree().physics_frame
+		print("[nettest] E grab:", pl._grab_looked_at(), " right=", pl._held.prop_id if pl._held else "-")
+		aim.call(Props._props["p4"].global_position); await get_tree().physics_frame
+		if arg("onlye") == "": pl._grab_left()
+		print("[nettest] T grab: left=", pl._held_l.prop_id if pl._held_l else "-")
+		aim.call(pl._cam.global_position + Vector3(0, 0, -5))
+		for k in 10:
+			await get_tree().create_timer(0.15).timeout
+			print("[nettest] t%d right=%s left=%s cam=%s p0=%s p4=%s" % [k, pl._held != null, pl._held_l != null, pl._cam.global_position, Props._props["p0"].global_position, Props._props["p4"].global_position])
+		var c: Vector3 = pl._cam.global_position
+		print("[nettest] TWOHANDS right %s %.2f m from eye, left %s %.2f m" % [pl._held.prop_id if pl._held else "-", pl._held.global_position.distance_to(c) if pl._held else -1.0, pl._held_l.prop_id if pl._held_l else "-", pl._held_l.global_position.distance_to(c) if pl._held_l else -1.0])
 	if arg("nettest") == "drop":
 		do_action("drop_test")
 		print("[nettest] asked server for drop_test")
@@ -394,21 +412,35 @@ func _lock_down_multiplayer() -> void:
 
 ## Token bucket per peer per message kind. Returns false (and counts a strike) when flooding;
 ## 3 strikes inside a session = kicked.
-var _strike_t := {}
+## RATE LIMITING (Zeke 10-23: "if you do something for too long you get kicked — fix that entirely"). The way games do
+## it: a token bucket per kind of message SMOOTHS traffic — anything over budget is quietly DROPPED (the next update
+## replaces it anyway), it never counts against the player. Only a real FLOOD — over 5× a kind's budget, sustained for
+## FLOOD_SECS straight seconds — disconnects (a cheat / broken client sending thousands of packets). Nothing a person
+## can do in-game comes anywhere near that, however long they do it.
+const FLOOD_X := 5.0
+const FLOOD_SECS := 6
+var _flood := {}            # id -> {kind: [second, count, flood_seconds]}
 func _rate_ok(id: int, kind: String) -> bool:
 	var spec: Array = RATES[kind]
 	var now := Time.get_ticks_msec() / 1000.0
+	# flood detector: messages per whole second, compared to FLOOD_X × the budget
+	var fd: Dictionary = _flood.get_or_add(id, {})
+	var f: Array = fd.get(kind, [int(now), 0, 0])
+	if int(now) != f[0]:
+		f[2] = (f[2] + 1) if f[1] > spec[0] * FLOOD_X else 0
+		f[0] = int(now); f[1] = 0
+		if f[2] >= FLOOD_SECS:
+			print("[net] SECURITY kick %d: flooding %s (%d+ s over %dx budget)" % [id, kind, FLOOD_SECS, int(FLOOD_X)])
+			fd.erase(kind)
+			rejected.rpc_id(id, "flooding"); _drop_later(id)
+			return false
+	f[1] += 1; fd[kind] = f
+	# the smoother: over budget ⇒ drop this one, no penalty
 	var b: Dictionary = _buckets.get_or_add(id, {})
 	var st: Array = b.get(kind, [spec[1], now])
 	var tokens: float = min(spec[1], st[0] + (now - st[1]) * spec[0])
 	if tokens < 1.0:
 		b[kind] = [tokens, now]
-		if now - float(_strike_t.get(id, 0.0)) > 10.0: _strikes[id] = 0       # strikes are for SUSTAINED floods: they fade
-		_strike_t[id] = now
-		_strikes[id] = _strikes.get(id, 0) + 1
-		if _strikes[id] == 200:      # ~sustained flood, not a hiccup
-			print("[net] SECURITY kick %d: flooding %s" % [id, kind])
-			rejected.rpc_id(id, "flooding"); _drop_later(id)
 		return false
 	b[kind] = [tokens - 1.0, now]
 	return true
@@ -987,7 +1019,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
-	_buckets.erase(id); _strikes.erase(id)
+	_buckets.erase(id); _strikes.erase(id); _flood.erase(id)
 	if is_server: AvatarShare.server_peer_gone(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:
