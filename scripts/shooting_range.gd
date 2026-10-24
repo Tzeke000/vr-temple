@@ -268,6 +268,20 @@ func show_beam(from: Vector3, to: Vector3) -> void:
 	var x := dir.cross(up).normalized(); var z := x.cross(dir).normalized()
 	_beam.global_transform = Transform3D(Basis(x, dir * L, z), mid)      # the cylinder's height is its local Y
 	_beam.visible = true; _beam_t = 0.15
+	_spark(to - dir * 0.02)
+
+## a little burst of sparks where a beam ends (round 3: the laser gun; also my eye-laser) — local, cosmetic, cheap
+func _spark(at: Vector3) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var p := GPUParticles3D.new(); p.amount = 14; p.lifetime = 0.35; p.one_shot = true; p.explosiveness = 0.95; p.local_coords = false
+	var pm := ParticleProcessMaterial.new(); pm.direction = Vector3.UP; pm.spread = 180.0
+	pm.initial_velocity_min = 0.8; pm.initial_velocity_max = 2.2; pm.gravity = Vector3(0, -6.0, 0); pm.scale_min = 0.5; pm.scale_max = 1.0
+	var g := Gradient.new(); g.set_color(0, Color(0.8, 1.0, 1.0, 1.0)); g.set_color(1, Color(0.2, 0.6, 1.0, 0.0))
+	var gt := GradientTexture1D.new(); gt.gradient = g; pm.color_ramp = gt
+	p.process_material = pm
+	var q := QuadMesh.new(); q.size = Vector2(0.025, 0.025); q.material = load("res://scripts/torch_fire.gd")._additive(); p.draw_pass_1 = q
+	add_child(p); p.global_position = at; p.emitting = true
+	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
 
 func _process(delta: float) -> void:
 	if _beam_t > 0.0:

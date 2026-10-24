@@ -107,6 +107,11 @@ func _ready() -> void:
 	var play := Node3D.new(); play.set_script(load("res://scripts/play_corner.gd")); play.name = "PlayCorner"
 	play.transform = phys.transform * Transform3D(Basis(), Vector3(9.6, 0, 0.4))   # past the crash-test dummy's end of the playground
 	add_child(play)
+	var decor := Node3D.new(); decor.set_script(load("res://scripts/temple_decor.gd")); decor.name = "TempleDecor"
+	add_child(decor)                                    # Zeke's Meshy round 3: braziers, hanging lanterns, fountain + benches
+	var arm := Node3D.new(); arm.set_script(load("res://scripts/robot_arm.gd")); arm.name = "RobotArm"
+	arm.position = ROBOT_AT; arm.rotation.y = atan2(SPAWN.x - ROBOT_AT.x, SPAWN.z - ROBOT_AT.z) - PI * 0.5   # reaches toward the spawn side
+	add_child(arm)
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
 	mirror.position = Vector3(-3.4, 0, 11.6)          # just behind-left of the spawn
 	mirror.rotation.y = atan2(SPAWN.x - mirror.position.x, SPAWN.z + 0.3 - mirror.position.z)    # glass faces the spawn
@@ -527,6 +532,7 @@ const WATER_POS := Vector3(-9.5, 0, 10.8)
 const SLIME_POS := Vector3(-8.0, 0, 13.4)
 const PA_POS := Vector3(4.0, 0, 7.6)
 const JOINTS_POS := Vector3(13.0, 0, -4.0)
+const ROBOT_AT := Vector3(-21.5, 0, -12.0)        # Zeke's Meshy robot arm (round 3), behind the training corner
 const TRAINING_POS := Vector3(-17.5, 0, -7.5)  # training corner (dagger, mace, shield, wing-chun dummy) — 10-24 round 2
 const RELICS_POS := Vector3(-11.0, 0, -12.0)  # Zeke's Meshy props: gyroscope, chest, sword, flask, torches, energy cell (10-24)
 const FIELDS_POS := Vector3(18.0, 0, -12.0)   # moon zone / fan / magnet (physics pass 7)    # hinges & levers (physics pass 6), beside the physics playground

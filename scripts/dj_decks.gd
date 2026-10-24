@@ -14,13 +14,31 @@ var _quiet_t := 0.0
 func _exit_tree() -> void:
 	if DJ.on_air and DJ.source == "mix": DJ.stop()          # the stage went away under me: don't stream silence
 
+## THE LOOK (round 3): Zeke's Meshy DJ controller lies on the booth, its front edge toward the DJ (who stands behind the booth
+## at −Z, facing the crowd). Every button sits ON the model's own control: PLAY/CUE on its play/cue buttons, track/vol/tempo on
+## the performance pads, the crossfade nudges either side of its crossfader. Positions = the model's face coordinates.
+const CTRL_GLB := "res://props/dj_controller/dj_controller.glb"
+const CTRL_AT := Vector3(0, 1.70, -0.38)          ## booth top centre-ish (edm_stage: booth 2.4 × 1.1 × 0.8 at y 1.15, z −0.4)
+const CTRL_S := 0.394                             ## build scale (source face units → metres)
+const CTRL_TOP := 0.118
+var controller: Node3D
+
+## a point on the controller's face (source x, z — measured on the model) → my frame
+func _on(x_src: float, z_src: float, up := 0.0) -> Vector3:
+	return controller.transform * Vector3(x_src * CTRL_S, CTRL_TOP + up, -z_src * CTRL_S)
+
 func _ready() -> void:
 	add_to_group("dj_decks")
+	controller = load(CTRL_GLB).instantiate(); controller.name = "Controller"
+	for c in controller.find_children("COL_*", "MeshInstance3D", true, false): c.queue_free()
+	controller.transform = Transform3D(Basis(Vector3.UP, PI), CTRL_AT)              # front edge (PLAY/CUE) toward the DJ
+	add_child(controller)
+	for mi in controller.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)
 	_scan()
 	for i in 2: decks.append(_make_deck(i))
-	_xlabel = _label(Vector3(0, 0.22, -0.12), 30)
-	_btn("◀ X", Vector3(-0.08, 0, -0.13), Color(0.6, 0.6, 0.65), func(): _x(-0.25))
-	_btn("X ▶", Vector3(0.08, 0, -0.13), Color(0.6, 0.6, 0.65), func(): _x(0.25))
+	_xlabel = _label(_on(0.0, -0.62, 0.06), 30)
+	_btn("◀ X", _on(-0.09, -0.5), Color(0.6, 0.6, 0.65), func(): _x(-0.25))
+	_btn("X ▶", _on(0.09, -0.5), Color(0.6, 0.6, 0.65), func(): _x(0.25))
 	_refresh()
 
 static func music_dirs() -> Array:
@@ -37,32 +55,36 @@ func _scan() -> void:
 			if f.get_extension().to_lower() in EXTS: tracks.append(d.path_join(f))
 	tracks.sort()
 
+## deck A = the controller's LEFT deck (source x < 0), B = its right one; pads 4 × 2 (source x ±0.51…±0.78, z −0.29 / −0.40)
 func _make_deck(i: int) -> Dictionary:
-	var s := -1.0 if i == 0 else 1.0
 	var p := AudioStreamPlayer.new(); p.bus = "DJMix"; add_child(p)
-	var d := {"player": p, "idx": -1, "vol": 0.8, "tempo": 0.0, "paused_at": 0.0, "label": _label(Vector3(s * 0.6, 0.35, -0.3), 34)}
-	var x1 := s * 0.24; var x2 := s * 0.11
-	_btn("PLAY", Vector3(x1, 0, -0.70), Color(0.2, 0.9, 0.3), func(): play_pause(i))
-	_btn("CUE", Vector3(x1, 0, -0.56), Color(1.0, 0.6, 0.1), func(): cue(i))
-	_btn("▶|", Vector3(x1, 0, -0.42), Color(0.3, 0.6, 1.0), func(): pick(i, 1))
-	_btn("|◀", Vector3(x1, 0, -0.28), Color(0.3, 0.6, 1.0), func(): pick(i, -1))
-	_btn("VOL+", Vector3(x2, 0, -0.70), Color(0.85, 0.85, 0.85), func(): vol(i, 0.1))
-	_btn("VOL−", Vector3(x2, 0, -0.56), Color(0.5, 0.5, 0.5), func(): vol(i, -0.1))
-	_btn("TMP+", Vector3(x2, 0, -0.42), Color(0.8, 0.4, 1.0), func(): tempo(i, 0.01))
-	_btn("TMP−", Vector3(x2, 0, -0.28), Color(0.5, 0.3, 0.7), func(): tempo(i, -0.01))
+	var jog := -0.60 if i == 0 else 0.68
+	var d := {"player": p, "idx": -1, "vol": 0.8, "tempo": 0.0, "paused_at": 0.0, "label": _label(_on(jog, 0.25, 0.32), 34)}
+	var pc := -0.86 if i == 0 else 0.42                                  # the deck's PLAY / CUE column
+	var px := [-0.78, -0.69, -0.60, -0.51] if i == 0 else [0.51, 0.60, 0.69, 0.78]
+	_btn("PLAY", _on(pc, -0.43), Color(0.2, 0.9, 0.3), func(): play_pause(i), 0.018)
+	_btn("CUE", _on(pc, -0.31), Color(1.0, 0.6, 0.1), func(): cue(i), 0.018)
+	_btn("|◀", _on(px[0], -0.29), Color(0.3, 0.6, 1.0), func(): pick(i, -1))
+	_btn("▶|", _on(px[1], -0.29), Color(0.3, 0.6, 1.0), func(): pick(i, 1))
+	_btn("VOL+", _on(px[2], -0.29), Color(0.85, 0.85, 0.85), func(): vol(i, 0.1))
+	_btn("VOL−", _on(px[2], -0.40), Color(0.5, 0.5, 0.5), func(): vol(i, -0.1))
+	_btn("TMP+", _on(px[3], -0.29), Color(0.8, 0.4, 1.0), func(): tempo(i, 0.01))
+	_btn("TMP−", _on(px[3], -0.40), Color(0.5, 0.3, 0.7), func(): tempo(i, -0.01))
 	return d
 
 func _label(at: Vector3, size: int) -> Label3D:
 	var l := Label3D.new(); l.pixel_size = 0.0012; l.font_size = size; l.outline_size = 8
-	l.position = Vector3(at.x, 1.72 + at.y, at.z); l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
+	l.position = at; l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
 	return l
 
-func _btn(text: String, at: Vector3, col: Color, cb: Callable) -> void:
+## a flush, housing-less button ON the model's control at `at` (my frame), its label just above
+func _btn(text: String, at: Vector3, col: Color, cb: Callable, r := 0.014) -> void:
 	var b := Node3D.new(); b.set_script(load("res://scripts/press_button.gd"))
-	b.cap_r = 0.028; b.color = col; b.position = Vector3(at.x, 1.72, at.z)
+	b.cap_r = r; b.bare = true; b.color = col; b.position = at - Vector3(0, 0.055, 0)    # cap top ≈ 1 cm proud of the face
+	b.set_meta("label", text)
 	add_child(b); b.pressed.connect(func(): _press(cb))
-	var l := Label3D.new(); l.text = text; l.pixel_size = 0.0008; l.font_size = 28; l.outline_size = 6
-	l.position = Vector3(at.x, 1.79, at.z); l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
+	var l := Label3D.new(); l.text = text; l.pixel_size = 0.0005; l.font_size = 24; l.outline_size = 6
+	l.position = at + Vector3(0, 0.035, 0); l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
 
 func _press(cb: Callable) -> void:
 	if DJ.current_dj != 0 and DJ.current_dj != Props.my_id() and Net.online():
@@ -131,6 +153,31 @@ func command(c: Dictionary) -> Dictionary:
 		"tempo-": tempo(i, -0.01)
 	_refresh()
 	return state()
+
+## (tests) press the n-th button with this label the desktop way (E) — the real button path, press anim + _press()
+func press(label: String, n := 0) -> bool:
+	for b in get_children():
+		if b.has_meta("label") and str(b.get_meta("label")) == label:
+			if n == 0: b.desktop_press(); return true
+			n -= 1
+	return false
+
+## (tests) where the controller + its buttons are: every button's cap must sit ON the model's face
+func layout() -> Dictionary:
+	var top: float = controller.global_position.y + CTRL_TOP
+	var ab := AABB(); var first := true
+	for mi in controller.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = mi.global_transform * mi.get_aabb()
+		ab = bb if first else ab.merge(bb); first = false
+	var n := 0; var over := 0; var proud := []
+	for b in get_children():
+		if not b.has_meta("label"): continue
+		n += 1
+		var cap_top: float = b.global_position.y + 0.065
+		proud.append(snappedf(cap_top - top, 0.001))
+		var gp: Vector3 = b.global_position
+		if gp.x > ab.position.x and gp.x < ab.end.x and gp.z > ab.position.z and gp.z < ab.end.z: over += 1
+	return {"controller_top_y": snappedf(top, 0.001), "buttons": n, "buttons_over_controller": over, "cap_proud_m": proud}
 
 func state() -> Dictionary:
 	var ds := []

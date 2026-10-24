@@ -246,7 +246,7 @@ func _physics_process_body(delta: float) -> void:
 		for id in _still.keys():
 			var p = _props.get(id)
 			if p == null or p.owner_peer != me: _still.erase(id); continue
-			if p.is_picked_up() or p.get("desktop_held"): _still[id] = 0.0; continue
+			if p.is_picked_up() or p.get("desktop_held") or p.get("worn") == true: _still[id] = 0.0; continue   # (worn: headphones ride my head)
 			_still[id] = _still[id] + delta if p.linear_velocity.length() < 0.05 and p.angular_velocity.length() < 0.1 else 0.0
 			if _still[id] > SETTLE_S:
 				_still.erase(id)

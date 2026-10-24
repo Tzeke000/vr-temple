@@ -66,6 +66,23 @@ func _ready() -> void:
 	dg.continuous_cd = true
 	add_child(dg); Props.register(dg); props["dagger"] = dg
 	_dummy()
+	_laser_mount(stone)
+
+## round 3: Zeke's Meshy LASER GUN on a mount post (socket.gd tag "mount" — the gun's rail is the plug); pull it off, fire it
+func _laser_mount(stone: Material) -> void:
+	var at := Vector3(-2.0, 0, 0.35)
+	_block(Vector3(0.18, 1.0, 0.18), at + Vector3(0, 0.5, 0), stone)
+	var s := Node3D.new(); s.set_script(load("res://scripts/socket.gd")); s.name = "GunMount"
+	s.tag = "mount"; s.snap_r = 0.12; s.pull_n = 10.0; s.position = at + Vector3(0, 1.003, 0)
+	add_child(s); sockets["mount"] = s
+	var rail := Vector3(0, -0.1258, 0.0353)
+	var g := _prop("train_laser", "laser_gun/laser_gun.glb", Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3.ZERO), "metal", 1.4)
+	g.set_script(load("res://scripts/laser_gun.gd"))
+	g.prop_id = "train_laser"; g.model_path = P + "laser_gun/laser_gun.glb"; g.material_name = "metal"; g.mass_kg = 1.4
+	g.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), s.position - Basis(Vector3.UP, PI * 0.5) * rail)
+	g.grips = [{"at": Vector3(0, -0.077, 0.033), "curl": Vector2(0.95, 0.85), "reach": 0.14}]     # the block under the body
+	g.set_meta("plug_tag", "mount"); g.set_meta("plugs", [{"at": rail, "dir": Vector3.DOWN}])
+	add_child(g); Props.register(g); props["laser"] = g
 
 func _dummy() -> void:
 	var base := StaticBody3D.new(); base.name = "DummyBase"; base.position = DUMMY_AT; add_child(base)
@@ -115,7 +132,7 @@ func _physics_process(_delta: float) -> void:
 func state() -> Dictionary:
 	var out := {"dummy_tilt_deg": snappedf(dummy_tilt(), 0.1), "dummy_w": snappedf(dummy_post.angular_velocity.length(), 0.01),
 		"dummy_drift_m": snappedf(dummy_post.global_position.distance_to(to_global(DUMMY_AT + Vector3(0, DUMMY_PIVOT, 0))), 0.0001),
-		"socket_peg": sockets["peg"].state()}
+		"socket_peg": sockets["peg"].state(), "socket_mount": sockets["mount"].state() if sockets.has("mount") else {}}
 	for k in props:
 		var p = props[k]
 		out[k] = {"id": p.prop_id, "kg": snappedf(p.mass, 0.001), "bounce": snappedf(p.physics_material_override.bounce, 0.01) if p.physics_material_override else -1.0,

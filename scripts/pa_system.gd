@@ -9,6 +9,14 @@ const WARM_M := 1.5
 const LIVE_M := 0.3
 const OFF_M := 0.5
 var mic: RigidBody3D
+var stand: RigidBody3D
+var mic_seat: Node3D
+var phones: RigidBody3D
+const MIC_GLB := "res://props/mic_stand/mic_stand.glb"
+const STAND_AT := Vector3(-0.75, 0, 0.15)
+const MIC_CENTRE := Vector3(-0.0586, 1.2714, 0)    ## the mic's middle on the stand (build meta; = its origin)
+const MIC_HEAD := Vector3(-0.135, 0.046, 0)        ## the grille, in the mic's frame
+const MIC_TAIL := Vector3(0.135, -0.046, 0)
 var speaker: RigidBody3D
 var _taps := {}            # remote instance id -> {"player", "spk", "far_t", "ra"}
 var _led: OmniLight3D
@@ -20,11 +28,28 @@ func _ready() -> void:
 	top.mesh = tm; top.position = Vector3(0, 0.95, 0); top.material_override = wood; add_child(top); Solid.box(top)
 	var leg := MeshInstance3D.new(); var lm := CylinderMesh.new(); lm.top_radius = 0.04; lm.bottom_radius = 0.12; lm.height = 0.93
 	leg.mesh = lm; leg.position = Vector3(0, 0.465, 0); leg.material_override = wood; add_child(leg); Solid.box(leg)
+	# round 3: Zeke's Meshy MIC STAND — a heavy cast-iron-base stand (a prop: drag it, knock it over) with the mic in its
+	# clip. The mic is THE PA mic (same id, same routing): lift it off the stand, put it back and it re-docks (socket.gd).
+	stand = RigidBody3D.new(); stand.set_script(load("res://scripts/prop.gd")); stand.prop_id = "pa_mic_stand"
+	stand.model_path = MIC_GLB; stand.model_part = "mic_stand"; stand.material_name = "metal"; stand.mass_kg = 7.0
+	stand.com_local = Vector3(0, 0.06, 0)                         # nearly all of it is the base
+	stand.position = STAND_AT; add_child(stand); Props.register(stand)
+	mic_seat = Node3D.new(); mic_seat.set_script(load("res://scripts/socket.gd")); mic_seat.name = "MicClip"
+	mic_seat.tag = "mic"; mic_seat.snap_r = 0.12; mic_seat.pull_n = 6.0
+	var hy := -MIC_TAIL.normalized(); var zz := Vector3.BACK; var xx := hy.cross(zz).normalized()
+	mic_seat.transform = Transform3D(Basis(xx, hy, xx.cross(hy)), MIC_CENTRE)
+	stand.add_child(mic_seat)
 	mic = RigidBody3D.new(); mic.set_script(load("res://scripts/prop.gd")); mic.prop_id = "pa_mic"
-	mic.parts = [{"k": "cylinder", "s": Vector3(0.016, 0.16, 0), "c": Color(0.12, 0.12, 0.13), "m": "plastic", "o": Transform3D()},
-		{"k": "ball", "s": Vector3(0.03, 0, 0), "c": Color(0.7, 0.72, 0.75), "m": "metal", "o": Transform3D(Basis(), Vector3(0, 0.1, 0))}]
-	mic.parts[1]["m"] = "plastic"          # a grille ball, not solid steel (keeps it ~0.2 kg)
-	mic.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(-0.2, 1.0, 0.05)); add_child(mic); Props.register(mic)
+	mic.model_path = MIC_GLB; mic.model_part = "mic"; mic.material_name = "plastic"; mic.mass_kg = 0.33
+	mic.grips = [{"at": MIC_TAIL * 0.4, "curl": Vector2(0.9, 0.8), "reach": 0.12}]
+	mic.set_meta("plug_tag", "mic"); mic.set_meta("plugs", [{"at": Vector3.ZERO, "dir": MIC_TAIL.normalized()}])
+	mic.position = STAND_AT + MIC_CENTRE; add_child(mic); Props.register(mic)
+	mic.add_collision_exception_with(stand)                       # it sits IN the clip: a docked (kinematic) mic shoved the stand over
+	# round 3: Zeke's Meshy DJ HEADPHONES on the table — wearable (headphones.gd: let go of them at your head)
+	phones = RigidBody3D.new(); phones.set_script(load("res://scripts/headphones.gd")); phones.prop_id = "pa_headphones"
+	phones.model_path = "res://props/headphones/headphones.glb"; phones.material_name = "plastic"; phones.mass_kg = 0.32
+	phones.grips = [{"at": Vector3(0, 0.08, 0), "curl": Vector2(0.85, 0.75), "reach": 0.12}]       # the headband
+	phones.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(-0.2, 0.975 + 0.1, 0.08)); add_child(phones); Props.register(phones)
 	speaker = RigidBody3D.new(); speaker.set_script(load("res://scripts/prop.gd")); speaker.prop_id = "pa_speaker"
 	speaker.parts = [{"k": "box", "s": Vector3(0.2, 0.3, 0.16), "c": Color(0.1, 0.1, 0.12), "m": "plastic", "o": Transform3D()}]
 	speaker.position = Vector3(0.22, 1.13, 0.0); add_child(speaker); Props.register(speaker)
@@ -38,11 +63,11 @@ func _ready() -> void:
 	led.material_override = _led_mat; led.position = Vector3(0.07, 0.13, 0.081); speaker.add_child(led); Solid.decor(led)
 	_led = OmniLight3D.new(); _led.light_color = Color(0.2, 0.5, 1.0); _led.light_energy = 0.0; _led.omni_range = 0.6
 	_led.position = Vector3(0, 0, 0.15); speaker.add_child(_led)
-	var sign_ := Label3D.new(); sign_.text = "MIC + SPEAKER — hold the mic to your mouth"; sign_.pixel_size = 0.0018; sign_.font_size = 36
+	var sign_ := Label3D.new(); sign_.text = "MIC + SPEAKER — take the mic off its stand, hold it to your mouth"; sign_.pixel_size = 0.0018; sign_.font_size = 36
 	sign_.outline_size = 8; sign_.position = Vector3(0, 1.6, -0.2); sign_.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(sign_)
 
 func _mic_head() -> Vector3:
-	return mic.global_transform * Vector3(0, 0.1, 0)
+	return mic.global_transform * MIC_HEAD
 
 static func mouth(ra) -> Vector3:
 	return ra._head.global_transform * Vector3(0, -0.07, -0.08)

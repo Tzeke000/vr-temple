@@ -109,6 +109,8 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held and _held.has_method("desktop_draw_start"):
 		if e.pressed: _held.desktop_draw_start()                 # holding a BOW: hold to draw, release to shoot where you look
 		else: _held.desktop_fire(_cam.global_position, -_cam.global_transform.basis.z)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held and _held.has_method("use"):
+		if e.pressed: _held.use()                              # holding a TOOL (the laser gun): click = its trigger
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and _held:
 		if e.pressed: _charging = true; _charge = 0.0          # hold to throw harder
 		elif _charging: _charging = false; desktop_release(true)
@@ -505,6 +507,7 @@ func desktop_release(throw: bool) -> void:
 		p.linear_velocity = -_cam.global_transform.basis.z * spd + velocity * 0.5
 		Impacts.forget(p.prop_id)                                   # (a throw isn't a hit — it shattered quick-thrown mugs)
 	Props.local_dropped(p)
+	if not throw and p.has_method("_maybe_wear"): p._maybe_wear()  # headphones let go at my head: I put them on
 
 func _hold_step(delta: float) -> void:
 	if not _held: return

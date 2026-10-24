@@ -15,8 +15,11 @@ const DRAW_MAX := 0.55
 const MIN_DRAW := 0.08
 const SNAP_M := 0.08
 const ARROW_LEN := 0.78
-const TIP_Y := 0.62
-const STRING_Z := 0.09
+const TIP_Y := 0.63                    # (round 3: Zeke's Meshy recurve — the string ends + brace height measured on the model)
+const TIP_Z := 0.135
+const STRING_Z := 0.14
+const MODEL := "res://props/bow/bow.glb"
+const ARROW_MODEL := "res://props/arrow/arrow.glb"
 var drawing_hand: Node3D = null        # VR: the palm holding the string
 var loaded := false                    # an arrow is on the string
 var held_by_test := false              # (headless tests stand in for a hand)
@@ -28,12 +31,8 @@ var _nocked: Node3D
 
 func _init() -> void:
 	material_name = "wood"
-	var wood := Color(0.45, 0.28, 0.15)
-	parts = [
-		{"k": "box", "s": Vector3(0.035, 0.22, 0.04), "c": wood, "m": "wood", "o": Transform3D()},                                   # riser / grip
-		{"k": "box", "s": Vector3(0.025, 0.46, 0.018), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.RIGHT, 0.22), Vector3(0, 0.33, 0.045))},
-		{"k": "box", "s": Vector3(0.025, 0.46, 0.018), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.RIGHT, -0.22), Vector3(0, -0.33, 0.045))},
-	]
+	# round 3: Zeke's Meshy recurve bow is the LOOK (its modelled string removed — I draw the string); colliders = its COL_ slabs
+	model_path = MODEL; mass_kg = 1.0
 
 func _ready() -> void:
 	super._ready()
@@ -45,16 +44,16 @@ func _ready() -> void:
 	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.albedo_color = Color(0.95, 0.93, 0.85)
 	_string.material_override = sm; add_child(_string); Solid.decor(_string)
 	_nocked = Node3D.new(); add_child(_nocked); _nocked.visible = false
-	var shaft := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.004; cm.bottom_radius = 0.004; cm.height = ARROW_LEN
-	shaft.mesh = cm; shaft.rotation_degrees = Vector3(90, 0, 0); shaft.position = Vector3(0, 0, -ARROW_LEN * 0.5)
-	var am := StandardMaterial3D.new(); am.albedo_color = Color(0.55, 0.4, 0.25); shaft.material_override = am
+	var shaft: Node3D = load(ARROW_MODEL).instantiate()                   # the arrow on the string (nock at the string, tip −Z)
+	shaft.rotation_degrees = Vector3(90, 0, 0); shaft.position = Vector3(0, 0, -ARROW_LEN * 0.5)
+	for c in shaft.find_children("COL_*", "MeshInstance3D", true, false): c.queue_free()
 	_nocked.add_child(shaft); Solid.decor(shaft)
 	_draw_string(Vector3(0, 0, STRING_Z))
 
 func _draw_string(nock_local: Vector3) -> void:
 	_im.clear_surfaces()
 	_im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-	_im.surface_add_vertex(Vector3(0, TIP_Y, STRING_Z * 0.6)); _im.surface_add_vertex(nock_local); _im.surface_add_vertex(Vector3(0, -TIP_Y, STRING_Z * 0.6))
+	_im.surface_add_vertex(Vector3(0, TIP_Y, TIP_Z)); _im.surface_add_vertex(nock_local); _im.surface_add_vertex(Vector3(0, -TIP_Y, TIP_Z))
 	_im.surface_end()
 
 func nock_world() -> Vector3:

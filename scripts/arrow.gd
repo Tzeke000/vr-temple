@@ -25,16 +25,12 @@ static func make(parent: Node, from: Vector3, v: Vector3, judge_hits: bool, ex: 
 	return a
 
 func _ready() -> void:
-	var shaft := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.004; cm.bottom_radius = 0.004; cm.height = LEN
-	shaft.mesh = cm; shaft.rotation_degrees = Vector3(90, 0, 0); shaft.position = Vector3(0, 0, LEN * 0.5)
-	shaft.material_override = _m(Color(0.55, 0.4, 0.25)); add_child(shaft); Solid.decor(shaft)
-	var tip := MeshInstance3D.new(); var tm := CylinderMesh.new(); tm.top_radius = 0.0; tm.bottom_radius = 0.008; tm.height = 0.05
-	tip.mesh = tm; tip.rotation_degrees = Vector3(-90, 0, 0); tip.position = Vector3(0, 0, -0.02)
-	var steel := _m(Color(0.6, 0.62, 0.66)); steel.metallic = 0.9; tip.material_override = steel; add_child(tip); Solid.decor(tip)
-	for k in 3:                                                  # fletching
-		var f := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3(0.002, 0.03, 0.09)
-		f.mesh = b; f.position = Vector3(0, 0, LEN - 0.06); f.rotation = Vector3(0, 0, TAU * k / 3.0)
-		f.material_override = _m(Color(0.9, 0.2, 0.25)); add_child(f); Solid.decor(f)
+	# round 3: Zeke's Meshy target arrow (nock +Z here, tip at my origin −Z), scaled to my LEN
+	var m: Node3D = load("res://props/arrow/arrow.glb").instantiate()
+	for c in m.find_children("COL_*", "MeshInstance3D", true, false): c.queue_free()
+	var k := LEN / 0.78
+	m.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3.ONE * k), Vector3(0, 0, LEN * 0.5))
+	add_child(m); Solid.decor(m)
 
 func _m(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.6; return m

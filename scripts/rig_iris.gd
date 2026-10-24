@@ -931,11 +931,20 @@ func _handle(r: Dictionary) -> Dictionary:
 				var b: RigidBody3D = dm.bodies.get(str(r.get("part", "chest")))
 				if b: b.sleeping = false; b.apply_central_impulse(_vec(r.get("kick"))); dm.hit(_vec(r.get("kick")).length(), b.global_position)
 			return {"ok": true, "dummy": dm.state()}
+		"call":                               # OFFLINE TESTS ONLY: call a method on a world node or a prop ({"path"|"prop", "method", "args"})
+			if Net.online(): return {"ok": false}
+			var tgt = Props._props.get(str(r.get("prop", ""))) if r.has("prop") else (Net.world.get_node_or_null(str(r.get("path", ""))) if Net.world else null)
+			if tgt == null or not tgt.has_method(str(r.get("method", ""))): return {"ok": false, "error": "no such node/method"}
+			var ret = tgt.callv(str(r.method), r.get("args", []))
+			return {"ok": true, "ret": ret if (ret is Dictionary or ret is Array or ret is float or ret is int or ret is bool or ret is String) else str(ret)}
 		"relics":                             # Zeke's Meshy props: gyroscope rings, chest lid, sockets (cell, torches), torch lights
 			var rl = Net.world.get_node_or_null("Relics") if Net.world else null
 			var tc = Net.world.get_node_or_null("TrainingCorner") if Net.world else null
 			var pc = Net.world.get_node_or_null("PlayCorner") if Net.world else null
-			return {"ok": rl != null, "relics": rl.state() if rl else {}, "training": tc.state() if tc else {}, "play": pc.state() if pc else {}}
+			var dc = Net.world.get_node_or_null("TempleDecor") if Net.world else null
+			var ra = Net.world.get_node_or_null("RobotArm") if Net.world else null
+			return {"ok": rl != null, "relics": rl.state() if rl else {}, "training": tc.state() if tc else {}, "play": pc.state() if pc else {},
+				"decor": dc.state() if dc else {}, "arm": ra.state() if ra else {}}
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
@@ -1025,6 +1034,7 @@ func _handle(r: Dictionary) -> Dictionary:
 				v = v.limit_length(cap); p.linear_velocity = v; out["thrown_mps"] = snappedf(v.length(), 0.1)
 				Impacts.forget(p.prop_id)
 			Props.local_dropped(p); _held[side] = null
+			if p.has_method("_maybe_wear"): p._maybe_wear()          # headphones let go at my eye: I wear them
 			return out
 		"say":
 			var text := str(r.get("text", "")).left(280)
@@ -1134,6 +1144,8 @@ func _handle(r: Dictionary) -> Dictionary:
 			if op == "decks":                 # the stage decks: {"deck":0,"do":"next|play|cue|vol+|tempo+…"} / {"xfade":x}
 				var dk = get_tree().get_first_node_in_group("dj_decks")
 				if dk == null: return {"ok": false, "error": "no decks — the EDM stage isn't up"}
+				if r.has("press"): return {"ok": dk.press(str(r.press), int(r.get("n", 0))), "decks": dk.state()}   # a real button (desktop E)
+				if r.get("layout", false): return {"ok": true, "layout": dk.layout()}
 				return {"ok": true, "decks": dk.command(r)}
 			return {"ok": true, "status": DJ.status()}
 		"show":                               # the stage show: {"look": i} / {"lasers": bool} / {"strobe": secs} / status

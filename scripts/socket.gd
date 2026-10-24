@@ -26,6 +26,8 @@ var _glide := -1.0
 var _from: Transform3D
 var _to: Transform3D
 var _rearm := {}                  ## prop id → true: just pulled out; must leave 1.6 × SNAP_R before it can snap again
+var _rel := Transform3D()         ## the seated prop's pose relative to me — a socket on something that MOVES (a mic stand
+var _rel_ok := false              ##   you drag, a gun mount on a drone) carries what's seated in it along
 var _cands: Array = []
 var _scan_t := 0.0
 
@@ -97,7 +99,7 @@ func _dock(p, simulate: bool) -> void:
 	docked.emit(p)
 
 func _undock(p, rearm: bool) -> void:
-	seated = null; _glide = -1.0
+	seated = null; _glide = -1.0; _rel_ok = false
 	if is_instance_valid(p):
 		p.docked = false
 		if rearm: _rearm[p.prop_id] = true
@@ -120,8 +122,13 @@ func _hold_seated(delta: float) -> void:
 		p.global_transform = _from.interpolate_with(_to, k)
 		if _glide >= glide_s:
 			_glide = -1.0; p.global_transform = _to
+			_rel = global_transform.affine_inverse() * _to; _rel_ok = true
 			Props.snap(p)                                          # followers land exactly on the seat
 		return
+	if not _rel_ok: _rel = global_transform.affine_inverse() * p.global_transform; _rel_ok = true
+	var want: Transform3D = global_transform * _rel
+	if not want.origin.is_equal_approx(p.global_position) or not want.basis.is_equal_approx(p.global_basis):
+		p.global_transform = want; _to = want                      # I moved (my parent did): carry the seated prop along
 	if not p.freeze:                                                # ownership came to me and something unfroze it: re-seat
 		var pb := plug_of(p)
 		if pb[1] != null: _to = seat_pose(p, pb[1])

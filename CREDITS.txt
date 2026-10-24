@@ -9,7 +9,8 @@ AVATARS
 - "Bee Warrior" (Bee's avatar) — made by Zeke with Meshy AI (meshy.ai), 2026-10-24; converted for VR by Iris (Blender).
 
 RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy_cell, gyroscope, power_altar, floor_lever,
-  dagger, mace, shield, training_dummy, punching_bag, beach_ball, football, dice)
+  dagger, mace, shield, training_dummy, punching_bag, beach_ball, football, dice, bow, arrow, laser_gun, robot_arm, wall_brazier,
+  hanging_lantern, stone_bench, water_fountain, dj_controller, headphones, mic_stand, speaker_cabinet)
 - Made by Zeke with Meshy AI (meshy.ai), 2026-10-24; cut down for VR by Iris (Blender).
 
 ENGINE & ADD-ONS

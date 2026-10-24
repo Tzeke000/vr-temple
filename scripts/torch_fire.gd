@@ -4,6 +4,7 @@ extends Node3D
 ## OmniLight that FLICKERS (two layers of noise, so it never loops visibly). Cheap for Quest/PCVR: ~30 particles, one
 ## light, NO shadows from it. The light rides at the flame, so it moves with the torch on every peer.
 var seed := 0
+var cyan := false               ## the temple's precursor ENERGY fire (wall braziers): cyan instead of warm orange
 var energy := 1.5
 var light_range := 6.0
 var light: OmniLight3D
@@ -15,7 +16,7 @@ var _noise := FastNoiseLite.new()
 func _ready() -> void:
 	_noise.seed = seed; _noise.frequency = 1.7
 	light = OmniLight3D.new(); light.name = "TorchLight"
-	light.light_color = Color(1.0, 0.6, 0.3); light.omni_range = light_range; light.omni_attenuation = 1.4
+	light.light_color = Color(0.35, 0.85, 1.0) if cyan else Color(1.0, 0.6, 0.3); light.omni_range = light_range; light.omni_attenuation = 1.4
 	light.light_energy = energy; light.shadow_enabled = false; light.position = Vector3(0, 0.08, 0)
 	light.distance_fade_enabled = true; light.distance_fade_begin = 30.0; light.distance_fade_length = 10.0
 	add_child(light)
@@ -34,8 +35,10 @@ func _flame() -> GPUParticles3D:
 	var sc := Curve.new(); sc.add_point(Vector2(0, 0.6)); sc.add_point(Vector2(0.25, 1.0)); sc.add_point(Vector2(1, 0.1))
 	var sct := CurveTexture.new(); sct.curve = sc; pm.scale_curve = sct
 	var g := Gradient.new()
-	g.set_color(0, Color(1.0, 0.95, 0.7, 1.0)); g.set_color(1, Color(0.8, 0.12, 0.02, 0.0))
-	g.add_point(0.3, Color(1.0, 0.6, 0.15, 0.9))
+	if cyan:
+		g.set_color(0, Color(0.85, 1.0, 1.0, 1.0)); g.set_color(1, Color(0.05, 0.3, 0.8, 0.0)); g.add_point(0.3, Color(0.3, 0.85, 1.0, 0.9))
+	else:
+		g.set_color(0, Color(1.0, 0.95, 0.7, 1.0)); g.set_color(1, Color(0.8, 0.12, 0.02, 0.0)); g.add_point(0.3, Color(1.0, 0.6, 0.15, 0.9))
 	var gt := GradientTexture1D.new(); gt.gradient = g; pm.color_ramp = gt
 	p.process_material = pm
 	var q := QuadMesh.new(); q.size = Vector2(0.11, 0.16); q.material = _additive()
@@ -51,7 +54,9 @@ func _sparks() -> GPUParticles3D:
 	pm.direction = Vector3.UP; pm.spread = 25.0; pm.initial_velocity_min = 0.4; pm.initial_velocity_max = 0.9
 	pm.gravity = Vector3(0, 0.5, 0); pm.scale_min = 0.15; pm.scale_max = 0.3
 	pm.turbulence_enabled = false
-	var g := Gradient.new(); g.set_color(0, Color(1.0, 0.8, 0.4, 1.0)); g.set_color(1, Color(1.0, 0.3, 0.05, 0.0))
+	var g := Gradient.new()
+	if cyan: g.set_color(0, Color(0.7, 1.0, 1.0, 1.0)); g.set_color(1, Color(0.1, 0.5, 1.0, 0.0))
+	else: g.set_color(0, Color(1.0, 0.8, 0.4, 1.0)); g.set_color(1, Color(1.0, 0.3, 0.05, 0.0))
 	var gt := GradientTexture1D.new(); gt.gradient = g; pm.color_ramp = gt
 	p.process_material = pm
 	var q := QuadMesh.new(); q.size = Vector2(0.03, 0.03); q.material = _additive()

@@ -9,6 +9,7 @@ signal pressed
 
 @export var color := Color(0.9, 0.06, 0.05)
 var cap_r := 0.07
+var bare := false                # no housing: a flush cap on something that already has its own look (the DJ controller's pads)
 const CAP_H := 0.04
 const TRAVEL := 0.025
 const REST_Y := 0.045            # cap centre at rest (housing top is 0.03)
@@ -31,6 +32,7 @@ func _ready() -> void:
 	housing.mesh = hc; housing.position.y = 0.015
 	var hm := StandardMaterial3D.new(); hm.albedo_color = Color(0.12, 0.12, 0.13); hm.metallic = 0.7; hm.roughness = 0.35
 	housing.material_override = hm
+	housing.visible = not bare
 	add_child(housing)
 	Solid.decor(housing)            # sits on the pedestal top, which is already solid
 	_cap = MeshInstance3D.new()

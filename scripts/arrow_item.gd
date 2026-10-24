@@ -11,12 +11,8 @@ var home := Transform3D()           # rack slot
 
 func _init() -> void:
 	material_name = "wood"
-	var wood := Color(0.6, 0.45, 0.28); var red := Color(0.9, 0.2, 0.25)
-	parts = [
-		{"k": "cylinder", "s": Vector3(0.005, LEN, 0), "c": wood, "m": "wood", "o": Transform3D()},
-		{"k": "cylinder", "s": Vector3(0.009, 0.05, 0), "c": Color(0.65, 0.67, 0.7), "m": "metal", "o": Transform3D(Basis(), Vector3(0, -LEN * 0.5 + 0.02, 0))},
-		{"k": "box", "s": Vector3(0.002, 0.09, 0.03), "c": red, "m": "plastic", "o": Transform3D(Basis(), Vector3(0, LEN * 0.5 - 0.07, 0))},
-		{"k": "box", "s": Vector3(0.03, 0.09, 0.002), "c": red, "m": "plastic", "o": Transform3D(Basis(), Vector3(0, LEN * 0.5 - 0.07, 0))}]
+	# round 3: Zeke's Meshy target arrow is the LOOK (nock +Y, bodkin tip −Y, 0.78 m); colliders = its COL_ slabs along the shaft
+	model_path = "res://props/arrow/arrow.glb"; mass_kg = 0.03
 
 func _ready() -> void:
 	super._ready()

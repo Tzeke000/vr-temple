@@ -43,36 +43,23 @@ func _build() -> void:
 	booth.position = Vector3(0, 1.15, -0.4)
 	booth.material_override = _mk(Color(0.05, 0.05, 0.07), 0.3, Color.BLACK, 0.0, 0.8)
 	add_child(booth)
-	for dx in [-0.6, 0.6]:
-		var deck := MeshInstance3D.new()
-		var dc := CylinderMesh.new(); dc.top_radius = 0.28; dc.bottom_radius = 0.28; dc.height = 0.06
-		deck.mesh = dc
-		deck.position = Vector3(dx, 1.74, -0.3)
-		deck.material_override = _emat
-		add_child(deck)
+	# (round 3: the decks' LOOK is Zeke's Meshy DJ controller, placed by dj_decks.gd on the booth — the old cylinders are gone)
 
-	# speaker stacks
+	# speaker stacks — Zeke's Meshy 4×10 cabinets (round 3), 2 wide × 3 high each side, grilles to the crowd (+Z)
+	var cab: PackedScene = load("res://props/speaker_cabinet/speaker_cabinet.glb")
 	for sx in [-2.6, 2.6]:
-		for sy in range(3):
-			var sp := MeshInstance3D.new()
-			var sb := BoxMesh.new(); sb.size = Vector3(1.0, 0.9, 0.8)
-			sp.mesh = sb
-			sp.position = Vector3(sx, 0.95 + sy * 0.92, 0)
-			sp.material_override = _mk(Color(0.03, 0.03, 0.04), 0.5)
-			add_child(sp)
-			var cone := MeshInstance3D.new()
-			var cc := CylinderMesh.new(); cc.top_radius = 0.3; cc.bottom_radius = 0.22; cc.height = 0.08
-			cone.mesh = cc
-			cone.rotation_degrees = Vector3(90, 0, 0)
-			cone.position = Vector3(sx, 0.95 + sy * 0.92, 0.42)
-			cone.material_override = _mk(Color(0.1, 0.1, 0.12), 0.4, Color.BLACK, 0.0, 0.7)
-			add_child(cone)
+		for cx in [-0.31, 0.31]:
+			for sy in range(3):
+				var c: Node3D = cab.instantiate()
+				for col in c.find_children("COL_*", "MeshInstance3D", true, false): col.queue_free()
+				c.position = Vector3(sx + cx, 0.6 + sy * 0.6, 0); add_child(c)
+				for mi in c.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)
 
 	# the decks (play tracks, crossfade, go on air)
 	var dk := Node3D.new(); dk.set_script(load("res://scripts/dj_decks.gd")); dk.name = "Decks"; add_child(dk)
 	# the DJ stream plays from the top of each stack (dj.gd finds these markers)
 	for sx in [-2.6, 2.6]:
-		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.8, 0.3); mk.add_to_group("dj_speaker"); add_child(mk)
+		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.1, 0.32); mk.add_to_group("dj_speaker"); add_child(mk)
 
 	# the show: LED wall, arch truss, moving heads, lasers + the engine that drives them from the music
 	var show := Node3D.new(); show.set_script(load("res://scripts/stage_show.gd")); show.name = "Show"; add_child(show)
