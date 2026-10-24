@@ -937,6 +937,13 @@ func _handle(r: Dictionary) -> Dictionary:
 			var at := _vec(r.get("at")); var from := _pos + Vector3(0, EYE_R + 0.05, 0)
 			rg.fire_arrow(from, (at - from).normalized() * clamp(float(r.get("speed", 40.0)), 5.0, 45.0), _self_rids)
 			return {"ok": true}
+		"bow":                                # draw / loose a bow I'm holding: op draw|loose, at = where to shoot
+			var side := str(r.get("side", "R")); var bw = _held.get(side)
+			if bw == null or not is_instance_valid(bw) or not bw.is_in_group("bow"): return {"ok": false, "error": "that hand isn't holding a bow"}
+			if str(r.get("op", "draw")) == "draw": bw.desktop_draw_start(); return {"ok": true, "note": "drawing (full in ~1.2 s)"}
+			var at := _vec(r.get("at")); var from: Vector3 = bw.global_position
+			bw.desktop_fire(from, (at - from).normalized())
+			return {"ok": true}
 		"tilt":                               # tilt what a hand holds: deg from upright, toward a point (pouring!)
 			var side := str(r.get("side", "R"))
 			if _held[side] == null: return {"ok": false, "error": "that hand holds nothing"}
@@ -1026,7 +1033,10 @@ func _state() -> Dictionary:
 	for pid in Props._props:
 		var p = Props._props[pid]
 		var d: float = p.global_position.distance_to(me)
-		if d < 4.0 and (d < 0.8 or _can_see(p.global_position)): near.append({"id": pid, "material": p.material_name, "kg": snappedf(p.mass, 0.01), "dist_m": snappedf(d, 0.01), "at": _v3(p.global_position), "held_by_peer": p.owner_peer})
+		if d < 4.0 and (d < 0.8 or _can_see(p.global_position)):
+			var row := {"id": pid, "material": p.material_name, "kg": snappedf(p.mass, 0.01), "dist_m": snappedf(d, 0.01), "at": _v3(p.global_position), "held_by_peer": p.owner_peer}
+			if p.is_in_group("bow"): row["arrow_on"] = p._nocked.visible      # (I can see someone's arrow nocked)
+			near.append(row)
 	near.sort_custom(func(a, b): return a.dist_m < b.dist_m)
 	return {"ok": true, "me": [snappedf(me.x, 0.01), snappedf(me.y, 0.01), snappedf(me.z, 0.01)], "online": Net.online(), "admin": Net.is_admin,
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],

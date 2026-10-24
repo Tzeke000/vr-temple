@@ -206,6 +206,28 @@ func _arrow_up(from: Vector3, v: Vector3) -> void:
 func _arrow_down(from: Vector3, v: Vector3) -> void:
 	load("res://scripts/arrow.gd").make(self, from, v, false); _trim_arrows()
 
+## ---------- bow draw, seen by everyone (string pulled back, arrow on it) ----------
+## The holder (the bow's owner) reports [loaded, draw metres] ~12 Hz while an arrow is on; the server relays.
+func bow_state(bow_id: String, on: bool, draw: float) -> void:
+	if not Net.online(): return
+	if Net.is_server: _bow_down.rpc(bow_id, on, draw)
+	else: _bow_up.rpc_id(1, bow_id, on, draw)
+
+@rpc("any_peer", "unreliable_ordered")
+func _bow_up(bow_id: String, on: bool, draw: float) -> void:
+	if not Net.is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.names.has(id) or not Net._rate_ok(id, "bow") or not is_finite(draw): return
+	var b = Props._props.get(bow_id)
+	if b == null or not b.has_method("show_remote") or b.owner_peer != id: return
+	draw = clamp(draw, 0.0, b.DRAW_MAX)
+	for other in Net.names.keys(): if other != id: _bow_down.rpc_id(other, bow_id, on, draw)
+
+@rpc("authority", "unreliable_ordered")
+func _bow_down(bow_id: String, on: bool, draw: float) -> void:
+	var b = Props._props.get(bow_id)
+	if b and b.has_method("show_remote") and b.owner_peer != Props.my_id(): b.show_remote(on, draw)
+
 func _trim_arrows() -> void:
 	var arrows := find_children("*", "Node3D", true, false).filter(func(n): return n.get_script() and str(n.get_script().resource_path).ends_with("arrow.gd"))
 	while arrows.size() > 40: arrows.pop_front().queue_free()

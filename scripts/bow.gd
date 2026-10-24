@@ -114,7 +114,35 @@ func desktop_fire(from: Vector3, dir: Vector3) -> void:
 	desk_draw = -1.0; _nocked.visible = false; _draw_string(Vector3(0, 0, STRING_Z))
 	if d * DRAW_MAX >= MIN_DRAW: _fire(from + dir * 0.4, dir * speed_for(d * DRAW_MAX))
 
+## ── what everyone ELSE sees: the owner reports [arrow on?, draw] ~12 Hz (+3 trailing "off"s); a remote copy
+## shows it and clears itself if the reports stop (an unreliable final packet can't leave a ghost arrow).
+var _net_t := 0.0
+var _net_tail := 0
+var _remote_seen := 0.0
+func _net_report(delta: float) -> void:
+	if not Net.online() or owner_peer != Props.my_id(): return
+	var on := loaded or desk_draw >= 0.0
+	if on: _net_tail = 3
+	elif _net_tail <= 0: return
+	_net_t += delta
+	if _net_t < 1.0 / 12.0: return
+	_net_t = 0.0
+	if not on: _net_tail -= 1
+	var d: float = _last_d if drawing_hand != null else (desk_draw * DRAW_MAX if desk_draw >= 0.0 else 0.0)
+	var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+	if rg: rg.bow_state(prop_id, on, d)
+
+func show_remote(on: bool, d: float) -> void:
+	_remote_seen = 1.5 if on else 0.0
+	var nock := Vector3(0, 0, STRING_Z + (d if on else 0.0))
+	_draw_string(nock)
+	_nocked.visible = on; _nocked.transform = Transform3D(Basis(), nock)
+
 func _process(delta: float) -> void:
+	_net_report(delta)
+	if _remote_seen > 0.0:
+		_remote_seen -= delta
+		if _remote_seen <= 0.0: show_remote(false, 0.0)
 	if drawing_hand != null:
 		if not _held(): drawing_hand = null; loaded = false; _nocked.visible = false; return
 		var d := _vr_draw()
