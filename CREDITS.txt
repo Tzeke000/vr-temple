@@ -6,6 +6,7 @@ AVATARS
 - "Sendagaya Shino", "Base Male" — VRoid Project / pixiv Inc., CC0.
 - "Seed-san" © VirtualCast, Inc. — VRM Public License 1.0 (https://vrm.dev/licenses/1.0/), provided "as is" without warranty. https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san
 - "VRM1_Constraint_Twist_Sample" © 2022 pixiv Inc. — VRM Public License 1.0.
+- "Bee Warrior" (Bee's avatar) — made by Zeke with Meshy AI (meshy.ai), 2026-10-24; converted for VR by Iris (Blender).
 
 RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy_cell, gyroscope, power_altar, floor_lever,
   dagger, mace, shield, training_dummy, punching_bag, beach_ball, football, dice)

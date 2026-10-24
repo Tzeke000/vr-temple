@@ -43,6 +43,7 @@ func fit(sk: Skeleton3D, model: Node3D, is_self: bool) -> void:
 		while p >= 0:
 			var nm := sk.get_bone_name(p)
 			if nm in ["LeftHand", "RightHand"]: break
+			if nm.begins_with("Antenna") or nm.begins_with("Tail") or nm.begins_with("Wing"): break   # floppy bits: no capsule
 			if seg_bones.has(p): _bone_seg[b] = seg_bones[p]; break
 			p = sk.get_bone_parent(p)
 	# rest-pose geometry in world space

@@ -32,7 +32,7 @@ const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0], "arms": [15.0, 30.0],
 	"props": [25.0, 50.0], "slime": [80.0, 160.0], "water": [12.0, 24.0], "music": [70.0, 120.0], "grab": [10.0, 20.0],
-	"dmx": [30.0, 60.0], "shots": [10.0, 20.0], "claim": [12.0, 24.0], "bow": [20.0, 40.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
+	"dmx": [30.0, 60.0], "shots": [10.0, 20.0], "claim": [12.0, 24.0], "bow": [20.0, 40.0], "fx": [8.0, 16.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
 var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
 var _strikes := {}              ## server: peer_id -> flood strikes
 
@@ -83,6 +83,9 @@ func _ready() -> void:
 func _self_test() -> void:
 	await get_tree().create_timer(3.0).timeout
 	for id in _remotes: print("[nettest] sees %s at %s as %s (body ready %s)" % [_remotes[id].display_name, _remotes[id]._head.global_position, looks.get(id, ["?"])[0], _remotes[id].body != null and _remotes[id].body.ready_ok])
+	if arg("nettest").begins_with("bee"):     # the Bee warrior avatar + secondary motion (avatar_fx_test.gd)
+		var bt := Node.new(); bt.set_script(load("res://scripts/avatar_fx_test.gd")); add_child(bt)
+		await bt.run(self, arg("nettest"))
 	if arg("nettest") == "listen":
 		if arg("at") != "":
 			var a := arg("at").split(","); world.player.global_position = Vector3(float(a[0]), float(a[1]), float(a[2]))
@@ -564,6 +567,7 @@ func _schedule_retry() -> void:
 		_schedule_retry()
 
 func _on_server_gone() -> void:
+	tugs.clear()
 	for id in _remotes.keys(): _remove_remote(id)
 	names.clear(); _accepted = false; is_admin = false
 	Props.reset_owners()
@@ -620,6 +624,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	Slimes.send_all_to(id)
 	for rd in get_tree().get_nodes_in_group("ragdoll"): rd.send_to(id)
 	Props.send_snapshot_to(id)
+	for key in tugs: tug_down.rpc_id(id, tugs[key][0], tugs[key][1], tugs[key][2], int(str(key).get_slice(":", 1)), true)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
 	roster_changed.emit()
@@ -632,6 +637,8 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 	Props.reset_owners()
 	_retry_delay = 2.0
 	names = roster
+	tugs.clear()
+	AvatarBodyList.wear_owned(str(roster.get(multiplayer.get_unique_id(), "")))   # e.g. Bee's first visit ⇒ his bee
 	for id in roster.keys():
 		if id != multiplayer.get_unique_id(): _ensure_remote(id, roster[id])
 	_apply_stage(stage, sxf)
@@ -655,6 +662,7 @@ func player_joined(id: int, name_: String, look: Array) -> void:
 @rpc("authority", "reliable")
 func player_left(id: int) -> void:
 	names.erase(id)
+	_drop_tugs_of(id, false)
 	_remove_remote(id)
 	roster_changed.emit()
 	_set_status("online — %d here" % names.size())
@@ -1024,6 +1032,7 @@ func _on_peer_disconnected(id: int) -> void:
 		Props.reclaim_from(id)
 		Slimes.reclaim_from(id)
 		if DJ.dj_peer == id: DJ.dj_peer = 0; DJ.current_dj = 0; DJ._dj_is.rpc(0)
+		_drop_tugs_of(id, true)
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
@@ -1036,6 +1045,7 @@ func _ensure_remote(id: int, name_: String) -> Node3D:
 	a.set_script(load("res://scripts/remote_avatar.gd"))
 	a.name = "Remote_%d" % id
 	a.display_name = name_
+	a.peer_id = id
 	(world if world else self).add_child(a)
 	_remotes[id] = a
 	if looks.has(id): a.set_look(looks[id][0], looks[id][1])
@@ -1051,6 +1061,7 @@ func _remove_remote(id: int) -> void:
 		_remotes.erase(id)
 
 func _physics_process(delta: float) -> void:
+	if not tugs.is_empty(): _tug_watch()
 	if not _accepted or not world or not world.player: return
 	_send_accum += delta
 	if _send_accum < 1.0 / SEND_HZ: return
@@ -1062,3 +1073,110 @@ func _set_status(t: String) -> void:
 	status = t
 	print("[net] ", t)
 	status_changed.emit(t)
+
+## ---------- AVATAR TUGS + WING FLUTTER (Zeke 10-24, the Bee warrior) ----------
+## A hand grabs a spring chain on someone's avatar (antenna / tail — AvatarSprings): grabber → tug_up → the server
+## checks (they're there, within reach, not themselves) → tug_down to EVERYONE (late joiners get the live ones in
+## hello). Each client then pulls that chain toward the grabber's hand AS IT SEES IT (the normal pose stream) —
+## nothing extra is sent while holding. Visual only: the wearer's body, capsule and movement are never touched.
+## hand: 0 left / 1 right (desktop = 1, its right hand goes to the grip point).
+## Airborne (wings flutter): the wearer's rig → send_air → air_up → air_down to the others.
+var tugs := {}                  ## "by:hand" -> [by, target, chain]  (server: authoritative; clients: as told)
+var _air_sent := false
+
+func self_id() -> int:
+	return multiplayer.get_unique_id()
+
+func tug(target: int, chain: int, hand: int, on: bool) -> void:
+	if _accepted: tug_up.rpc_id(1, target, chain, hand, on)
+	else: _apply_tug(self_id(), target, chain, hand, on)            # offline (tests): just me
+
+@rpc("any_peer", "reliable")
+func tug_up(target: int, chain: int, hand: int, on: bool) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or hand < 0 or hand > 1 or chain < 0 or chain > 7: return
+	var key := "%d:%d" % [id, hand]
+	if on:
+		if not _rate_ok(id, "fx") or not names.has(target) or target == id: return     # (a release is never rate-dropped)
+		var a = _remotes.get(id); var b = _remotes.get(target)
+		if a and b and (a._hands[hand] as Node3D).global_position.distance_to((b._head as Node3D).global_position) > 2.2: return
+		if tugs.has(key) and tugs[key][1] == target and tugs[key][2] == chain: return
+		tugs[key] = [id, target, chain]
+	else:
+		if not tugs.has(key): return
+		target = tugs[key][1]; chain = tugs[key][2]
+		tugs.erase(key)
+	for other in names.keys(): tug_down.rpc_id(other, id, target, chain, hand, on)
+
+@rpc("authority", "reliable")
+func tug_down(by: int, target: int, chain: int, hand: int, on: bool) -> void:
+	_apply_tug(by, target, chain, hand, on)
+
+func _apply_tug(by: int, target: int, chain: int, hand: int, on: bool) -> void:
+	var key := "%d:%d" % [by, hand]
+	if on: tugs[key] = [by, target, chain]
+	else: tugs.erase(key)
+
+## someone left: their grabs end, and grabs on them end (server tells the rest)
+func _drop_tugs_of(id: int, tell: bool) -> void:
+	for key in tugs.keys():
+		var t: Array = tugs[key]
+		if t[0] != id and t[1] != id: continue
+		tugs.erase(key)
+		if tell:
+			for other in names.keys(): tug_down.rpc_id(other, t[0], t[1], t[2], int(str(key).get_slice(":", 1)), false)
+
+## [[chain, hand_world], …] — who is pulling on the avatar of peer `target` right now (AvatarSprings.pull_source)
+func pulls_for(target: int) -> Array:
+	var out := []
+	for key in tugs:
+		var t: Array = tugs[key]
+		if t[1] != target: continue
+		var h = hand_pos(t[0], int(str(key).get_slice(":", 1)))
+		if h is Vector3: out.append([t[2], h])
+	return out
+
+## a player's hand as THIS client sees it (my own = my rig's pose, others = their drawn hands)
+func hand_pos(by: int, hand: int):
+	if by == self_id():
+		if world and world.player and world.player.has_method("get_pose"):
+			return (world.player.get_pose()["left" if hand == 0 else "right"] as Transform3D).origin
+		return null
+	if _remotes.has(by): return (_remotes[by]._hands[clamp(hand, 0, 1)] as Node3D).global_position
+	return null
+
+## the grabber lets go by itself when its hand ends up far beyond the chain's reach (walked away, teleported)
+func _tug_watch() -> void:
+	for key in tugs.keys():
+		var t: Array = tugs[key]
+		if t[0] != self_id() or not _remotes.has(t[1]): continue
+		var b = _remotes[t[1]].body
+		var h = hand_pos(t[0], int(str(key).get_slice(":", 1)))
+		if b == null or b.springs == null or not (h is Vector3):
+			tug(t[1], t[2], int(str(key).get_slice(":", 1)), false); continue
+		var j: Array = b.springs.joints(t[2])
+		if not j.is_empty() and (j[0] as Vector3).distance_to(h) > 1.6:
+			tug(t[1], t[2], int(str(key).get_slice(":", 1)), false)
+
+## is anyone (me) holding a bit of `target`'s avatar with this hand?
+func my_tug(hand: int):
+	return tugs.get("%d:%d" % [self_id(), hand], null)
+
+func send_air(on: bool) -> void:
+	if not _accepted or on == _air_sent: return
+	_air_sent = on
+	air_up.rpc_id(1, on)
+
+@rpc("any_peer", "reliable")
+func air_up(on: bool) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or (on and not _rate_ok(id, "fx")): return
+	if _remotes.has(id): _remotes[id].set_air(on)
+	for other in names.keys():
+		if other != id: air_down.rpc_id(other, id, on)
+
+@rpc("authority", "reliable")
+func air_down(id: int, on: bool) -> void:
+	if _remotes.has(id): _remotes[id].set_air(on)

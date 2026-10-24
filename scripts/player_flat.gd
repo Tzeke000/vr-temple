@@ -126,7 +126,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			if _carrying_iris: _carrying_iris = false; Net.carry_iris(false, 2)
 			elif _held: desktop_release(false)
 			elif _sliming: _sliming = false; for sl in get_tree().get_nodes_in_group("slime"): sl.release("desk")
-			elif not _grab_looked_at() and not _slime_looked_at() and not _carry_looked_at(): _press_looked_at()
+			elif _tug != null: _tug_release()
+			elif not _grab_looked_at() and not _slime_looked_at() and not _tug_looked_at() and not _carry_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
 		elif e.keycode == KEY_F5 and not e.echo:
@@ -339,6 +340,9 @@ func get_pose() -> Dictionary:
 	if _held and is_instance_valid(_held):
 		var fz := B.z; var fx := B.x           # holding: fingers forward, palm inward (−X) ⇒ right-hand X = +B.x
 		r = Transform3D(Basis(fx, fz.cross(fx), fz), _held.global_position)
+	elif _tug != null:                         # holding someone's antenna/tail: the hand is out on the crosshair
+		var fz := B.z; var fx := B.x
+		r = Transform3D(Basis(fx, fz.cross(fx), fz), head.origin - head.basis.z * float(_tug["dist"]))
 	return {"head": head, "left": l, "right": r}
 
 # ---------- desktop grab: E picks up what you look at, E drops, left-click throws ----------
@@ -365,6 +369,32 @@ func _slime_looked_at() -> bool:
 			_sliming = true; _slime_dist = clamp(to.length(), 0.6, 1.4); return true
 	return false
 var _slime_dist := 0.9
+
+## E on someone's ANTENNA / TAIL (avatars with spring chains — the Bee, 10-24) = hold it with the right hand: it
+## follows the crosshair at the distance you grabbed it (mouse to pull it about), E again lets go and it springs back.
+var _tug = null                  ## {target, chain, dist} while holding
+func _tug_looked_at() -> bool:
+	var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
+	var best = null; var best_d := 0.09
+	for id in Net._remotes:
+		var b = Net._remotes[id].body
+		if b == null or b.springs == null or not b.visible: continue
+		for gp in b.springs.grab_points():
+			var to: Vector3 = (gp[1] as Vector3) - from
+			var along := to.dot(fwd)
+			if along < 0.2 or along > 2.0: continue
+			var off := (to - fwd * along).length()            # how far the crosshair ray passes from the point
+			if off < best_d: best_d = off; best = [id, gp[0], along]
+	if best == null: return false
+	_tug = {"target": best[0], "chain": best[1], "dist": best[2]}
+	Net.tug(best[0], best[1], 1, true)
+	show_notice("Holding %s's %s — E to let go" % [Net._remotes[best[0]].display_name, "tail" if Net._remotes[best[0]].body.springs.chains[best[1]]["name"] == "tail" else "antenna"])
+	return true
+
+func _tug_release() -> void:
+	if _tug == null: return
+	Net.tug(_tug["target"], _tug["chain"], 1, false)
+	_tug = null
 
 ## E on IRIS's eye = ask to carry her (she decides). Held 1.1 m ahead like anything you carry.
 var _carrying_iris := false
@@ -524,6 +554,11 @@ func _drive_own_body(delta: float) -> void:
 	own_body.talk_level = Voice.level()
 	own_body.curl = curl()
 	own_body.drive(p["head"], p["left"], p["right"], global_position.y, delta)
+	own_body.feed_ground(is_on_floor() or _climbing or _sit != null, delta)        # airborne ⇒ wings flutter (the Bee)
+	if _tug != null:                       # the server confirms a grab a moment later; it can also end it (they left / too far)
+		_tug["t"] = float(_tug.get("t", 0.0)) + delta
+		if Net.my_tug(1) != null: _tug["seen"] = true
+		elif _tug.get("seen", false) or _tug["t"] > 2.0 or not Net._remotes.has(_tug["target"]): _tug = null
 
 ## Desktop "laser": click what's under the crosshair (menu panels on the UI layer), up to 4 m.
 func _click_pointable() -> void:

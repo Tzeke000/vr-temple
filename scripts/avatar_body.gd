@@ -41,12 +41,11 @@ var _blink_t := 2.5
 var _blink_p := -1.0
 var seat = null                   ## Transform3D while sitting (origin = seat surface, basis = facing), else null
 var seat_floor := 0.0
+var springs: SkeletonModifier3D = null   ## avatar_springs.gd when the rig has antenna/tail/wing bones (the Bee)
+var peer_id := 0                  ## whose body this is (Net peer id; my own = my id) — grabs are looked up by it
 
 static func available() -> PackedStringArray:
-	var out := PackedStringArray()
-	for d in DirAccess.get_directories_at("res://avatars"):
-		if ResourceLoader.exists(AVATAR_DIR % [d, d]): out.append(d)
-	return out
+	return AvatarBodyList.ids()
 
 func setup(id: String, height_m: float) -> bool:
 	if model: model.queue_free(); model = null; ready_ok = false
@@ -58,8 +57,8 @@ func setup(id: String, height_m: float) -> bool:
 		model = _load_shared(AvatarShare.parse(id)[0])   # someone else's own avatar, held in memory only
 		if model == null: return false
 	else:
-		var path := AVATAR_DIR % [id, id]
-		if not ResourceLoader.exists(path): return false
+		var path := AvatarBodyList.bundled_path(id)          # .vrm, or a .glb already on Godot humanoid bones
+		if path == "": return false
 		var ps: PackedScene = load(path)
 		model = ps.instantiate()
 	add_child(model)
@@ -76,13 +75,18 @@ func setup(id: String, height_m: float) -> bool:
 	if rh.x < lh.x: model.rotation.y = PI
 	var look := model.find_child("LookOffset", true, false) as Node3D
 	if look:
-		_eye_up = max((look.global_position - (skel.global_transform * _rest_global(_bone["Head"])).origin).y / max(model.scale.y, 0.01), 0.02)
+		var look_pos := look.global_position
+		# a glTF avatar's LookOffset hangs off a BoneAttachment3D that hasn't followed its bone yet: use the bone's rest
+		var ba := look.get_parent() as BoneAttachment3D
+		if ba and ba.bone_idx >= 0: look_pos = skel.global_transform * (skel.get_bone_global_rest(ba.bone_idx) * look.transform).origin
+		_eye_up = max((look_pos - (skel.global_transform * _rest_global(_bone["Head"])).origin).y / max(model.scale.y, 0.01), 0.02)
 	_rest_eye = _rest_global(_bone["Head"]).origin.y + _eye_up
 	_rest_hips = _rest_global(_bone["Hips"]).origin.y
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
 	_route_layers()
 	_build_ik()
+	_build_springs()
 	_calibrate_hands()
 	_find_face()
 	_find_fingers()
@@ -341,6 +345,35 @@ func _build_ik() -> void:
 	var ho := SkeletonModifier3D.new(); ho.set_script(load("res://scripts/hand_orient.gd")); ho.name = "HandOrient"
 	ho.pairs = [[skel.find_bone("LeftHand"), _t["LHand"]], [skel.find_bone("RightHand"), _t["RHand"]]]
 	skel.add_child(ho)
+
+## SECONDARY MOTION (avatar_springs.gd): spring antennae/tail, grabbable by other players, wings that flutter in the
+## air — only when the rig has those bones. Added last, so it reads the IK'd + hand-oriented pose.
+func _build_springs() -> void:
+	var sp := SkeletonModifier3D.new(); sp.set_script(load("res://scripts/avatar_springs.gd")); sp.name = "Springs"
+	if not sp.setup(skel): sp.free(); return
+	skel.add_child(sp)
+	springs = sp
+	sp.pull_source = func() -> Array:
+		var id: int = Net.self_id() if is_self else peer_id
+		return Net.pulls_for(id) if id != 0 else []
+
+## airborne (jumping/falling) ⇒ wings flutter. Own body: from my rig; others: from Net (air_down).
+func set_air(on: bool) -> void:
+	if springs: springs.set_air(on)
+
+## MY body only: the rig reports whether I'm on the ground every frame; a short debounce (stairs/slopes flicker)
+## then the wings + everyone else are told (Net.send_air).
+var airborne := false
+var _air_t := 0.0
+func feed_ground(on_ground: bool, delta: float) -> void:
+	if on_ground == airborne:                       # the reading disagrees with the state
+		_air_t += delta
+		if _air_t > (0.05 if airborne else 0.1):
+			airborne = not on_ground; _air_t = 0.0
+			set_air(airborne)
+			if springs: Net.send_air(airborne)       # only avatars that HAVE wings bother the network
+	else:
+		_air_t = 0.0
 
 ## head / left / right: global transforms of the headset and hands. floor_y: where their feet are.
 func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: float, delta: float) -> void:

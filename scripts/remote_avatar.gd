@@ -4,6 +4,8 @@ extends Node3D
 ## Driven by Net (set_target ~20 Hz) and smoothed every frame so 20 Hz looks continuous.
 
 var display_name := "guest"
+var peer_id := 0                   ## Net peer id (grabs on my avatar's antennae/tail are keyed by it)
+var _air := false                  ## airborne ⇒ the avatar's wings flutter (Net.air_down)
 var _head: Node3D
 var _torso: Node3D
 var _hands: Array[Node3D] = []
@@ -145,10 +147,16 @@ func set_look(avatar: String, height_m: float) -> void:
 	if not body:
 		body = Node3D.new(); body.set_script(load("res://scripts/avatar_body.gd")); body.top_level = true
 		add_child(body)
+	body.peer_id = peer_id
 	if body.setup(avatar, height_m):
+		body.set_air(_air)
 		if blocked or _bubble_hidden: body.visible = false
 		body.seat = _seat; body.seat_floor = _seat_floor
 		for p in _prims: p.visible = false
+
+func set_air(on: bool) -> void:
+	_air = on
+	if body: body.set_air(on)
 
 ## my (Iris's) hands are small clamps: give my copy the same 3.5 cm spheres my own body uses (iris_body HAND_COL_R),
 ## so my hands don't knock neighbouring chess pieces on the server / your screen

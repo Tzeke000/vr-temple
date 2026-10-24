@@ -33,6 +33,7 @@ func _ready() -> void:
 		top.mesh = tm; top.position.y = 0.32; top.material_override = marble; plinth.add_child(top); Solid.decor(top)
 		_show_avatar(plinth, ids[i])
 		var nice: String = ids[i].trim_prefix("my:").replace("_", " ").capitalize() + ("  (yours)" if AvatarBodyList.is_private(ids[i]) else "")
+		if AvatarBodyList.owner_of(ids[i]) != "": nice += "  (%s's)" % AvatarBodyList.owner_of(ids[i])
 		var tag := Label3D.new(); tag.text = nice; tag.font_size = 40; tag.pixel_size = 0.0025
 		tag.outline_size = 8; tag.position = Vector3(0, 0.55, 0.62); plinth.add_child(tag)
 		var btn := StaticBody3D.new(); btn.set_script(load("res://scripts/point_button.gd"))
@@ -81,12 +82,12 @@ func _show_avatar(plinth: Node3D, id: String) -> void:
 		var doc := GLTFDocument.new(); var st := GLTFState.new()
 		if doc.append_from_file(AvatarBodyList.private_path(id), st) == OK: m = doc.generate_scene(st) as Node3D
 	else:
-		var ps: PackedScene = load("res://avatars/%s/%s.vrm" % [id, id])
+		var ps: PackedScene = load(AvatarBodyList.bundled_path(id))
 		if ps: m = ps.instantiate()
 	if m == null: return
 	plinth.add_child(m)
 	m.position.y = 0.34
-	# VRMs import facing +Z; the plinth's +Z faces the visitors, so no turn needed. Hide first-person copies.
+	# VRMs (and our glTF avatars) import facing +Z; the plinth's +Z faces the visitors, so no turn needed. Hide first-person copies.
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
 		Solid.decor(mi)
 		if (mi.layers & 8) != 0 and (mi.layers & 16) == 0: mi.visible = false

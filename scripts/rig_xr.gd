@@ -172,7 +172,28 @@ func _slime_follow() -> void:
 		var palm: XRController3D = palm_l if i == 0 else palm_r
 		for s in get_tree().get_nodes_in_group("slime"): s.move_handle("vr:%d" % i, palm.global_position)
 
+## someone's ANTENNA / TAIL (avatars with spring chains — the Bee, 10-24): grip within 10 cm of it holds it; it
+## follows this hand for everyone (Net.tug) and springs back when you let go. An empty hand only (a held prop wins).
+var _tugging := [null, null]
+func _try_tug(i: int) -> bool:
+	var pk = _pickup(i)
+	if pk and pk.picked_up_object: return false
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	var best = null; var bd := 0.10
+	for id in Net._remotes:
+		var b = Net._remotes[id].body
+		if b == null or b.springs == null or not b.visible: continue
+		for gp in b.springs.grab_points():
+			var d: float = palm.global_position.distance_to(gp[1])
+			if d < bd: bd = d; best = [id, gp[0]]
+	if best == null: return false
+	_tugging[i] = best; Net.tug(best[0], best[1], i, true); haptic("L" if i == 0 else "R", 0.35, 0.06)
+	return true
+
 func _carry_release(i: int) -> void:
+	if _tugging[i] != null:
+		Net.tug(_tugging[i][0], _tugging[i][1], i, false); _tugging[i] = null
+		return
 	if _sliming[i]:
 		_sliming[i] = false
 		for s in get_tree().get_nodes_in_group("slime"): s.release("vr:%d" % i)
@@ -241,7 +262,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
-		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i): _try_carry(i)
+		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i): _try_carry(i)
 	if b == "ax_button" and hand == "left":
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":
@@ -472,3 +493,4 @@ func _process(delta: float) -> void:
 		own_body.talk_level = Voice.level()
 		own_body.curl = curl()
 		own_body.drive(camera.global_transform, _palm_pose(0), _palm_pose(1), global_position.y, delta)
+		own_body.feed_ground(body.on_ground or not body.enabled, delta)          # airborne ⇒ wings flutter (the Bee)
