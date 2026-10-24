@@ -49,6 +49,7 @@ func _apply_owner(p: Node, peer: int) -> void:
 
 ## Joined / left a server: the server owns everything again.
 func reset_owners() -> void:
+	_pending_req.clear()
 	for id in _props: _apply_owner(_props[id], 1)
 
 # ---------- local grab / drop ----------
@@ -76,14 +77,22 @@ func request_own(id: String) -> void:
 	if not Net.names.has(who): return
 	var p = _props[id]
 	if not Net._rate_ok(who, "grab"):
+		grab_refused.rpc_id(who, id)
 		owner_changed.rpc_id(who, id, p.owner_peer)                                  # answer even a dropped request
 		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]]); return
 	if p.owner_peer == 1 or p.owner_peer == who or not Net.names.has(p.owner_peer):
 		_apply_owner(p, who)
 		owner_changed.rpc(id, who)
 	else:
+		grab_refused.rpc_id(who, id)
 		owner_changed.rpc_id(who, id, p.owner_peer)     # refused: someone else is holding it
 		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]])   # …and where it really is (#7)
+
+## the server said NO to my grab (busy / someone else has it): it's not the give-back echo (#7)
+@rpc("authority", "reliable", "call_remote", 2)
+func grab_refused(id: String) -> void:
+	_pending_req.erase(id)
+	if _props.has(id): _force_drop(_props[id])
 
 @rpc("authority", "reliable", "call_remote", 2)
 func owner_changed(id: String, peer: int) -> void:
@@ -189,8 +198,7 @@ func _claim_contacts(delta: float, me: int) -> void:
 		var active: bool = p.is_picked_up() or p.get("desktop_held") == true \
 			or p.linear_velocity.length() > CLAIM_SPEED or p.angular_velocity.length() > 2.0
 		if not active: continue
-		if not p.contact_monitor:
-			p.contact_monitor = true; p.max_contacts_reported = 8; continue
+		if not p.contact_monitor: continue                        # (Impacts owns contact reporting: on for held/fast props)
 		for b in p.get_colliding_bodies():
 			if _claim_n >= CLAIM_PER_S: return
 			claim_now(b)

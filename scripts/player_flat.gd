@@ -442,7 +442,7 @@ func _hold_step_left(delta: float) -> void:
 	if to.length() > 2.5: _release_left(); return
 	var max_speed: float = clamp(12.0 / sqrt(max(_held_l.mass, 0.1)), 0.6, 12.0)
 	var want_v := (to * 14.0).limit_length(max_speed)
-	var v_now: Vector3 = _held_l.linear_velocity + _held_l.angular_velocity.cross(grip - _held_l.global_position) if jt else _held_l.linear_velocity
+	var v_now: Vector3 = _held_l.linear_velocity + _held_l.angular_velocity.cross(grip - _com_of(_held_l)) if jt else _held_l.linear_velocity
 	var f: Vector3 = _held_l.mass * ((want_v - v_now) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO)) * (0.35 if jt else 1.0)
 	if jt: _held_l.apply_force(f.limit_length(Strength.max_force(self, 1)), grip - _held_l.global_position); return
 	_held_l.apply_central_force(f.limit_length(Strength.max_force(self, 1)))     # ONE hand's strength
@@ -471,6 +471,7 @@ func desktop_release(throw: bool) -> void:
 		# any more and nobody (desktop or VR) out-throws MAX_THROW (crossplay fairness)
 		var spd: float = min(lerpf(3.0, 13.0, _charge) * Strength.factor(self) / sqrt(max(p.mass, 0.35)) * 0.8, MAX_THROW)
 		p.linear_velocity = -_cam.global_transform.basis.z * spd + velocity * 0.5
+		Impacts.forget(p.prop_id)                                   # (a throw isn't a hit — it shattered quick-thrown mugs)
 	Props.local_dropped(p)
 
 func _hold_step(delta: float) -> void:
@@ -487,7 +488,7 @@ func _hold_step(delta: float) -> void:
 	var want_v := (to * 14.0).limit_length(max_speed)
 	var jt: bool = _held.get("jointed") == true                      # a door / lever / seesaw: swing it, don't lift it
 	# damp with the GRIP's velocity on a hinge (the COM sits on the seesaw's hinge — it never moves; #4), at reduced gain
-	var v_now: Vector3 = _held.linear_velocity + _held.angular_velocity.cross(grip - _held.global_position) if jt else _held.linear_velocity
+	var v_now: Vector3 = _held.linear_velocity + _held.angular_velocity.cross(grip - _com_of(_held)) if jt else _held.linear_velocity
 	var f: Vector3 = _held.mass * ((want_v - v_now) / max(delta, 0.001) * 0.5 + (Vector3(0, Strength.G, 0) if not jt else Vector3.ZERO)) * (0.35 if jt else 1.0)
 	if jt: _held.apply_force(f.limit_length(Strength.max_force(self, 2)), grip - _held.global_position); return   # on a hinge: at the grip (#3)
 	_held.apply_central_force(f.limit_length(Strength.max_force(self, 2)))
@@ -635,3 +636,7 @@ func _facing_wall() -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, from - transform.basis.z * 0.9, Layers.WORLD)
 	q.exclude = [get_rid()]
 	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+## a body's centre of mass in the world (custom for built/hinged props) — the lever arm for its grip velocity
+static func _com_of(b: RigidBody3D) -> Vector3:
+	return b.global_position + b.global_basis * (b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO)

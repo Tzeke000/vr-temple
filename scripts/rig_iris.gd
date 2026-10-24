@@ -875,6 +875,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false}
 			p.global_position = _vec(r.get("at")); p.linear_velocity = _vec(r.get("v", [0, 0, 0])); p.angular_velocity = _vec(r.get("w", [0, 0, 0])); p.sleeping = false
+			Impacts.forget(p.prop_id)
 			return {"ok": true, "kg": p.mass}
 		"nocktest":                           # OFFLINE TESTS ONLY: the VR path with a stand-in hand — nock a rack arrow, draw, loose
 			if Net.online(): return {"ok": false}
@@ -943,6 +944,7 @@ func _handle(r: Dictionary) -> Dictionary:
 				if at != "": cap = min(cap, LOB_AT_PEOPLE); out["note"] = "aimed at %s — a catchable lob, not a throw" % at
 				if v.length() > cap: out["capped_from_mps"] = snappedf(v.length(), 0.1)
 				v = v.limit_length(cap); p.linear_velocity = v; out["thrown_mps"] = snappedf(v.length(), 0.1)
+				Impacts.forget(p.prop_id)
 			Props.local_dropped(p); _held[side] = null
 			return out
 		"say":

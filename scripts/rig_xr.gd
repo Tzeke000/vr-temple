@@ -339,8 +339,10 @@ func _hold_visuals(delta: float) -> void:
 		_ghosts[i].visible = apart                                          # (also with an avatar: its hand goes onto the object, #10)
 		# where the controller WOULD be if the hand were on the object at its grip, then my palm relative to that controller
 		# (the CollisionHand is TOP-LEVEL: compose with GLOBAL poses — bug sweep 4 #1: a local-frame mix threw the hand to the origin)
-		var palm_rel_ch: Transform3D = ch.global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
-		_hand_on_obj[i] = (obj.hand_pose_for(pk) * pk.transform.affine_inverse() * palm_rel_ch) if apart else null
+		# virtual palm = (pickup on the object) × (pickup→controller when unblocked: the collision hand sits ON the controller)
+		#                × (controller→palm, both live) — not via the blocked collision hand (sweep 5 #9)
+		var palm_rel: Transform3D = h.global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
+		_hand_on_obj[i] = (obj.hand_pose_for(pk) * pk.transform.affine_inverse() * palm_rel) if apart else null
 		var strain: float = obj.strain if obj != null and obj.get("strain") != null else 0.0
 		_strain_t[i] -= delta
 		if strain > 0.0 and _strain_t[i] <= 0.0:
@@ -353,10 +355,11 @@ func _physics_process(delta: float) -> void:
 	_hold_visuals(delta)
 	# what I'm carrying slows me (Strength)
 	var held_kg := 0.0
+	var counted := []                                              # a two-handed object counts once (sweep 5 #6)
 	for h in [left, right]:
 		var pk = h.find_child("FunctionPickup", true, false)
-		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D and pk.picked_up_object.get("jointed") != true:
-			held_kg += pk.picked_up_object.mass
+		if pk and pk.get("picked_up_object") and is_instance_valid(pk.picked_up_object) and pk.picked_up_object is RigidBody3D and pk.picked_up_object.get("jointed") != true and not pk.picked_up_object in counted:
+			counted.append(pk.picked_up_object); held_kg += pk.picked_up_object.mass
 	move.max_speed = float(Settings.get_value("comfort", "move_speed")) * (Strength.carry_slow(self, held_kg) if held_kg > 0.0 else 1.0)
 	var tele: bool = Settings.get_value("comfort", "locomotion") == "teleport"
 	move.enabled = not tele and _sit == null          # seated: no walking/teleporting away from your own body

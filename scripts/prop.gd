@@ -154,6 +154,10 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 	if hit.is_empty(): return                                   # in the air: no rolling loss
 	var n: Vector3 = hit.normal
 	var dt: float = st.step
+	var g: float = st.total_gravity.length()                     # (the moon zone is 1.62, not 9.81)
+	var base := Vector3.ZERO                                     # brake relative to what I roll ON (a tray, the seesaw)
+	if hit.collider is RigidBody3D: base = (hit.collider as RigidBody3D).linear_velocity
+	v -= base; sp = v.length()
 	var w_spin := n * w.dot(n)
 	var w_roll := w - w_spin
 	# ROLLING: shrink travel AND roll-spin by the SAME factor (decel ≈ μr·g·5/7). Taking spin out alone made the ball
@@ -165,17 +169,17 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 	# 0.35 m/s² — a real ball also "settles" quickly at the end of a roll (surface grit) — and it comes to rest.
 	var k := 1.0
 	if sp > 1e-4:
-		var a: float = _roll_mu * 9.81 * 0.7
-		if sp < 0.2: a = max(a, 0.35)
+		var a: float = _roll_mu * g * 0.7
+		if sp < 0.2: a = max(a, 0.35 * g / 9.81)
 		k = max(0.0, 1.0 - a * dt / sp)
 		if sp < 0.01: k = 0.0                                   # the last crawl: stop, so Jolt can sleep it
 	# SPIN about the contact normal (a top, a coin): torsional friction
 	var ws_len: float = w_spin.length()
 	if ws_len > 1e-4:
 		var fr: float = physics_material_override.friction if physics_material_override else 0.6
-		var cut: float = fr * 9.81 * SPIN_PATCH * dt / max(_roll_r * _roll_r * 0.4, 1e-5)   # Δω ≈ μ·g·a·dt / (I/m)
+		var cut: float = fr * g * SPIN_PATCH * dt / max(_roll_r * _roll_r * 0.4, 1e-5)   # Δω ≈ μ·g·a·dt / (I/m)
 		w_spin = Vector3.ZERO if cut >= ws_len else w_spin * (1.0 - cut / ws_len)
-	st.linear_velocity = v * k
+	st.linear_velocity = base + v * k
 	st.angular_velocity = w_roll * k + w_spin
 
 ## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
@@ -188,6 +192,7 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 		var hands := 2 if _hold_hands >= 2 else 1
 		cap = min(cap, sqrt(2.0 * Strength.max_force(pl, hands) * THROW_STROKE_M / max(mass, 0.02)) if pl else MAX_THROW)
 	super.let_go(by, p_linear_velocity.limit_length(cap), p_angular_velocity.limit_length(30.0))
+	Impacts.forget(prop_id)                                         # the throw's velocity change isn't a hit (sweep 5 #1)
 	if not is_picked_up() and phys_hold:
 		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
 
@@ -218,17 +223,24 @@ var _hold_hands := 1
 var _hold_prev := Transform3D()
 var _hold_has_prev := false
 var _slip_t := 0.0
+var _rig_prev := Transform3D()
+var _rig_prev_ok := false
 var _hold_dv := Vector3.ZERO      ## the velocity change my hold spring gave it this tick (not a hit)
 var _net_lv := Vector3.ZERO       ## last velocities from the network (kept OFF the frozen body — a kinematic body's
 var _net_av := Vector3.ZERO       ##   velocity becomes a conveyor-belt surface velocity in Jolt; bug sweep 3 #5)
 
 func pick_up(by: Node3D) -> void:
+	if jointed and by.get("picked_up_ranged") == true: return     # a ranged grab of a hinged thing pulls at its HINGE (#4)
+	var was_held := is_picked_up()
 	super.pick_up(by)
 	set_physics_process(true)
-	if is_picked_up() and not bool(Settings.get_value("comfort", "physics_hold")):
+	if was_held and _grab_driver and _grab_driver.secondary and not jointed:
+		# the second hand AIMS (lift one end of a plank, point a staff) instead of averaging positions (sweep 5 #3)
+		_grab_driver.secondary.drive_position = 0.0; _grab_driver.secondary.drive_angle = 0.0; _grab_driver.secondary.drive_aim = 1.0
+	if is_picked_up() and not bool(Settings.get_value("comfort", "physics_hold")) and not jointed:
 		collision_layer = Layers.RIGID_HELD                     # rigid (comfort-off) hold: a kinematic ghost, plows nothing — but the other hand can still grab it
 	if is_picked_up() and not phys_hold and by is XRToolsFunctionPickup \
-			and bool(Settings.get_value("comfort", "physics_hold")):
+			and (bool(Settings.get_value("comfort", "physics_hold")) or jointed):    # a hinged thing is ALWAYS physical (#4)
 		phys_hold = true
 		freeze = false; collision_mask = HOLD_MASK; can_sleep = false
 		_grab_driver.remote_path = NodePath()                  # the driver computes the target; we move the body
@@ -240,7 +252,7 @@ func pick_up(by: Node3D) -> void:
 func _strip_copies(by) -> void:
 	if is_instance_valid(by) and by.has_method("_remove_copied_collisions") and by.get("picked_up_object") == self:
 		by._remove_copied_collisions()
-		_hold_has_prev = false; _slip_t = 0.0; hold_gap = 0.0; strain = 0.0
+		_hold_has_prev = false; _rig_prev_ok = false; _slip_t = 0.0; hold_gap = 0.0; strain = 0.0
 
 func _holder():
 	return Net.world.player if Net.world else null
@@ -258,13 +270,22 @@ func _hold_step(delta: float) -> void:
 	var T: Transform3D = d.global_transform
 	for g in [d.primary, d.secondary]:
 		if g and is_instance_valid(g) and g.collision_hand: g.collision_hand.set_held_weight(0.0)   # weight lives HERE now
-	# player teleported / snap-turned / platform moved: carry it along rigidly (no flinging, no lag)
-	if _hold_has_prev and _hold_prev.origin.distance_to(T.origin) > JUMP_M:
-		var dx := T * _hold_prev.affine_inverse()
-		global_transform = dx * global_transform
-		linear_velocity = dx.basis * linear_velocity; angular_velocity = dx.basis * angular_velocity
-		_hold_prev = T
-		return
+	# the PLAYER teleported / snap-turned: carry it along rigidly (no flinging, no lag). Judged from the rig's own jump
+	# (not the target's — a fast swing of a long thing, or letting go with one hand, isn't a teleport: sweep 5 #10), and
+	# never for a hinged prop: carrying a door 0.8 m off its frame on a snap turn tore it from the hinge (#2)
+	var rig = d.primary.controller.get_parent() if d.primary.controller else null     # the XROrigin that moves on teleport/snap turn
+	if rig is XROrigin3D:
+		var rxf: Transform3D = rig.global_transform
+		if _hold_has_prev and _rig_prev_ok:
+			var dr := rxf * _rig_prev.affine_inverse()
+			if dr.origin.length() > JUMP_M or abs(_rotvec(dr.basis.orthonormalized()).length()) > 0.15:
+				_rig_prev = rxf
+				_hold_prev = T
+				if not jointed:
+					global_transform = dr * global_transform
+					linear_velocity = dr.basis * linear_velocity; angular_velocity = dr.basis * angular_velocity
+				return
+		_rig_prev = rxf; _rig_prev_ok = true
 	var tv := Vector3.ZERO; var tw := Vector3.ZERO
 	if _hold_has_prev:
 		tv = (T.origin - _hold_prev.origin) / delta
@@ -352,7 +373,7 @@ func _build_parts() -> void:
 	mass = max(total, 0.02)
 	var rr := 0.0
 	for pt in parts: if str(pt.k) in ["cylinder", "ball"]: rr = max(rr, (pt.s as Vector3).x)
-	if rr > 0.0 and OS.get_environment("IRIS_PARTS_NORESIST") == "": _roll_mu = 0.03; _roll_r = rr   # a carved piece on its side wobbles to a stop
+	if rr > 0.0 and not str(prop_id).begins_with("b"): _roll_mu = 0.03; _roll_r = rr   # a carved piece on its side wobbles to a stop (not built pieces: #11)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = com / max(total, 0.0001)
 	var pm := PhysicsMaterial.new(); pm.friction = fr / max(total, 0.0001); pm.bounce = bo / max(total, 0.0001)
@@ -455,7 +476,8 @@ func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
 	# Hermite moves the body ORIGIN: use the origin's velocity (lv is the centre of mass's — hinged props differ)
 	# it was RESTING (no states for a while) and now moves: re-time the rest sample to one send interval ago, so playback
 	# glides off from rest instead of popping, stalling, and reading as a heavy hit (bug sweep 4 #5)
-	if not _pb.is_empty() and t - float(_pb.back()[0]) > 0.3: _pb.back()[0] = t - 0.05
+	if not _pb.is_empty() and t - float(_pb.back()[0]) > 0.3 and (_pb.back()[2] as Vector3).length() < 0.05:
+		_pb.back()[0] = t - 0.05                                 # (only from REST — a starved/stalled mover must not pop; sweep 5 #5)
 	var com_l: Vector3 = center_of_mass if center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO
 	_pb.append([t, xf, lv - av.cross(xf.basis * com_l)])
 	while _pb.size() > 16: _pb.pop_front()

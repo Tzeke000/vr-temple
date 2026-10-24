@@ -121,7 +121,7 @@ func _physics_process_body(delta: float) -> void:
 		if not is_instance_valid(p) or Props._props.get(id) != p: _active.erase(id); continue
 		if (p.freeze and not p.follow_moved and not _prev_v.has(id)) or (not p.freeze and p.sleeping and not _prev_v.has(id)):
 			_active.erase(id); p._watched = false
-			if p.contact_monitor and p.sleeping: p.contact_monitor = false   # asleep: stop paying for contact reports (#6)
+			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = 0   # asleep: stop paying for contact reports
 			continue
 		# cheap skips first (this loop runs over every prop, every tick): a sleeping body I simulate, or a followed copy
 		# that the network playback didn't move this tick, has nothing to hear
@@ -152,9 +152,10 @@ func _physics_process_body(delta: float) -> void:
 		# contact reports only while they're needed (held: hits vs hand yanks; fast: claims) — with reports on, Jolt's
 		# 1 mm contact cache keeps a SLOW roller rolling forever (bug pass 2, measured); off again once it's slow
 		if not p.freeze:
-			var need_cm: bool = held or v.length_squared() > 0.36
-			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 4
-			elif not need_cm and p.contact_monitor and v.length_squared() < 0.09: p.contact_monitor = false
+			var need_cm: bool = held or v.length_squared() > Props.CLAIM_SPEED * Props.CLAIM_SPEED
+			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 8
+			elif not need_cm and p.contact_monitor and v.length_squared() < Props.CLAIM_SPEED * Props.CLAIM_SPEED * 0.5:
+				p.contact_monitor = false; p.max_contacts_reported = 0     # (Jolt keeps reporting while max_contacts_reported > 0)
 		var pv: Vector3 = _prev_v.get(id, v)
 		_prev_v[id] = v
 		var dvv: Vector3 = (v - pv) - g
