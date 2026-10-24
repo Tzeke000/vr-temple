@@ -44,6 +44,7 @@ var _prev_kick := 0.0
 var _beats_in_look := 0.0
 var _energy := 0.0
 var _t := 0.0
+var _daylight_k := 1.0
 
 func _ready() -> void:
 	add_to_group("stage_show")
@@ -130,19 +131,26 @@ func _build_screen() -> void:
 	_screen_light.light_energy = 0.0; add_child(_screen_light)
 
 ## the semicircle truss: a box-section ladder (2 chords + rungs) bent along the arc, feet on the ground
+var _led_mat: StandardMaterial3D
 func _build_arch() -> void:
 	var steel := _mat(Color(0.75, 0.76, 0.78), 0.35, 0.9)
+	_led_mat = StandardMaterial3D.new(); _led_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_led_mat.albedo_color = Color(0.1, 0.9, 1.0)
 	var segs := 28
 	for i in segs:
 		var a0 := PI * i / segs; var a1 := PI * (i + 1) / segs
 		for dz in [-0.15, 0.15]:
 			var p0 := Vector3(cos(a0) * ARCH_R, sin(a0) * ARCH_R, ARCH_Z + dz); var p1 := Vector3(cos(a1) * ARCH_R, sin(a1) * ARCH_R, ARCH_Z + dz)
-			_tube(p0, p1, 0.03, steel)
+			_tube(p0, p1, 0.05, steel)
 			var q0 := p0 * Vector3(0.93, 0.93, 1) + Vector3(0, 0, 0); var q1 := p1 * Vector3(0.93, 0.93, 1)
 			q0.z = p0.z; q1.z = p1.z
-			_tube(q0, q1, 0.03, steel)
+			_tube(q0, q1, 0.05, steel)
 		var m := Vector3(cos((a0 + a1) * 0.5) * ARCH_R, sin((a0 + a1) * 0.5) * ARCH_R, ARCH_Z)
-		_tube(m + Vector3(0, 0, -0.15), m + Vector3(0, 0, 0.15), 0.018, steel)
+		_tube(m + Vector3(0, 0, -0.15), m + Vector3(0, 0, 0.15), 0.025, steel)
+		# an LED strip along the front of the arch (it glows in the show's colours)
+		var e0 := Vector3(cos(a0) * ARCH_R * 0.965, sin(a0) * ARCH_R * 0.965, ARCH_Z + 0.2)
+		var e1 := Vector3(cos(a1) * ARCH_R * 0.965, sin(a1) * ARCH_R * 0.965, ARCH_Z + 0.2)
+		_tube(e0, e1, 0.03, _led_mat)
 	for sx in [-1.0, 1.0]:                                   # base plates
 		var bp := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(0.7, 0.06, 0.7)
 		bp.mesh = bb; bp.position = Vector3(sx * ARCH_R * 0.965, 0.03, ARCH_Z); bp.material_override = steel; add_child(bp); Solid.decor(bp)
@@ -199,7 +207,7 @@ func _laser(at: Vector3) -> Dictionary:
 		cm.cap_top = false; cm.cap_bottom = false
 		b.mesh = cm; b.material_override = mat; b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var pivot := Node3D.new(); node.add_child(pivot); pivot.add_child(b)
-		b.rotation_degrees = Vector3(90, 0, 0); b.position = Vector3(0, 0, -13.0)
+		b.rotation_degrees = Vector3(90, 0, 0); b.position = Vector3(0, 0, 13.0)        # out toward the crowd (+Z)
 		Solid.decor(b); beams.append(pivot)
 	return {"node": node, "beams": beams, "mat": mat}
 
@@ -233,6 +241,8 @@ func state() -> Dictionary:
 func _process(delta: float) -> void:
 	_t += delta
 	_beat_clock(delta)
+	var day: bool = Net.world != null and Net.world.daynight != null and Net.world.daynight.is_day()
+	_daylight_k = lerpf(_daylight_k, 0.45 if day else 1.0, clamp(delta, 0.0, 1.0))     # beams wash out the floor in daylight
 	var L: Dictionary = LOOKS[look]
 	var pal: Array = PALETTES[L.pal]
 	var kick: float = DJ.kick if DJ.music_playing() else (0.5 + 0.5 * cos(fract_beat() * TAU)) * 0.35
@@ -249,7 +259,7 @@ func _process(delta: float) -> void:
 		(m.head as Node3D).look_at(hp + global_transform.basis * dir, Vector3.UP if abs(dir.y) < 0.98 else Vector3.FORWARD)
 		var c: Color = pal[(i + int(beat)) % pal.size()] if L.move in ["cross", "bally", "wave"] else pal[i % pal.size()]
 		if strobe: c = Color.WHITE
-		var power := (0.35 + _energy * 0.9 + kick * 0.9) * (flash if strobe else 1.0)
+		var power := (0.35 + _energy * 0.9 + kick * 0.9) * (flash if strobe else 1.0) * _daylight_k
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("color", c)
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("power", power)
 		(m.lens_mat as StandardMaterial3D).albedo_color = c * (0.4 + power)
@@ -261,6 +271,7 @@ func _process(delta: float) -> void:
 	_screen_mat.set_shader_parameter("c1", pal[0]); _screen_mat.set_shader_parameter("c2", pal[1 % pal.size()])
 	_screen_mat.set_shader_parameter("bands", DJ.bands16() if DJ.music_playing() else _idle_bands())
 	_screen_light.light_color = (pal[0] as Color).lerp(pal[1 % pal.size()], 0.5); _screen_light.light_energy = 0.4 + kick * 1.5
+	_led_mat.albedo_color = (pal[int(beat) % pal.size()] as Color) * (0.6 + kick * 0.8)
 
 func fract_beat() -> float:
 	return beat - floor(beat)
@@ -292,13 +303,13 @@ func _lasers(mode: String, pal: Array, ph: float, kick: float) -> void:
 			var v := float(k) / (LASER_BEAMS - 1) * 2.0 - 1.0
 			var yaw := 0.0; var pitch := 0.0
 			match mode:
-				"fan": yaw = v * 35.0 + sin(ph) * 10.0; pitch = -12.0 + sin(ph * 0.5) * 6.0
-				"scan": yaw = sin(ph * 2.0 + li) * 50.0; pitch = -8.0 + v * 3.0
+				"fan": yaw = v * 35.0 + sin(ph) * 10.0; pitch = -3.0 + sin(ph * 0.5) * 2.5     # just over the crowd's heads
+				"scan": yaw = sin(ph * 2.0 + li) * 50.0; pitch = -2.5 + v * 1.5
 				"tunnel":
 					var a := ph * 0.5 + TAU * k / LASER_BEAMS
-					yaw = cos(a) * 18.0; pitch = -6.0 + sin(a) * 12.0
-				"wave": yaw = v * 40.0; pitch = -10.0 + sin(ph + v * 3.0) * 10.0
-			pv.rotation_degrees = Vector3(pitch, -yaw + (1.0 if li % 2 == 0 else -1.0) * 8.0, 0)
+					yaw = cos(a) * 18.0; pitch = -1.5 + sin(a) * 6.0
+				"wave": yaw = v * 40.0; pitch = -3.0 + sin(ph + v * 3.0) * 3.0
+			pv.rotation_degrees = Vector3(-pitch, -yaw + (1.0 if li % 2 == 0 else -1.0) * 8.0, 0)   # +X rotation tips the beam DOWN
 
 ## BPM + beat phase from kick onsets in the music I'm hearing (or 120 bpm when nothing's playing)
 func _beat_clock(delta: float) -> void:
