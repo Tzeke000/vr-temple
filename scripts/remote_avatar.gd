@@ -204,6 +204,8 @@ func hear(packet: PackedByteArray) -> void:
 		last_frame_i = packet[0] + (packet[1] & 127) * 256
 	var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
 	if pa: pa.feed(self, packet)
+	var ears = Net.get_node_or_null("IrisHearing")       # my bot only (iris_hearing.gd): each talker = its own channel
+	if ears: ears.feed(self, packet)
 
 func voice_level() -> float:
 	var pb = _speaker.audio_stream_playback_opus if _speaker else null

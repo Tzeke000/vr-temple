@@ -5,7 +5,7 @@ extends Node3D
 ## one JSON object per line):  {"cmd":"state"} · {"cmd":"move","to":[x,y,z]} · {"cmd":"look","at":[x,y,z]}
 ## · {"cmd":"hand","side":"L|R","to":[x,y,z]} / {"cmd":"hand","side":"R","rest":true} · {"cmd":"grab","side":"R","prop":"pp_ball_bouncy"}
 ## · {"cmd":"release","side":"R","throw":[vx,vy,vz]} · {"cmd":"say","text":"…"} · {"cmd":"voice","path":"/tmp/iris_vr_voice/x.wav"} · {"cmd":"hush"} · {"cmd":"action","name":"stage_on|drop_test|…"}
-## · {"cmd":"kick","name":"…"} · {"cmd":"events"} (touches since last call).
+## · {"cmd":"kick","name":"…"} · {"cmd":"events"} (touches since last call) · {"cmd":"hearing"} (my ears: iris_hearing.gd).
 ## I FLOAT (Zeke: "you float"): no gravity, no walking — I glide toward a target at a calm speed.
 ## MY PHYSICS (Zeke 10-23: "the physics for your own avatar and how you're going to interact with the world —
 ## what should happen and what shouldn't") — the rules, in full → research/iris_body_physics_rules_2026-10-23.md:
@@ -125,6 +125,9 @@ func _ready() -> void:
 	_eye_shape.radius = EYE_R; _hand_shape.radius = HAND_R
 	Net.carry_event.connect(_on_carry)
 	for c in body.find_children("*", "CollisionObject3D", true, false): _self_rids.append(c.get_rid())
+	# MY EARS (iris_hearing.gd): every remote talker's voice → per-speaker utterances in a spool → my transcriber
+	var ears := Node.new(); ears.set_script(load("res://scripts/iris_hearing.gd")); ears.name = "IrisHearing"
+	ears.rig = self; Net.add_child(ears)
 	var port := int(Net.arg("ctl-port")) if Net.arg("ctl-port") != "" else PORT    # tests run beside the live me
 	var err := _server.listen(port, "127.0.0.1")
 	print("[iris] control socket ", "listening on 127.0.0.1:%d" % port if err == OK else "FAILED %d" % err)
@@ -1048,6 +1051,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
 		"hush":
 			Voice.stop_speaking(); return {"ok": true}
+		"hearing":                            # my ears: on?, spool dir, open lines, counters, the last line closed
+			var ears = Net.get_node_or_null("IrisHearing")
+			return ears.status() if ears else {"ok": false, "error": "no ears"}
 		"build":                              # live building: op = spawn|edit|delete|copy|glue|split|unstroke|clear_strokes
 			var o := str(r.get("op", "")); var d: Dictionary = r.get("data", {}) if r.get("data") is Dictionary else {}
 			if o == "spawn":
