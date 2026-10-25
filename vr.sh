@@ -40,7 +40,7 @@ case "$1" in
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
     shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
   regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
   deploy) bash $H/deploy_all.sh ;;
