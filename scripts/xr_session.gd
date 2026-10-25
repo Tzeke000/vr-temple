@@ -11,6 +11,7 @@ static func setup(rig: Node3D) -> void:
 	if xr == null or not xr.is_initialized(): return
 	var vp := rig.get_viewport()
 	vp.vrs_mode = Viewport.VRS_XR
+	vp.physics_object_picking = false       # mouse picking can't work in stereo (Godot warned on Zeke's first run 10-25); the laser is XR Tools'
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for we in rig.get_tree().root.find_children("*", "WorldEnvironment", true, false):
 		if we.environment: we.environment.glow_enabled = false          # glow turns foveation off

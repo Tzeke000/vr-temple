@@ -1,0 +1,109 @@
+extends Node
+## XR TEST PROBE (harness/xr, 10-25) — only exists when the env var IRIS_XR_PROBE=<file> is set (never in a normal game).
+## The XR harness runs the game against a SIMULATED headset (Monado, null compositor, scripted controllers) and reads
+## what the game itself believes: every `every` physics frames one JSON line is appended to <file>:
+##   t, frame, fps, origin, head, body (PlayerBody pos, on_ground, enabled, velocity), move/turn/teleport enabled,
+##   per hand: profile, tracking per pose, the rig's input_state(), the palm pose the avatar uses, and where the
+##   avatar's hand / forearm / upper-arm bones actually are + their twist angles (joint health).
+## Commands: one JSON object per line appended to <file>.cmd —
+##   {"cmd":"set","section":"comfort","key":"locomotion","value":"teleport"}   Settings.set_value
+##   {"cmd":"origin","pos":[x,y,z]}                                         put the XROrigin somewhere
+##   {"cmd":"mark","name":"x"}                                              echo a marker line (sync point)
+##   {"cmd":"quit"}
+var rig: Node                      ## rig_xr.gd
+var path := ""
+var every := 6
+var _f: FileAccess
+var _n := 0
+var _cmd_ofs := 0
+var _cmd_t := 0.0
+
+func _ready() -> void:
+	path = OS.get_environment("IRIS_XR_PROBE")
+	_f = FileAccess.open(path, FileAccess.WRITE)
+	process_physics_priority = 1000          # after the rig + XR Tools have moved this step
+	_line({"ev": "probe_up", "path": path})
+	rig.xr_input.connect(func(side: String, nm: String, on: bool): _line({"ev": "input", "side": side, "name": nm, "on": on}))
+
+func _line(d: Dictionary) -> void:
+	if _f == null: return
+	d["t"] = Time.get_ticks_msec() / 1000.0
+	_f.store_line(JSON.stringify(d)); _f.flush()
+
+static func _v(v: Vector3) -> Array: return [snappedf(v.x, 0.0001), snappedf(v.y, 0.0001), snappedf(v.z, 0.0001)]
+static func _b(b: Basis) -> Array:          # basis columns x, y, z (unit)
+	var o := b.orthonormalized()
+	return [_v(o.x), _v(o.y), _v(o.z)]
+
+func _physics_process(delta: float) -> void:
+	_cmd_t += delta
+	if _cmd_t > 0.1: _cmd_t = 0.0; _read_cmds()
+	_n += 1
+	if _n % every != 0 or rig == null: return
+	var d := {"ev": "state", "frame": Engine.get_physics_frames(), "fps": Engine.get_frames_per_second(),
+		"origin": _v(rig.global_position), "yaw": snappedf(rig.global_rotation.y, 0.0001),
+		"head": _v(rig.camera.global_position), "head_fwd": _v(-rig.camera.global_basis.z),
+		"body": {"pos": _v(rig.body.global_position), "on_ground": rig.body.on_ground, "enabled": rig.body.enabled,
+			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
+		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
+		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible}
+	for side in ["left", "right"]:
+		var c: XRController3D = rig.left if side == "left" else rig.right
+		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
+		var tr = XRServer.get_tracker(c.tracker)
+		var h := {"profile": str(tr.profile) if tr else "", "aim": c.get_has_tracking_data(), "palm": pc.get_has_tracking_data(),
+			"palm_pose_name": pc.pose, "aim_pos": _v(c.global_position), "input": _jsonable(rig.input_state(side))}
+		var pp: Transform3D = rig._palm_pose(0 if side == "left" else 1)
+		h["palm_pos"] = _v(pp.origin); h["palm_basis"] = _b(pp.basis)
+		var ab = rig.own_body
+		if ab and ab.ready_ok:
+			_hook(ab.skel)
+			h["bones"] = _snap.get(side, {})
+			h["joints"] = _snap.get(side + "_joints", {})
+		d[side] = h
+	_line(d)
+
+## the skeleton's FINAL pose exists only between its modifiers running and the pose restore — read it in skeleton_updated
+var _snap := {}
+var _hooked: Skeleton3D
+const BONES := ["Shoulder", "UpperArm", "LowerArm", "Hand", "IndexProximal", "IndexDistal", "ThumbProximal", "ThumbDistal", "MiddleDistal", "LittleDistal"]
+func _hook(sk: Skeleton3D) -> void:
+	if _hooked == sk: return
+	_hooked = sk
+	sk.skeleton_updated.connect(func():
+		var g := sk.global_transform
+		for side in ["left", "right"]:
+			var pre := "Left" if side == "left" else "Right"
+			var bones := {}
+			for bn in BONES:
+				var bi := sk.find_bone(pre + bn)
+				if bi < 0: continue
+				var bt := g * sk.get_bone_global_pose(bi)
+				bones[bn] = {"pos": _v(bt.origin), "basis": _b(bt.basis)}
+			_snap[side] = bones
+			var ab = rig.own_body
+			if ab and ab.has_method("joint_report"): _snap[side + "_joints"] = ab.joint_report(pre))
+
+static func _jsonable(st: Dictionary) -> Dictionary:
+	var o := {}
+	for k in st:
+		var v = st[k]
+		o[k] = [snappedf(v.x, 0.0001), snappedf(v.y, 0.0001)] if v is Vector2 else v
+	return o
+
+func _read_cmds() -> void:
+	var cp := path + ".cmd"
+	if not FileAccess.file_exists(cp): return
+	var f := FileAccess.open(cp, FileAccess.READ)
+	if f == null: return
+	var txt := f.get_as_text()
+	if txt.length() <= _cmd_ofs: return
+	var new := txt.substr(_cmd_ofs); _cmd_ofs = txt.length()
+	for ln in new.split("\n", false):
+		var c = JSON.parse_string(ln)
+		if typeof(c) != TYPE_DICTIONARY: continue
+		match str(c.get("cmd", "")):
+			"set": Settings.set_value(c.section, c.key, c.value); _line({"ev": "ack", "cmd": ln})
+			"origin": rig.global_position = Vector3(c.pos[0], c.pos[1], c.pos[2]); _line({"ev": "ack", "cmd": ln})
+			"mark": _line({"ev": "mark", "name": c.get("name", "")})
+			"quit": get_tree().quit()

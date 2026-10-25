@@ -30,6 +30,7 @@ var _pole_dir := {}               ## smoothed elbow pole direction (body frame)
 var _eye_up := 0.07
 var is_self := false
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)   ## finger curl: (left grip, left trigger, right grip, right trigger) 0..1
+var thumb := Vector2(-1, -1)    ## per-hand thumb curl from the thumb's touch sensors (my own avatar), -1 = derive from curl
 var _fingers := []                ## [bone, rest_rotation, curl_axis_local, max_angle, side, which]  which: 0 grip, 1 trigger, 2 thumb
 var eye_target = null            ## world point their eyes should rest on (someone near them), or null
 var _eye_dir := Vector3.ZERO
@@ -259,7 +260,8 @@ func _pose_fingers() -> void:
 	for fd in _fingers:
 		var g: float = curl.x if fd[4] == 0 else curl.z
 		var t: float = curl.y if fd[4] == 0 else curl.w
-		var c: float = g if fd[5] == 0 else (t if fd[5] == 1 else min(g, max(t, g * 0.6)))
+		var th: float = thumb[fd[4]]
+		var c: float = g if fd[5] == 0 else (t if fd[5] == 1 else (th if th >= 0.0 else min(g, max(t, g * 0.6))))
 		skel.set_bone_pose_rotation(fd[0], fd[1] * Quaternion(fd[2], fd[3] * clamp(c, 0.0, 1.0)))
 
 ## FACE: the mouth opens with the voice (VRChat-style "aa" lip flap) and the eyes blink every few seconds.

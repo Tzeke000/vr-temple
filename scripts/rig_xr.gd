@@ -20,6 +20,8 @@ var turn: Node
 var pointer: Node
 var vignette: Node
 var menu_panel: Node3D
+var grip_l: XRController3D      ## OpenXR grip poses (palm fallback on runtimes without grip_surface — SteamVR)
+var grip_r: XRController3D
 var self_body: AnimatableBody3D
 var own_body: Node3D
 var palm_l: XRController3D      ## OpenXR grip_surface (palm) poses — what avatar hands follow
@@ -37,10 +39,14 @@ func _ready() -> void:
 	left = _controller("left_hand")
 	right = _controller("right_hand")
 	for side in ["left_hand", "right_hand"]:
-		var pc := XRController3D.new(); pc.tracker = side; pc.pose = "palm"; pc.name = side + "_palm"
+		# ⚠ Godot names OpenXR pose ACTIONS' poses: default_pose→"default", aim_pose→"aim", grip_pose→"grip", but
+		# palm_pose stays "palm_pose" — `pose = "palm"` never tracked on ANY runtime (measured in harness/xr, 10-25)
+		var pc := XRController3D.new(); pc.tracker = side; pc.pose = "palm_pose"; pc.name = side + "_palm"
 		add_child(pc)
-		if side == "left_hand": palm_l = pc
-		else: palm_r = pc
+		var gc := XRController3D.new(); gc.tracker = side; gc.pose = "grip"; gc.name = side + "_grip"
+		add_child(gc)                                  # the GRIP pose: palm fallback source (see _palm_watch)
+		if side == "left_hand": palm_l = pc; grip_l = gc
+		else: palm_r = pc; grip_r = gc
 	# PlayerBody (collision + gravity + height calibration) must sit directly under the origin.
 	body = load(XRT + "player/player_body.tscn").instantiate()
 	add_child(body)
@@ -70,6 +76,8 @@ func _ready() -> void:
 	camera.add_child(vignette)
 	# Floating settings panel — hidden until the LEFT menu button.
 	menu_panel = load(XRT + "objects/viewport_2d_in_3d.tscn").instantiate()
+	# (instantiate() prints "Viewport Texture must be set to use it" ×2: XR Tools' template material holds an empty
+	#  ViewportTexture until the panel assigns its real one — harmless upstream noise, measured in harness/xr 10-25)
 	menu_panel.screen_size = Vector2(0.9, 0.72)
 	menu_panel.viewport_size = Vector2(600, 480)
 	menu_panel.scene = load("res://scenes/settings_menu.tscn")
@@ -93,8 +101,31 @@ func _ready() -> void:
 	right.button_released.connect(func(b: String): if b == "trigger_click": Build.pen_up())
 	right.button_released.connect(func(b: String): if b == "grip_click": _carry_release(1))
 	left.button_released.connect(func(b: String): if b == "grip_click": _carry_release(0))
+	for side in ["left", "right"]:                          # every bool Touch input as one signal (see input_state)
+		var c: XRController3D = left if side == "left" else right
+		c.button_pressed.connect(func(b: String): xr_input.emit(side, XR_NAMES.get(b, b), true))
+		c.button_released.connect(func(b: String): xr_input.emit(side, XR_NAMES.get(b, b), false))
+	# ★ LOCOMOTION FIX (10-25, Zeke's first headset run: "I can't move"): XR Tools' PlayerBody collects its movement
+	# providers ONCE, in its _ready (player_body.gd:247, group "movement_providers") — and the body is added above, BEFORE
+	# movement_direct / turn / jump / climb exist ⇒ its list was EMPTY: the stick reached the rig, nothing moved or turned.
+	# Re-collect now and whenever a provider joins later (powers may add their own). Proven in harness/xr (xr_move.py).
+	refresh_movement_providers()
+	get_tree().node_added.connect(func(n: Node): if n.is_in_group("movement_providers"): refresh_movement_providers.call_deferred())
+	if OS.get_environment("IRIS_XR_PROBE") != "":          # XR test harness only (harness/xr): JSON state lines
+		var pr := Node.new(); pr.set_script(load("res://scripts/xr_probe.gd")); pr.rig = self; pr.name = "XrProbe"
+		add_child(pr)
 
 var teleport: Node3D
+
+## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
+func refresh_movement_providers() -> void:
+	if body == null or not is_inside_tree(): return
+	var ps := []
+	for p in get_tree().get_nodes_in_group("movement_providers"):
+		if is_ancestor_of(p): ps.append(p)
+	ps.sort_custom(func(a, b): return a.order < b.order)
+	body._movement_providers = ps
+
 var _hand_boxes: Array[MeshInstance3D] = []   ## the plain controller blocks — hidden once my avatar's real hands show
 var _wall_fade: MeshInstance3D
 
@@ -204,7 +235,7 @@ func _carry_release(i: int) -> void:
 		return
 	if not _carrying[i]: return
 	_carrying[i] = false
-	var palm: XRController3D = palm_l if i == 0 else palm_r
+	var palm: XRController3D = (grip_l if i == 0 else grip_r) if _palm_from_grip else (palm_l if i == 0 else palm_r)
 	var pose := palm.get_pose()
 	Net.carry_iris(false, i, pose.linear_velocity if pose else Vector3.ZERO)
 
@@ -310,24 +341,40 @@ func get_pose() -> Dictionary:
 func _palm_pose(i: int) -> Transform3D:
 	var pp: XRController3D = palm_l if i == 0 else palm_r
 	if _hand_on_obj[i] is Transform3D: return _hand_on_obj[i]
-	if _palm_from_grip:          # runtime has no palm pose (SteamVR): grip pose, moved from the handle centre onto the palm
-		return pp.global_transform * Transform3D(Basis(), Vector3(-GRIP_PALM_OFS if i == 0 else GRIP_PALM_OFS, 0, 0))
-	return pp.global_transform
+	return pp.global_transform          # (in fallback mode _palm_follow_grip has already put it on the palm)
 
-## PALM FALLBACK (10-25, Zeke's first headset run over Air Link → SteamVR): SteamVR offers no grip_surface /
-## XR_EXT_palm_pose, so the "palm" trackers never get a pose ⇒ the avatar's hands sat frozen while the laser (aim pose)
-## followed the controllers. If the aim pose tracks but the palm never does, switch both palms to the GRIP pose
-## (same axis convention: X ⟂ palm, out of the LEFT palm / into the RIGHT) and shift onto the palm surface.
-const GRIP_PALM_OFS := 0.03
+## PALM FALLBACK (10-25, Zeke's first headset run over Air Link → SteamVR): the avatar's hands sat frozen while the
+## laser (aim pose) followed the controllers. Two causes: (1) the palm nodes asked for pose "palm" — Godot calls it
+## "palm_pose", so they never tracked anywhere; (2) SteamVR (OpenXR 1.0) may offer no grip_surface / XR_EXT_palm_pose at all.
+## If the aim pose tracks but the palm never does, the palm nodes are DRIVEN from the GRIP pose instead — corrected per
+## the spec (OpenXR 1.1 §standard pose identifiers): grip and grip_surface share +X (⟂ palm: out of the LEFT palm, into
+## the RIGHT), but grip −Z runs through the closed fingers' tube (along the handle, little finger → thumb) while
+## grip_surface −Z is the straightened index finger ⇒ a rotation about X (XR Tools' measured table: −60° Touch/Touch
+## Plus/Pro, −40° Pico, −45° otherwise), and the origin moves from the handle centre out onto the palm surface.
+const GRIP_PALM_OFS := 0.02
 var _palm_from_grip := false
 var _xr_age := 0.0
 var _diag_next := 2.0
+static func grip_to_palm(left_hand: bool, profile: String) -> Transform3D:
+	var a := -45.0
+	if "touch" in profile: a = -60.0
+	elif "pico" in profile: a = -40.0
+	return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(a)), Vector3(-GRIP_PALM_OFS if left_hand else GRIP_PALM_OFS, 0, 0))
+
+func _palm_follow_grip() -> void:
+	if not _palm_from_grip: return
+	for i in 2:
+		var g: XRController3D = grip_l if i == 0 else grip_r
+		var tr = XRServer.get_tracker(g.tracker)
+		(palm_l if i == 0 else palm_r).transform = g.transform * grip_to_palm(i == 0, str(tr.profile) if tr else "")
+
 func _palm_watch(delta: float) -> void:
 	_xr_age += delta
 	if not _palm_from_grip and _xr_age > 2.0 and left.get_has_tracking_data() and not palm_l.get_has_tracking_data():
 		_palm_from_grip = true
-		palm_l.pose = "grip"; palm_r.pose = "grip"
-		print("[xr] no palm pose from this runtime — avatar hands follow the GRIP pose instead")
+		palm_l.pose = "_grip_fallback"; palm_r.pose = "_grip_fallback"      # no such pose ⇒ XR leaves them to me
+		print("[xr] no palm pose from this runtime — avatar hands follow the GRIP pose (rotated onto the palm) instead")
+	_palm_follow_grip()
 	if _xr_age < 60.0 and _xr_age >= _diag_next:      # first minute of every session: what the runtime actually gives us
 		_diag_next += 5.0
 		var lt = XRServer.get_tracker("left_hand"); var rt = XRServer.get_tracker("right_hand")
@@ -336,10 +383,57 @@ func _palm_watch(delta: float) -> void:
 			_palm_from_grip, lt.profile if lt else "-", left.get_vector2("primary"), right.get_vector2("primary"),
 			move.enabled, body.enabled, body.on_ground, right.get_float("trigger"), right.get_float("grip")])
 
+## ---------- FULL TOUCH INPUT (10-25) — the ONE API gameplay/superpowers read ----------
+## input_state("left"|"right"|0|1) -> Dictionary, every value the controller gives (Quest Touch / Touch Plus / Pro,
+## Index, Pico — whatever profile the runtime picked; missing inputs read false/0):
+##   trigger 0..1 · trigger_click · trigger_touch (finger resting on it) · grip 0..1 · grip_click
+##   stick Vector2 · stick_click · stick_touch (thumb resting on the stick) · thumbrest_touch
+##   ax / ax_touch (A right, X left) · by / by_touch (B right, Y left) · menu (left menu button)
+##   thumb_down (thumb on ANY surface: stick, A/X, B/Y, thumbrest) · index_down (finger on the trigger or pulling)
+##   tracked (pose valid) · profile (the OpenXR interaction profile path in use)
+## Edges: signal xr_input(side, name, pressed) for every bool above (names as in the dict), plus the old
+## XRController3D button_pressed/released (action names) which XR Tools and this rig keep using.
+signal xr_input(side: String, name: String, pressed: bool)
+const XR_NAMES := {"trigger_click": "trigger_click", "trigger_touch": "trigger_touch", "grip_click": "grip_click",
+	"primary_click": "stick_click", "primary_touch": "stick_touch", "thumbrest_touch": "thumbrest_touch",
+	"ax_button": "ax", "ax_touch": "ax_touch", "by_button": "by", "by_touch": "by_touch", "menu_button": "menu"}
+func input_state(side) -> Dictionary:
+	var c: XRController3D = left if (side is int and side == 0) or str(side).begins_with("l") else right
+	var tr = XRServer.get_tracker(c.tracker)
+	var st := {"trigger": c.get_float("trigger"), "grip": c.get_float("grip"), "stick": c.get_vector2("primary"),
+		"tracked": c.get_has_tracking_data(), "profile": str(tr.profile) if tr else ""}
+	for a in XR_NAMES: st[XR_NAMES[a]] = c.is_button_pressed(a)
+	st["thumb_down"] = st.stick_touch or st.thumbrest_touch or st.ax_touch or st.by_touch or st.ax or st.by or st.stick_click
+	st["index_down"] = st.trigger_touch or st.trigger > 0.05
+	return st
+
 ## finger curl for my avatar + everyone else: (left grip, left trigger, right grip, right trigger)
 ## while a hand HOLDS something, its fingers take the object's shape (prop.hand_curl — grip points / size), not the triggers
+## REAL FINGER PLACEMENT (10-25): on controllers with capacitive sensors (Touch family, Index, Pico) the index channel
+## follows the finger — off the trigger = pointing (0), resting on it = wrapped around it (0.4), pulling = 0.4→1.
+## Without touch sensors it stays the raw trigger. Thumb: thumb_curl() (own avatar; other people derive it).
+func _has_touch_sensors(c: XRController3D) -> bool:
+	var tr = XRServer.get_tracker(c.tracker)
+	var pf := str(tr.profile) if tr else ""
+	return "touch" in pf or "index" in pf or "pico" in pf
+
+func _index_curl(c: XRController3D) -> float:
+	var t := c.get_float("trigger")
+	if not _has_touch_sensors(c): return t
+	return 0.4 + 0.6 * t if (c.is_button_pressed("trigger_touch") or t > 0.02) else 0.0
+
+## thumb curl per hand: on a surface (stick / A / B / X / Y / thumbrest) = down across the controller, else lifted
+func thumb_curl() -> Vector2:
+	var o := Vector2(-1, -1)        # -1 = no sensor: avatar_body derives it from grip + trigger as before
+	for i in 2:
+		var c: XRController3D = left if i == 0 else right
+		var pk = _pickup(i)
+		if pk and is_instance_valid(pk.picked_up_object): continue      # holding: the object's shape decides (hand_curl)
+		if _has_touch_sensors(c): o[i] = 0.75 if input_state(i).thumb_down else 0.1
+	return o
+
 func curl() -> Vector4:
-	var c := Vector4(left.get_float("grip"), left.get_float("trigger"), right.get_float("grip"), right.get_float("trigger"))
+	var c := Vector4(left.get_float("grip"), _index_curl(left), right.get_float("grip"), _index_curl(right))
 	for i in 2:
 		var pk = _pickup(i)
 		var obj = pk.picked_up_object if pk and is_instance_valid(pk.picked_up_object) else null
@@ -405,6 +499,7 @@ func _hold_visuals(delta: float) -> void:
 			haptic("L" if i == 0 else "R", 0.08 + 0.22 * strain, 0.05, 60.0)
 
 func _physics_process(delta: float) -> void:
+	_palm_follow_grip()
 	_slime_follow()
 	_auto_nock()
 	_hold_visuals(delta)
@@ -518,5 +613,6 @@ func _process(delta: float) -> void:
 	if own_body and own_body.ready_ok:
 		own_body.talk_level = Voice.level()
 		own_body.curl = curl()
+		own_body.thumb = thumb_curl()
 		own_body.drive(camera.global_transform, _palm_pose(0), _palm_pose(1), global_position.y, delta)
 		own_body.feed_ground(body.on_ground or not body.enabled, delta)          # airborne ⇒ wings flutter (the Bee)
