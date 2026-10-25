@@ -173,8 +173,10 @@ func show_notice(t: String) -> void:
 
 func _process(delta: float) -> void:
 	_drive_own_body(delta)
-	if _web and (_web.any() or _web_was_on):
-		var pp := get_pose(); _web.draw([pp["left"].origin, pp["right"].origin]); _web_was_on = _web.any()
+	if _web and (_web.any() or _web_was_on or _web.is_flying(0) or _web.is_flying(1) or _web.fading_count() > 0):
+		var pp := get_pose(); _web.set_body_point(global_position + CHEST); _web.draw([pp["left"].origin, pp["right"].origin], delta)
+		_web_was_on = _web.any() or _web.is_flying(0) or _web.is_flying(1)
+	if _yanking: _yank_charge = min(_yank_charge + delta / YANK_FULL_S, 1.0)
 	if _prompt: _update_prompt(delta)
 	if _third: _place_tp()
 	if _charging: _charge = min(_charge + delta / 0.6, 1.0)
@@ -210,7 +212,7 @@ func _update_prompt(delta: float) -> void:
 	if _held and is_instance_valid(_held):
 		txt = "click: throw (hold = harder) · right-click: set down · scroll: nearer/further · R+mouse: turn" + ("  · Z: fix" if str(_held.get("prop_id")).begins_with("b") else "")
 	elif _sit != null: txt = "Q / Space: stand up"
-	elif _web and _web.any(): txt = "let go of the mouse: fling · Shift / wheel: reel in · Space: let go of both"
+	elif _web and _web.any(): txt = ("PULL… %d %%  (let go of Shift to fling)" % int(_yank_charge * 100.0)) if _yanking else "let go of the mouse: let go · hold Shift + let go: PULL (longer = harder) · wheel: reel · Space: let go of both"
 	elif _fly and _fly.flying: txt = "WASD fly where you look · Space up · C down · Shift fast · double-tap Space: stop flying"
 	elif _climbing: txt = "Space/W up · S down · Shift let go"
 	else:
@@ -231,7 +233,7 @@ func _update_prompt(delta: float) -> void:
 			elif Seats.find(space, from, fwd, global_position.y, [get_rid()]) != null: txt = "Q: sit"
 		if txt == "" and _web and Powers.mine() == "web":
 			var an := _web.find_anchor(space, from, fwd, global_position + CHEST)
-			if not an.is_empty(): txt = "hold right / left click: web" + ("  (assist)" if an.assisted else "")
+			if not an.is_empty(): txt = "hold right / left click: web" + ("  (assist)" if an.assisted else "") + " · middle click: web ball"
 		if txt == "":
 			for btn in get_tree().get_nodes_in_group("pressable"):
 				var to: Vector3 = btn.global_position - from
@@ -277,6 +279,8 @@ func _physics_process(delta: float) -> void:
 	if _sit != null:
 		velocity = Vector3.ZERO
 		return
+	if _web and (_web.is_flying(0) or _web.is_flying(1)):                 # POWERS: strands in flight (stick on arrival if held)
+		var pp := get_pose(); _web.step_shots(delta, [pp["left"].origin, pp["right"].origin], global_position + CHEST)
 	if _climb_step(delta): return
 	if _web_step(delta): return                                          # POWERS: swinging on a web
 	if _fly_step(delta): return                                          # POWERS: flying
@@ -675,8 +679,11 @@ func _climb_step(delta: float) -> bool:
 	if _held or _held_l or _menu_layer.visible: _climbing = false; return false
 	var up_key := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W)
 	var near := _holds_in_reach()
+	var cling: bool = near == 0 and Powers.mine() == "web" and _facing_wall()     # POWERS: web = cling to ANY wall (Spider-Man)
+	if cling: near = 1
 	if not _climbing:
-		if near > 0 and not _climb_hint: _climb_hint = true; show_notice("Climbing wall — Space / W to climb, Shift to let go")
+		if near > 0 and not _climb_hint and not cling: _climb_hint = true; show_notice("Climbing wall — Space / W to climb, Shift to let go")
+		if cling and not Input.is_key_pressed(KEY_SPACE): return false      # (a wall cling starts with Space, not just walking into it)
 		if near > 0 and up_key and not is_on_floor() or (near > 0 and up_key and _facing_wall()): _climbing = true
 		else: return false
 	if Input.is_key_pressed(KEY_SHIFT): _climbing = false; return false            # let go
@@ -719,8 +726,10 @@ var _powers: Node
 func _web_setup() -> void:
 	_web = WebSling.new(); _web.name = "WebSling"; _web.rig = self; add_child(_web)
 	_web.exclude = [get_rid()]
-	_web.attached.connect(func(h, at): Powers.web_event(h, true, at))
+	_web.attached.connect(func(h, at): Powers.web_event(h, true, at, _web.anchor_body(h)))
 	_web.detached.connect(func(h): Powers.web_event(h, false, Vector3.ZERO))
+	_web.fired.connect(func(h, from, to, _w): Powers.web_fire(h, from, to))
+	_web.player_kg = Strength.body_kg(self)
 
 var Powers: Node:
 	get:
@@ -729,6 +738,14 @@ var Powers: Node:
 
 func _web_input(e: InputEvent) -> bool:
 	if _web == null or Powers.mine() != "web" or _sit != null: return false
+	if e is InputEventKey and e.keycode == KEY_SHIFT and not e.echo and _web.any() and not _climbing:
+		if e.pressed: _yanking = true; _yank_charge = 0.0                  # PULL: hold Shift to wind up…
+		elif _yanking:                                                    # …let go to yank (longer = harder)
+			_yanking = false
+			for h in 2: if _web.is_on(h): velocity = _web.yank(h, _yank_charge, global_position + CHEST, velocity)
+		return true
+	if e is InputEventMouseButton and _captured and e.pressed and e.button_index == MOUSE_BUTTON_MIDDLE and not _held:
+		web_ball(); return true
 	if e is InputEventMouseButton and _captured:
 		var b: int = e.button_index
 		if b == MOUSE_BUTTON_RIGHT and not _held:
@@ -754,16 +771,30 @@ func _ui_under_crosshair() -> bool:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return not hit.is_empty() and hit.collider.has_method("point_press")
 
-## shoot hand's web where the crosshair points (or along `dir`, for tests). → the anchor dict ({} = missed)
-func web_shoot(hand: int, dir := Vector3.ZERO) -> Dictionary:
+## shoot hand's web where the crosshair points (or along `dir`, for tests). The strand flies out and sticks if the
+## button is still down when it lands (instant = stick now: tests). → the predicted anchor dict ({} = it will miss)
+func web_shoot(hand: int, dir := Vector3.ZERO, instant := false) -> Dictionary:
 	if Powers.mine() != "web": return {}
 	var d: Vector3 = dir if dir != Vector3.ZERO else -_cam.global_transform.basis.z
-	var hit := _web.shoot(hand, get_world_3d().direct_space_state, _cam.global_position, d, global_position + CHEST)
+	var hit: Dictionary
+	if instant: hit = _web.shoot(hand, get_world_3d().direct_space_state, _cam.global_position, d, global_position + CHEST)
+	else: hit = _web.fire(hand, get_world_3d().direct_space_state, get_pose()["left" if hand == 0 else "right"].origin, d, global_position + CHEST, velocity)
 	if hit.is_empty(): show_notice("Nothing to stick to that way")
 	return hit
 
 func web_release(hand: int) -> void:
+	_web.hold(hand, false)
 	if _web.is_on(hand): velocity = _web.release(hand, velocity)
+
+## a web BALL where the crosshair points (glues things together / to the world for ~2 min — web_glue.gd)
+func web_ball(dir := Vector3.ZERO) -> void:
+	if Powers.mine() != "web": return
+	var d: Vector3 = dir if dir != Vector3.ZERO else -_cam.global_transform.basis.z
+	var g = Net.powers.glue
+	g.fire_ball(_cam.global_position + d * 0.4 + Vector3(0, -0.15, 0), d * g.BALL_SPEED + Vector3.UP * 1.5 + velocity, self)
+const YANK_FULL_S := 0.6                  ## desktop: Shift held this long = the hardest pull
+var _yanking := false
+var _yank_charge := 0.0
 
 ## one physics step on a web: gravity + rope + steering; returns false when no web is on (normal walking)
 func _web_step(delta: float) -> bool:
@@ -778,7 +809,7 @@ func _web_step(delta: float) -> bool:
 		if Input.is_key_pressed(KEY_D): dir += transform.basis.x
 	dir.y = 0
 	_web.pull_mode = str(Settings.get_value("comfort", "web_mode")) == "pull"
-	var reel := 1.0 if Input.is_key_pressed(KEY_SHIFT) else 0.0
+	var reel := 0.0                           # (Shift is the PULL now; the wheel reels)
 	for h in 2: _web.set_reel(h, reel if web_reel_override == null else float(web_reel_override))
 	var ff = get_tree().get_first_node_in_group("force_fields")
 	var g := Vector3(0, -(ff.gravity_at(global_position + Vector3(0, 0.9, 0), _gravity) if ff else _gravity), 0)

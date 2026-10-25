@@ -212,8 +212,9 @@ func _ready() -> void:
 				if spot == "web_slack": w.player._web.webs[1]["len"] = float(w.player._web.webs[1]["len"]) + 3.0
 				w.player.set_physics_process(false)                # hold still for the picture
 				var hp: Vector3 = w.player.get_pose()["right"].origin
-				cam.global_position = hp + Vector3(1.1, 0.6, 1.4) if spot == "web_close" else hp + Vector3(6.0, 6.0, 9.0)
-				cam.look_at(hp + Vector3(0, 2.0 if spot == "web_close" else 8.0, -0.4), Vector3.UP)
+				var up3: Vector3 = (cy3.to_global(Vector3(0, 32.8, 28)) - hp).normalized()
+				cam.global_position = hp + up3 * 0.6 + Vector3(0.28, 0.0, 0.12) if spot == "web_close" else hp + Vector3(6.0, 6.0, 9.0)
+				cam.look_at(hp + up3 * (1.6 if spot == "web_close" else 8.0), Vector3.UP)
 			"web_glue":                                          # POWERS 10-25b: web blobs holding the car + crates on the tower
 				var cy4 = w.get_node("City")
 				var g = Net.powers.glue
@@ -222,11 +223,9 @@ func _ready() -> void:
 				var car = cy4.car; var ab: AABB = cy4._car_aabb(); var xf: Transform3D = car.global_transform
 				for k in 12:
 					g.add_blob(car, xf * Vector3(ab.end.x - 0.02, ab.end.y, lerp(ab.position.z + 0.25, ab.end.z - 0.25, (k + 0.5) / 12.0)), xf.basis.y)
-				print("SHOT web_glue: car y %.2f, blobs %d bonded %d" % [car.global_position.y, g.blobs.size(), g.glue_count(car)])
 				cy4._hoist_t = -1.0
 				for k in 120: await get_tree().physics_frame
-				print("SHOT web_glue: after release car y %.2f, blobs %s" % [car.global_position.y, g.describe()])
-				cam.global_position = cy4.to_global(Vector3(cy4.wall_x - 3.2, 5.6, 19.0 + 3.6)); cam.look_at(car.global_position + Vector3(1.0, 1.6, 0), Vector3.UP)
+				cam.global_position = cy4.to_global(Vector3(cy4.wall_x - 7.5, 1.7, 19.0 + 6.5)); cam.look_at(car.global_position + Vector3(0.6, 0.6, 0), Vector3.UP)
 			"city_high":
 				var cy2 = w.get_node("City")
 				cam.global_position = cy2.to_global(Vector3(-60, 95, 110)); cam.look_at(cy2.to_global(Vector3(0, 10, -10)), Vector3.UP)

@@ -20,6 +20,9 @@ func run(n, which: String) -> void:
 	if which == "web": await _offline()
 	elif which == "webswing": await _online_swing()
 	elif which == "webvr": await _vr_rig()
+	elif which == "webglue": await _glue()
+	elif which == "webglue_mp": await _glue_mp()
+	elif which == "webwatch": await _watch()
 	for line in info: print("[webtest] info ", line)
 	for k in T: print("[webtest] %s %s" % ["PASS" if T[k] else "FAIL", k])
 
@@ -49,9 +52,14 @@ func _swing(start: Vector3, v0: Vector3, target: Vector3, release_when: Callable
 	await _put(start, v0)
 	if swing_tag != "": print("[webtest] SWING_START " + swing_tag); _truth_on = OS.get_environment("IRIS_WEB_TRUTH") != ""
 	_aim_at(target)
-	var hit: Dictionary = pl.web_shoot(1)
-	var out := {"hit": not hit.is_empty(), "stretch": 0.0, "min_feet": INF, "e0": NAN, "e1": NAN, "t_on": 0.0}
+	var hit: Dictionary = pl.web_shoot(1)                  # the strand FLIES out and sticks if still held when it lands
+	var out := {"hit": not hit.is_empty(), "stretch": 0.0, "min_feet": INF, "e0": NAN, "e1": NAN, "t_on": 0.0, "t_fly": 0.0}
 	if hit.is_empty(): return out
+	var tf := 0.0
+	while not pl._web.is_on(1) and tf < 1.0:
+		await get_tree().physics_frame; tf += get_physics_process_delta_time()
+	out.t_fly = tf; out.fly_dist = (hit.pos as Vector3).distance_to(start)
+	if not pl._web.is_on(1): out.hit = false; return out
 	var a: Vector3 = pl._web.anchor(1)
 	var g: float = pl._gravity * WebSling.SWING_G
 	var t := 0.0
@@ -157,7 +165,7 @@ func _offline() -> void:
 	T["A2 straight up at the open sky = no web"] = up.is_empty()
 	# ---- R1 reel in: hang under the bridge, reel 1 s
 	await _put(city.to_global(Vector3(0, 6, 28)))
-	_aim_at(bridge); pl.web_shoot(1)
+	_aim_at(bridge); pl.web_shoot(1, Vector3.ZERO, true)
 	await _frames(30)
 	var L0: float = pl._web.rope_len(1); var y0: float = pl.global_position.y
 	pl.web_reel_override = 1.0
@@ -169,7 +177,7 @@ func _offline() -> void:
 	pl.web_release(1)
 	# ---- S1 slack: moving toward the anchor, the rope doesn't push back
 	await _put(city.to_global(Vector3(0, 20, 50)))
-	_aim_at(bridge); pl.web_shoot(1)
+	_aim_at(bridge); pl.web_shoot(1, Vector3.ZERO, true)
 	await get_tree().physics_frame
 	pl.velocity = (bridge - _chest()).normalized() * 10.0
 	var vin: Vector3 = pl.velocity
@@ -181,8 +189,8 @@ func _offline() -> void:
 	# ---- D1 two webs: both sides of the avenue
 	await _put(city.to_global(Vector3(0, 18, 34)), city.global_basis * Vector3(0, 0, -8))
 	var lw: Vector3 = city.to_global(Vector3(-6.9, 40, 15)); var rw: Vector3 = city.to_global(Vector3(6.9, 40, 15))
-	_aim_at(lw); var hl: Dictionary = pl.web_shoot(0)
-	_aim_at(rw); var hr: Dictionary = pl.web_shoot(1)
+	_aim_at(lw); var hl: Dictionary = pl.web_shoot(0, Vector3.ZERO, true)
+	_aim_at(rw); var hr: Dictionary = pl.web_shoot(1, Vector3.ZERO, true)
 	var st2 := 0.0
 	for k in 150:
 		await get_tree().physics_frame
@@ -198,10 +206,35 @@ func _offline() -> void:
 	pl._capture(true); pl._captured = true
 	var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_RIGHT; mb.pressed = true
 	pl._unhandled_input(mb)
+	var fly_r: bool = pl._web.is_flying(1)
+	await _frames(40)
 	var on_r: bool = pl._web.is_on(1)
 	mb = InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_RIGHT; mb.pressed = false
 	pl._unhandled_input(mb)
-	T["K1 right mouse: hold = web, let go = released"] = on_r and not pl._web.is_on(1)
+	T["K1 right mouse: press = the strand flies, still held when it lands = stuck, let go = released"] = fly_r and on_r and not pl._web.is_on(1)
+	# K4 let go BEFORE it lands ⇒ it never catches (Zeke: "auto-grabs it as long as the trigger is still down")
+	await _put(city.to_global(Vector3(0, 0, 60)), Vector3.ZERO); _aim_at(bridge)
+	var miss0: int = pl._web.stats.missed_release
+	mb = InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_RIGHT; mb.pressed = true; pl._unhandled_input(mb)
+	await _frames(3)
+	mb = InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_RIGHT; mb.pressed = false; pl._unhandled_input(mb)
+	await _frames(60)
+	T["K4 let go before the strand lands = it never sticks (and it's gone)"] = not pl._web.is_on(1) and not pl._web.is_flying(1) and pl._web.stats.missed_release > miss0
+	# Y1 desktop PULL: hanging under the bridge, hold Shift ~half and let go ⇒ flung up the strand at fling_speed()
+	await _put(city.to_global(Vector3(0, 8, 31)))
+	_aim_at(bridge); pl.web_shoot(1, Vector3.ZERO, true)
+	await _frames(60)
+	var u: Vector3 = ((pl._web.anchor(1) as Vector3) - _chest()).normalized()
+	var v_before: float = pl.velocity.dot(u)
+	var ks := InputEventKey.new(); ks.keycode = KEY_SHIFT; ks.pressed = true; pl._unhandled_input(ks)
+	await get_tree().create_timer(0.3).timeout
+	var charge: float = pl._yank_charge
+	ks = InputEventKey.new(); ks.keycode = KEY_SHIFT; ks.pressed = false; pl._unhandled_input(ks)
+	var v_after: float = pl.velocity.dot(u)
+	var want: float = WebSling.fling_speed(WebSling.PULL_DEAD + 0.2 + charge * 3.2)
+	info.append("desktop pull: Shift held %.2f (charge %.2f) → closing speed %.2f → %.2f m/s (fling_speed says %.2f)" % [0.3, charge, v_before, v_after, want])
+	T["Y1 desktop pull (hold Shift + let go) flings you up the strand at the pull's speed"] = charge > 0.3 and abs(v_after - want) < 0.6
+	pl.web_release(1)
 	# ---- G1 the gate: walk into the temple's CITY gate → you're in the city
 	await _put(Vector3(0, 0.1, city.TEMPLE_GATE.z + 3.0), Vector3.ZERO, Vector3(0, 0, -100))
 	for k in 120:
@@ -327,7 +360,11 @@ func _vr_rig() -> void:
 	aim_hand.call()
 	pw.test_input[1].trigger = 1.0                                    # pull the right trigger
 	await get_tree().physics_frame
-	T["V2 right trigger shoots a web from the right controller"] = pw.web.is_on(1)
+	var flew: bool = pw.web.is_flying(1)
+	for k in 45:
+		if pw.web.is_on(1): break
+		aim_hand.call(); await get_tree().physics_frame
+	T["V2 a full right trigger shoots a strand from the right controller; held, it sticks when it lands"] = flew and pw.web.is_on(1)
 	var a = pw.web.anchor(1)
 	info.append("vr anchor %s (bridge %s)" % [a, bridge])
 	var stretch := 0.0; var min_y := INF; var t := 0.0; var released := false; var rel_v := 0.0; var pre_v := 0.0
@@ -347,40 +384,388 @@ func _vr_rig() -> void:
 	T["V4 VR swing clears the street + releases on trigger-up with the speed kept"] = released and min_y >= 0.5 and rel_v >= pre_v - 0.5
 	T["V5 VR swing carries you well down the avenue (≥ 40 m)"] = Vector2(land.x - start.x, land.z - start.z).length() >= 40.0
 	T["V6 the XR origin travels with the body"] = rig.global_position.distance_to(Vector3(land.x, rig.global_position.y, land.z)) < 1.0
-	# grip reels in
+	# ---- V7 THE PULL (Zeke: "depending on HOW HARD you pull back is how hard you get flung"): hang under the bridge, then
+	# move the right hand back toward me along the strand at a set speed — the launch along the strand follows it
 	pw.test_input[1].trigger = 0.0
-	rig.body.teleport(Transform3D(Basis(), city.to_global(Vector3(0, 6, 28)))); rig.body.velocity = Vector3.ZERO
-	await get_tree().physics_frame
-	aim_hand.call(); pw.test_input[1].trigger = 1.0
-	await _frames(20)
-	var L0: float = pw.web.rope_len(1)
-	pw.test_input[1].grip = 1.0
-	await _frames(60)
-	T["V7 grip reels in"] = pw.web.is_on(1) and L0 - pw.web.rope_len(1) > 4.0
-	info.append("vr reel %.1f → %.1f m" % [L0, pw.web.rope_len(1)])
-	pw.test_input[1].grip = 0.0; pw.test_input[1].trigger = 0.0
-	await _frames(2)
+	await _frames(3)
+	var table := []
+	for spd in [0.5, 1.5, 2.5, 3.5, 5.0]:
+		rig.body.teleport(Transform3D(Basis(), city.to_global(Vector3(0, 8, 28)))); rig.body.velocity = Vector3.ZERO     # right under it (no pendulum)
+		await get_tree().physics_frame
+		aim_hand.call(); pw.test_input[1].trigger = 1.0
+		await _frames(40)
+		if not pw.web.is_on(1): table.append([spd, -1.0]); continue
+		var still := 0
+		for k in 300:                                                  # hang still (the attach tug bounces a little first)
+			await get_tree().physics_frame
+			still = still + 1 if rig.body.velocity.length() < 0.05 else 0
+			if still >= 10: break
+		var u: Vector3 = ((pw.web.anchor(1) as Vector3) - (rig.body.global_position + Vector3(0, pw.CHEST_H, 0))).normalized()
+		var c0: float = rig.body.velocity.dot(u)
+		var loc0: Vector3 = rig.right.position
+		var back: Vector3 = (rig.global_basis.inverse() * -u).normalized()
+		var best := 0.0
+		var series := []
+		for k in 14:                                                   # a 0.15 s stroke back along the strand
+			rig.right.position = loc0 + back * spd * (k + 1) / 90.0
+			await get_tree().physics_frame
+			best = max(best, rig.body.velocity.dot(u))
+			series.append(snappedf(rig.body.velocity.dot(u), 0.01))
+		if spd == 0.5: info.append("vr slow pull series c0 %.2f: %s len %.2f" % [c0, series, pw.web.rope_len(1)])
+		table.append([spd, snappedf(best - c0, 0.01), snappedf(WebSling.fling_speed(spd), 0.01)])
+		pw.test_input[1].trigger = 0.0
+		await _frames(3)
+		rig.right.position = loc0
+	info.append("vr pull → launch (hand m/s, measured closing m/s, fling_speed): %s" % [table])
+	var mono := true
+	for k in range(1, table.size()): mono = mono and table[k][1] >= table[k - 1][1] - 0.2
+	var close := true
+	for row in table: close = close and row.size() == 3 and abs(row[1] - max(row[2], row[0])) < 1.0   # = fling_speed (a slow pull = just the arm's own speed)
+	T["V7 a harder pull flings you faster: launch = fling_speed(pull) (slow pull ≈ the arm only, capped at FLING_MAX)"] = mono and close
 	T["V8 trigger up lets go"] = not pw.web.any()
-	# ---- FLIGHT in VR: A twice in the air = fly; triggers thrust where the hands point; let go = hover
+	# ---- V9 GRAB WINS: a crate right at the right palm — a full trigger grabs IT, no web goes out
+	var crate := RigidBody3D.new(); crate.set_script(load("res://scripts/prop.gd")); crate.prop_id = "vt_crate"; crate.size = Vector3(0.25, 0.25, 0.25)
+	rig.body.teleport(Transform3D(Basis(), city.to_global(Vector3(0, 0.05, 60)))); rig.body.velocity = Vector3.ZERO
+	await _frames(10)
+	var palm_at: Vector3 = rig.body.global_position + Vector3(0.25, 1.2, -0.35)
+	crate.position = palm_at + Vector3(0, 0, -0.05); net.world.add_child(crate); Props.register(crate)
+	crate.freeze = true
+	aim_hand.call()
+	pw.test_palm = [palm_at + Vector3(-0.5, 0, 0), palm_at]
+	await _frames(4)
+	var shots0: int = pw.web.stats.shots
+	pw.test_input[1].trigger = 1.0
+	await _frames(3)
+	var pk = rig._pickup(1)
+	T["V9 grab wins: a full trigger with a crate at the hand grabs it and fires NO web"] = pw.web.stats.shots == shots0 and pk.picked_up_object == crate
+	pw.test_input[1].trigger = 0.0
+	await _frames(3)
+	T["V9b …and letting go of the trigger lets go of it"] = not is_instance_valid(pk.picked_up_object)
+	# V9c a grip double-tap with the crate in reach = a grab, never a web ball
+	var balls0: int = net.powers.glue.stats.balls
+	for k in 2:
+		pw.test_input[1].grip = 1.0; await _frames(3); pw.test_input[1].grip = 0.0; await _frames(3)
+	T["V9c grip twice with a crate in reach = no web ball"] = net.powers.glue.stats.balls == balls0
+	if is_instance_valid(pk.picked_up_object): pk.drop_object()
+	crate.queue_free(); Props.unregister("vt_crate")
+	await _frames(3)
+	# ---- V10 DOUBLE-TAP GRIP (nothing in reach) = a WEB BALL out of that hand
+	pw.test_palm = [palm_at + Vector3(-0.5, 0, 0), palm_at + Vector3(0, 0, 0.6)]
+	var fdir: Vector3 = city.global_basis * Vector3(0, -0.3, -1).normalized()
+	rig.right.global_transform = Transform3D(Basis.looking_at(fdir, Vector3.UP), palm_at)
+	balls0 = net.powers.glue.stats.balls
+	var blobs0: int = net.powers.glue.stats.blobs
+	pw.test_input[1].grip = 1.0; await _frames(3); pw.test_input[1].grip = 0.0; await _frames(6)
+	pw.test_input[1].grip = 1.0; await _frames(3); pw.test_input[1].grip = 0.0
+	await _frames(120)
+	T["V10 grip twice quickly = a web ball, it lands and sticks (a blob)"] = net.powers.glue.stats.balls == balls0 + 1 and net.powers.glue.stats.blobs == blobs0 + 1
+	# ---- V11 WALL CLING: palm on a tower face, grip = cling; pull the hand down = I climb up
+	var wx: float = city.wall_x - 0.05
+	var wall_pt: Vector3 = city.to_global(Vector3(wx, 3.0, 12.0))
+	rig.body.teleport(Transform3D(Basis(Vector3.UP, -PI * 0.5), city.to_global(Vector3(wx - 0.5, 0.05, 12.0)))); rig.body.velocity = Vector3.ZERO
+	await _frames(20)
+	rig.right.global_transform = Transform3D(Basis(), wall_pt)
+	pw.test_palm = [palm_at, wall_pt]
+	await _frames(30)                                                   # (the collision hand catches up with the controller)
+	var gap0: float = rig._pickup(1).global_position.distance_to(rig.right.global_position)
+	pw.test_input[1].grip = 1.0
+	await _frames(8)
+	var y_before: float = rig.body.global_position.y
+	var clung: bool = pw._cling[1] != null and rig._pickup(1).picked_up_object == pw._cling[1]
+	var loc_c: Vector3 = rig.right.position
+	for k in 30:
+		rig.right.position = loc_c + Vector3(0, -0.5 * (k + 1) / 30.0, 0)
+		await get_tree().physics_frame
+	await _frames(10)
+	var y_after: float = rig.body.global_position.y
+	info.append("vr cling: clung %s (pickup↔controller %.2f m at the grip), body y %.2f → %.2f after pulling the hand 0.5 m down" % [clung, gap0, y_before, y_after])
+	T["V11 grip on a wall = cling, pull the hand down = climb up (Spider-Man; exact 1:1 is proven in the XR sim — this headless rig has no tracked camera)"] = clung and y_after - y_before > 0.35
+	pw.test_input[1].grip = 0.0
+	rig.right.position = loc_c
+	await _frames(10)
+	T["V11b let go of the grip = off the wall"] = pw._cling[1] == null
+	pw.test_palm = null
+	# ---- FLIGHT in VR: A twice in the air = fly; a FIST punched out = fly that way (reach = speed); open = hover
 	Settings.set_value("powers", "power", "flight")
 	rig.body.teleport(Transform3D(Basis(), city.to_global(Vector3(0, 8, 50)))); rig.body.velocity = Vector3.ZERO
 	await _frames(3)
 	for k in 2:
 		pw.test_input[1]["ax"] = true; await _frames(2); pw.test_input[1]["ax"] = false; await _frames(4)
-	T["V9 A twice in the air = flying"] = pw.fly.flying
-	var fdir: Vector3 = city.global_basis * Vector3(0, 0, -1)
-	for i in 2:
-		var hp: Vector3 = rig.body.global_position + Vector3(-0.25 if i == 0 else 0.25, 1.35, -0.2)
-		(rig.left if i == 0 else rig.right).global_transform = Transform3D(Basis.looking_at(fdir, Vector3.UP), hp)
-	pw.test_input[0].trigger = 1.0; pw.test_input[1].trigger = 1.0
-	await _frames(180)
-	var vb: float = rig.body.velocity.length(); var along: float = rig.body.velocity.normalized().dot(fdir)
-	pw.test_input[0].trigger = 0.0; pw.test_input[1].trigger = 0.5
+	T["V12 A twice in the air = flying"] = pw.fly.flying
+	var cam_t: Transform3D = rig.camera.global_transform
+	var ffw := -cam_t.basis.z; ffw.y = 0; ffw = ffw.normalized()
+	var put_hands := func(reach: float):
+		var cam2: Transform3D = rig.camera.global_transform
+		var f2 := -cam2.basis.z; f2.y = 0; f2 = f2.normalized(); var r2 := f2.cross(Vector3.UP).normalized()
+		for i in 2:
+			var sh: Vector3 = cam2.origin + Vector3(0, -0.22, 0) + r2 * (-0.17 if i == 0 else 0.17) - f2 * 0.03
+			(rig.left if i == 0 else rig.right).global_transform = Transform3D(Basis.looking_at(f2, Vector3.UP), sh + f2 * reach)
+	put_hands.call(0.62)
+	pw.test_input[0].grip = 0.0; pw.test_input[1].grip = 1.0               # one fist, all the way out
 	await _frames(150)
+	var v1: float = rig.body.velocity.length(); var al1: float = rig.body.velocity.normalized().dot(ffw)
+	pw.test_input[0].grip = 1.0                                            # both fists = boost
+	for k in 150: put_hands.call(0.62); await get_tree().physics_frame
+	var vb: float = rig.body.velocity.length()
+	pw.test_input[0].grip = 0.0; pw.test_input[1].grip = 1.0
+	for k in 150: put_hands.call(0.44); await get_tree().physics_frame    # half reach ≈ half cruise
 	var vh: float = rig.body.velocity.length()
-	pw.test_input[1].trigger = 0.0
+	pw.test_input[1].grip = 0.0                                            # open hands
 	await _frames(300)
 	var vz: float = rig.body.velocity.length()
-	info.append("vr flight: both triggers %.1f m/s (along the hands %.2f), one at half %.1f, released %.2f" % [vb, along, vh, vz])
-	T["V10 both triggers = boost along where the hands point (≈22 m/s)"] = abs(vb - 22.0) < 1.0 and along > 0.98
-	T["V11 one trigger half-pulled ≈ half cruise (4.5 m/s); let go = hover"] = abs(vh - 4.5) < 0.6 and vz < 0.2 and pw.fly.flying
+	info.append("vr flight (fists): one fist out %.1f m/s (along it %.2f), both %.1f, half reach %.1f, open hands %.2f" % [v1, al1, vb, vh, vz])
+	T["V13 one fist punched out = cruise along it (≈9 m/s)"] = abs(v1 - 9.0) < 0.8 and al1 > 0.97
+	T["V14 both fists out = boost (≈22 m/s)"] = abs(vb - 22.0) < 1.0
+	T["V15 half reach ≈ half speed; open hands = hover"] = abs(vh - 4.5) < 1.2 and vz < 0.2 and pw.fly.flying
+	# V16 a TRIGGER does nothing to flight (it's free for grabbing)
+	pw.test_input[1].trigger = 1.0; pw.test_input[0].trigger = 1.0
+	await _frames(120)
+	T["V16 triggers don't fly you (free for grabbing / menus)"] = rig.body.velocity.length() < 0.3
+	pw.test_input[1].trigger = 0.0; pw.test_input[0].trigger = 0.0
+
+# ================================================================ WEB BALLS + GLUE + THE CAR (--nettest=webglue, offline)
+func _crate(id: String, at: Vector3, sz := 0.3, mat := "wood") -> RigidBody3D:
+	var c := RigidBody3D.new(); c.set_script(load("res://scripts/prop.gd")); c.prop_id = id; c.size = Vector3.ONE * sz; c.material_name = mat
+	c.position = at; net.world.add_child(c); Props.register(c)
+	return c
+
+func _wait_s(secs: float) -> void:
+	var t := 0.0
+	while t < secs:
+		await get_tree().physics_frame; t += get_physics_process_delta_time()
+
+func _glue() -> void:
+	await get_tree().create_timer(1.0).timeout
+	Settings.set_value("powers", "power", "web")
+	var glue = net.powers.glue
+	await _put(city.to_global(Vector3(-3, 0.05, 66)), Vector3.ZERO)       # (NOT Engine.time_scale: it stretches the physics step)
+	var wx: float = city.wall_x
+	# ---- G1 a crate stuck to a WALL by one blob: holds for the blob's life (~2 min), then lets go
+	var c1 := _crate("gt_c1", city.to_global(Vector3(wx - 0.12, 2.0, 10.0)), 0.2)
+	c1.freeze = true
+	await _frames(2)
+	var id1: int = glue.add_blob(c1, c1.global_position + Vector3(0.1, 0, 0), Vector3.RIGHT)
+	# G2 a second crate hanging off the first (prop ↔ prop)
+	var c2 := _crate("gt_c2", c1.global_position + Vector3(0, -0.21, 0), 0.2)
+	c2.freeze = true
+	await _frames(2)
+	var id2: int = glue.add_blob(c2, c2.global_position + Vector3(0, 0.1, 0), Vector3.UP)
+	c1.freeze = false; c2.freeze = false
+	var b12: int = glue.glue_count(c1, c2); var bw: int = glue.glue_count(c1)
+	glue.time_scale_test = 8.0                                        # the blobs' 120 s pass 8× faster (physics is real time)
+	var y1: float = c1.global_position.y; var y2: float = c2.global_position.y
+	var drop_hold := 0.0; var t := 0.0; var t_free := -1.0
+	while t < 20.0:
+		await get_tree().physics_frame; t += get_physics_process_delta_time()
+		var dt_life: float = t * glue.time_scale_test
+		if dt_life < 105.0: drop_hold = max(drop_hold, y1 - c1.global_position.y, y2 - c2.global_position.y)
+		if t_free < 0.0 and y1 - c1.global_position.y > 0.3: t_free = dt_life
+	glue.time_scale_test = 1.0
+	var lives: Array = glue.stats.events.filter(func(e): return e.ev in ["life", "break"] and e.id in [id1, id2]).map(func(e): return e.t)
+	info.append("glue: c1–wall bonds %d, c1–c2 bonds %d; worst sag while glued %.3f m; let go at blob-age %s s; c1 fell at ~%.0f s of glue time" % [bw - b12, b12, drop_hold, lives, t_free])
+	T["G1 one blob sticks a crate to a WALL (sag < 3 cm)"] = bw - b12 == 1 and drop_hold < 0.03
+	T["G2 …and a second crate to the first (prop ↔ prop)"] = b12 == 1
+	T["G3 the glue lets go at ~2 min (weakens from 110 s, gone by 120: then the crates fall)"] = lives.size() >= 2 and lives.all(func(x): return x >= 110.0 and x <= 121.0) and t_free > 100.0 and t_free < 125.0
+	# ---- G4 a REAL web ball (middle mouse) at a crate on the street: it splats on it and glues it to the ground
+	var c3 := _crate("gt_c3", city.to_global(Vector3(-3, 0.16, 62)))
+	await _frames(40)
+	_aim_at(c3.global_position + Vector3(0, -0.12, 0) + (pl._cam.global_position - c3.global_position).normalized() * 0.16)   # the seam at its base
+	var balls0: int = glue.stats.balls; var bonds0: int = glue.stats.bonds
+	var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_MIDDLE; mb.pressed = true
+	pl._capture(true); pl._captured = true; pl._unhandled_input(mb)
+	await _wait_s(1.0)
+	var on_c3: bool = glue.glue_count(c3) >= 1
+	var p0: Vector3 = c3.global_position
+	c3.apply_central_impulse(Vector3(1, 0, 0) * c3.mass * 1.5)          # a shove that would slide it ~0.3 m
+	await _wait_s(1.0)
+	info.append("ball: thrown %d, bonds +%d, crate glued %s, shoved → moved %.3f m" % [glue.stats.balls - balls0, glue.stats.bonds - bonds0, on_c3, c3.global_position.distance_to(p0)])
+	T["G4 middle mouse throws a web ball; it glues the crate to the ground (a shove doesn't move it)"] = glue.stats.balls == balls0 + 1 and on_c3 and c3.global_position.distance_to(p0) < 0.05
+	# ---- G5 the kiosk: LIFT CAR raises the car against the wall, and with no web it drops when the hoist lets go
+	var car: RigidBody3D = city.car
+	city.car_reset(); await _wait_s(1.0)
+	var y_home: float = car.global_position.y
+	net.do_action("car_hoist")
+	await _wait_s(4.0)
+	var y_up: float = car.global_position.y
+	await _wait_s(city.HOIST_S - 4.0 + 3.0)
+	var y_after: float = car.global_position.y
+	info.append("car: %.0f kg, home y %.2f, hoisted %.2f, after the hoist (no web) %.2f, gap to wall %.3f m" % [car.mass, y_home, y_up, y_after, (city.to_global(Vector3(wx, 0, 0)).x - (car.global_transform * Vector3(city._car_aabb().end.x, 0, 0)).x)])
+	T["G5 LIFT CAR: hoisted 2.5 m against the wall, unglued it drops back down"] = abs(y_up - y_home - city.HOIST_UP) < 0.15 and y_after - y_home < 0.3
+	# ---- G6 STRENGTH: how many blobs along the roof seam (car ↔ wall) hold a 1300 kg car once the hoist lets go
+	var rows := []
+	for n in [6, 10, 11, 12, 13, 16]:
+		var r: Dictionary = await _car_trial(n, "roof")
+		rows.append(r)
+	var rows2 := []
+	for n in [12, 18]:
+		rows2.append(await _car_trial(n, "grid"))
+	var held := rows.filter(func(r): return r.held).map(func(r): return r.n)
+	var thr: int = held.min() if not held.is_empty() else -1
+	var below_fail := rows.filter(func(r): return r.n < thr).all(func(r): return not r.held)
+	var above_hold := rows.filter(func(r): return r.n >= thr).all(func(r): return r.held)
+	info.append("car strength (blob S = %.0f N, roof seam): %s" % [glue.BLOB_STRENGTH, rows.map(func(r): return "%d→%s(drop %.2f m, peak use %.2f)" % [r.n, "HOLDS" if r.held else "falls", r.drop, r.util])])
+	info.append("car strength (grid over the side): %s" % [rows2.map(func(r): return "%d→%s(bonded %d, drop %.2f m)" % [r.n, "HOLDS" if r.held else "falls", r.bonded, r.drop])])
+	info.append("car threshold %d blobs" % thr)
+	T["G6 a 1300 kg car on a wall needs ~12 web blobs (threshold 11–14; every count below it falls, every count above holds)"] = thr >= 11 and thr <= 14 and below_fail and above_hold
+	city.car_reset(); await _wait_s(0.5)
+	# ---- G7 a web on a PROP is a rope between two bodies: a pull brings a light crate to you, but a car pulls YOU
+	await _put(city.to_global(Vector3(-3, 0.05, 56)), Vector3.ZERO)
+	var c4 := _crate("gt_c4", city.to_global(Vector3(-3, 0.12, 46)), 0.2)
+	await _frames(60)
+	_aim_at(c4.global_position)
+	var hc: Dictionary = pl.web_shoot(1, Vector3.ZERO, true)
+	var on_prop: bool = not hc.is_empty() and pl._web.anchor_body(1) == c4
+	pl.velocity = pl.velocity.lerp(Vector3.ZERO, 1.0)
+	var pv: Vector3 = pl.velocity
+	pl.velocity = pl._web.yank(1, 0.6, _chest(), pl.velocity)
+	await get_tree().physics_frame
+	var cv: Vector3 = c4.linear_velocity
+	var to_me: float = cv.dot((_chest() - c4.global_position).normalized())
+	var me_dv: float = (pl.velocity - pv).length()
+	info.append("web on a %.1f kg crate: pull → crate comes at %.1f m/s, I change %.2f m/s" % [c4.mass, to_me, me_dv])
+	T["G7 a pull on a web stuck to a light crate brings the CRATE to you (you barely move)"] = on_prop and to_me > 5.0 and me_dv < 1.0
+	pl.web_release(1)
+	await _wait_s(1.5)
+	await _put(city.to_global(Vector3(wx - 9.0, 0.05, 19.0)), Vector3.ZERO)
+	await _frames(30)
+	_aim_at(car.global_position + Vector3(0, 0.3, 0))
+	var hcar: Dictionary = pl.web_shoot(1, Vector3.ZERO, true)
+	var u: Vector3 = ((pl._web.anchor(1) as Vector3) - _chest()).normalized() if pl._web.is_on(1) else Vector3.ZERO
+	var v0c: float = pl.velocity.dot(u)
+	pl.velocity = pl._web.yank(1, 0.6, _chest(), pl.velocity)
+	var want: float = WebSling.fling_speed(WebSling.PULL_DEAD + 0.2 + 0.6 * 3.2)
+	info.append("web on the car: pull → I close at %.2f m/s (alone it'd be %.2f; the car takes %.0f %%)" % [pl.velocity.dot(u) - v0c, want, 100.0 * WebSling.PLAYER_KG / (car.mass + WebSling.PLAYER_KG)])
+	T["G7b …but a web on the 1300 kg CAR pulls YOU to it"] = pl._web.anchor_body(1) == car and pl.velocity.dot(u) - v0c > want * 0.85
+	pl.web_release(1)
+	# ---- G8 the line has a breaking strength: the same 20 m swing that's fine at 80 kg snaps for a 500 kg body
+	var b2: Vector3 = city.to_global(Vector3(0, 38.8, -16))
+	var snapped := []
+	for kg in [80.0, 500.0]:
+		pl._web.player_kg = kg
+		await _put(b2 + city.global_basis * Vector3(0, 0, 20) - pl.CHEST, Vector3.ZERO)
+		pl._web.webs[1] = {"anchor": b2, "len": 20.0, "tug": 0.0, "reel": 0.0, "body": null, "local": b2, "normal": Vector3.ZERO}
+		var s0: int = pl._web.stats.snaps; pl._web.stats.max_tension = 0.0
+		for k in 300:
+			await get_tree().physics_frame
+			if not pl._web.is_on(1): break
+		snapped.append([kg, pl._web.stats.snaps > s0, snappedf(pl._web.stats.max_tension, 1.0)])
+		pl.web_release(1)
+	pl._web.player_kg = Strength.body_kg(pl)
+	info.append("line strength %.0f N: %s ([kg, snapped, peak tension N])" % [WebSling.LINE_STRENGTH, snapped])
+	T["G8 a swing line holds a person (80 kg) but snaps past its strength (500 kg)"] = not snapped[0][1] and snapped[1][1]
+
+## one strength trial: hoist the car to the wall, n blobs along the roof seam (or a grid over its wall side), let go
+func _car_trial(n: int, layout: String) -> Dictionary:
+	var glue = net.powers.glue
+	var car: RigidBody3D = city.car
+	city.car_reset(); await _wait_s(0.3)
+	city.car_hoist(); await _wait_s(3.5)
+	var ab: AABB = city._car_aabb()
+	var xf: Transform3D = car.global_transform
+	for k in n:
+		var f := (k + 0.5) / n
+		if layout == "roof":
+			var z: float = lerp(ab.position.z + 0.25, ab.end.z - 0.25, f)
+			glue.add_blob(car, xf * Vector3(ab.end.x - 0.02, ab.end.y, z), xf.basis.y)
+		else:                                                         # a grid over the wall-facing side (on the wall)
+			var cols: int = int(ceil(n / 3.0)); var row: int = k / cols; var col: int = k % cols
+			var z: float = lerp(ab.position.z + 0.4, ab.end.z - 0.4, (col + 0.5) / cols)
+			var y: float = lerp(ab.position.y + 0.35, ab.end.y - 0.35, (row + 0.5) / 3.0)
+			glue.add_blob(car, xf * Vector3(ab.end.x, y, z), xf.basis.x)
+	await _frames(2)
+	var bonded: int = glue.glue_count(car)
+	var y0: float = car.global_position.y
+	city._hoist_t = -1.0                                              # the hoist lets go
+	var util := 0.0; var t := 0.0
+	while t < 6.0:
+		await get_tree().physics_frame; t += get_physics_process_delta_time()
+		for d in glue.describe(): util = max(util, float(d.util))
+	var drop: float = y0 - car.global_position.y
+	return {"n": n, "bonded": bonded, "held": drop < 0.25 and glue.glue_count(car) > 0, "drop": snappedf(drop, 0.01), "util": snappedf(util, 0.01)}
+
+# ================================================================ MULTIPLAYER: webs + balls + glue + the car (mp/gluemp.py)
+func _online_wait() -> void:
+	for i in 80:
+		if net.online(): break
+		await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(1.0).timeout
+
+## "Webby": shoot + hold a strand, then glue the hoisted car to the wall with web balls from the air
+func _glue_mp() -> void:
+	await _online_wait()
+	net.powers.pick("web")
+	for i in 30:
+		if net.powers.mine() == "web": break
+		await get_tree().create_timer(0.1).timeout
+	T["N1 the server granted my pick (web)"] = net.powers.mine() == "web"
+	print("[webtest] READY")
+	await get_tree().create_timer(1.0).timeout
+	var bridge: Vector3 = city.to_global(Vector3(0, 32.8, 28))
+	await _put(city.to_global(Vector3(0, 0.05, 40)), Vector3.ZERO)
+	_aim_at(bridge)
+	pl.web_shoot(1)                                                  # held: it flies, then sticks
+	print("[webtest] FIRED")
+	for k in 60:
+		if pl._web.is_on(1): break
+		await get_tree().physics_frame
+	T["N2 my strand stuck (held)"] = pl._web.is_on(1)
+	print("[webtest] STUCK")
+	await get_tree().create_timer(2.0).timeout
+	pl.web_release(1)
+	print("[webtest] RELEASED")
+	await get_tree().create_timer(2.0).timeout
+	# the car: LIFT CAR (the server hoists it), then web balls at the roof seam from up in the air
+	net.do_action("car_hoist")
+	print("[webtest] HOIST")
+	await get_tree().create_timer(3.5).timeout
+	var car = Props._props.get(city.CAR_ID)
+	var ab: AABB = city._car_aabb()
+	var xf: Transform3D = car.global_transform
+	var spot: Vector3 = city.to_global(Vector3(city.wall_x - 3.2, 0, 0)) * Vector3(1, 0, 0) + Vector3(0, (xf * Vector3(0, ab.end.y, 0)).y + 1.0, xf.origin.z)
+	var n := 14
+	for k in n:
+		pl.global_position = spot - Vector3(0, pl.EYE_H, 0); pl.velocity = Vector3.ZERO
+		var z: float = lerp(ab.position.z + 0.3, ab.end.z - 0.3, (k + 0.5) / n)
+		var tgt: Vector3 = xf * Vector3(ab.end.x - 0.05, ab.end.y, z)
+		var from: Vector3 = pl._cam.global_position
+		var d: Vector3 = tgt - from; var flat: float = Vector2(d.x, d.z).length(); var tf: float = flat / float(net.powers.glue.BALL_SPEED)
+		var aim_pt: Vector3 = tgt + Vector3(0, 0.5 * 9.80665 * tf * tf - 1.5 * tf, 0)
+		_aim_at(aim_pt)
+		pl.web_ball((aim_pt - from).normalized())
+		for f in 14:
+			pl.global_position = spot - Vector3(0, pl.EYE_H, 0); pl.velocity = Vector3.ZERO
+			await get_tree().physics_frame
+	print("[webtest] BALLS_DONE %d" % n)
+	await get_tree().create_timer(city.HOIST_S - 3.5 - 14 * 14 / 90.0 + 4.0).timeout
+	print("[webtest] CAR_CHECK y %.3f blobs %d" % [car.global_position.y, net.powers.glue.blobs.size()])
+	# a client may not take the glued car (the server keeps glued props)
+	Props.claim_now(car)
+	await get_tree().create_timer(1.5).timeout
+	print("[webtest] CLAIM owner %d frozen %s" % [car.owner_peer, car.freeze])
+	T["N3 the server refused my claim on the glued car (it stays the server's)"] = car.owner_peer == 1 and car.freeze
+	await get_tree().create_timer(3.0).timeout
+	net.do_action("car_reset")
+	await get_tree().create_timer(1.0).timeout
+	print("[webtest] DONE")
+	await get_tree().create_timer(1.5).timeout
+
+## "Watcher": what I see of Webby's strands, balls, blobs and the car (one line per 0.1 s)
+func _watch() -> void:
+	await _online_wait()
+	var wid := -1
+	for i in 50:
+		for id in net.names: if str(net.names[id]) == "Webby": wid = id
+		if wid != -1: break
+		await get_tree().create_timer(0.2).timeout
+	print("[watch] webby %d" % wid)
+	var t0 := Time.get_ticks_msec()
+	var secs := float(OS.get_environment("WATCH_S")) if OS.get_environment("WATCH_S") != "" else 60.0
+	while (Time.get_ticks_msec() - t0) / 1000.0 < secs:
+		var lk: Dictionary = net.powers.looks_of(wid) if wid != -1 else {"flying": [], "on": [], "fading": 0}
+		var car = Props._props.get(city.CAR_ID)
+		var bonded := 0
+		for bl in net.powers.glue.blobs.values(): if bl.b != null: bonded += 1
+		print("[watch] %.3f fly %d on %d fade %d balls %d blobs %d bonded %d car %.3f %.3f %.3f owner %d" % [Time.get_unix_time_from_system(), lk.flying.size(), lk.on.size(), lk.fading,
+			net.powers.glue.balls.size(), net.powers.glue.blobs.size(), bonded, car.global_position.x, car.global_position.y, car.global_position.z, car.owner_peer])
+		await get_tree().create_timer(0.1).timeout
+

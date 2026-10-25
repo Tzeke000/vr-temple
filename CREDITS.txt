@@ -13,6 +13,9 @@ RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy
   hanging_lantern, stone_bench, water_fountain, dj_controller, headphones, mic_stand, speaker_cabinet)
 - Made by Zeke with Meshy AI (meshy.ai), 2026-10-24; cut down for VR by Iris (Blender).
 
+CITY CAR (props/car_sedan)
+- "sedan" from the Car Kit by Kenney (www.kenney.nl), CC0 1.0.
+
 ENGINE & ADD-ONS
 - Godot Engine (MIT) — godotengine.org
 - Godot XR Tools (MIT) — GodotVR

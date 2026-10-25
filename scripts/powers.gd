@@ -1,5 +1,6 @@
 extends Node
 const WebSling := preload("res://scripts/web_sling.gd")
+const WebLook := preload("res://scripts/web_look.gd")
 ## POWERS (Zeke 10-25: "superpowers, choosable in the menu … or anyone else that we give that power").
 ## Lives at /root/Net/Powers (Net makes it) so its RPCs have the same path on every peer.
 ##   · LIST = the powers that exist. Each player PICKS one (Settings ▸ Powers; saved in Settings powers/power).
@@ -14,8 +15,8 @@ const WebSling := preload("res://scripts/web_sling.gd")
 signal changed(id: int)                ## someone's power changed (id = peer, or my id / 0 offline)
 const LIST := {
 	"": {"name": "No power", "desc": "Just you."},
-	"web": {"name": "Web slinging", "desc": "Desktop: hold right / left mouse = web from that hand (aim with the crosshair), let go = fling; Shift or wheel = reel in, Space = let go of both.\nVR: trigger = shoot a web from that hand, hold to swing, let go to fling; grip = reel in; yank your hand back = zip."},
-	"flight": {"name": "Flight", "desc": "Desktop: jump, then Space again in the air = fly. WASD = where you look, Space up, C down, Shift fast, nothing = hover; double-tap Space = stop.\nVR: jump (A), then A again in the air = fly. Triggers = thrust where that hand points (both full = fast), let go = hover; A twice = stop flying."},
+	"web": {"name": "Web slinging", "desc": "Desktop: hold right / left mouse = shoot a web from that hand (it sticks if you're still holding when it lands), let go = let go; hold Shift + let go = PULL (longer = harder fling); wheel = reel; middle mouse = a web ball (glues things ~2 min); Space or W at a wall = cling + climb.\nVR: grabbing always wins (props, holds). Trigger FULLY = shoot a web, keep it held and it sticks; PULL your hand back to fling (harder = faster); let go = it dissolves. Grip twice quickly = a web ball (glues things ~2 min). Grip a wall = cling + climb."},
+	"flight": {"name": "Flight", "desc": "Desktop: jump, then Space again in the air = fly. WASD = where you look, Space up, C down, Shift fast, nothing = hover; double-tap Space = stop.\nVR: jump (A), then A again in the air = fly. Make a FIST and punch out where you want to go (further = faster, both fists = boost); open hands = hover; left stick drifts. A twice = stop."},
 }
 const WEB_REACH_SLACK := 12.0          ## server: an anchor may be RANGE + this from where it last saw you (latency)
 
@@ -26,6 +27,13 @@ var open := true                       ## server: anyone may pick any power
 var _lines := {}                       ## "id:hand" -> MeshInstance3D (others' webs, drawn here)
 var _headless := DisplayServer.get_name() == "headless"
 var _cfg_loaded := false
+var glue: Node                         ## web balls + glue (web_glue.gd): /root/Net/Powers/WebGlue
+var _flying := {}                      ## "id:hand" -> {to, t, dist} others' strands in flight (looks only)
+var _fades := []                       ## others' strands dissolving: {mi, from, to, t}
+var _props_of := {}                    ## "id:hand" -> [prop_id, local] others' webs on a moving PROP
+
+func _ready() -> void:
+	glue = Node.new(); glue.set_script(load("res://scripts/web_glue.gd")); glue.name = "WebGlue"; add_child(glue)
 
 func my_key() -> int:
 	return multiplayer.get_unique_id() if Net.online() else 0
@@ -143,16 +151,31 @@ func send_all_to(id: int) -> void:
 	_policy.rpc_id(id, open, grants)
 	for pid in picked: _set_power.rpc_id(id, pid, picked[pid])
 	for pid in webs:
-		for h in webs[pid]: _web_down.rpc_id(id, pid, int(h), true, webs[pid][h])
+		for h in webs[pid]:
+			_web_down.rpc_id(id, pid, int(h), true, webs[pid][h])
+			var pk := "%d:%d" % [pid, h]
+			if _props_of.has(pk): _web_prop_down.rpc_id(id, pid, int(h), _props_of[pk][0], _props_of[pk][1])
+	glue.send_all_to(id)
 
 func peer_gone(id: int) -> void:
 	picked.erase(id); _clear_webs(id)
 
 # ---------------------------------------------------------------- webs
-## the local swinger: a web stuck (on) / let go (off)
-func web_event(hand: int, on: bool, at: Vector3) -> void:
-	if Net.online() and not Net.is_server: _web_up.rpc_id(1, hand, on, at)
-	else: _web_state(my_key(), hand, on, at)
+## the local swinger: a web stuck (on) / let go (off). body = what it stuck to (a loose PROP: others draw to the prop)
+func web_event(hand: int, on: bool, at: Vector3, body = null) -> void:
+	var ref := ""; var loc := Vector3.ZERO
+	if on and body is RigidBody3D and "prop_id" in body and is_instance_valid(body):
+		ref = str(body.prop_id); loc = body.global_transform.affine_inverse() * at
+	if Net.online() and not Net.is_server:
+		_web_up.rpc_id(1, hand, on, at)
+		if ref != "": _web_prop_up.rpc_id(1, hand, ref, loc)
+	else:
+		_web_state(my_key(), hand, on, at)
+		if ref != "": _web_prop(my_key(), hand, ref, loc)
+
+## the local swinger SHOT a strand (it's flying out to `to`) — everyone else sees it leave the hand
+func web_fire(hand: int, _from: Vector3, to: Vector3) -> void:
+	if Net.online() and not Net.is_server: _fire_up.rpc_id(1, hand, to)
 
 var _web_seq := {}                     ## server: "id:hand" -> event counter (a deferred check never undoes a newer event)
 @rpc("any_peer", "reliable")
@@ -172,6 +195,34 @@ func _web_up(hand: int, on: bool, at: Vector3) -> void:
 	_web_state(id, hand, on, at)
 	for other in Net.names.keys(): if other != id: _web_down.rpc_id(other, id, hand, on, at)
 
+@rpc("any_peer", "reliable")
+func _web_prop_up(hand: int, ref: String, loc: Vector3) -> void:
+	if not Net.is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.names.has(id) or hand < 0 or hand > 1 or not loc.is_finite() or loc.length() > 6.0 or not Props._props.has(ref): return
+	if not (webs.has(id) and webs[id].has(hand)): return               # (only for a web the server accepted)
+	_web_prop(id, hand, ref, loc)
+	for other in Net.names.keys(): if other != id: _web_prop_down.rpc_id(other, id, hand, ref, loc)
+
+@rpc("authority", "reliable")
+func _web_prop_down(id: int, hand: int, ref: String, loc: Vector3) -> void:
+	_web_prop(id, hand, ref, loc)
+
+func _web_prop(id: int, hand: int, ref: String, loc: Vector3) -> void:
+	_props_of["%d:%d" % [id, hand]] = [ref, loc]
+
+@rpc("any_peer", "reliable")
+func _fire_up(hand: int, to: Vector3) -> void:
+	if not Net.is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.names.has(id) or not Net._rate_ok(id, "web") or hand < 0 or hand > 1 or not to.is_finite(): return
+	if power_of(id) != "web" or not _in_reach(id, to): return
+	for other in Net.names.keys(): if other != id: _fire_down.rpc_id(other, id, hand, to)
+
+@rpc("authority", "reliable")
+func _fire_down(id: int, hand: int, to: Vector3) -> void:
+	_flying["%d:%d" % [id, hand]] = {"to": to, "t": 0.0}
+
 ## a web can't reach further than RANGE (+ latency slack) from where I last heard that person was (the NEWEST pose, not
 ## the 0.1 s-late interpolated copy)
 func _in_reach(id: int, at: Vector3) -> bool:
@@ -185,32 +236,79 @@ func _web_down(id: int, hand: int, on: bool, at: Vector3) -> void:
 	_web_state(id, hand, on, at)
 
 func _web_state(id: int, hand: int, on: bool, at: Vector3) -> void:
+	var k := "%d:%d" % [id, hand]
 	if on:
 		if not webs.has(id): webs[id] = {}
 		webs[id][hand] = at
+		_flying.erase(k)
 	elif webs.has(id):
 		webs[id].erase(hand)
 		if webs[id].is_empty(): webs.erase(id)
-	var k := "%d:%d" % [id, hand]
-	if not on and _lines.has(k): _lines[k].queue_free(); _lines.erase(k)
+	if not on:
+		_props_of.erase(k)
+		if _lines.has(k):                                        # it dissolves (falls slack + fades), not just vanishes
+			var mi: MeshInstance3D = _lines[k]; _lines.erase(k)
+			if is_instance_valid(mi): _fades.append({"mi": mi, "from": _last_from.get(k, at), "to": _last_to.get(k, at), "t": 0.0})
 
 func _clear_webs(id: int) -> void:
 	for h in [0, 1]: if webs.has(id) and webs[id].has(h): _web_state(id, h, false, Vector3.ZERO)
 	webs.erase(id)
 
-## others' webs: from their (interpolated) hand to the anchor, every frame
-func _process(_delta: float) -> void:
-	if webs.is_empty() or _headless: return
+## the anchor of someone's web right now (it rides a prop it's stuck to)
+func _anchor_now(id: int, h: int) -> Vector3:
+	var pk = _props_of.get("%d:%d" % [id, h])
+	if pk != null and Props._props.has(pk[0]): return Props._props[pk[0]].global_transform * (pk[1] as Vector3)
+	return webs[id][h]
+
+var _last_from := {}
+var _last_to := {}
+## others' webs: from their (interpolated) hand to the anchor, every frame; strands in flight; dissolving ones
+func _process(delta: float) -> void:
+	if _headless: return
 	for id in webs:
 		var r = Net._remotes.get(id)
 		if r == null: continue
 		for h in webs[id]:
 			var k := "%d:%d" % [id, h]
-			if not _lines.has(k): _lines[k] = WebSling.make_line(self)
-			WebSling.place_line(_lines[k], r._hands[h].global_position, webs[id][h])
+			if not _lines.has(k): _lines[k] = WebLook.make_strand(self)
+			var from: Vector3 = r._hands[h].global_position; var to := _anchor_now(id, h)
+			_last_from[k] = from; _last_to[k] = to
+			WebLook.update_strand(_lines[k], from, to, 0.0, 1.0)
+	for k in _flying.keys():
+		var f: Dictionary = _flying[k]
+		var id := int(str(k).get_slice(":", 0)); var h := int(str(k).get_slice(":", 1))
+		var r = Net._remotes.get(id)
+		f.t = float(f.t) + delta
+		if r == null or float(f.t) > 1.2:
+			_flying.erase(k)
+			if _lines.has(k) and not (webs.has(id) and webs[id].has(h)): _web_state(id, h, false, f.to)
+			continue
+		if webs.has(id) and webs[id].has(h): _flying.erase(k); continue
+		if not _lines.has(k): _lines[k] = WebLook.make_strand(self)
+		var from: Vector3 = r._hands[h].global_position
+		var to: Vector3 = f.to
+		var tip: Vector3 = from + (to - from).normalized() * min(float(f.t) * WebSling.WEB_SPEED, from.distance_to(to))
+		_last_from[k] = from; _last_to[k] = tip
+		WebLook.update_strand(_lines[k], from, tip, 0.0, 0.9)
+		if float(f.t) * WebSling.WEB_SPEED > from.distance_to(to) + 8.0: _flying.erase(k); _web_state(id, h, false, tip)   # no stick came: it missed / let go
+	for i in range(_fades.size() - 1, -1, -1):
+		var fd: Dictionary = _fades[i]
+		fd.t = float(fd.t) + delta
+		var kk: float = float(fd.t) / 0.7
+		if kk >= 1.0 or not is_instance_valid(fd.mi):
+			if is_instance_valid(fd.mi): fd.mi.queue_free()
+			_fades.remove_at(i); continue
+		WebLook.update_strand(fd.mi, fd.from, (fd.to as Vector3) + Vector3.DOWN * 2.0 * kk * kk, (fd.from as Vector3).distance_to(fd.to) * 0.25 * kk, 0.9 * (1.0 - kk))
 
 ## for tests/bots: what this peer sees of someone's webs  → [[hand, anchor], …]
 func webs_of(id: int) -> Array:
 	var out := []
-	for h in webs.get(id, {}): out.append([h, webs[id][h]])
+	for h in webs.get(id, {}): out.append([h, _anchor_now(id, h)])
 	return out
+
+## for tests: strands of others I'm drawing right now (in flight + stuck) and dissolving
+func looks_of(id: int) -> Dictionary:
+	var fl := []; var on := []
+	for k in _flying: if str(k).begins_with("%d:" % id): fl.append(int(str(k).get_slice(":", 1)))
+	for h in webs.get(id, {}): on.append(h)
+	return {"flying": fl, "on": on, "fading": _fades.size()}

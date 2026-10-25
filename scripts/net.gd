@@ -26,7 +26,7 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
-const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm", "lanes_test", "ragdoll_reset"]
+const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm", "lanes_test", "ragdoll_reset", "car_hoist", "car_reset"]
 const HOST_ONLY := ["make_day", "make_night", "prop_storm"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
@@ -761,6 +761,9 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 		"slime_reset":
 			var st = world.get_node_or_null("SlimeTray") if world else null
 			if st: st.reset()
+		"car_hoist", "car_reset":           # POWERS: the city car (web glue strength test, city.gd)
+			var cy = world.get_node_or_null("City") if world else null
+			if cy: cy.call(action)
 
 func _notify(sender: int, text: String) -> void:
 	print("[net] notice -> %d: %s" % [sender, text])

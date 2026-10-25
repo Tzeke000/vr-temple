@@ -46,6 +46,7 @@ func _ready() -> void:
 	_gates()
 	_load_best()
 	_refresh_board()
+	_car.call_deferred()
 
 func _mat(c: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.metallic = metal; return m
@@ -308,3 +309,100 @@ func describe() -> Dictionary:
 				far = max(far, (to_global(t.c) + Vector3(t.s.x * cx, t.s.y + 25.0, t.s.z * cz)).length())
 	return {"towers": towers.size(), "tallest_m": snappedf(tall, 0.1), "farthest_reach_m": snappedf(far, 0.1),
 		"rings": rings.size(), "next_ring": _next, "running": _t0 >= 0.0, "last_time": last_time}
+
+# ---------------------------------------------------------------- THE CAR (web glue strength test, Zeke 10-25: "I might need
+# more than about 12 webs to stick a CAR to a building"). Kenney's CC0 sedan as a real 1300 kg prop, parked against the
+# east canyon tower. A kiosk on the avenue: LIFT CAR = a hoist holds it 2.5 m up against the wall for HOIST_S — web it to
+# the wall (shoot the seam between car and wall) before it lets go; RESET CAR = back to its spot, glue gone.
+# The hoist is a PD force on the car (it stays a normal server-simulated prop: everyone sees it via the prop stream).
+const CAR_ID := "city_car"
+const CAR_KG := 1300.0                      ## a mid-size sedan's kerb mass (~1.2–1.5 t)
+const CAR_SCALE := 1.6                      ## Kenney's toy sedan → 2.4 × 1.84 × 4.1 m
+const CAR_GAP := 0.03                       ## m between the car's side and the wall (the glue bridges it)
+const HOIST_UP := 2.5
+const HOIST_S := 12.0
+var car: RigidBody3D
+var car_home := Transform3D()
+var wall_x := 0.0                           ## local x of the tower face the car parks against
+var _hoist_t := -1.0
+var _hoist_to := Transform3D()
+
+func _car() -> void:
+	if not ResourceLoader.exists("res://props/car_sedan/sedan.glb"): return
+	var tw = null
+	for t in towers:
+		if abs(t.c.x - 18.75) < 0.5 and abs(t.c.z - 15.0) < 0.5: tw = t
+	if tw == null: return
+	wall_x = tw.c.x - tw.s.x * 0.5
+	car = RigidBody3D.new(); car.set_script(load("res://scripts/prop.gd"))
+	car.prop_id = CAR_ID; car.model_path = "res://props/car_sedan/sedan.glb"; car.model_scale = CAR_SCALE
+	car.material_name = "metal"; car.mass_kg = CAR_KG; car.model_collider = "box"
+	car.name = "CityCar"
+	car.position = Vector3(wall_x - CAR_GAP - 1.2 * CAR_SCALE * 0.5 / 0.75 * 0.75, 0.02, 15.0 + 4.0)   # (body half-width 0.75 × scale)
+	add_child(car)
+	for c in car.get_children():                                  # a car's edges are nearly square (prop.gd bevels a box by 10 %
+		if c is CollisionShape3D and c.shape is BoxShape3D: c.shape.margin = 0.04   # of its smallest side = 18 cm: glue couldn't reach the seam)
+	# the box collider is the model's AABB: put its side exactly CAR_GAP off the wall
+	var ab := _car_aabb()
+	car.position.x += (wall_x - CAR_GAP) - (car.position.x + ab.end.x)
+	car.position.y += -ab.position.y + 0.01
+	car_home = car.global_transform
+	Props.register(car)
+	_car_kiosk()
+
+func _car_aabb() -> AABB:
+	for c in car.get_children():
+		if c is CollisionShape3D and c.shape is BoxShape3D: return AABB(c.position - c.shape.size * 0.5, c.shape.size)
+	return AABB(Vector3(-1.2, 0, -2.0), Vector3(2.4, 1.84, 4.1))
+
+func _car_kiosk() -> void:
+	var at := Vector3(wall_x - 4.2, 0, 15.0 + 8.0)
+	var post := _box(Vector3(0.3, 1.0, 0.3), at + Vector3(0, 0.5, 0), _mats.bridge)
+	post.name = "CarKiosk"
+	for k in 2:
+		var b := Node3D.new(); b.set_script(load("res://scripts/press_button.gd"))
+		b.color = Color(0.95, 0.75, 0.1) if k == 0 else Color(0.3, 0.6, 1.0)
+		b.position = at + Vector3(-0.07 if k == 0 else 0.07, 1.0, 0) + Vector3(0, 0, 0)
+		b.cap_r = 0.05
+		add_child(b)
+		var act := "car_hoist" if k == 0 else "car_reset"
+		b.pressed.connect(func(): Net.do_action(act))
+	var lb := Label3D.new(); lb.text = "LIFT CAR  ·  RESET\nlift = held up against the wall %d s:\nweb the seam (balls: grip twice) before it drops" % int(HOIST_S)
+	lb.font_size = 40; lb.pixel_size = 0.004; lb.outline_size = 8; lb.position = at + Vector3(0, 1.45, 0)
+	lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(lb)
+
+## (authority: Net._server_do) hold the car up against the wall for HOIST_S
+func car_hoist() -> void:
+	if car == null: return
+	Props.take_back(car)
+	_hoist_to = Transform3D(car_home.basis, car_home.origin + Vector3(0, HOIST_UP, 0))
+	_hoist_t = 0.0
+	car.sleeping = false
+
+func car_reset() -> void:
+	if car == null: return
+	_hoist_t = -1.0
+	var g = Net.powers.glue if Net.powers else null
+	if g: for id in g.blobs.keys(): if g.blobs.has(id) and (g.blobs[id].a == car or g.blobs[id].b == car): g._remove(id, "reset")
+	Props.take_back(car)
+	car.global_transform = car_home; car.linear_velocity = Vector3.ZERO; car.angular_velocity = Vector3.ZERO
+	Props.snap(car)
+
+func hoisting() -> bool: return _hoist_t >= 0.0
+
+func _physics_process(delta: float) -> void:
+	if _hoist_t < 0.0 or car == null or not is_instance_valid(car): return
+	_hoist_t += delta
+	if _hoist_t > HOIST_S or car.freeze: _hoist_t = -1.0; return
+	var st := PhysicsServer3D.body_get_direct_state(car.get_rid())
+	var w := TAU * 1.2; var z := 0.9
+	var x: Vector3 = _hoist_to.origin - car.global_position
+	var f: Vector3 = (x * w * w - st.linear_velocity * 2.0 * z * w + Vector3(0, Strength.G, 0)) * car.mass
+	car.apply_central_force(f)
+	var q := (_hoist_to.basis.orthonormalized() * car.global_basis.orthonormalized().inverse()).get_rotation_quaternion()
+	var ang := q.get_angle(); var axis := q.get_axis() if ang > 1e-5 else Vector3.ZERO
+	if ang > PI: ang -= TAU
+	var i_inv: Basis = st.inverse_inertia_tensor
+	var tq: Vector3 = (axis * ang * w * w - st.angular_velocity * 2.0 * z * w)
+	car.apply_torque(i_inv.inverse() * tq)
+

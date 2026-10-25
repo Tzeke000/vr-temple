@@ -80,6 +80,10 @@ func request_own(id: String) -> void:
 		grab_refused.rpc_id(who, id)
 		owner_changed.rpc_id(who, id, p.owner_peer)                                  # answer even a dropped request
 		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]]); return
+	if Net.powers and Net.powers.glue and Net.powers.glue.is_glued(p):     # WEB GLUE (web_glue.gd): stuck down — the server keeps it
+		grab_refused.rpc_id(who, id)
+		Net._notify(who, "That's webbed in place — it comes free when the web dissolves (~2 min)")
+		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]]); return
 	if p.owner_peer == 1 or p.owner_peer == who or not Net.names.has(p.owner_peer):
 		_apply_owner(p, who)
 		owner_changed.rpc(id, who)
@@ -222,7 +226,7 @@ func claim(id: String) -> void:
 	if not Net.names.has(who): return
 	var p = _props[id]
 	if p.owner_peer == who: return
-	if p.owner_peer != 1 or p.get("fixed") == true or not Net._rate_ok(who, "claim"):
+	if p.owner_peer != 1 or p.get("fixed") == true or not Net._rate_ok(who, "claim") or (Net.powers and Net.powers.glue and Net.powers.glue.is_glued(p)):
 		owner_changed.rpc_id(who, id, p.owner_peer)                                   # refused: back to following
 		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]])   # …from where it really is
 		return

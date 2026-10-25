@@ -1,30 +1,38 @@
 extends Node
 ## (no class_name: new global classes need an editor re-import — users preload this file as WebSling)
-## WEB SLINGING (Zeke 10-25: "Spider-Man web slinging + its physics") — the rig-agnostic core. One per local player
-## (desktop player_flat.gd or VR power_web_vr.gd own one). Two webs (hand 0 = left, 1 = right).
-## research → /data/projects/vr_iris/research/superpowers_websling_2026-10-25.md
+## WEB SLINGING (Zeke 10-25) — the rig-agnostic core. One per local player (desktop player_flat.gd or VR
+## power_web_vr.gd own one). Two webs (hand 0 = left, 1 = right).
+## research → /data/projects/vr_iris/research/superpowers_websling_2026-10-25.md + web_strength_visuals_2026-10-25.md
 ##
-## THE ROPE IS A ONE-SIDED DISTANCE CONSTRAINT on the body's swing point (≈ chest): slack below its length, never
-## longer. Each physics step, after gravity + air control:
-##   predict p' = p + v·dt; if |p' − anchor| > L: project p' back onto the sphere of radius L, v = (proj − p)/dt, then
-##   restore the speed the swing had along the arc (the outward radial part is lost — the rope catching is the only
-##   inelastic moment; position projection alone bleeds energy every step). ⇒ a real pendulum: momentum kept, rope exact.
-## On the way in: ATTACH_SHORTEN makes the rope a touch shorter than the shot distance ⇒ a small pull on attach (feels
-## like the web "grabs"). Reel in/out changes L. Release keeps every bit of velocity + a small fling (RELEASE_*).
-## AIM ASSIST: a direct ray first, then rings of rays in a cone, scored toward HIGH points AHEAD (swinging needs an
-## anchor above you); never a person (others' bodies are on the WORLD layer) and never a loose prop.
+## ZEKE'S RULES (10-25, second pass — "more realistic"):
+##   · a web is SHOT: the strand's tip flies out from the hand (WEB_SPEED) to where it will stick (aim assist picks the
+##     spot when the shot was fired); it STICKS ONLY IF YOU'RE STILL HOLDING when it arrives ("auto-grabs it as long as the
+##     trigger is still down"); let go before that and it never catches — it falls slack and dissipates.
+##   · stuck: the rope is a ONE-SIDED DISTANCE CONSTRAINT on the swing point (≈ chest): slack below its length, never
+##     longer — predict p' = p + v·dt; if |p' − anchor| > L project p' onto the sphere, v = (proj − p)/dt, then restore
+##     the arc speed (only the outward radial part is lost) ⇒ a real pendulum.
+##   · THE ROPE IS IN YOUR HAND: moving the hand back toward you along the strand shortens it 1:1 (hand-over-hand), and a
+##     fast PULL flings you along it — how hard you pull (the hand's speed back along the strand, relative to your body)
+##     sets how fast you go (fling_speed(): a dead zone, then linear, capped for comfort). A web on a loose PROP is a rope
+##     between two bodies: the pull (and the rope's tension) is shared by mass — a mug comes to you, a car pulls YOU to it.
+##   · let go = the strand comes off and DISSIPATES (falls slack, fades).
+##   · a strand has a BREAKING strength (LINE_STRENGTH, from real dragline silk — see the research doc): the rope's
+##     tension (impulse it applies, smoothed over ~0.15 s like a real line's stretch) beyond it snaps the line.
 
 signal attached(hand: int, anchor: Vector3)
 signal detached(hand: int)
+signal fired(hand: int, from: Vector3, to: Vector3, will_hit: bool)
+signal snapped(hand: int)
+signal flung(hand: int, speed: float)
 
 const RANGE := 55.0               ## m — a shot reaches this far (and the aim assist looks this far)
+const WEB_SPEED := 120.0          ## m/s — the strand's tip in flight (20 m ≈ 0.17 s; the full 55 m ≈ 0.46 s)
 const MIN_LEN := 1.5
 const ATTACH_SHORTEN := 0.94      ## the rope eases to 94 % of the distance it stuck at ⇒ a gentle tug, not a yank…
 const MAX_ATTACH_PULL := 2.0      ## m — …never more than 2 m shorter (a long web would launch you)…
 const TUG_SPEED := 3.0            ## m/s — …taken in at this rate
 const MAX_PULL_IN := 12.0         ## m/s — the most the rope ever pulls you inward in one step (no spikes)
-const REEL_SPEED := 9.0           ## m/s reel in (desktop Shift / wheel / VR grip); out is the same
-const ZIP_SPEED := 20.0           ## m/s — VR "yank" gesture / desktop double-reel: a quick pull toward the anchor
+const REEL_SPEED := 9.0           ## m/s reel in (desktop wheel); out is the same
 const SWING_G := 1.15             ## gravity × while a web holds you (a touch heavier = snappier arcs; research §numbers)
 const AIR_ACCEL := 4.5            ## m/s² steering (pump) along your input while swinging
 const DRAG := 0.004               ## /s air drag on the swing (almost none — momentum is the fun; the cap stops runaway pumping)
@@ -38,23 +46,43 @@ const CLEAR_REEL := 12.0          ## …by easing the rope shorter (≤ 12 m/s, 
 const SWING_H := 1.2              ## the swing point sits this far above the feet (rigs pass it in)
 const WALL_PUSH := 1.5            ## m/s² off the wall the web is on, above 8 m/s (Insomniac: keeps you over the street)
 const PULL_SPEED := 14.0          ## comfort "pull" mode: no pendulum — the web reels you to it (Far From Home's easy mode)
+## THE PULL-FLING (Zeke: "depending on how hard you pull back is how hard you get flung")
+const PULL_DEAD := 0.8            ## m/s — hand speed back along the strand below this is just moving your arm…
+const PULL_GAIN := 7.0            ## …above it every 1 m/s of pull = 7 m/s of launch along the strand…
+const FLING_MAX := 22.0           ## …capped (comfort; Project Demigod tops its zip out at ~15 m/s, ×1.25 in slow-mo)
+const PULL_END := 0.4             ## m/s — the stroke is over when the hand slows below this
+const PROP_FLING_MAX := 14.0      ## m/s — a pulled PROP never comes at you faster than this (you have to catch it)
+const LINE_STRENGTH := 12000.0    ## N — one swing line (≈ 3.7 mm of dragline silk at 1.1 GPa; a 30 m/s swing on 10 m pulls 8 kN — research)
+const LINE_TAU := 0.3             ## s — the tension is smoothed over this (silk stretches ~27 % before it fails: a 20 m line takes a catch over ~0.3 s)
+const PLAYER_KG := 80.0           ## default body mass (rigs set player_kg from Strength.body_kg)
 
-var webs := [null, null]          ## per hand: {anchor: Vector3, len: float, reel: float, body: Node (what it's on), local: Vector3}
-var stats := {"max_stretch": 0.0, "steps_taut": 0, "shots": 0, "assisted": 0}   ## tests read these
-var rig: Node                     ## the player rig (for excludes)
+var webs := [null, null]          ## per hand, ATTACHED: {anchor, len, tug, reel, body, local, normal, arm, peak, tension}
+var shots := [null, null]         ## per hand, IN FLIGHT: {from, to, dir, dist, travelled, hit, hold}
+var stats := {"max_stretch": 0.0, "steps_taut": 0, "shots": 0, "assisted": 0, "missed_release": 0, "snaps": 0, "max_tension": 0.0, "flings": []}   ## tests read these
+var rig: Node                     ## the player rig (for excludes + the world)
 var exclude: Array[RID] = []
 var pull_mode := false            ## Settings comfort/web_mode == "pull"
+var player_kg := PLAYER_KG
 var _ground_y := 0.0
 var _ground_t := 0
-var _lines: Array = [null, null]
+var _lines: Array = [null, null]  ## the live strands (in flight or attached)
+var _fades: Array = []            ## dissipating strands: {mi, from, to, slack, t}
 var _headless := DisplayServer.get_name() == "headless"
+const WebLook := preload("res://scripts/web_look.gd")
 
+const WEB_DEFAULTS := {"arm": NAN, "peak": 0.0, "tension": 0.0, "stroke": false, "tug": 0.0, "reel": 0.0, "normal": Vector3.ZERO}
 func any() -> bool: return webs[0] != null or webs[1] != null
 func is_on(hand: int) -> bool: return webs[hand] != null
+func is_flying(hand: int) -> bool: return shots[hand] != null
 func anchor(hand: int): return webs[hand]["anchor"] if webs[hand] != null else null
 func rope_len(hand: int) -> float: return float(webs[hand]["len"]) if webs[hand] != null else 0.0
+func anchor_body(hand: int): return webs[hand]["body"] if webs[hand] != null else null
 
-## Find where a web shot from `origin` toward `dir` would stick. → {pos, assisted, collider} or {}
+## how fast a pull of `pull_mps` (hand speed back along the strand, relative to the body) flings you
+static func fling_speed(pull_mps: float) -> float:
+	return clamp((pull_mps - PULL_DEAD) * PULL_GAIN, 0.0, FLING_MAX)
+
+## Find where a web shot from `origin` toward `dir` would stick. → {pos, assisted, collider, normal} or {}
 func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos := Vector3.INF, vel := Vector3.ZERO) -> Dictionary:
 	dir = dir.normalized()
 	var direct := _ray(space, origin, dir)
@@ -69,11 +97,10 @@ func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3
 			var t := TAU * k / ASSIST_PER_RING
 			var d := (dir * cos(a) + (side * cos(t) + upish * sin(t)) * sin(a)).normalized()
 			var h := _ray(space, origin, d)
-			if h.is_empty(): continue
+			if h.is_empty() or _is_loose(h.collider): continue    # the ASSIST never picks a loose prop (only a direct hit does)
 			var p: Vector3 = h.position
 			var above: float = p.y - ref.y
 			if above < 0.0: continue                          # an ASSISTED web never goes below you (research §5.2)
-			# prefer: close to where you aimed, ABOVE you (a pendulum needs it), ahead of where you're going, 15–40 m away
 			var dist := ref.distance_to(p)
 			var ahead: float = (p - ref).normalized().dot(vel.normalized()) if vel.length() > 2.0 else 0.0
 			var s: float = -deg * 0.12 + clamp(above, 0.0, 25.0) * 0.08 + ahead * 0.6 + (0.0 if dist > 6.0 else -1.0) + (0.0 if dist < 42.0 else -0.4)
@@ -82,7 +109,7 @@ func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3
 	return best
 
 func _ray(space: PhysicsDirectSpaceState3D, origin: Vector3, d: Vector3) -> Dictionary:
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + d * RANGE, Layers.WORLD)
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + d * RANGE, Layers.WORLD | Layers.PROPS)
 	q.exclude = exclude; q.hit_back_faces = false
 	for _i in 4:                                              # skip people (their bodies are WORLD) — look past them
 		var h := space.intersect_ray(q)
@@ -90,6 +117,9 @@ func _ray(space: PhysicsDirectSpaceState3D, origin: Vector3, d: Vector3) -> Dict
 		if not is_person(h.collider): return h
 		var ex: Array[RID] = q.exclude.duplicate(); ex.append(h.collider.get_rid()); q.exclude = ex
 	return {}
+
+static func _is_loose(c) -> bool:
+	return c is RigidBody3D and "prop_id" in c
 
 static func is_person(c) -> bool:
 	var n: Node = c as Node
@@ -99,26 +129,79 @@ static func is_person(c) -> bool:
 		n = n.get_parent()
 	return false
 
-## shoot hand's web from `origin` along `dir`. body_pos = the swing point (chest). → the anchor dict, or {} (missed)
+## FIRE a strand from `origin` along `dir`: it flies out and sticks on arrival IF still held (hold(hand, false) before
+## then = it never catches). body_pos = the swing point (chest). → the predicted stick point ({} = it will miss).
+func fire(hand: int, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos: Vector3, vel := Vector3.ZERO) -> Dictionary:
+	if webs[hand] != null: _detach(hand)
+	var hit := find_anchor(space, origin, dir, body_pos, vel)
+	stats.shots += 1
+	if not hit.is_empty() and hit.assisted: stats.assisted += 1
+	var to: Vector3 = hit.pos if not hit.is_empty() else origin + dir.normalized() * RANGE
+	var col: Node3D = hit.get("collider") as Node3D
+	var loc: Vector3 = (col.global_transform.affine_inverse() * to) if col else to
+	shots[hand] = {"from": origin, "to": to, "dir": (to - origin).normalized(), "dist": origin.distance_to(to), "travelled": 0.0,
+		"hit": hit, "hold": true, "local": loc}
+	fired.emit(hand, origin, to, not hit.is_empty())
+	return hit
+
+## the trigger / button for that hand: true = still holding, false = let go (a strand still in flight won't catch)
+func hold(hand: int, on: bool) -> void:
+	if shots[hand] != null: shots[hand]["hold"] = on
+
+## advance strands in flight (call EVERY physics step, webbed or not). hand_pos = where each strand leaves from now,
+## body_pos = the swing point now (the rope's length is measured from here when one arrives).
+func step_shots(dt: float, hand_pos: Array, body_pos: Vector3) -> void:
+	for h in 2:
+		var s = shots[h]
+		if s == null: continue
+		var col = s.hit.get("collider") if not s.hit.is_empty() else null
+		if col != null and is_instance_valid(col): s["to"] = (col as Node3D).global_transform * (s["local"] as Vector3)   # rides a moving target
+		s["travelled"] = float(s["travelled"]) + WEB_SPEED * dt
+		if h < hand_pos.size(): s["from"] = hand_pos[h]
+		var d_now: float = (s["from"] as Vector3).distance_to(s["to"])
+		if not s["hold"]:
+			stats.missed_release += 1
+			_fade_out(h, s["from"], _tip(s), 0.6); shots[h] = null
+			continue
+		if float(s["travelled"]) >= d_now:
+			shots[h] = null
+			if s.hit.is_empty() or (col != null and not is_instance_valid(col)):
+				_fade_out(h, s["from"], s["to"], 1.5)                    # flew out its whole length: nothing there
+			else:
+				var hit: Dictionary = s.hit.duplicate(); hit["pos"] = s["to"]
+				_attach(h, hit, body_pos)
+
+func _tip(s: Dictionary) -> Vector3:
+	var from: Vector3 = s["from"]; var to: Vector3 = s["to"]
+	return from + (to - from).normalized() * min(float(s["travelled"]), from.distance_to(to))
+
+## instant shot (tests / the pendulum checks): stick now. → the anchor dict, or {} (missed)
 func shoot(hand: int, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos: Vector3, vel := Vector3.ZERO) -> Dictionary:
 	var hit := find_anchor(space, origin, dir, body_pos, vel)
 	stats.shots += 1
 	if hit.is_empty(): return {}
 	if hit.assisted: stats.assisted += 1
+	shots[hand] = null
+	_attach(hand, hit, body_pos)
+	return hit
+
+func _attach(hand: int, hit: Dictionary, body_pos: Vector3) -> void:
 	var d: float = body_pos.distance_to(hit.pos)
 	var L: float = max(MIN_LEN, d)
 	var tug: float = d - max(MIN_LEN, max(d * ATTACH_SHORTEN, d - MAX_ATTACH_PULL))
 	var col: Node3D = hit.collider as Node3D
+	if _is_loose(col):
+		tug = 0.0                                                         # a prop isn't a perch: no tug
+		Props.claim_now(col)                                              # online: simulate it here so the rope can pull it
 	webs[hand] = {"anchor": hit.pos, "len": L, "tug": tug, "reel": 0.0, "body": col, "local": col.global_transform.affine_inverse() * hit.pos if col else hit.pos,
-		"normal": hit.get("normal", Vector3.ZERO)}
+		"normal": hit.get("normal", Vector3.ZERO), "arm": NAN, "peak": 0.0, "tension": 0.0, "stroke": false}
 	attached.emit(hand, hit.pos)
-	return hit
 
-## let go: keeps the momentum, adds the fling when it was the LAST web holding you. Returns the new velocity.
+## let go: keeps the momentum, adds the fling when it was the LAST web holding you. The strand dissipates. → new velocity
 func release(hand: int, v: Vector3) -> Vector3:
+	if shots[hand] != null: hold(hand, false)
 	if webs[hand] == null: return v
-	webs[hand] = null
-	detached.emit(hand)
+	_detach(hand)
 	if any() or v.length() < 4.0: return v
 	var fwd := v.normalized()
 	v += fwd * min(v.length() * RELEASE_BOOST, 3.0)
@@ -127,25 +210,86 @@ func release(hand: int, v: Vector3) -> Vector3:
 
 func release_all(v: Vector3) -> Vector3:
 	for h in 2:
+		if shots[h] != null: shots[h] = null
 		if webs[h] != null: v = release(h, v)
 	return v
 
-## reel: rate −1 (out) … +1 (in); zip = a one-off quick pull (VR yank)
+## drop a web with no fling (a gate teleport, a power change, a snap)
+func _detach(hand: int) -> void:
+	var w = webs[hand]
+	if w == null: return
+	webs[hand] = null
+	if _lines[hand] != null and _lines[hand].visible: _fade_out(hand, _line_from[hand], w["anchor"], 0.7)
+	detached.emit(hand)
+
+## reel: rate −1 (out) … +1 (in)
 func set_reel(hand: int, rate: float) -> void:
 	if webs[hand] != null: webs[hand]["reel"] = clamp(rate, -1.0, 1.0)
 
-func zip(hand: int, p: Vector3, v: Vector3) -> Vector3:
+## THE HAND ON THE ROPE (VR): hand_pos = that hand in the world, hand_vel = its velocity RELATIVE TO MY BODY (world
+## axes), p = the swing point, v = my velocity. Pulling the hand back shortens the rope 1:1; a fast pull flings me (or
+## the prop on the other end) along it. → the new velocity.
+func pull(hand: int, hand_pos: Vector3, hand_vel: Vector3, p: Vector3, v: Vector3) -> Vector3:
+	var w = webs[hand]
+	if w == null: return v
+	var a: Vector3 = w["anchor"]
+	var u := (a - p).normalized()
+	var arm := (hand_pos - p).dot(u)                                     # how far out along the strand the hand is
+	if not is_nan(float(w["arm"])):
+		w["len"] = clamp(float(w["len"]) + (arm - float(w["arm"])), MIN_LEN, RANGE * 1.05)    # hand-over-hand
+	w["arm"] = arm
+	var s := -hand_vel.dot((a - hand_pos).normalized())                  # + = pulling back along the strand
+	if s > PULL_DEAD:
+		w["stroke"] = true
+		w["peak"] = max(float(w["peak"]), s)
+		v = _fling(hand, fling_speed(float(w["peak"])), p, v)
+	elif s < PULL_END and w["stroke"]:
+		w["stroke"] = false
+		stats.flings.append([snappedf(float(w["peak"]), 0.01), snappedf(fling_speed(float(w["peak"])), 0.01)])
+		flung.emit(hand, fling_speed(float(w["peak"])))
+		w["peak"] = 0.0
+	return v
+
+## desktop: one yank of strength 0..1 (Shift held and let go) = a pull of 1–4 m/s
+func yank(hand: int, strength: float, p: Vector3, v: Vector3) -> Vector3:
 	if webs[hand] == null: return v
-	var to: Vector3 = webs[hand]["anchor"] - p
-	if to.length() < 1.0: return v
-	webs[hand]["len"] = max(MIN_LEN, float(webs[hand]["len"]) - 2.5)
-	return (v + to.normalized() * ZIP_SPEED * 0.5).limit_length(MAX_SPEED)
+	var s: float = PULL_DEAD + 0.2 + clamp(strength, 0.0, 1.0) * 3.2
+	stats.flings.append([snappedf(s, 0.01), snappedf(fling_speed(s), 0.01)])
+	flung.emit(hand, fling_speed(s))
+	return _fling(hand, fling_speed(s), p, v)
+
+## make my closing speed along the strand at least `target` (a prop on the other end shares it by mass)
+func _fling(hand: int, target: float, p: Vector3, v: Vector3) -> Vector3:
+	var w = webs[hand]
+	if target <= 0.0 or w == null: return v
+	var a: Vector3 = w["anchor"]
+	var u := (a - p).normalized()
+	var b = _dyn_body(w)
+	var vo: Vector3 = b.linear_velocity if b else Vector3.ZERO
+	var closing := (v - vo).dot(u)
+	if b: target = min(target, PROP_FLING_MAX * (1.0 + b.mass / player_kg))
+	if closing >= target: return v
+	var dv := target - closing
+	if b:
+		var mo: float = b.mass
+		v += u * dv * (mo / (mo + player_kg))
+		b.linear_velocity -= u * dv * (player_kg / (mo + player_kg))
+		b.sleeping = false
+	else: v += u * dv
+	return v.limit_length(MAX_SPEED)
+
+## the anchor body if it's a loose prop I simulate (two-body rope), else null
+func _dyn_body(w) -> RigidBody3D:
+	var b = w["body"]
+	if b == null or not is_instance_valid(b) or not (b is RigidBody3D) or (b as RigidBody3D).freeze: return null
+	return b
 
 ## One physics step while any web is on. p = the swing point now (chest), v = velocity, g = gravity vector,
 ## steer = desired horizontal direction × [0..1] (stick / WASD). Returns the new velocity (move with it this step).
 func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floor: bool) -> Vector3:
 	if dt <= 0.0: return v
 	_follow_anchors()
+	if not any(): return v
 	v += g * (SWING_G if not on_floor else 1.0) * dt
 	if steer.length() > 0.01 and not on_floor: v += steer.limit_length(1.0) * AIR_ACCEL * dt
 	v *= 1.0 - DRAG * dt
@@ -159,6 +303,7 @@ func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floo
 	for h in 2:
 		var w = webs[h]
 		if w == null: continue
+		for k in WEB_DEFAULTS: if not w.has(k): w[k] = WEB_DEFAULTS[k]      # (a web made by hand — tests)
 		var r: float = float(w["reel"])
 		if float(w["tug"]) > 0.0:                                    # the attach tug, eased in
 			var dl: float = min(float(w["tug"]), TUG_SPEED * dt)
@@ -166,40 +311,67 @@ func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floo
 		if pull_mode: w["len"] = max(MIN_LEN, float(w["len"]) - PULL_SPEED * dt)
 		elif r != 0.0:
 			w["len"] = clamp(float(w["len"]) - r * REEL_SPEED * dt, MIN_LEN, RANGE * 1.05)
-		# ground clearance: if the bottom of this arc would put my feet under CLEAR_M, ease the rope in
 		var a: Vector3 = w["anchor"]
+		# ground clearance: if the bottom of this arc would put my feet under CLEAR_M, ease the rope in
 		var low_ok: float = _ground_y + SWING_H + CLEAR_M
-		if not on_floor and a.y - float(w["len"]) < low_ok and a.y > low_ok + MIN_LEN and v.y < 0.0:
+		if not on_floor and a.y - float(w["len"]) < low_ok and a.y > low_ok + MIN_LEN and v.y < 0.0 and _dyn_body(w) == null:
 			w["len"] = max(a.y - low_ok, float(w["len"]) - CLEAR_REEL * dt)
-		# off the wall: a web on a building face pushes you gently out over the street at speed
 		# never shorten faster than the rope can pull me in this step (else it would sit stretched)
 		w["len"] = max(float(w["len"]), p.distance_to(a) - MAX_PULL_IN * dt * 0.9)
+		# off the wall: a web on a building face pushes you gently out over the street at speed
 		var nrm: Vector3 = w.get("normal", Vector3.ZERO); nrm.y = 0.0
-		if spd > 8.0 and nrm.length() > 0.7 and not on_floor: v += nrm.normalized() * WALL_PUSH * dt
+		if spd > 8.0 and nrm.length() > 0.7 and not on_floor and _dyn_body(w) == null: v += nrm.normalized() * WALL_PUSH * dt
+	var imp := [0.0, 0.0]
 	for _it in 2:                                          # two webs: a couple of passes settle both
 		for h in 2:
-			if webs[h] != null: v = _constrain(p, v, webs[h]["anchor"], float(webs[h]["len"]), dt)
+			if webs[h] != null:
+				var v0 := v
+				v = _constrain(h, p, v, dt)
+				imp[h] += (v - v0).length() * player_kg
+	for h in 2:                                            # the line's tension (smoothed) vs its strength
+		var w = webs[h]
+		if w == null: continue
+		var f_now: float = imp[h] / dt
+		w["tension"] = lerp(float(w["tension"]), f_now, clamp(dt / LINE_TAU, 0.0, 1.0))
+		stats.max_tension = max(stats.max_tension, float(w["tension"]))
+		if float(w["tension"]) > LINE_STRENGTH:
+			stats.snaps += 1
+			_detach(h); snapped.emit(h)
 	return v.limit_length(MAX_SPEED)
 
-func _constrain(p: Vector3, v: Vector3, a: Vector3, L: float, dt: float) -> Vector3:
+func _constrain(h: int, p: Vector3, v: Vector3, dt: float) -> Vector3:
+	var w = webs[h]
+	var a: Vector3 = w["anchor"]; var L: float = float(w["len"])
+	var b := _dyn_body(w)
+	var vo: Vector3 = b.linear_velocity if b else Vector3.ZERO
 	var r := p - a; var d := r.length()
 	if d < 0.001: return v
 	var n := r / d
 	var stretch := d - L
 	if stretch > stats.max_stretch: stats.max_stretch = stretch
-	var p2 := p + v * dt
+	var vr := v - vo                                         # relative to the other end
+	var p2 := p + vr * dt
 	var r2 := p2 - a; var d2 := r2.length()
 	if d2 <= L: return v                                    # slack: the rope does nothing
 	stats.steps_taut += 1
-	var keep_t := (v - n * v.dot(n)).length()               # the swing's speed along the arc (survives the rope)
+	var keep_t := (vr - n * vr.dot(n)).length()             # the swing's speed along the arc (survives the rope)
 	var proj := a + r2 / d2 * L                             # where the rope lets me be
 	var vn := (proj - p) / dt
 	var vn_r := vn.dot(n); var vn_t := vn - n * vn_r
 	if keep_t > 0.5 and vn_t.length() > 0.001: vn_t = vn_t.normalized() * keep_t     # projection bleeds speed: give it back
 	vn_r = max(vn_r, -MAX_PULL_IN)                          # inward pull (stretched / reeling) never spikes
-	return vn_t + n * vn_r
+	var vr_new := vn_t + n * vn_r
+	if b == null: return vr_new + vo
+	# two bodies: the change splits by mass (momentum kept) — only the radial part reaches the prop
+	var dvr := vr_new - vr
+	var mo: float = b.mass
+	var share_me: float = mo / (mo + player_kg)
+	var dv_rad := n * dvr.dot(n)
+	b.linear_velocity -= dv_rad * (1.0 - share_me)
+	b.sleeping = false
+	return v + (dvr - dv_rad) + dv_rad * share_me
 
-## webs on something that moves (a door, a lift): the anchor rides it
+## webs on something that moves (a door, a lift, a prop): the anchor rides it
 func _follow_anchors() -> void:
 	for h in 2:
 		var w = webs[h]
@@ -208,34 +380,49 @@ func _follow_anchors() -> void:
 		if b != null and is_instance_valid(b) and not (b is StaticBody3D):
 			w["anchor"] = (b as Node3D).global_transform * (w["local"] as Vector3)
 		elif b != null and not is_instance_valid(b):
-			webs[h] = null; detached.emit(h)                # what it was stuck to is gone
+			_detach(h)                                       # what it was stuck to is gone
 
-## ---------- looks: a thin white line from the hand to the anchor (the local player's own webs) ----------
-func draw(hand_pos: Array) -> void:
+## ---------- looks: braided, sagging strands from the hand (web_look.gd) ----------
+var _line_from := [Vector3.ZERO, Vector3.ZERO]
+var _t := 0.0
+func draw(hand_pos: Array, delta := 0.0) -> void:
+	if delta <= 0.0: delta = get_process_delta_time()
+	_t += delta
 	for h in 2:
-		if webs[h] != null and h < hand_pos.size():
-			if _lines[h] == null: _lines[h] = make_line(self)
-			place_line(_lines[h], hand_pos[h], webs[h]["anchor"])
+		if h >= hand_pos.size(): continue
+		_line_from[h] = hand_pos[h]
+		var from: Vector3 = hand_pos[h]
+		if webs[h] != null:
+			if _lines[h] == null: _lines[h] = WebLook.make_strand(self)
+			var a: Vector3 = webs[h]["anchor"]
+			# slack = rope (from the hand) longer than the gap: chest-rope length minus the chest→hand reach
+			var slack: float = max(0.0, float(webs[h]["len"]) - (_body_p.distance_to(a) if _body_p.is_finite() else from.distance_to(a)))
+			WebLook.update_strand(_lines[h], from, a, slack, 1.0)
+		elif shots[h] != null:
+			if _lines[h] == null: _lines[h] = WebLook.make_strand(self)
+			WebLook.update_strand(_lines[h], from, _tip(shots[h]), 0.0, 0.9)
 		elif _lines[h] != null: _lines[h].visible = false
+	for i in range(_fades.size() - 1, -1, -1):
+		var f: Dictionary = _fades[i]
+		f.t = float(f.t) + delta
+		var k: float = float(f.t) / float(f.life)
+		if k >= 1.0 or not is_instance_valid(f.mi):
+			if is_instance_valid(f.mi): f.mi.queue_free()
+			_fades.remove_at(i); continue
+		var to: Vector3 = (f.to as Vector3) + Vector3.DOWN * 2.0 * k * k        # the loose end drops…
+		WebLook.update_strand(f.mi, f.from, to, (f.from as Vector3).distance_to(f.to) * 0.25 * k, 0.9 * (1.0 - k), _t * 3.0)   # …goes slack + fades
+var _body_p := Vector3.INF                ## the swing point (rigs set it each frame — draws the slack right)
+func set_body_point(p: Vector3) -> void: _body_p = p
 
-static var _web_mat: StandardMaterial3D
+func _fade_out(_h: int, from: Vector3, to: Vector3, life: float) -> void:
+	if _headless or not is_inside_tree(): return
+	_fades.append({"mi": WebLook.make_strand(self), "from": from, "to": to, "t": 0.0, "life": life})
+
+func fading_count() -> int: return _fades.size()
+
+## (others' webs, powers.gd) — kept for older callers: a strand node + placing it taut
 static func make_line(parent: Node) -> MeshInstance3D:
-	var mi := MeshInstance3D.new(); mi.top_level = true
-	var cm := CylinderMesh.new(); cm.top_radius = 0.02; cm.bottom_radius = 0.02; cm.height = 1.0; cm.radial_segments = 6; cm.rings = 1
-	mi.mesh = cm
-	if _web_mat == null:
-		_web_mat = StandardMaterial3D.new(); _web_mat.albedo_color = Color(0.93, 0.95, 1.0)
-		_web_mat.emission_enabled = true; _web_mat.emission = Color(0.75, 0.82, 1.0); _web_mat.emission_energy_multiplier = 0.6
-		_web_mat.roughness = 0.6
-	mi.material_override = _web_mat; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	Solid.decor(mi); parent.add_child(mi)
-	return mi
+	return WebLook.make_strand(parent)
 
 static func place_line(mi: MeshInstance3D, from: Vector3, to: Vector3) -> void:
-	var L := from.distance_to(to)
-	if L < 0.01: mi.visible = false; return
-	var dir := (to - from) / L
-	var up := Vector3.UP if abs(dir.y) < 0.99 else Vector3.RIGHT
-	var x := dir.cross(up).normalized(); var z := x.cross(dir).normalized()
-	mi.global_transform = Transform3D(Basis(x, dir * L, z), (from + to) * 0.5)
-	mi.visible = true
+	WebLook.update_strand(mi, from, to, 0.0, 1.0)
