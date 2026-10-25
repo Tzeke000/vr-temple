@@ -7,7 +7,9 @@ extends Node3D
 ## Visual only: collision is the RemoteAvatar capsule/hands (and later the BONELAB-style body).
 
 const AVATAR_DIR := "res://avatars/%s/%s.vrm"
-const NECK_SHARE := 0.4
+const NECK_SHARE := 0.4                  ## of what's left after the spine (cumulative: neck ends at ~55 % of the look)
+static var OLD_IK := OS.get_environment("IRIS_ARM_IK") == "old"   ## A/B: the pre-10-25 arm + neck chain
+const SPINE_SHARES := [["Spine", 0.08], ["Chest", 0.06], ["UpperChest", 0.06]]   ## cumulative shares of the look
 var avatar_id := ""
 var user_height := 1.74
 var skel: Skeleton3D
@@ -16,6 +18,7 @@ var _ik: TwoBoneIK3D
 var _t := {}                  # target / pole nodes by name
 var _rest_eye := 1.6          # avatar eye height at scale 1 (measured)
 var _rest_hips := 0.9
+var _hips_rest := Vector3.ZERO     ## the Hips bone's rest pose position (parent space)
 var _scale := 1.0
 var _yaw := 0.0
 var _bone := {}
@@ -28,6 +31,7 @@ var _upper_len := {}
 var _arm_len := {}
 var _pole_dir := {}               ## smoothed elbow pole direction (body frame)
 var _eye_up := 0.07
+var _eye_vec = null                ## head bone → eyes at rest (skeleton space): the VRM LookOffset, else up + 7 cm forward
 var is_self := false
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)   ## finger curl: (left grip, left trigger, right grip, right trigger) 0..1
 var thumb := Vector2(-1, -1)    ## per-hand thumb curl from the thumb's touch sensors (my own avatar), -1 = derive from curl
@@ -81,8 +85,10 @@ func setup(id: String, height_m: float) -> bool:
 		var ba := look.get_parent() as BoneAttachment3D
 		if ba and ba.bone_idx >= 0: look_pos = skel.global_transform * (skel.get_bone_global_rest(ba.bone_idx) * look.transform).origin
 		_eye_up = max((look_pos - (skel.global_transform * _rest_global(_bone["Head"])).origin).y / max(model.scale.y, 0.01), 0.02)
+		_eye_vec = skel.global_transform.affine_inverse() * look_pos - _rest_global(_bone["Head"]).origin   # skeleton space, rest
 	_rest_eye = _rest_global(_bone["Head"]).origin.y + _eye_up
 	_rest_hips = _rest_global(_bone["Hips"]).origin.y
+	_hips_rest = skel.get_bone_rest(_bone["Hips"]).origin
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
 	_route_layers()
@@ -156,8 +162,22 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 	var S := skel.global_transform.basis.orthonormalized()
 	var B := global_transform.basis.orthonormalized()
 	var Q := (head.basis.orthonormalized() * B.inverse()).get_rotation_quaternion()
+	# SPINE SHARE (10-25, joint sweep): the upper back takes part of a TURN too — Spine 8 %, Chest/UpperChest 12 %, then
+	# the neck and head — so no single joint turns more than ~half a look (was neck 40 % / head 60 %). The hips slide to
+	# keep the EYES on the headset (_eyes_on_headset: looking down = hips back, like a real body).
+	# ...of the TURN (yaw) only: pitch in the spine lowers the pivot, so looking down 60° swung the avatar's eyes 23 cm
+	# down — more than standing up straight could take back (measured). Pitch stays neck 40 % / head 60 %.
+	var q_tw := Quaternion(0, Q.y, 0, Q.w).normalized() if absf(Q.y) + absf(Q.w) > 1e-6 else Quaternion()   # yaw about world up
+	var q_sw := Q * q_tw.inverse()
+	var acc := 0.0
+	for sb in (SPINE_SHARES if not OLD_IK else []):
+		var bi := skel.find_bone(sb[0])
+		if bi < 0: continue
+		acc += sb[1]
+		var bg := skel.get_bone_global_pose(bi)
+		skel.set_bone_global_pose(bi, Transform3D(S.inverse() * (Basis(Quaternion().slerp(q_tw, acc)) * (S * _rest_global(bi).basis.orthonormalized())), bg.origin))
 	if _bone["Neck"] >= 0:
-		var Qn := Quaternion().slerp(Q, NECK_SHARE)
+		var Qn := Quaternion().slerp(q_sw, NECK_SHARE) * Quaternion().slerp(q_tw, acc + NECK_SHARE * (1.0 - acc))   # (old: acc = 0 ⇒ NECK_SHARE of all)
 		var ng := skel.get_bone_global_pose(_bone["Neck"])
 		var n_world := Basis(Qn) * (S * _rest_global(_bone["Neck"]).basis.orthonormalized())
 		skel.set_bone_global_pose(_bone["Neck"], Transform3D(S.inverse() * n_world, ng.origin))
@@ -165,6 +185,7 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 	var world_rest := S * _rest_global(_bone["Head"]).basis.orthonormalized()
 	var world_want := Basis(Q) * world_rest
 	skel.set_bone_global_pose(_bone["Head"], Transform3D(S.inverse() * world_want, hg.origin))
+	if not OLD_IK: _eyes_on_headset(head)
 	_aim_eyes(head, S)
 	# hands: the avatar's palm sits on the controller's PALM pose, hand bone rotated with it
 	for side in ["L", "R"]:
@@ -200,7 +221,7 @@ func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, del
 	var hips_world := global_transform * Vector3(0, hips_h, 0)
 	var hp := skel.get_bone_pose_position(_bone["Hips"])
 	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
-	skel.set_bone_pose_position(_bone["Hips"], Vector3(hp.x, hips_skel.y, hp.z))
+	skel.set_bone_pose_position(_bone["Hips"], Vector3(_hips_rest.x, hips_skel.y, _hips_rest.z))   # x/z from REST: _drive_upper offsets them per frame
 	# this avatar's own thigh length (rest skeleton, world scale): the knee goes straight out from the hip,
 	# the foot drops under the knee (or as far down as the shin reaches)
 	var g := skel.global_transform
@@ -294,6 +315,116 @@ func _face(delta: float) -> void:
 func _process(delta: float) -> void:
 	if ready_ok: _face(delta); _pose_fingers()
 
+## ---------- JOINT HEALTH (10-25, Zeke: "so the joints don't look twisted") ----------
+## Angles (degrees) of one arm's FINAL pose (call from skeleton_updated — modifiers' output only exists then):
+##   elbow_flex   0 = straight · elbow_hinge_err  how far the elbow bends about an axis OTHER than the anatomical hinge
+##   (a sideways "broken" elbow — only meaningful when flexed) · forearm_roll  forearm twist vs the upper arm (pronation
+##   share; the elbow's skin sees it) · wrist_twist  hand twist vs the forearm about its axis (a real wrist can't twist —
+##   the candy-wrapper) · wrist_flex / wrist_dev  bend toward palm(+)/back(−) and toward thumb(+)/little finger(−)
+##   · elbow_up / elbow_in  where the elbow points (body frame, 1 = straight up / into the torso).
+## Bones point along +Y (Godot humanoid); the rest hinge = arm direction × body forward in the T-pose.
+static func _swing_twist(q: Quaternion) -> Array:
+	var tw := Quaternion(0, q.y, 0, q.w).normalized() if abs(q.y) + abs(q.w) > 1e-6 else Quaternion()
+	var sw := q * tw.inverse()
+	return [sw, wrapf(2.0 * atan2(q.y, q.w), -PI, PI)]
+
+func joint_report(pre: String) -> Dictionary:
+	if not ready_ok: return {}
+	var ua := skel.find_bone(pre + "UpperArm"); var la := skel.find_bone(pre + "LowerArm"); var hd := skel.find_bone(pre + "Hand")
+	if ua < 0 or la < 0 or hd < 0: return {}
+	var gu := skel.get_bone_global_pose(ua); var gl := skel.get_bone_global_pose(la); var gh := skel.get_bone_global_pose(hd)
+	var ru := _rest_global(ua); var rl := _rest_global(la); var rh := _rest_global(hd)
+	var out := {}
+	# elbow: forearm vs upper arm, relative to rest
+	var de := Quaternion((ru.basis.orthonormalized().inverse() * rl.basis.orthonormalized()).inverse() * (gu.basis.orthonormalized().inverse() * gl.basis.orthonormalized()))
+	var st := _swing_twist(de)
+	var sw: Quaternion = st[0]
+	out["forearm_roll"] = rad_to_deg(st[1])
+	out["elbow_flex"] = rad_to_deg(gu.basis.y.normalized().angle_to(gl.basis.y.normalized()))
+	# anatomical hinge in the forearm's rest frame (skeleton space: body forward = model forward)
+	var fwd_s: Vector3 = (skel.global_transform.basis.orthonormalized().inverse() * (global_transform.basis * Vector3.FORWARD)).normalized()
+	var arm_s: Vector3 = (rl.origin - ru.origin).normalized()
+	var hinge_s: Vector3 = arm_s.cross(fwd_s).normalized()
+	var hinge_l: Vector3 = (rl.basis.orthonormalized().inverse() * hinge_s).normalized()
+	if out["elbow_flex"] > 20.0:
+		var ax := Vector3(sw.x, sw.y, sw.z)
+		out["elbow_hinge_err"] = rad_to_deg(ax.normalized().angle_to(hinge_l)) if ax.length() > 1e-5 else 0.0
+		if out["elbow_hinge_err"] > 90.0: out["elbow_hinge_err"] = 180.0 - out["elbow_hinge_err"]
+	else:
+		out["elbow_hinge_err"] = 0.0
+	# wrist: hand vs forearm, relative to rest
+	var dw := Quaternion((rl.basis.orthonormalized().inverse() * rh.basis.orthonormalized()).inverse() * (gl.basis.orthonormalized().inverse() * gh.basis.orthonormalized()))
+	var sw2: Array = _swing_twist(dw)
+	out["wrist_twist"] = rad_to_deg(sw2[1])
+	# flex/deviation: the swing's effect on the finger direction, in the hand's rest frame — palm normal = −Y (T-pose)
+	var palm_s := Vector3.DOWN; var thumb_s := fwd_s
+	var fing_rest := Vector3.UP                                    # hand bone axis (local)
+	var fing_now: Vector3 = (sw2[0] as Quaternion) * fing_rest
+	var to_world := rh.basis.orthonormalized()                     # hand rest local → skeleton
+	var f := (to_world * fing_now).normalized(); var f0 := (to_world * fing_rest).normalized()
+	out["wrist_bend"] = rad_to_deg(f.angle_to(f0))                               # total (real wrists: ≲ 80°)
+	out["wrist_flex"] = rad_to_deg(asin(clamp(f.dot(palm_s), -1.0, 1.0)))       # toward the palm (+) / back (−)
+	out["wrist_dev"] = rad_to_deg(asin(clamp(f.dot(thumb_s), -1.0, 1.0)))       # toward the thumb (+) / little finger (−)
+	# where the elbow points: elbow offset from the shoulder→wrist line, in the body frame
+	var S := gu.origin; var E := gl.origin; var W := gh.origin
+	var u := (W - S).normalized()
+	var off := (E - S) - u * (E - S).dot(u)
+	if off.length() > 0.005:
+		var o := off.normalized()
+		var side := 1.0 if pre == "Right" else -1.0
+		var right_s: Vector3 = (skel.global_transform.basis.orthonormalized().inverse() * (global_transform.basis * Vector3.RIGHT)).normalized()
+		out["elbow_up"] = o.dot((skel.global_transform.basis.orthonormalized().inverse() * Vector3.UP).normalized())
+		out["elbow_in"] = -o.dot(right_s) * side
+	# how far the hand target is beyond this avatar's arm (m, world): out of reach ⇒ the arm points at it, hand lags
+	var tgt: Node3D = _t.get(("L" if pre == "Left" else "R") + "Hand")
+	if tgt:
+		var reach := (rl.origin.distance_to(ru.origin) + rh.origin.distance_to(rl.origin)) * skel.global_transform.basis.get_scale().x
+		var sh_w := skel.global_transform * gu.origin
+		out["overreach"] = snappedf(max(0.0, sh_w.distance_to(tgt.global_position) - reach * (1.0 + 0.15 if not OLD_IK else 1.0)), 0.001)   # arm_ik STRETCH
+	for k in out: if k != "overreach": out[k] = snappedf(out[k], 0.1)
+	return out
+
+## EYES ON THE HEADSET (10-25): after the spine/neck/head have turned, slide the hips so this avatar's eyes are exactly
+## where the player's eyes are — looking down, up or tilting no longer swings the avatar's head 4–8 cm off the real one
+## (measured, harness/xr/xr_ik.py SPINE). Horizontal ≤ 20 cm, vertical ≤ 12 cm (the legs' IK absorbs it).
+func _eye_world() -> Vector3:
+	var hg := skel.get_bone_global_pose(_bone["Head"])
+	if _eye_vec == null:                                              # no LookOffset: eyes above + in front of the head bone
+		var sb := skel.global_transform.basis.orthonormalized().inverse()
+		_eye_vec = (sb * Vector3.UP).normalized() * _eye_up + (sb * (global_transform.basis * Vector3.FORWARD)).normalized() * 0.07 / max(_scale, 0.01)
+	var rh := _rest_global(_bone["Head"]).basis.orthonormalized()
+	return skel.global_transform * (hg.origin + hg.basis.orthonormalized() * (rh.inverse() * (_eye_vec as Vector3)))
+
+func _eyes_on_headset(head: Transform3D) -> void:
+	# (no force_update_all_bone_transforms here: it runs the MODIFIER pipeline mid-frame — get_bone_global_pose already
+	#  re-derives dirty bones, measured 10-25)
+	var d: Vector3 = head.origin - _eye_world()
+	var dh := Vector3(d.x, 0, d.z).limit_length(0.2)
+	var stand_room: float = (_rest_hips * _scale) - (skel.global_transform * skel.get_bone_global_pose(_bone["Hips"]).origin).y + global_position.y
+	var dv: float = clamp(d.y, -0.12, maxf(stand_room, 0.0))         # never lift the hips above standing (feet would float)
+	var ds := skel.global_transform.basis.inverse() * (dh + Vector3(0, dv, 0))      # world → skeleton space (incl. scale)
+	skel.set_bone_pose_position(_bone["Hips"], skel.get_bone_pose_position(_bone["Hips"]) + _to_bone_parent(_bone["Hips"], ds))
+
+## a skeleton-space vector → the bone's parent-local space (for pose_position offsets)
+func _to_bone_parent(b: int, v: Vector3) -> Vector3:
+	var p := skel.get_bone_parent(b)
+	return (skel.get_bone_global_pose(p).basis.inverse() * v) if p >= 0 else v
+
+## head/neck/spine: each joint's rotation vs its rest (degrees) — the look should be spread, not one hinge
+func spine_report() -> Dictionary:
+	if not ready_ok: return {}
+	var out := {}
+	for nm in ["Spine", "Chest", "UpperChest", "Neck", "Head"]:
+		var b := skel.find_bone(nm)
+		if b < 0: continue
+		var p := skel.get_bone_parent(b)
+		var rel := skel.get_bone_global_pose(p).basis.orthonormalized().inverse() * skel.get_bone_global_pose(b).basis.orthonormalized()
+		var rr := _rest_global(p).basis.orthonormalized().inverse() * _rest_global(b).basis.orthonormalized()
+		out[nm] = snappedf(rad_to_deg(Quaternion(rr.inverse() * rel).get_angle()), 0.1)
+	var hd := _eye_world()
+	out["eye_pos"] = [snappedf(hd.x, 0.001), snappedf(hd.y, 0.001), snappedf(hd.z, 0.001)]
+	return out
+
 func _rest_global(b: int) -> Transform3D:
 	return skel.get_bone_global_rest(b) if b >= 0 else Transform3D()
 
@@ -332,9 +463,10 @@ func _target(n: String) -> Node3D:
 func _build_ik() -> void:
 	_ik = TwoBoneIK3D.new(); _ik.name = "LimbIK"
 	skel.add_child(_ik)
-	var chains := [["LeftUpperArm", "LeftLowerArm", "LeftHand", "LHand", "LElbow"],
-		["RightUpperArm", "RightLowerArm", "RightHand", "RHand", "RElbow"],
-		["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LFoot", "LKnee"],
+	# legs: Godot's TwoBoneIK3D. ARMS: arm_ik.gd (anatomical hinge elbow, swivel chosen from the hand's orientation,
+	# forearm/wrist twist split, clavicle assist — 10-25, measured by harness/xr/xr_ik.py); targets + poles are the same nodes
+	for n in ["LHand", "LElbow", "RHand", "RElbow"]: _target(n)
+	var chains := [["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LFoot", "LKnee"],
 		["RightUpperLeg", "RightLowerLeg", "RightFoot", "RFoot", "RKnee"]]
 	_ik.set_setting_count(chains.size())
 	# after the IK: copy the controllers' rotation onto the hand bones (TwoBoneIK3D leaves hands at rest)
@@ -344,9 +476,21 @@ func _build_ik() -> void:
 		var tgt := _target(c[3]); var pole := _target(c[4])
 		_ik.set_target_node(i, _ik.get_path_to(tgt))
 		_ik.set_pole_node(i, _ik.get_path_to(pole))
-	var ho := SkeletonModifier3D.new(); ho.set_script(load("res://scripts/hand_orient.gd")); ho.name = "HandOrient"
-	ho.pairs = [[skel.find_bone("LeftHand"), _t["LHand"]], [skel.find_bone("RightHand"), _t["RHand"]]]
-	skel.add_child(ho)
+	var arm := SkeletonModifier3D.new(); arm.set_script(load("res://scripts/arm_ik.gd")); arm.name = "ArmIK"
+	arm.arms = [{"side": "L", "target": _t["LHand"], "pole": _t["LElbow"]}, {"side": "R", "target": _t["RHand"], "pole": _t["RElbow"]}]
+	arm.body = self
+	if not OLD_IK and arm.setup(skel):     # (IRIS_ARM_IK=old: A/B the previous chain)
+		skel.add_child(arm)
+	else:                                # a rig without a full arm chain: the old generic IK + hand copy
+		arm.free()
+		var ik2 := TwoBoneIK3D.new(); ik2.name = "ArmTwoBone"; skel.add_child(ik2); ik2.set_setting_count(2)
+		for i in 2:
+			var c: Array = [["LeftUpperArm", "LeftLowerArm", "LeftHand", "LHand", "LElbow"], ["RightUpperArm", "RightLowerArm", "RightHand", "RHand", "RElbow"]][i]
+			ik2.set_root_bone_name(i, c[0]); ik2.set_middle_bone_name(i, c[1]); ik2.set_end_bone_name(i, c[2])
+			ik2.set_target_node(i, ik2.get_path_to(_t[c[3]])); ik2.set_pole_node(i, ik2.get_path_to(_t[c[4]]))
+		var ho := SkeletonModifier3D.new(); ho.set_script(load("res://scripts/hand_orient.gd")); ho.name = "HandOrient"
+		ho.pairs = [[skel.find_bone("LeftHand"), _t["LHand"]], [skel.find_bone("RightHand"), _t["RHand"]]]
+		skel.add_child(ho)
 
 ## SECONDARY MOTION (avatar_springs.gd): spring antennae/tail, grabbable by other players, wings that flutter in the
 ## air — only when the rig has those bones. Added last, so it reads the IK'd + hand-oriented pose.
@@ -397,7 +541,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var hips_world := global_transform * Vector3(0, hips_h, 0)
 	var hp := skel.get_bone_pose_position(_bone["Hips"])
 	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
-	skel.set_bone_pose_position(_bone["Hips"], Vector3(hp.x, hips_skel.y, hp.z))
+	skel.set_bone_pose_position(_bone["Hips"], Vector3(_hips_rest.x, hips_skel.y, _hips_rest.z))   # x/z from REST: _drive_upper offsets them per frame
 	_drive_upper(head, left, right, delta, hips_h)
 	_t["LFoot"].global_position = global_transform * Vector3(-0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["RFoot"].global_position = global_transform * Vector3(0.11 * _scale, 0.08 * _scale, 0.0)

@@ -61,6 +61,7 @@ func _physics_process(delta: float) -> void:
 			h["bones"] = _snap.get(side, {})
 			h["joints"] = _snap.get(side + "_joints", {})
 		d[side] = h
+	d["spine"] = _snap.get("spine", {})
 	_line(d)
 
 ## the skeleton's FINAL pose exists only between its modifiers running and the pose restore — read it in skeleton_updated
@@ -82,7 +83,8 @@ func _hook(sk: Skeleton3D) -> void:
 				bones[bn] = {"pos": _v(bt.origin), "basis": _b(bt.basis)}
 			_snap[side] = bones
 			var ab = rig.own_body
-			if ab and ab.has_method("joint_report"): _snap[side + "_joints"] = ab.joint_report(pre))
+			if ab and ab.has_method("joint_report"): _snap[side + "_joints"] = ab.joint_report(pre)
+		if rig.own_body and rig.own_body.has_method("spine_report"): _snap["spine"] = rig.own_body.spine_report())
 
 static func _jsonable(st: Dictionary) -> Dictionary:
 	var o := {}
@@ -107,3 +109,22 @@ func _read_cmds() -> void:
 			"origin": rig.global_position = Vector3(c.pos[0], c.pos[1], c.pos[2]); _line({"ev": "ack", "cmd": ln})
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
 			"quit": get_tree().quit()
+			"shot": _shot(c)
+
+## {"cmd":"shot","path":"/tmp/x.png","at":[dx,dy,dz],"look":[dx,dy,dz],"size":[w,h]} — an OUTSIDE camera (not the
+## headset) relative to my origin + yaw, sees my own avatar's full mesh (mirror layer 2), saves a PNG, acks "shot"
+func _shot(c: Dictionary) -> void:
+	var sz: Array = c.get("size", [640, 720])
+	var vp := SubViewport.new(); vp.size = Vector2i(int(sz[0]), int(sz[1])); vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.msaa_3d = Viewport.MSAA_4X
+	add_child(vp)
+	var cam := Camera3D.new(); cam.cull_mask = 0xFFFFF & ~8; cam.fov = float(c.get("fov", 45.0)); vp.add_child(cam)
+	var b := Basis(Vector3.UP, rig.global_rotation.y)
+	var at: Array = c.get("at", [0, 1.3, -1.8]); var lk: Array = c.get("look", [0, 1.2, 0])
+	var o: Vector3 = rig.camera.global_position * Vector3(1, 0, 1) + Vector3(0, rig.global_position.y, 0)
+	cam.global_position = o + b * Vector3(at[0], at[1], at[2])
+	cam.look_at(o + b * Vector3(lk[0], lk[1], lk[2]), Vector3.UP)
+	for i in 3: await RenderingServer.frame_post_draw
+	vp.get_texture().get_image().save_png(str(c.path))
+	vp.queue_free()
+	_line({"ev": "mark", "name": "shot", "path": str(c.path)})
