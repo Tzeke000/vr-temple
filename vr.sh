@@ -12,6 +12,12 @@
 #   vr.sh probe FILE.gd           run a SceneTree script in a BARE Jolt project (repro engine behaviour away from the game)
 #   vr.sh perf [secs]             CPU% of the offline bot over N s (A/B with env, e.g. IRIS_NO_CLOTH=1 vr.sh perf)
 #   vr.sh cmd '{"cmd":"state"}'   one control-socket command to the offline bot (any rig_iris.gd command)
+#   vr.sh xr [touch_steamvr|touch_plus|index|all]   VR INPUT suite vs a SIMULATED HEADSET (Monado, null compositor,
+#                                 scripted Touch/Touch Plus/Index controllers; game renders on the V100) — harness/xr/
+#   vr.sh xr ik                   arm/wrist/neck joint sweep (twist + limits) on the real IK, in VR against the sim
+#   vr.sh xr web                  SUPERPOWER controls (webs: grab wins, fire/stick/let go, pull→fling table, web balls +
+#                                 glue, wall cling; flight: fists) with real Touch input against the sim (~4 min)
+#   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
 P=/data/projects/vr_iris/project
@@ -34,13 +40,13 @@ case "$1" in
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers irisgun"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun"
     for n in $names; do
       if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
     shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gunmp"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
   regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
   deploy) bash $H/deploy_all.sh ;;
@@ -58,5 +64,13 @@ case "$1" in
 import socket,json,sys
 s=socket.create_connection(('127.0.0.1',7795),timeout=20); f=s.makefile()
 s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
-  *) sed -n '2,15p' "$0" ;;
+  xr)
+    case "$2" in
+      up) bash $H/xr/xr_up.sh ;;
+      down) bash $H/xr/xr_down.sh; echo "xr down" ;;
+      ik) summary xr/ik "$(timeout 600 python3 $H/xr/xr_ik.py 2>&1 | tee $H/xr/run/last_ik.txt)" ;;
+      web) summary xr/web "$(timeout 900 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
+      *) summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)" ;;
+    esac ;;
+  *) sed -n '2,21p' "$0" ;;
 esac
