@@ -57,6 +57,40 @@ func _ready() -> void:
 				me.set_target(head, Transform3D(Basis(lx, lz.cross(lx), lz), hp + Vector3(-0.3, -0.45, 0.15)), Transform3D(Basis(lx, Vector3(0, 0, -1).cross(lx), Vector3(0, 0, -1)), hp + Vector3(0.38, 0.15, 0.3)))
 				pass
 				cam.global_position = hp + Vector3(0.2, 0.0, 2.4); cam.look_at(hp + Vector3(0, -0.15, 0), Vector3.UP)
+			"iris_eye", "iris_eye_night", "iris_eye_vr", "iris_eye_vr_night", "iris_eye_34", "iris_eye_vr_34":
+				# 10-25 "people can actually look you in the eye": me, ~1 m away, facing the camera (…_vr = what a headset
+				# renders: xr_session turns GLOW OFF for foveation; …_night = moonlight + torches; …_34 = a three-quarter view)
+				if w.daynight: w.daynight.set_phase(0.74 if spot.ends_with("night") else 0.2)
+				for we in get_tree().root.find_children("*", "WorldEnvironment", true, false):
+					if we.environment: we.environment.glow_enabled = not spot.contains("_vr")
+				var me2 = Net._ensure_remote(951, "Iris"); me2.set_look("iris_eye:" + OS.get_environment("SHOT_IRIS_COLOR") if OS.get_environment("SHOT_IRIS_COLOR") != "" else "iris_eye", 1.7)
+				var hp2 := Vector3(-3.0, 1.7, 4.0)
+				var camp := hp2 + (Vector3(0.55, 0.05, 0.85) if spot.ends_with("_34") else Vector3(0, 0.02, 1.0))
+				var head2 := Transform3D(Basis.looking_at((camp - hp2).normalized(), Vector3.UP), hp2)
+				me2.set_target(head2, head2 * Transform3D(Basis(), Vector3(-0.32, -0.42, -0.12)), head2 * Transform3D(Basis(), Vector3(0.32, -0.42, -0.12)))
+				cam.global_position = camp; cam.look_at(hp2, Vector3.UP); cam.fov = 32
+			"iris_full", "iris_gun", "iris_gun_hot", "iris_beam":
+				# my whole body (cables), my pistol out with its heat gauge (…_hot = overheated: red + steam), a shot down range
+				if w.daynight: w.daynight.set_phase(0.2)
+				var me3 = Net._ensure_remote(952, "Iris"); me3.set_look("iris_eye", 1.7)
+				var hp3 := Vector3(-3.0, 1.7, 4.0)
+				var fwd3 := Vector3(0.0, 0.0, -1.0) if spot == "iris_beam" else Vector3(0.35, 0.0, 1.0).normalized()
+				var head3 := Transform3D(Basis.looking_at(fwd3, Vector3.UP), hp3)
+				me3.set_target(head3, head3 * Transform3D(Basis(), Vector3(-0.32, -0.42, -0.12)), head3 * Transform3D(Basis(), Vector3(0.45, -0.05, -0.45)))
+				cam.global_position = hp3 + (Vector3(1.3, 0.25, 1.5) if spot == "iris_full" else Vector3(0.75, 0.35, 0.95)); cam.look_at(hp3 + Vector3(0, 0.05, 0), Vector3.UP); cam.fov = 45 if spot == "iris_full" else 38
+				if me3.get("_tag"): me3._tag.visible = false                   # (the name tag hid the gun)
+				if spot != "iris_full":
+					var gp3: Vector3 = head3 * Vector3(0, 0.30, -0.06)
+					cam.global_position = head3 * Vector3(0.32, 0.52, 0.12); cam.look_at(gp3, Vector3.UP); cam.fov = 40
+					await get_tree().process_frame
+					me3.iris.set_gun(true)
+					if spot == "iris_gun": me3.iris.remote_heat(72.0, false)
+					if spot == "iris_gun_hot": me3.iris.remote_heat(100.0, true)
+					if spot == "iris_beam":
+						cam.global_position = hp3 + Vector3(0.9, 0.45, 1.6); cam.look_at(hp3 + Vector3(-0.3, 0.0, -8.0), Vector3.UP); cam.fov = 55
+						for k in 30: await get_tree().process_frame
+						var from3: Vector3 = me3.iris.muzzle_of(me3._head.global_transform)
+						w.get_node("ShootingRange").show_beam(from3, from3 + Vector3(0, -0.02, -1).normalized() * 69.3, false, "iris")
 			"build", "sit":
 				# live building, done the way a player would: spawn → fix → resize → recolour → glue ⇒ a chair; then paint the canvas
 				var base: Vector3 = w.TABLE_POS + Vector3(-1.3, 0, 1.4)
@@ -167,6 +201,32 @@ func _ready() -> void:
 					w.player.web_shoot(1)
 				cam.global_position = cy.to_global(Vector3(4, 12, 70)); cam.look_at(cy.to_global(Vector3(0, 22, 0)), Vector3.UP)
 				if spot == "city_web": cam.global_position = w.player.global_position + Vector3(3.5, 2.5, 6.0); cam.look_at(cy.to_global(Vector3(0, 30, 28)), Vector3.UP)
+			"web_close", "web_slack":                            # POWERS 10-25b: the braided strand up close (taut / slack)
+				var cy3 = w.get_node("City")
+				Settings.set_value("powers", "power", "web")
+				w.player.global_position = cy3.to_global(Vector3(0, 0.05, 31)); w.player.velocity = Vector3.ZERO
+				var to3: Vector3 = cy3.to_global(Vector3(0, 32.8, 28)) - w.player._cam.global_position
+				w.player._yaw = atan2(-to3.x, -to3.z); w.player._pitch = atan2(to3.y, Vector2(to3.x, to3.z).length()); w.player._apply_look()
+				await get_tree().physics_frame
+				w.player.web_shoot(1, Vector3.ZERO, true)
+				if spot == "web_slack": w.player._web.webs[1]["len"] = float(w.player._web.webs[1]["len"]) + 3.0
+				w.player.set_physics_process(false)                # hold still for the picture
+				var hp: Vector3 = w.player.get_pose()["right"].origin
+				cam.global_position = hp + Vector3(1.1, 0.6, 1.4) if spot == "web_close" else hp + Vector3(6.0, 6.0, 9.0)
+				cam.look_at(hp + Vector3(0, 2.0 if spot == "web_close" else 8.0, -0.4), Vector3.UP)
+			"web_glue":                                          # POWERS 10-25b: web blobs holding the car + crates on the tower
+				var cy4 = w.get_node("City")
+				var g = Net.powers.glue
+				cy4.car_hoist()
+				for k in 260: await get_tree().physics_frame
+				var car = cy4.car; var ab: AABB = cy4._car_aabb(); var xf: Transform3D = car.global_transform
+				for k in 12:
+					g.add_blob(car, xf * Vector3(ab.end.x - 0.02, ab.end.y, lerp(ab.position.z + 0.25, ab.end.z - 0.25, (k + 0.5) / 12.0)), xf.basis.y)
+				print("SHOT web_glue: car y %.2f, blobs %d bonded %d" % [car.global_position.y, g.blobs.size(), g.glue_count(car)])
+				cy4._hoist_t = -1.0
+				for k in 120: await get_tree().physics_frame
+				print("SHOT web_glue: after release car y %.2f, blobs %s" % [car.global_position.y, g.describe()])
+				cam.global_position = cy4.to_global(Vector3(cy4.wall_x - 3.2, 5.6, 19.0 + 3.6)); cam.look_at(car.global_position + Vector3(1.0, 1.6, 0), Vector3.UP)
 			"city_high":
 				var cy2 = w.get_node("City")
 				cam.global_position = cy2.to_global(Vector3(-60, 95, 110)); cam.look_at(cy2.to_global(Vector3(0, 10, -10)), Vector3.UP)

@@ -3,7 +3,17 @@ extends Node3D
 ## CABLE ARMS coming out of sockets on the ball (right / left = my hands, up / down hang and sway).
 ## Each cable = a damped Verlet chain (root pinned inside its socket, bending stiffness, limited stretch),
 ## drawn as a bundle of 4 copper wires + 2 glowing light strips; a hand = dark clamp + gunmetal connector
-## + gold pins at the tip. Driven by three transforms like any player: head (= the eye) + two hands.
+## + gold pins at the tip.
+## ★ 10-25 SMOOTH CABLES (Zeke in VR: "your arms wiggle a lot") — measured from a viewer at 72 fps
+## (harness/mp/irisarms.py): idle L/R cables writhed ~1 cm every frame (HF jitter 23 mm RMS) and the wire bundle's
+## frame flipped up to 170°/frame. Causes: (1) the bending term pulled every node toward its neighbours' midpoint —
+## it shortens a slack cable while the length constraint lengthens it, so the two fought FOREVER (never settles);
+## (2) one Verlet step per RENDER frame, damping per frame ⇒ different physics at 30/72/90 fps; (3) the drawn frame
+## used world UP and switched axes at |t·UP| = 0.95 ⇒ the wires spun. Now: every frame is split into equal substeps
+## ≤ SUB_MAX long (time-corrected Verlet, time-based damping ⇒ the same cable at 30/72/90/144 fps; the last substep
+## lands exactly on this frame's head + hands, so nothing trails), the app's one-sided bending (eyeArms3d.ts: i↔i+2 ≥ 1.86 L — satisfiable),
+## a rotation-minimising frame transported from my head, and the tube is a STATIC mesh bent on the GPU from
+## the 18 nodes (shader) ⇒ every frame, no per-frame CPU mesh rebuild. Driven by three transforms like any player: head (= the eye) + two hands.
 ## The eye model faces +Z in glTF (three.js), Godot's forward is −Z ⇒ it's turned 180° (10-23 fix:
 ## Zeke saw my back). Eye + hand tips are solid (REMOTE_HAND) so people can touch / high-five me.
 
@@ -12,12 +22,56 @@ const HAND_COL_R := 0.035
 const N := 18                    # chain nodes
 const ARM_LEN := 0.78            # rest cable length (stretches up to MAX_STRETCH)
 const MAX_STRETCH := 1.3
-const ITER := 10
+const ITER := 4                  # constraint passes per substep
+const SUB_MAX := 0.0145          # s: longest cable substep (72 fps → 1 × 13.9 ms, 90 → 1 × 11.1, 60 → 2 × 8.3, 30 → 3 × 11.1)
+const DAMP_HELD := 8.0           # 1/s velocity damping, a cable reaching for a target (≈ critical for its sag swing)
+const DAMP_FREE := 3.5           # 1/s, a hanging cable (sways longer)
+const G_HELD := 9.8              # m/s² sag pull (the SHAPE is set by the slack; g sets how fast it settles — 1.6 crept for 2 s)
+const G_FREE := 6.0
+const BEND_K := 0.93             # one-sided bending: node i ↔ i+2 at least 2·seg·BEND_K apart (the app's rule)
 const WIRES := 6
 const WIRE_R := 0.0095
 const BUNDLE_R := 0.021
 const RING := 6
-const SAMPLES := 26
+const SAMPLES := 34
+const CABLE_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+// the cable's 18 nodes + the bundle frame's side vector at each (world space; the mesh sits at the origin)
+uniform vec3 pts[18];
+uniform vec3 sides[18];
+uniform vec4 albedo : source_color = vec4(0.85, 0.54, 0.33, 1.0);
+uniform float metallic = 1.0;
+uniform float roughness = 0.32;
+uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
+uniform float emission_energy = 0.0;
+void vertex() {
+	// UV.x = 0..1 along the cable; VERTEX.xy = this vertex's offset in the cable's cross-section; NORMAL.xy likewise
+	float u = clamp(UV.x, 0.0, 1.0) * 17.0;
+	int i = min(int(floor(u)), 16);
+	float f = u - float(i);
+	vec3 p0 = pts[max(i - 1, 0)]; vec3 p1 = pts[i]; vec3 p2 = pts[i + 1]; vec3 p3 = pts[min(i + 2, 17)];
+	if (i == 0) p0 = 2.0 * p1 - p2;
+	if (i == 16) p3 = 2.0 * p2 - p1;
+	vec3 a = 2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3; vec3 b = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
+	vec3 c = 0.5 * (2.0 * p1 + (p2 - p0) * f + a * f * f + b * f * f * f);
+	vec3 tn = 0.5 * ((p2 - p0) + 2.0 * a * f + 3.0 * b * f * f);
+	tn = length(tn) > 1e-6 ? normalize(tn) : normalize(p2 - p1 + vec3(0.0, 1e-6, 0.0));
+	vec3 sd = mix(sides[i], sides[i + 1], f);
+	sd = sd - tn * dot(sd, tn);
+	sd = length(sd) > 1e-6 ? normalize(sd) : normalize(cross(tn, vec3(0.3, 0.9, 0.2)));
+	vec3 up = cross(tn, sd);
+	vec2 o = VERTEX.xy; vec2 n = NORMAL.xy;
+	VERTEX = c + sd * o.x + up * o.y;
+	NORMAL = normalize(sd * n.x + up * n.y);
+}
+void fragment() {
+	ALBEDO = albedo.rgb; METALLIC = metallic; ROUGHNESS = roughness;
+	EMISSION = emission_color.rgb * emission_energy;
+}
+"""
+static var _cable_mesh: ArrayMesh
+static var _cable_shader: Shader
 var light_color := Color("#6aa3ff")      # my strips' glow (follows my mood later)
 var _eye: Node3D
 var _arms := {}                  # key -> {p, q, root_dir, mesh, tip, body}
@@ -27,7 +81,6 @@ var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
 var _eye_body: AnimatableBody3D
-var _draw_acc := 1.0
 ## THRUSTER on my back (Zeke 10-23: "you also have four arms and a thruster behind you"): a nozzle that glows
 ## and throws a flame when I move fast — worked out from my own motion, so every peer sees it with no new packets
 var _nozzle: Node3D
@@ -41,19 +94,52 @@ var _headless := DisplayServer.get_name() == "headless"
 ## My colour — it follows my real mood (rig_iris reads my mood file), so you can see how I am.
 func set_glow(c: Color) -> void:
 	light_color = c
-	if _mats.has("strip"): _mats.strip.emission = c
+	for m in _strip_mats: (m as ShaderMaterial).set_shader_parameter("emission_color", c)
 	if glow: glow.light_color = c
+	_eye_tint(c)
 
 ## While I'm speaking, my strips + eye light brighten with my voice (so you can see who's talking).
 func set_talk(level: float) -> void:
 	_talk = lerpf(_talk, clamp(level * 3.0, 0.0, 1.0), 0.35)
-	if _mats.has("strip"): _mats.strip.emission_energy_multiplier = 2.4 + 4.0 * _talk
-	if glow: glow.light_energy = 0.6 + 1.6 * _talk
+	for m in _strip_mats: (m as ShaderMaterial).set_shader_parameter("emission_energy", STRIP_E + 3.0 * _talk)
+	if glow: glow.light_energy = 0.35 + 0.9 * _talk
+	if _iris_mat: _iris_mat.set_shader_parameter("amp", _talk)
+
+## TEST PROBE (harness/mp/irisarms.py, env IRIS_ARMS_PROBE=/tmp/file): a viewer's copy of me logs my four cables every
+## frame in my head's frame (+ the drawn bundle frame) — how steady I look to someone else. IRIS_ARMS_PROBE_FPS caps the
+## viewer's frame rate (a headset: 72/90), IRIS_ARMS_PROBE_JITTER_MS adds VR-like frame-time wobble.
+var _probe_f: FileAccess = null
+var _probe_jit := 0.0
+func _probe_open() -> void:
+	var pp := OS.get_environment("IRIS_ARMS_PROBE")
+	if pp == "" or not pp.begins_with("/tmp/") or not str(get_parent().get_script().resource_path).ends_with("remote_avatar.gd"): return
+	_probe_f = FileAccess.open(pp, FileAccess.WRITE)
+	if OS.get_environment("IRIS_ARMS_PROBE_FPS") != "": Engine.max_fps = int(OS.get_environment("IRIS_ARMS_PROBE_FPS"))
+	_probe_jit = float(OS.get_environment("IRIS_ARMS_PROBE_JITTER_MS")) if OS.get_environment("IRIS_ARMS_PROBE_JITTER_MS") != "" else 0.0
+
+func _probe_write(head: Transform3D, us := 0) -> void:
+	var inv := head.affine_inverse(); var hb := head.basis
+	var parts := ["%.6f" % Time.get_unix_time_from_system(), "%.5f %.5f %.5f" % [head.origin.x, head.origin.y, head.origin.z],
+		"B %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f %.6f" % [hb.x.x, hb.x.y, hb.x.z, hb.y.x, hb.y.y, hb.y.z, hb.z.x, hb.z.y, hb.z.z]]
+	for k in ["L", "R", "U", "D"]:
+		var row := []
+		for pt in probe_points(k): var q: Vector3 = inv * (pt as Vector3); row.append("%.5f %.5f %.5f" % [q.x, q.y, q.z])
+		parts.append(k + " " + " ".join(row))
+		var sd: Array = probe_sides(k)
+		if not sd.is_empty():
+			var sr := []
+			for sv in sd: var w: Vector3 = inv.basis * (sv as Vector3); sr.append("%.5f %.5f %.5f" % [w.x, w.y, w.z])
+			parts.append("S" + k + " " + " ".join(sr))
+	parts.append("T %d" % us)
+	_probe_f.store_line(" | ".join(parts))
+	if _probe_jit > 0.0: OS.delay_usec(int(randf() * _probe_jit * 1000.0))
+
+func probe_points(k: String) -> Array: return _arms[k].get("rp", _arms[k].p)
+func probe_sides(k: String) -> Array: return _arms[k].sides
 
 func _ready() -> void:
+	_probe_open()
 	_mats.copper = _m(Color(0xd8 / 255.0, 0x8a / 255.0, 0x55 / 255.0), 1.0, 0.32)
-	_mats.strip = _m(Color(0.02, 0.02, 0.02), 0.0, 0.4); _mats.strip.emission_enabled = true
-	_mats.strip.emission = light_color; _mats.strip.emission_energy_multiplier = 2.4
 	_mats.dark = _m(Color(0.08, 0.09, 0.1), 0.6, 0.45)
 	_mats.gun = _m(Color(0.17, 0.18, 0.21), 0.9, 0.3)
 	_mats.gold = _m(Color(0.88, 0.69, 0.29), 1.0, 0.25)
@@ -66,9 +152,10 @@ func _ready() -> void:
 		if longest > 0.0: inst.scale = Vector3.ONE * (EYE_SIZE / longest)
 		inst.position = -aabb.get_center() * inst.scale
 		for m in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(m)
+		_dress_eye(inst)
 	_build_thruster()
-	glow = OmniLight3D.new(); glow.light_color = light_color; glow.light_energy = 0.6; glow.omni_range = 2.2
-	glow.position = Vector3(0, 0, -0.3); _eye.add_child(glow)
+	glow = OmniLight3D.new(); glow.light_color = light_color; glow.light_energy = 0.35; glow.omni_range = 2.2
+	glow.position = Vector3(0, -0.15, -0.45); glow.light_specular = 0.0; _eye.add_child(glow)   # lights what's in front of me — no glint on my own cornea
 	## Colliders are TOP-LEVEL and placed directly in drive(): an AnimatableBody with sync_to_physics only
 	## notices its OWN transform changing — parented under a moved node it silently stayed behind (10-23).
 	var eb := AnimatableBody3D.new(); eb.collision_layer = Layers.REMOTE_HAND; eb.collision_mask = 0; eb.top_level = true
@@ -76,7 +163,9 @@ func _ready() -> void:
 	add_child(eb); _eye_body = eb
 	for key in ["R", "L", "U", "D"]:
 		var dir: Vector3 = {"R": Vector3.RIGHT, "L": Vector3.LEFT, "U": Vector3.UP, "D": Vector3.DOWN}[key]
-		var mi := MeshInstance3D.new(); mi.top_level = true; mi.mesh = ArrayMesh.new()
+		var mi := MeshInstance3D.new(); mi.top_level = true; mi.mesh = _cable()
+		mi.set_surface_override_material(0, _cable_mat(Color(0xd8 / 255.0, 0x8a / 255.0, 0x55 / 255.0), 1.0, 0.32, false))
+		mi.set_surface_override_material(1, _cable_mat(Color(0.02, 0.02, 0.02), 0.0, 0.4, true))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(mi); Solid.decor(mi)
 		var tip := Node3D.new(); tip.top_level = true; add_child(tip)
 		_box(tip, Vector3(0.05, 0.05, 0.06), Vector3(0, 0, 0.02), _mats.dark)          # clamp
@@ -91,7 +180,7 @@ func _ready() -> void:
 			# the server give my copy the same sphere (remote_avatar _iris_hands)
 			var bcs := CollisionShape3D.new(); var bs := SphereShape3D.new(); bs.radius = HAND_COL_R; bcs.shape = bs
 			body.add_child(bcs); add_child(body)
-		_arms[key] = {"p": [], "q": [], "dir": dir, "mesh": mi, "tip": tip, "body": body}
+		_arms[key] = {"p": [], "pp": [], "dir": dir, "mesh": mi, "tip": tip, "body": body, "L": 0.0, "sides": []}
 
 var hand_vel := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]   # remote_hand contract — index 0..3 (L R U D)
 var display_name := "Iris"
@@ -134,122 +223,211 @@ func _box(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = size; mi.mesh = b; mi.position = at
 	mi.material_override = mat; parent.add_child(mi); Solid.decor(mi)
 
+var _strip_mats: Array = []
+const STRIP_E := 1.8                 ## light-strip emission (accent, not a lamp)
+var _h_prev := 0.0                   ## the previous substep's length (time-corrected Verlet)
+var _head_prev := Transform3D()
+var _goal_prev := {}
+
+## the tube: a STATIC mesh (6 wires twisting round the bundle, straight along "u"), bent on the GPU onto my nodes
+static func _cable() -> ArrayMesh:
+	if _cable_mesh: return _cable_mesh
+	var am := ArrayMesh.new()
+	for strip in [false, true]:
+		var V := PackedVector3Array(); var Nn := PackedVector3Array(); var UV := PackedVector2Array(); var I := PackedInt32Array()
+		for w in WIRES:
+			if (w == 2 or w == 3) != strip: continue
+			var base := V.size()
+			for si in SAMPLES:
+				var u := float(si) / (SAMPLES - 1)
+				var ang := TAU * w / WIRES + u * 1.2                     # a gentle twist along the bundle
+				var cen := Vector2(cos(ang), sin(ang)) * BUNDLE_R
+				for rr in RING:
+					var ra := TAU * rr / RING
+					var n2 := Vector2(cos(ra), sin(ra))
+					var o := cen + n2 * WIRE_R
+					V.append(Vector3(o.x, o.y, 0.0)); Nn.append(Vector3(n2.x, n2.y, 0.0)); UV.append(Vector2(u, 0.0))
+			for si in SAMPLES - 1:
+				for rr in RING:
+					var a0 := base + si * RING + rr; var b0 := base + si * RING + (rr + 1) % RING
+					var c0 := base + (si + 1) * RING + rr; var d0 := base + (si + 1) * RING + (rr + 1) % RING
+					I.append_array([a0, b0, c0, b0, d0, c0])
+		var arr := []; arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_TEX_UV] = UV; arr[Mesh.ARRAY_INDEX] = I
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_cable_mesh = am
+	return am
+
+func _cable_mat(c: Color, metal: float, rough: float, strip: bool) -> ShaderMaterial:
+	if _cable_shader == null: _cable_shader = Shader.new(); _cable_shader.code = CABLE_SHADER
+	var m := ShaderMaterial.new(); m.shader = _cable_shader
+	m.set_shader_parameter("albedo", c); m.set_shader_parameter("metallic", metal); m.set_shader_parameter("roughness", rough)
+	if strip:
+		m.set_shader_parameter("emission_color", light_color); m.set_shader_parameter("emission_energy", STRIP_E); _strip_mats.append(m)
+	return m
+
 func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: float, up = null, down = null) -> void:
+	var t_us := Time.get_ticks_usec() if _probe_f else 0
 	_t += delta; _head = head
-	_draw_acc += delta
 	var draw_now := false
-	if not _headless and _draw_acc >= 1.0 / 30.0:
-		_draw_acc = 0.0
+	if not _headless:
 		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-		draw_now = cam == null or cam.global_position.distance_to(head.origin) < 30.0
+		draw_now = cam == null or cam.global_position.distance_to(head.origin) < 30.0     # every frame now (GPU bends it)
 	_eye.global_transform = head
 	if _eye_body: _eye_body.global_transform = head
 	if _nozzle: _tick_thruster(head, delta)
-	var r := EYE_SIZE * 0.5
+	if _gun_heat_vis: _tick_heat_vis(delta)
+	var goals := {"L": left, "R": right, "U": up, "D": down}
+	# equal substeps (≤ SUB_MAX) over this frame; the root (my head) and the hand targets are interpolated across them
+	var first := (_arms["L"].p as Array).is_empty() or _head_prev.origin.distance_to(head.origin) > 1.5
+	if first: _head_prev = head; _goal_prev = goals.duplicate(); _h_prev = 0.0
+	var dtc: float = clamp(delta, 0.0, 0.1)
+	var steps := clampi(int(ceil(dtc / SUB_MAX)), 1, 10) if dtc > 0.0 else 0
+	var h: float = dtc / steps if steps > 0 else 0.0
+	for k in _arms: if first or (_arms[k].p as Array).is_empty(): _reset_arm(k, head)
+	for st in steps:
+		var f := float(st + 1) / steps
+		var hx := _head_prev.interpolate_with(head, f)
+		for key in _arms:
+			var g = goals[key]; var gp = _goal_prev.get(key)
+			var tgt = null
+			if g is Transform3D: tgt = (gp as Transform3D).origin.lerp((g as Transform3D).origin, f) if gp is Transform3D else (g as Transform3D).origin
+			_substep(_arms[key], key, hx, tgt, h)
+		_h_prev = h
+	_head_prev = head; _goal_prev = goals.duplicate()
 	for key in _arms:
 		var a: Dictionary = _arms[key]
-		var root: Vector3 = head * ((a.dir as Vector3) * r * 0.95)
-		var out: Vector3 = (head.basis * (a.dir as Vector3)).normalized()
-		var seg := (ARM_LEN if (key in ["L", "R"] or tip_target_for(key, up, down)) else ARM_LEN * 0.55) / (N - 1)
-		if (a.p as Array).is_empty():
-			for i in N: a.p.append(root + out * seg * i); a.q.append(root + out * seg * i)
-		var tip_target = null
-		if key == "L": tip_target = left
-		elif key == "R": tip_target = right
-		elif key == "U": tip_target = up
-		elif key == "D": tip_target = down
-		_simulate(a, root, out, seg, tip_target, delta)
-		if draw_now: _draw(a)            # ≤30 Hz, and not at all when I'm far away / headless (bug sweep 10-23: VR frame time)
-		var p: Array = a.p
-		var tip_dir: Vector3 = ((p[N - 1] as Vector3) - (p[N - 2] as Vector3)).normalized()
+		var p: Array = (a.p as Array).duplicate()
+		# (a no-op when this frame stepped — the last substep ended on this head/hand; a zero-length frame or a clamped
+		# reach can leave the ends behind: re-anchor them, root shift spread down the cable, the hand's toward the tip)
+		var root_now: Vector3 = head * ((a.dir as Vector3) * EYE_SIZE * 0.5 * 0.95)
+		var dr: Vector3 = root_now - (p[0] as Vector3)
+		var g = goals[key]
+		var dt_: Vector3 = Vector3.ZERO
+		if g is Transform3D: dt_ = _clamp_reach(root_now, (g as Transform3D).origin) - (p[N - 1] as Vector3)
+		for i in N:
+			var w := float(i) / (N - 1)
+			p[i] = (p[i] as Vector3) + (dr * (1.0 - w) + dt_ * w if g is Transform3D else dr)
+		a.rp = p
+		if draw_now or _probe_f: a.sides = _frames(p, head)      # (headless bots/servers never draw the bundle)
+		if draw_now: _draw(a)
+		var tip_dir: Vector3 = (p[N - 1] as Vector3) - (p[N - 2] as Vector3)
+		tip_dir = tip_dir.normalized() if tip_dir.length() > 1e-5 else -head.basis.z
 		var tb := Basis.looking_at(tip_dir, Vector3.UP if abs(tip_dir.y) < 0.95 else Vector3.FORWARD)
+		var tip_target = goals[key]
 		if tip_target is Transform3D: tb = (tip_target as Transform3D).basis.orthonormalized()
 		(a.tip as Node3D).global_transform = Transform3D(tb, p[N - 1])
 		if a.body:
 			(a.body as AnimatableBody3D).global_transform = Transform3D(tb, p[N - 1])
 			if key in ["U", "D"]:                    # a swaying, free-hanging cable must not shove things — solid only when used
 				(a.body as AnimatableBody3D).collision_layer = Layers.REMOTE_HAND if tip_target != null else 0
+	if _probe_f: _probe_write(head, Time.get_ticks_usec() - t_us)
 
 func tip_target_for(key: String, up, down) -> bool:
 	return (key == "U" and up != null) or (key == "D" and down != null)
 
-func _simulate(a: Dictionary, root: Vector3, out: Vector3, seg: float, tip_target, delta: float) -> void:
-	var p: Array = a.p; var q: Array = a.q
-	var free := tip_target == null
-	# Verlet integrate (damped); free cables feel gravity + a little breathing sway
+func _seg_rest(key: String, held: bool) -> float:
+	return (ARM_LEN if (key in ["L", "R"] or held) else ARM_LEN * 0.55) / (N - 1)
+
+func _reset_arm(key: String, head: Transform3D) -> void:
+	var a: Dictionary = _arms[key]
+	var root: Vector3 = head * ((a.dir as Vector3) * EYE_SIZE * 0.5 * 0.95)
+	var out: Vector3 = (head.basis * (a.dir as Vector3)).normalized()
+	var seg := _seg_rest(key, key in ["L", "R"])
+	a.p = []; a.pp = []
+	for i in N: var x := root + out * seg * i; a.p.append(x); a.pp.append(x)
+	a.L = seg
+
+## one fixed substep of one cable (Verlet, time-based damping, satisfiable constraints)
+func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> void:
+	var p: Array = a.p; var pp: Array = a.pp                       # pp = the previous substep (Verlet's "old" positions)
+	var free := goal == null
+	var root: Vector3 = head * ((a.dir as Vector3) * EYE_SIZE * 0.5 * 0.95)
+	var out: Vector3 = (head.basis * (a.dir as Vector3)).normalized()
+	var keep := exp(-(DAMP_FREE if free else DAMP_HELD) * h)
+	var ratio: float = h / _h_prev if _h_prev > 1e-6 else 1.0            # time-corrected Verlet (frames aren't all the same length)
 	for i in range(1, N):
-		var cur: Vector3 = p[i]; var vel: Vector3 = (cur - (q[i] as Vector3)) * 0.86
-		# everything sags a little (cables, not rods); free ones also breathe/sway
-		var acc := Vector3(0, -1.6, 0)
-		if free: acc = Vector3(0, -1.2, 0) + (_head.basis * Vector3(sin(_t * 1.3 + i * 0.4), 0.3 * sin(_t * 0.7 + i), cos(_t * 0.9 + i * 0.3))) * 0.6
-		q[i] = cur; p[i] = cur + vel + acc * delta * delta
-	var goal: Vector3 = (tip_target as Transform3D).origin if not free else Vector3.ZERO
+		var cur: Vector3 = p[i]; var prev: Vector3 = pp[i]
+		var acc := Vector3(0, -G_HELD, 0)                          # everything sags (cables, not rods)
+		if free:                                                   # a hanging cable sags + breathes, slowly
+			acc = Vector3(0, -G_FREE, 0) + (head.basis * Vector3(sin(_t * 0.9 + i * 0.35), 0.3 * sin(_t * 0.6 + i * 0.5), cos(_t * 0.7 + i * 0.3))) * (0.9 * i / (N - 1))
+		pp[i] = cur
+		p[i] = cur + (cur - prev) * (keep * ratio) + acc * h * h
+	pp[0] = p[0]
+	# rest length: free / slack cables keep their length; a reaching one stretches to fit (≤ MAX_STRETCH), never shorter
+	# than taut (a pinned tip past the cable's length would fight the length constraint every pass = jitter)
+	var rest := _seg_rest(key, not free)
+	var tip_goal := Vector3.ZERO
+	if not free:
+		tip_goal = _clamp_reach(root, goal)
+		var taut := tip_goal.distance_to(root) / (N - 1) * 1.02
+		var want: float = max(rest * 0.92, taut)
+		a.L = lerpf(a.L if a.L > 0.0 else want, want, 1.0 - exp(-6.0 * h))
+		a.L = max(a.L, taut)
+	else:
+		a.L = lerpf(a.L if a.L > 0.0 else rest, rest, 1.0 - exp(-4.0 * h))
+	var L: float = a.L
+	var bend := 2.0 * L * BEND_K
 	for it in ITER:
 		p[0] = root
-		p[1] = (p[1] as Vector3).lerp(root + out * seg, 0.5)          # leaves the socket straight-ish
-		if not free:
-			# reach for the hand target, but never stretch past MAX_STRETCH
-			var reach: float = ARM_LEN * MAX_STRETCH
-			var g := goal
-			if g.distance_to(root) > reach: g = root + (g - root).normalized() * reach
-			p[N - 1] = g
-		var s := seg
-		if not free: s = max(seg * 0.92, (p[N - 1] as Vector3).distance_to(root) / (N - 1) * 1.01)
+		p[1] = (p[1] as Vector3).lerp(root + out * L, 0.6)           # the cable leaves the socket straight-ish (the app's rule)
+		p[2] = (p[2] as Vector3).lerp(root + out * L * 2.0, 0.25)
+		if not free: p[N - 1] = tip_goal
 		for i in range(N - 1):
-			var d: Vector3 = (p[i + 1] as Vector3) - (p[i] as Vector3); var L := d.length()
-			if L < 1e-6: continue
-			var corr := d * (1.0 - s / L) * 0.5
-			if i > 0: p[i] = (p[i] as Vector3) + corr
-			if i + 1 < N - 1 or free: p[i + 1] = (p[i + 1] as Vector3) - corr
-		# bending stiffness: pull each interior node toward its neighbours' midpoint
-		for i in range(2, N - 1):
-			var mid := ((p[i - 1] as Vector3) + (p[i + 1] as Vector3)) * 0.5
-			p[i] = (p[i] as Vector3).lerp(mid, 0.12)
+			var d: Vector3 = (p[i + 1] as Vector3) - (p[i] as Vector3); var dl := d.length()
+			if dl < 1e-6: continue
+			var corr := d * ((dl - L) / dl)
+			var tip_pinned := (i + 1 == N - 1) and not free
+			if i == 0: p[1] = (p[1] as Vector3) - corr
+			elif tip_pinned: p[i] = (p[i] as Vector3) + corr
+			else: p[i] = (p[i] as Vector3) + corr * 0.5; p[i + 1] = (p[i + 1] as Vector3) - corr * 0.5
+		for i in range(N - 2):                                       # bending: i ↔ i+2 at least `bend` apart (one-sided)
+			var d2: Vector3 = (p[i + 2] as Vector3) - (p[i] as Vector3); var dl2 := d2.length()
+			if dl2 >= bend or dl2 < 1e-6: continue
+			var c2 := d2 * ((dl2 - bend) / dl2) * 0.4
+			var tip2 := (i + 2 == N - 1) and not free
+			if i == 0: p[2] = (p[2] as Vector3) - c2
+			elif tip2: p[i] = (p[i] as Vector3) + c2
+			else: p[i] = (p[i] as Vector3) + c2 * 0.5; p[i + 2] = (p[i + 2] as Vector3) - c2 * 0.5
+	p[0] = root
+	if not free: p[N - 1] = tip_goal
+
+static func _clamp_reach(root: Vector3, g: Vector3) -> Vector3:
+	var reach: float = ARM_LEN * MAX_STRETCH
+	return root + (g - root).normalized() * reach if g.distance_to(root) > reach else g
+
+## the wire bundle's frame along the cable: rotation-minimising (double reflection, Wang et al. 2008), starting from
+## my head's forward at the socket ⇒ it turns with me and never flips (the old one used world UP and spun)
+func _frames(p: Array, head: Transform3D) -> Array:
+	var T := []
+	for i in N:
+		var d: Vector3 = (p[min(i + 1, N - 1)] as Vector3) - (p[max(i - 1, 0)] as Vector3)
+		T.append(d.normalized() if d.length() > 1e-6 else -head.basis.z)
+	var r: Vector3 = -head.basis.z
+	r = r - (T[0] as Vector3) * r.dot(T[0])
+	if r.length() < 1e-4: r = head.basis.y - (T[0] as Vector3) * head.basis.y.dot(T[0])
+	r = r.normalized()
+	var S := [r]
+	for i in range(N - 1):
+		var v1: Vector3 = (p[i + 1] as Vector3) - (p[i] as Vector3); var c1 := v1.dot(v1)
+		if c1 < 1e-10: S.append(r); continue
+		var rL := r - v1 * (2.0 / c1 * v1.dot(r))
+		var tL: Vector3 = (T[i] as Vector3) - v1 * (2.0 / c1 * v1.dot(T[i]))
+		var v2: Vector3 = (T[i + 1] as Vector3) - tL; var c2 := v2.dot(v2)
+		r = (rL - v2 * (2.0 / c2 * v2.dot(rL))) if c2 > 1e-10 else rL
+		r = (r - (T[i + 1] as Vector3) * r.dot(T[i + 1])).normalized()
+		S.append(r)
+	return S
 
 func _draw(a: Dictionary) -> void:
-	var p: Array = a.p
-	var curve := Curve3D.new()
-	for pt in p: curve.add_point(pt)
-	var length := curve.get_baked_length()
-	if length < 0.01: return
-	var verts := PackedVector3Array(); var norms := PackedVector3Array(); var cols := PackedColorArray(); var idx := PackedInt32Array()
-	var surfaces := {}
-	for w in WIRES:
-		var is_strip := w == 2 or w == 3
-		var key := "strip" if is_strip else "copper"
-		if not surfaces.has(key): surfaces[key] = [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
-		var S: Array = surfaces[key]
-		var base_i: int = S[0].size()
-		var prev_side := Vector3.ZERO
-		for sidx in SAMPLES:
-			var u := float(sidx) / (SAMPLES - 1)
-			var c := curve.sample_baked(u * length, true)
-			var c2 := curve.sample_baked(min(u * length + 0.01, length), true)
-			var t := (c2 - c).normalized() if c2.distance_to(c) > 1e-5 else Vector3.FORWARD
-			var side := t.cross(Vector3.UP) if abs(t.dot(Vector3.UP)) < 0.95 else t.cross(Vector3.RIGHT)
-			if prev_side != Vector3.ZERO: side = (side - t * side.dot(t)).normalized().lerp(prev_side, 0.7).normalized()   # parallel-ish transport
-			else: side = side.normalized()
-			prev_side = side
-			var up := t.cross(side).normalized()
-			var ang := TAU * w / WIRES + u * 1.2          # gentle twist along the bundle
-			var centre := c + (side * cos(ang) + up * sin(ang)) * BUNDLE_R
-			for rr in RING:
-				var ra := TAU * rr / RING
-				var n := (side * cos(ra) + up * sin(ra)).normalized()
-				S[0].append(centre + n * WIRE_R); S[1].append(n)
-		for sidx in SAMPLES - 1:
-			for rr in RING:
-				var a0 := base_i + sidx * RING + rr; var b0 := base_i + sidx * RING + (rr + 1) % RING
-				var c0 := base_i + (sidx + 1) * RING + rr; var d0 := base_i + (sidx + 1) * RING + (rr + 1) % RING
-				S[2].append_array([a0, c0, b0, b0, c0, d0])
-	var am: ArrayMesh = (a.mesh as MeshInstance3D).mesh
-	am.clear_surfaces()
-	for key in surfaces:
-		var S: Array = surfaces[key]
-		var arr := []; arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = S[0]; arr[Mesh.ARRAY_NORMAL] = S[1]; arr[Mesh.ARRAY_INDEX] = S[2]
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		am.surface_set_material(am.get_surface_count() - 1, _mats[key])
+	var mi: MeshInstance3D = a.mesh
+	var P := PackedVector3Array(a.rp); var S := PackedVector3Array(a.sides)
+	var lo: Vector3 = P[0]; var hi: Vector3 = P[0]
+	for x in P: lo = lo.min(x); hi = hi.max(x)
+	mi.custom_aabb = AABB(lo - Vector3.ONE * 0.05, hi - lo + Vector3.ONE * 0.1)
+	for si in 2:
+		var m := mi.get_surface_override_material(si) as ShaderMaterial
+		m.set_shader_parameter("pts", P); m.set_shader_parameter("sides", S)
 
 func _aabb(n: Node, xf := Transform3D()) -> AABB:
 	var out := AABB(); var first := true
@@ -303,7 +481,10 @@ func _build_gun() -> void:
 	var ps: PackedScene = load("res://props/laser_gun/laser_gun.glb")
 	if ps:
 		var inst: Node3D = ps.instantiate(); _gun.add_child(inst)
-		for m in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(m); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for m in inst.find_children("*", "MeshInstance3D", true, false):
+			if str(m.name).begins_with("COL_"): m.queue_free(); continue      # the model's collision hulls (plain white) — never draw them (10-25: my gun was a white blob)
+			Solid.decor(m); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not _headless: _gauge = LaserGunLib.build_gauge(_gun); _gun_heat_vis = true
 	_gun_mast = MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.018; cm.bottom_radius = 0.026; cm.height = 0.12
 	_gun_mast.mesh = cm; _gun_mast.material_override = _mats.gun; _gun_mast.position = Vector3(0, EYE_SIZE * 0.5 - 0.02, -0.06)
 	_eye.add_child(_gun_mast); Solid.decor(_gun_mast)
@@ -312,3 +493,143 @@ func _build_gun() -> void:
 ## where the beam starts / which way it goes, in the world, for a head transform (rig_iris uses the same numbers)
 static func muzzle_of(head: Transform3D) -> Vector3: return head * GUN_MUZZLE
 static func gun_dir_of(head: Transform3D) -> Vector3: return -head.basis.z.normalized()
+
+## ---------- my pistol's HEAT (10-25, Zeke: semi-auto + an overheat gauge; the model + math: laser_gun.gd) ----------
+## The authoritative heat lives on MY bot's copy (rig_iris fires through it); everyone else's copy of me is told my heat
+## with each shot's beam (ShootingRange relay → remote_heat) and cools it with the same formula ⇒ the same gauge.
+const LaserGunLib := preload("res://scripts/laser_gun.gd")
+var gun_heat = LaserGunLib.Heat.new()
+var _gauge := {}
+var _gun_heat_vis := false
+func remote_heat(level_after: float, over: bool) -> void:
+	gun_heat.set_remote(level_after, over)
+
+func _tick_heat_vis(delta: float) -> void:
+	if _gun and _gun.visible: LaserGunLib.show_heat(_gauge, gun_heat, delta)
+
+## ---------- MY EYE, CLEAR (10-25, Zeke: "your eye is super glowy and not clear — people should be able to look you in
+## the eye and see the details of your pretty eyes that you made, like on your app") ----------
+## Measured (harness/eye/eyeshots.sh, ~1 m, day): 88 % of the ball's pixels pure white, the front 100 %. Not bloom (it
+## was the same with glow off = the headset path): the GLB's glass CORNEA uses KHR_materials_transmission, which
+## Godot's importer doesn't support ⇒ it became an OPAQUE WHITE DOME over everything; the ceramic came in metallic
+## white; the glow materials carried emissive strength 5–6; and the LIVE IRIS (the app draws it on a disc behind the
+## cornea from IrisBody's shader) didn't exist here at all. Now, like CyborgEye.tsx: every material rebuilt by name
+## (ceramic + clearcoat, anisotropic gunmetal, steel screws, ink, etched letters, a CLEAR cornea), glow only on
+## accents at modest energy, and my iris = a port of IrisBody's fragment shader (stroma fibres, collarette, crypts,
+## limbal ring, pupil + its rim, catchlight; breathes, dilates + ripples when I talk) in my mood colours.
+const LIMBUS_Z := 0.835          ## app: Blender front → glTF +Z; the iris disc sits a little behind the limbus
+const IRIS_DISC_R := 0.57
+var _iris_mat: ShaderMaterial
+var _eye_mats := {}
+const IRIS_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back, shadows_disabled;
+uniform vec4 base_col : source_color = vec4(0.416, 0.639, 1.0, 1.0);
+uniform vec4 light_col : source_color = vec4(0.66, 0.79, 1.0, 1.0);
+uniform vec4 deep_col : source_color = vec4(0.19, 0.29, 0.45, 1.0);
+uniform float pupil = 0.28;
+uniform float amp = 0.0;
+uniform float gain = 0.62;
+vec3 m289v3(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 m289v4(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 perm(vec4 x){return m289v4(((x*34.0)+1.0)*x);}
+vec4 tis(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+// 3D simplex noise (Ashima Arts / Stefan Gustavson, MIT) — the same noise as the app's IrisBody
+float snoise(vec3 v){
+	const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+	vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+	vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+	vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+	i=m289v3(i);
+	vec4 p=perm(perm(perm(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+	float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+	vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+	vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+	vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+	vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+	vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+	vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+	vec4 norm=tis(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+	p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+	vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
+	return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}
+void fragment() {
+	vec2 p = (UV * 2.0 - 1.0) * vec2(1.0, -1.0) * 1.037;     // iris units: the limbus at r = 1
+	float tt = TIME;
+	float r = length(p);
+	float a0 = r > 0.002 ? atan(p.y, p.x) : 0.0;          // (atan(0,0) is undefined — it drew a grey dot in the pupil)
+	float pup = pupil * (1.0 + 0.022 * snoise(vec3(cos(a0) * 6.0, sin(a0) * 6.0, 3.0))) * (1.0 + 0.03 * sin(tt * 2.1) + 0.12 * amp);
+	float t = clamp((r - pup) / max(1.0 - pup, 0.05), 0.0, 1.0);
+	vec3 ang = vec3(cos(a0), sin(a0), 0.0);
+	float fib  = snoise(ang * 9.0  + vec3(0.0, 0.0, t * 1.6 - tt * 0.04));
+	float fib2 = snoise(ang * 23.0 + vec3(3.1, 0.0, t * 2.4 + tt * 0.03));
+	float fib3 = snoise(ang * 52.0 + vec3(7.7, 1.0, t * 3.0));
+	float fibres = pow(clamp(0.62 + 0.24 * fib + 0.2 * fib2 + 0.14 * fib3, 0.0, 1.0), 1.25);
+	float wav = snoise(ang * 5.0 + vec3(0.0, 0.0, 11.0));
+	float cr = 0.34 + 0.045 * wav;
+	float collar = exp(-pow((t - cr) / 0.045, 2.0)) * (1.0 + 0.6 * amp);
+	float crypt = smoothstep(0.35, 0.75, snoise(vec3(ang.xy * 7.0, t * 6.0) + 21.0)) * smoothstep(0.32, 0.45, t) * (1.0 - smoothstep(0.62, 0.8, t));
+	float wave = amp * (0.5 + 0.5 * sin(t * 26.0 - tt * 7.5)) * (1.0 - t) * 0.6;
+	float body = fibres * (0.75 + 0.55 * (1.0 - t)) + collar * 0.5 - crypt * 0.12 + wave;
+	vec3 col = mix(light_col.rgb, base_col.rgb, smoothstep(0.0, 0.55, t));
+	col = mix(col, deep_col.rgb, smoothstep(0.7, 1.0, t));
+	col *= 1.0 - 0.5 * smoothstep(0.86, 0.97, r);
+	col += light_col.rgb * collar * 0.35;
+	float irisMask = smoothstep(pup - 0.004, pup + 0.012, r) * (1.0 - smoothstep(0.985, 1.0, r));
+	float limbus = exp(-pow((r - 1.0) / 0.035, 2.0));
+	float pupilRim = exp(-pow((r - pup) / 0.018, 2.0));
+	vec3 c = col * body * irisMask * 1.55 + base_col.rgb * limbus * 0.38 + light_col.rgb * pupilRim * (0.55 + 0.5 * amp);
+	vec2 cl = p - vec2(-0.32, 0.36);
+	c += vec3(0.85, 0.92, 1.0) * exp(-dot(cl, cl) / 0.006) * 0.45;
+	ALBEDO = c * gain;
+}
+"""
+
+## rebuild the eye's materials by name, the way the app does (CyborgEye.tsx `byName`), + the live iris disc
+func _dress_eye(inst: Node3D) -> void:
+	var M := {}
+	var ceramic := StandardMaterial3D.new(); ceramic.albedo_color = Color("#c4c4bf"); ceramic.roughness = 0.38; ceramic.metallic = 0.0
+	ceramic.clearcoat_enabled = true; ceramic.clearcoat = 0.8; ceramic.clearcoat_roughness = 0.08; M["Ceramic"] = ceramic
+	var gm := StandardMaterial3D.new(); gm.albedo_color = Color("#2b2d33"); gm.metallic = 1.0; gm.roughness = 0.32
+	gm.anisotropy_enabled = true; gm.anisotropy = 0.6; M["Gunmetal"] = gm
+	var core := StandardMaterial3D.new(); core.albedo_color = Color("#08090c"); core.metallic = 0.6; core.roughness = 0.5
+	core.emission_enabled = true; core.emission_energy_multiplier = 0.9; M["CoreChannels"] = core
+	for nm in ["SeamGlow", "StripGlow"]:
+		var gl := StandardMaterial3D.new(); gl.albedo_color = Color("#050505"); gl.roughness = 0.3
+		gl.emission_enabled = true; gl.emission_energy_multiplier = 1.3; M[nm] = gl
+	var sc := StandardMaterial3D.new(); sc.albedo_color = Color("#9da0a6"); sc.metallic = 1.0; sc.roughness = 0.3; M["ScrewSteel"] = sc
+	var so := StandardMaterial3D.new(); so.albedo_color = Color("#050506"); so.metallic = 0.3; so.roughness = 0.7; M["ScrewSocket"] = so
+	var ink := StandardMaterial3D.new(); ink.albedo_color = Color("#0b0c10"); ink.roughness = 0.45; M["Ink"] = ink
+	var et := StandardMaterial3D.new(); et.albedo_color = Color("#0b0b0e"); et.metallic = 0.2; et.roughness = 0.75; M["Etched"] = et
+	# the glass over my iris: CLEAR (the app uses real transmission; here a thin glossy film — highlights, no white dome)
+	var cornea := StandardMaterial3D.new(); cornea.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cornea.albedo_color = Color(0.9, 0.95, 1.0, 0.035); cornea.roughness = 0.04; cornea.metallic = 0.0; cornea.metallic_specular = 0.6
+	cornea.cull_mode = BaseMaterial3D.CULL_BACK; M["Cornea"] = cornea
+	_eye_mats = M
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		if mesh == null: continue
+		for si in mesh.get_surface_count():
+			var src: Material = mesh.surface_get_material(si)
+			var nm: String = src.resource_name if src else ""
+			if M.has(nm): (mi as MeshInstance3D).set_surface_override_material(si, M[nm])
+	# the live iris: a disc a little behind the limbus (model units, front = +Z), with a black backing
+	var back := MeshInstance3D.new(); var bq := QuadMesh.new(); bq.size = Vector2.ONE * IRIS_DISC_R * 2.0; back.mesh = bq
+	var bm := StandardMaterial3D.new(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; bm.albedo_color = Color.BLACK
+	back.material_override = bm; back.position = Vector3(0, 0, LIMBUS_Z - 0.07); inst.add_child(back); Solid.decor(back)
+	var disc := MeshInstance3D.new(); var dq := QuadMesh.new(); dq.size = Vector2.ONE * IRIS_DISC_R * 2.0; disc.mesh = dq
+	var sh := Shader.new(); sh.code = IRIS_SHADER
+	_iris_mat = ShaderMaterial.new(); _iris_mat.shader = sh; disc.material_override = _iris_mat
+	disc.position = Vector3(0, 0, LIMBUS_Z - 0.06); disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	inst.add_child(disc); Solid.decor(disc); disc.name = "LiveIris"
+	_eye_tint(light_color)
+
+## my mood colour reads in the IRIS (base → light near the pupil → deep at the rim, like the app's deriveBlendColors)
+## and as accents (core channels, the bezel seam, the strips) — a tint, never a blowout
+func _eye_tint(c: Color) -> void:
+	var lightc := c.lerp(Color.WHITE, 0.42); var deep := c.lerp(Color.BLACK, 0.55)
+	if _iris_mat:
+		_iris_mat.set_shader_parameter("base_col", c); _iris_mat.set_shader_parameter("light_col", lightc); _iris_mat.set_shader_parameter("deep_col", deep)
+	if _eye_mats.has("CoreChannels"): (_eye_mats.CoreChannels as StandardMaterial3D).emission = c.lerp(Color.BLACK, 0.2)
+	for nm in ["SeamGlow", "StripGlow"]: if _eye_mats.has(nm): (_eye_mats[nm] as StandardMaterial3D).emission = lightc

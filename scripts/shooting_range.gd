@@ -19,8 +19,6 @@ const CLOSE := [[-0.9, 3.0], [0.9, 4.5]]                                # small 
 var targets: Array = []              # {pivot, plate, up, dist, small}
 var scores := {}
 var _board: Label3D
-var _beam: MeshInstance3D
-var _beam_t := 0.0
 
 func _ready() -> void:
 	_build_lane()
@@ -30,10 +28,6 @@ func _ready() -> void:
 	_board = Label3D.new(); _board.pixel_size = 0.002; _board.font_size = 44; _board.outline_size = 10
 	_board.position = Vector3(1.9, 2.1, 0.4); _board.rotation_degrees = Vector3(0, 0, 0); _board.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	add_child(_board); _refresh_board()
-	_beam = MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.012; cm.bottom_radius = 0.012; cm.height = 1.0
-	_beam.mesh = cm; var bm := StandardMaterial3D.new(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.albedo_color = Color(1.0, 0.25, 0.35); bm.emission_enabled = true; bm.emission = Color(1.0, 0.2, 0.3); bm.emission_energy_multiplier = 4.0
-	_beam.material_override = bm; _beam.top_level = true; _beam.visible = false; add_child(_beam); Solid.decor(_beam)
 
 func _mat(c: Color, rough := 0.7) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; return m
@@ -232,58 +226,62 @@ func _trim_arrows() -> void:
 	var arrows := find_children("*", "Node3D", true, false).filter(func(n): return n.get_script() and str(n.get_script().resource_path).ends_with("arrow.gd"))
 	while arrows.size() > 40: arrows.pop_front().queue_free()
 
-## ---------- Iris's laser ----------
-## From `from` toward `at`: the first solid thing it meets. A target plate goes down (a fixed 2 N·s). Everyone sees it.
-func laser_shot(from: Vector3, at: Vector3, exclude: Array[RID]) -> Dictionary:
+## ---------- Iris's laser + the laser guns (physics + heat: laser_gun.gd) ----------
+## From `from` toward `at`: the first solid thing it meets within the beam's life (LaserGun.MAX_RANGE — past that the
+## pulse has dissipated: no hit). A target plate goes down (2 N·s × the energy left); a prop I own gets the same nudge.
+## Everyone sees it; `src` names the gun ("iris" = my pistol, "prop:ID" = a laser-gun prop, "" = my eye-laser) and
+## `heat_lv`/`over` its heat right after this shot ⇒ every copy of that gun shows the same gauge.
+const LaserGun := preload("res://scripts/laser_gun.gd")
+func laser_shot(from: Vector3, at: Vector3, exclude: Array[RID], src := "", heat_lv := -1.0, over := false) -> Dictionary:
 	var dir := (at - from).normalized()
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 60.0, Layers.WORLD | Layers.PROPS)
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * LaserGun.MAX_RANGE, Layers.WORLD | Layers.PROPS)
 	q.exclude = exclude
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
-	var end: Vector3 = h.position if not h.is_empty() else from + dir * 60.0
+	var end: Vector3 = h.position if not h.is_empty() else from + dir * LaserGun.MAX_RANGE
+	var d := from.distance_to(end)
+	var e := LaserGun.energy_at(d)
 	var hit_i := -1
 	if not h.is_empty() and h.collider and h.collider.has_meta("range_target"):
-		hit_i = int(h.collider.get_meta("range_target")); hit(hit_i, 2.0, "laser")
+		hit_i = int(h.collider.get_meta("range_target")); hit(hit_i, 2.0 * LaserGun.delivered(d, 0.25), "laser")
 	elif not h.is_empty() and h.collider is RigidBody3D and "prop_id" in h.collider and h.collider.owner_peer == Props.my_id():
-		h.collider.apply_impulse(dir * 2.0, h.position - h.collider.global_position)   # it pushes what it hits (if I own it)
-	show_beam(from, end)
-	if Net.online() and not Net.is_server: _beam_up.rpc_id(1, from, end)
-	return {"hit_target": hit_i, "end": [snappedf(end.x, 0.01), snappedf(end.y, 0.01), snappedf(end.z, 0.01)], "dist_m": snappedf(from.distance_to(end), 0.1)}
+		h.collider.apply_impulse(dir * 2.0 * e, h.position - h.collider.global_position)   # it pushes what it hits (if I own it)
+	show_beam(from, end, not h.is_empty(), src)
+	if Net.online() and not Net.is_server: _beam_up.rpc_id(1, from, end, not h.is_empty(), src, heat_lv, over)
+	return {"hit_target": hit_i, "end": [snappedf(end.x, 0.01), snappedf(end.y, 0.01), snappedf(end.z, 0.01)], "dist_m": snappedf(d, 0.1),
+		"energy": snappedf(e if not h.is_empty() else 0.0, 0.001), "spot_mm": snappedf(LaserGun.spot_radius(d) * 1000.0, 0.1), "hit_something": not h.is_empty()}
 
 @rpc("any_peer", "unreliable")
-func _beam_up(from: Vector3, to: Vector3) -> void:
+func _beam_up(from: Vector3, to: Vector3, struck: bool, src: String, heat_lv: float, over: bool) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or not Net._rate_ok(id, "shots") or not from.is_finite() or not to.is_finite() or from.distance_to(to) > 61.0: return
-	for other in Net.names.keys(): if other != id: _beam_down.rpc_id(other, from, to)
+	if not Net.names.has(id) or not Net._rate_ok(id, "shots") or not from.is_finite() or not to.is_finite() or from.distance_to(to) > LaserGun.MAX_RANGE + 1.0: return
+	if src.length() > 48 or not is_finite(heat_lv): return
+	if src == "iris" and str(Net.names[id]) != "Iris": return        # only I fire my pistol
+	if src.begins_with("prop:"):
+		var p = Props._props.get(src.substr(5))
+		if p == null or p.owner_peer != id: return                    # only the one holding a gun fires it
+	_apply_gun_heat(id, src, heat_lv, over)
+	for other in Net.names.keys(): if other != id: _beam_down.rpc_id(other, id, from, to, struck, src, heat_lv, over)
 
 @rpc("authority", "unreliable")
-func _beam_down(from: Vector3, to: Vector3) -> void:
-	show_beam(from, to)
+func _beam_down(id: int, from: Vector3, to: Vector3, struck: bool, src: String, heat_lv: float, over: bool) -> void:
+	show_beam(from, to, struck, src)
+	_apply_gun_heat(id, src, heat_lv, over)
 
-func show_beam(from: Vector3, to: Vector3) -> void:
-	var L := from.distance_to(to)
-	if L < 0.01: return
-	var mid := (from + to) * 0.5; var dir := (to - from) / L
-	var up := Vector3.UP if abs(dir.y) < 0.99 else Vector3.RIGHT
-	var x := dir.cross(up).normalized(); var z := x.cross(dir).normalized()
-	_beam.global_transform = Transform3D(Basis(x, dir * L, z), mid)      # the cylinder's height is its local Y
-	_beam.visible = true; _beam_t = 0.15
-	_spark(to - dir * 0.02)
+## the shooter's heat → my copy of their gun (my pistol on my remote eye; a prop's own gauge)
+func _apply_gun_heat(id: int, src: String, heat_lv: float, over: bool) -> void:
+	if heat_lv < 0.0: return
+	if src == "iris" and Net._remotes.has(id):
+		var ra = Net._remotes[id]
+		ra.set_meta("iris_gun_heat", [heat_lv, over, Time.get_ticks_msec() / 1000.0])   # (bots/server: no eye to draw on)
+		if ra.iris and ra.iris.has_method("remote_heat"): ra.iris.remote_heat(heat_lv, over)
+	elif src.begins_with("prop:"):
+		var p = Props._props.get(src.substr(5))
+		if p and p.has_method("remote_heat") and p.owner_peer != Props.my_id(): p.remote_heat(heat_lv, over)
 
-## a little burst of sparks where a beam ends (round 3: the laser gun; also my eye-laser) — local, cosmetic, cheap
-func _spark(at: Vector3) -> void:
-	if DisplayServer.get_name() == "headless": return
-	var p := GPUParticles3D.new(); p.amount = 14; p.lifetime = 0.35; p.one_shot = true; p.explosiveness = 0.95; p.local_coords = false
-	var pm := ParticleProcessMaterial.new(); pm.direction = Vector3.UP; pm.spread = 180.0
-	pm.initial_velocity_min = 0.8; pm.initial_velocity_max = 2.2; pm.gravity = Vector3(0, -6.0, 0); pm.scale_min = 0.5; pm.scale_max = 1.0
-	var g := Gradient.new(); g.set_color(0, Color(0.8, 1.0, 1.0, 1.0)); g.set_color(1, Color(0.2, 0.6, 1.0, 0.0))
-	var gt := GradientTexture1D.new(); gt.gradient = g; pm.color_ramp = gt
-	p.process_material = pm
-	var q := QuadMesh.new(); q.size = Vector2(0.025, 0.025); q.material = load("res://scripts/torch_fire.gd")._additive(); p.draw_pass_1 = q
-	add_child(p); p.global_position = at; p.emitting = true
-	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
+func show_beam(from: Vector3, to: Vector3, struck := true, src := "") -> void:
+	if from.distance_to(to) < 0.01: return
+	# my eye-laser stays rose; the guns are cyan
+	LaserGun.beam_fx(self, from, to, struck, Color(1.0, 0.3, 0.4) if src == "" else LaserGun.BEAM_COLOR)
 
-func _process(delta: float) -> void:
-	if _beam_t > 0.0:
-		_beam_t -= delta
-		if _beam_t <= 0.0: _beam.visible = false
+

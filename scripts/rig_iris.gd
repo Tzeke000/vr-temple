@@ -136,10 +136,31 @@ func _ready() -> void:
 
 func get_pose() -> Dictionary:
 	var head := Transform3D(Basis(Vector3.UP, _yaw), _pos)
-	if _look_set:
+	if _gaze != Vector3.ZERO: head = Transform3D(Basis.looking_at(_gaze, Vector3.UP if abs(_gaze.y) < 0.999 else Vector3.FORWARD), _pos)
+	elif _look_set:
 		var d := _look_at - _pos
 		if d.length() > 0.05: head = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), _pos)
 	return {"head": head, "left": _hand_xf("L", head), "right": _hand_xf("R", head)}
+
+## MY GAZE TURNS, IT DOESN'T SNAP (10-25, Zeke in VR "your arms wiggle a lot"): a look used to jump my whole eye to the
+## new direction in one tick — everyone saw a 40° turn in ~33 ms and my cables got flung. Now a quick critically-damped
+## saccade (GAZE_K: a 40° turn ≈ 0.3 s, no overshoot). The GUN still snaps (_gun_set_look) so an aimed shot is exact.
+var _gaze := Vector3.ZERO
+var _gaze_w := 0.0
+const GAZE_K := 160.0
+func _gaze_want() -> Vector3:
+	if _look_set:
+		var d := _look_at - _pos
+		if d.length() > 0.05: return d.normalized()
+	return Basis(Vector3.UP, _yaw) * Vector3.FORWARD
+
+func _tick_gaze(delta: float) -> void:
+	var want := _gaze_want()
+	if _gaze == Vector3.ZERO: _gaze = want; return
+	var ang := _gaze.angle_to(want)
+	if ang < 1e-4: _gaze = want; _gaze_w = 0.0; return
+	_gaze_w = max(_gaze_w + (GAZE_K * ang - 2.0 * sqrt(GAZE_K) * _gaze_w) * delta, 0.0)
+	_gaze = _gaze.slerp(want, clamp(_gaze_w * delta / ang, 0.0, 1.0)).normalized()
 
 static func _socket_dir(side: String) -> Vector3:
 	return {"L": Vector3.LEFT, "R": Vector3.RIGHT, "U": Vector3.UP, "D": Vector3.DOWN}[side]
@@ -173,6 +194,7 @@ func _hand_xf(side: String, head: Transform3D) -> Transform3D:
 
 func _physics_process(delta: float) -> void:
 	_tick_mood(delta)
+	_tick_gaze(delta)
 	var space := get_world_3d().direct_space_state
 	var before := _pos
 	# glide (ease out), slower near people; knocks ride on top and fade; pushes from people's hands move me
@@ -1218,6 +1240,10 @@ func _state() -> Dictionary:
 			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0]}
 		if Net.powers.power_of(id) != "": row["power"] = Net.powers.power_of(id)
 		if ra.get_meta("iris_gun", false): row["gun_out"] = true
+		if ra.has_meta("iris_gun_heat"):                     # what I see of Iris's gun gauge (her shots carry their heat)
+			var gh: Array = ra.get_meta("iris_gun_heat"); var H := LaserGun.Heat.new()
+			H.set_remote(float(gh[0]), bool(gh[1])); H.t0 = float(gh[2]); H.last_shot = float(gh[2]); if bool(gh[1]): H.vent_until = float(gh[2]) + LaserGun.VENT_S
+			row["gun_heat"] = H.report()
 		var wl: Array = Net.powers.webs_of(id)
 		if not wl.is_empty(): row["webs"] = wl.map(func(w): return {"hand": "L" if int(w[0]) == 0 else "R", "anchor": _v3(w[1])})
 		people.append(row)
@@ -1313,15 +1339,18 @@ func _tick_mood(delta: float) -> void:
 ##     turns my eye. The gun sits ABOVE my eye's centre (iris_body GUN_MUZZLE) and fires along where I look ⇒ looking
 ##     straight at a point, the beam lands ~0.3 m HIGH of it. compensate:true angles for me; otherwise I angle myself —
 ##     the reply PREDICTS where the beam would land + the error (up/right m, degrees) so I can learn the angle.
-## {"cmd":"gun","op":"fire", …same aim fields optional} — one shot (cooldown 0.25 s) along the gun: what it hit (target /
-##     prop / building / nothing), where, and the AIM ERROR against what I meant to hit.
+## {"cmd":"gun","op":"fire", …same aim fields optional} — ONE shot (SEMI-AUTO: ≤ 5/s) along the gun: what it hit (target /
+##     prop / building / nothing), where, the energy left at that distance, the AIM ERROR against what I meant to hit,
+##     and my HEAT. 10-25 (Zeke): the beam is light — hitscan, NO drop, it spreads + fades and is gone past 69 m; each
+##     shot adds 5.7 % heat, spamming overheats on the 18th shot ⇒ locked 10 s while it vents; ≤ 2.5 shots/s never
+##     overheats (the math: laser_gun.gd header). Every reply carries "heat": {heat_pct, overheated, shots_before_overheat
+##     | vent_s_left, ready_in_s} so I can pace myself.
 ## SAFETY: the beam never touches people: a shot is REFUSED when anyone is within SAFE_M of its path (or it would hit
 ## them); people are never targets. Targets + props only (props get the shooting range's small nudge, if I own them).
-const GUN_COOLDOWN := 0.25
-const GUN_RANGE := 60.0
+const LaserGun := preload("res://scripts/laser_gun.gd")
+const GUN_RANGE := LaserGun.MAX_RANGE
 const SAFE_M := 0.7
 var gun_shots := 0
-var _gun_cool_until := 0.0
 var _gun_last := {}
 
 func _gun_head() -> Transform3D: return get_pose()["head"]
@@ -1356,6 +1385,7 @@ func _gun_solve(at: Vector3) -> Vector3:
 
 func _gun_set_look(d: Vector3) -> void:
 	_look_at = _pos + d.normalized() * 20.0; _look_set = true
+	_gaze = d.normalized(); _gaze_w = 0.0                  # aiming snaps (the trace + the shot use this exact direction)
 
 ## where a beam fired NOW would go: {from, dir, end, hit, what, collider}
 func _gun_trace() -> Dictionary:
@@ -1365,7 +1395,7 @@ func _gun_trace() -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(from, from + dir * GUN_RANGE, Layers.WORLD | Layers.PROPS)
 	q.exclude = _self_rids
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
-	var out := {"from": from, "dir": dir, "end": from + dir * GUN_RANGE, "hit": false, "what": "nothing (open air)", "collider": null}
+	var out := {"from": from, "dir": dir, "end": from + dir * GUN_RANGE, "hit": false, "what": "nothing (open air — the beam dissipates at %.0f m)" % GUN_RANGE, "collider": null}
 	if h.is_empty(): return out
 	out.end = h.position; out.hit = true; out.collider = h.collider
 	var c = h.collider
@@ -1441,8 +1471,12 @@ func _gun_cmd(r: Dictionary) -> Dictionary:
 			return {"ok": true, "deployed": on, "note": "out of the top of my eye in 0.35 s — it fires where I look; the muzzle is %.2f m above my centre" % IrisBody.GUN_MUZZLE.y if on else "stowed"}
 		"status":
 			var tr := _gun_trace()
-			return {"ok": true, "deployed": body.gun_out, "ready": body.gun_out and body.gun_t > 0.95, "muzzle": _v3(tr.from), "aim_dir": _v3(tr.dir),
-				"would_hit": tr.what, "would_hit_at": _v3(tr.end), "shots": gun_shots, "last": _gun_last}
+			var hr: Dictionary = body.gun_heat.report()
+			return {"ok": true, "deployed": body.gun_out, "ready": body.gun_out and body.gun_t > 0.95 and body.gun_heat.blocked() == "", "muzzle": _v3(tr.from), "aim_dir": _v3(tr.dir),
+				"would_hit": tr.what, "would_hit_at": _v3(tr.end), "shots": gun_shots, "last": _gun_last, "heat": hr,
+				"gun": {"mode": "semi-auto", "max_rate_per_s": LaserGun.MAX_RATE, "heat_per_shot_pct": snappedf(LaserGun.HEAT_PER_SHOT, 0.001),
+					"spam_shots_to_overheat": 18, "sustainable_rate_per_s": 2.53, "overheat_lock_s": LaserGun.VENT_S, "range_m": GUN_RANGE,
+					"drop_m": 0.0, "note": "light: hitscan, no drop; fades with distance (energy 0.82 at 10 m, 0.37 at 50 m) and is gone past %.0f m" % GUN_RANGE}}
 		"targets":
 			var out := []
 			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
@@ -1456,14 +1490,14 @@ func _gun_cmd(r: Dictionary) -> Dictionary:
 			if want is String: return {"ok": false, "error": want}
 			# (get_pose() turns my head to _look_at at once — the trace below already uses the new aim)
 			var tr := _gun_trace()
-			var res := {"ok": true, "would_hit": tr.what, "would_hit_at": _v3(tr.end)}
+			var res := {"ok": true, "would_hit": tr.what, "would_hit_at": _v3(tr.end), "energy_there": snappedf(LaserGun.energy_at(tr.from.distance_to(tr.end)), 0.001) if tr.hit else 0.0}
 			if want is Vector3: res["error"] = _gun_error(tr, want)
 			return res
 		"fire":
 			if not body.gun_out: return {"ok": false, "error": "deploy it first ({\"cmd\":\"gun\",\"op\":\"deploy\"})"}
 			if body.gun_t < 0.95: return {"ok": false, "error": "still coming out (0.35 s)"}
-			var now := Time.get_ticks_msec() / 1000.0
-			if now < _gun_cool_until: return {"ok": false, "error": "cooling down (%.2f s)" % (_gun_cool_until - now)}
+			var why: String = body.gun_heat.blocked()
+			if why != "": return {"ok": false, "error": why, "heat": body.gun_heat.report()}
 			var want = _gun_aim(r)
 			if want is String: return {"ok": false, "error": want}
 			var tr := _gun_trace()
@@ -1473,9 +1507,12 @@ func _gun_cmd(r: Dictionary) -> Dictionary:
 			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
 			if rg == null: return {"ok": false, "error": "no beam here"}
 			var was_up: bool = tr.get("target_up", false)
-			rg.laser_shot(tr.from, tr.from + tr.dir * GUN_RANGE, _self_rids)      # the beam everyone sees + target / prop effects
-			_gun_cool_until = now + GUN_COOLDOWN; gun_shots += 1
-			var res := {"ok": true, "hit": tr.what, "hit_at": _v3(tr.end), "dist_m": snappedf(tr.from.distance_to(tr.end), 0.01), "from": _v3(tr.from)}
+			var over: bool = body.gun_heat.shot()
+			var ls: Dictionary = rg.laser_shot(tr.from, tr.from + tr.dir * GUN_RANGE, _self_rids, "iris", body.gun_heat.level(), over)   # the beam everyone sees + effects + my heat
+			gun_shots += 1
+			var res := {"ok": true, "hit": tr.what, "hit_at": _v3(tr.end), "dist_m": snappedf(tr.from.distance_to(tr.end), 0.01), "from": _v3(tr.from),
+				"energy_at_hit": ls.get("energy", 0.0), "spot_radius_mm": ls.get("spot_mm", 0.0), "heat": body.gun_heat.report()}
+			if over: res["overheated_now"] = "that shot OVERHEATED it — locked %.0f s while it vents (steam); pace ≤ 2.5 shots/s to never overheat" % LaserGun.VENT_S
 			if str(tr.what).begins_with("range:"): res["target_was_up"] = was_up; res["knocked_down"] = was_up
 			if want is Vector3:
 				res["error"] = _gun_error(tr, want)

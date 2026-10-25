@@ -110,6 +110,25 @@ func _read_cmds() -> void:
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
+			"iris": _iris(c)
+			"phase":                                     # day/night for stills: {"cmd":"phase","value":0.2|0.74}
+				if Net.world and Net.world.daynight: Net.world.daynight.set_phase(float(c.value))
+				_line({"ev": "ack", "cmd": "phase"})
+
+## {"cmd":"iris","at":[dx,dy,dz],"face":[dx,dy,dz],"color":"#hex","gun":bool} — put a copy of IRIS (the eye body, as every
+## peer draws it) at a spot relative to my origin + yaw, looking at `face` — for eye/gun stills through the VR renderer
+func _iris(c: Dictionary) -> void:
+	var ra = Net._ensure_remote(953, "Iris")
+	ra.set_look("iris_eye" + (":" + str(c.color) if c.has("color") else ""), 1.7)
+	var b := Basis(Vector3.UP, rig.global_rotation.y)
+	var o: Vector3 = rig.camera.global_position * Vector3(1, 0, 1) + Vector3(0, rig.global_position.y, 0)
+	var at: Array = c.get("at", [0, 1.5, -1.0]); var fc: Array = c.get("face", [0, 1.5, 0])
+	var hp: Vector3 = o + b * Vector3(at[0], at[1], at[2]); var fp: Vector3 = o + b * Vector3(fc[0], fc[1], fc[2])
+	var head := Transform3D(Basis.looking_at((fp - hp).normalized(), Vector3.UP), hp)
+	ra.set_target(head, head * Transform3D(Basis(), Vector3(-0.32, -0.42, -0.12)), head * Transform3D(Basis(), Vector3(0.32, -0.42, -0.12)))
+	if ra.get("_tag"): ra._tag.visible = false
+	if ra.iris and c.has("gun"): ra.iris.set_gun(bool(c.gun))
+	_line({"ev": "ack", "cmd": "iris"})
 
 ## {"cmd":"shot","path":"/tmp/x.png","at":[dx,dy,dz],"look":[dx,dy,dz],"size":[w,h]} — an OUTSIDE camera (not the
 ## headset) relative to my origin + yaw, sees my own avatar's full mesh (mirror layer 2), saves a PNG, acks "shot"
