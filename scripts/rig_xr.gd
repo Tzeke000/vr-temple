@@ -309,7 +309,32 @@ func get_pose() -> Dictionary:
 ## the palm pose my avatar (and everyone else) sees: on the held object while it's blocked, else my real palm
 func _palm_pose(i: int) -> Transform3D:
 	var pp: XRController3D = palm_l if i == 0 else palm_r
-	return _hand_on_obj[i] if _hand_on_obj[i] is Transform3D else pp.global_transform
+	if _hand_on_obj[i] is Transform3D: return _hand_on_obj[i]
+	if _palm_from_grip:          # runtime has no palm pose (SteamVR): grip pose, moved from the handle centre onto the palm
+		return pp.global_transform * Transform3D(Basis(), Vector3(-GRIP_PALM_OFS if i == 0 else GRIP_PALM_OFS, 0, 0))
+	return pp.global_transform
+
+## PALM FALLBACK (10-25, Zeke's first headset run over Air Link → SteamVR): SteamVR offers no grip_surface /
+## XR_EXT_palm_pose, so the "palm" trackers never get a pose ⇒ the avatar's hands sat frozen while the laser (aim pose)
+## followed the controllers. If the aim pose tracks but the palm never does, switch both palms to the GRIP pose
+## (same axis convention: X ⟂ palm, out of the LEFT palm / into the RIGHT) and shift onto the palm surface.
+const GRIP_PALM_OFS := 0.03
+var _palm_from_grip := false
+var _xr_age := 0.0
+var _diag_next := 2.0
+func _palm_watch(delta: float) -> void:
+	_xr_age += delta
+	if not _palm_from_grip and _xr_age > 2.0 and left.get_has_tracking_data() and not palm_l.get_has_tracking_data():
+		_palm_from_grip = true
+		palm_l.pose = "grip"; palm_r.pose = "grip"
+		print("[xr] no palm pose from this runtime — avatar hands follow the GRIP pose instead")
+	if _xr_age < 60.0 and _xr_age >= _diag_next:      # first minute of every session: what the runtime actually gives us
+		_diag_next += 5.0
+		var lt = XRServer.get_tracker("left_hand"); var rt = XRServer.get_tracker("right_hand")
+		print("[xr] t=%.0f aim L/R %s/%s palm L/R %s/%s (fallback %s) profile %s | stick L %s R %s | move %s body %s on_ground %s | trig %.2f grip %.2f" % [
+			_xr_age, left.get_has_tracking_data(), right.get_has_tracking_data(), palm_l.get_has_tracking_data(), palm_r.get_has_tracking_data(),
+			_palm_from_grip, lt.profile if lt else "-", left.get_vector2("primary"), right.get_vector2("primary"),
+			move.enabled, body.enabled, body.on_ground, right.get_float("trigger"), right.get_float("grip")])
 
 ## finger curl for my avatar + everyone else: (left grip, left trigger, right grip, right trigger)
 ## while a hand HOLDS something, its fingers take the object's shape (prop.hand_curl — grip points / size), not the triggers
@@ -488,6 +513,7 @@ func toggle_sit() -> void:
 	Net.send_sit(true, seat); show_notice("Sitting — B to stand")
 
 func _process(delta: float) -> void:
+	_palm_watch(delta)
 	if Build.drawing: Build.pen_move(_pen_tip())
 	if own_body and own_body.ready_ok:
 		own_body.talk_level = Voice.level()
