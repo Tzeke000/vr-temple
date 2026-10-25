@@ -77,6 +77,7 @@ func _ready() -> void:
 	Net.notice.connect(show_notice)
 	_rebuild_own_body()
 	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m"]: _rebuild_own_body())
+	_web_setup()
 
 func _capture(on: bool) -> void:
 	_captured = on
@@ -85,6 +86,8 @@ func _capture(on: bool) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if _menu_layer.visible:
 		return
+	if _web_input(e): return                                             # POWERS: web slinging (mouse buttons, wheel, Space)
+	if _fly_input(e): return                                             # POWERS: flight (double-tap Space)
 	if e is InputEventMouseButton and e.pressed and _held and e.button_index == MOUSE_BUTTON_RIGHT:
 		desktop_release(false); return                                   # right-click: set it down
 	if e is InputEventMouseButton and e.pressed and _held and e.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -170,6 +173,8 @@ func show_notice(t: String) -> void:
 
 func _process(delta: float) -> void:
 	_drive_own_body(delta)
+	if _web and (_web.any() or _web_was_on):
+		var pp := get_pose(); _web.draw([pp["left"].origin, pp["right"].origin]); _web_was_on = _web.any()
 	if _prompt: _update_prompt(delta)
 	if _third: _place_tp()
 	if _charging: _charge = min(_charge + delta / 0.6, 1.0)
@@ -205,6 +210,8 @@ func _update_prompt(delta: float) -> void:
 	if _held and is_instance_valid(_held):
 		txt = "click: throw (hold = harder) · right-click: set down · scroll: nearer/further · R+mouse: turn" + ("  · Z: fix" if str(_held.get("prop_id")).begins_with("b") else "")
 	elif _sit != null: txt = "Q / Space: stand up"
+	elif _web and _web.any(): txt = "let go of the mouse: fling · Shift / wheel: reel in · Space: let go of both"
+	elif _fly and _fly.flying: txt = "WASD fly where you look · Space up · C down · Shift fast · double-tap Space: stop flying"
 	elif _climbing: txt = "Space/W up · S down · Shift let go"
 	else:
 		var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
@@ -222,6 +229,9 @@ func _update_prompt(delta: float) -> void:
 				else: txt = "E: grab  (%s)" % (("%.0f g" % (kg * 1000.0)) if kg < 1.0 else ("%.1f kg" % kg))
 			elif c is CollisionObject3D and (c.collision_layer & Layers.CLIMBABLE) != 0 and hit.position.distance_to(from) < 1.4: txt = "Space: climb"
 			elif Seats.find(space, from, fwd, global_position.y, [get_rid()]) != null: txt = "Q: sit"
+		if txt == "" and _web and Powers.mine() == "web":
+			var an := _web.find_anchor(space, from, fwd, global_position + CHEST)
+			if not an.is_empty(): txt = "hold right / left click: web" + ("  (assist)" if an.assisted else "")
 		if txt == "":
 			for btn in get_tree().get_nodes_in_group("pressable"):
 				var to: Vector3 = btn.global_position - from
@@ -268,6 +278,8 @@ func _physics_process(delta: float) -> void:
 		velocity = Vector3.ZERO
 		return
 	if _climb_step(delta): return
+	if _web_step(delta): return                                          # POWERS: swinging on a web
+	if _fly_step(delta): return                                          # POWERS: flying
 	if is_on_floor(): _coyote = 0.12
 	else: _coyote -= delta
 	if not is_on_floor():
@@ -299,6 +311,9 @@ func _physics_process(delta: float) -> void:
 	var want := Vector3(dir.x * speed, 0, dir.z * speed)
 	var acc: float = (14.0 if want.length() > 0.1 else 18.0) if is_on_floor() else 3.0
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, acc * delta)
+	if not is_on_floor() and Vector2(velocity.x, velocity.z).length() > speed + 0.5:   # flung (a web): keep the momentum, steer only
+		hv = Vector3(velocity.x, 0, velocity.z)
+		hv = (hv + dir * WebSling.AIR_ACCEL * 0.6 * delta).limit_length(hv.length())
 	velocity.x = hv.x; velocity.z = hv.z
 	_step_up(delta)
 	var want_v := velocity                         # what I tried to do (move_and_slide trims the part a prop blocked)
@@ -345,6 +360,15 @@ func get_pose() -> Dictionary:
 	elif _tug != null:                         # holding someone's antenna/tail: the hand is out on the crosshair
 		var fz := B.z; var fx := B.x
 		r = Transform3D(Basis(fx, fz.cross(fx), fz), head.origin - head.basis.z * float(_tug["dist"]))
+	if _web and _web.any():                    # a web in a hand: that arm reaches up the line (everyone sees it)
+		for h in 2:
+			if not _web.is_on(h): continue
+			var sh: Vector3 = body * Vector3(-0.2 if h == 0 else 0.2, -0.25, 0.0)
+			var to: Vector3 = (_web.anchor(h) as Vector3) - sh
+			var fz: Vector3 = -to.normalized(); var fx: Vector3 = B.x - fz * B.x.dot(fz)
+			var xf := Transform3D(Basis(fx.normalized(), fz.cross(fx.normalized()), fz), sh + to.normalized() * 0.62)
+			if h == 0: l = xf
+			else: r = xf
 	return {"head": head, "left": l, "right": r}
 
 # ---------- desktop grab: E picks up what you look at, E drops, left-click throws ----------
@@ -680,3 +704,123 @@ func _facing_wall() -> bool:
 ## a body's centre of mass in the world (custom for built/hinged props) — the lever arm for its grip velocity
 static func _com_of(b: RigidBody3D) -> Vector3:
 	return b.global_position + b.global_basis * (b.center_of_mass if b.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM else Vector3.ZERO)
+
+## ---------- POWERS: WEB SLINGING (web_sling.gd; Zeke 10-25) ----------
+## Settings ▸ Powers ▸ Web slinging. Hold RIGHT mouse = a web from the right hand toward the crosshair (aim assist finds
+## the nearest good anchor if you just miss), LEFT mouse = the left hand's web (when your hand is empty and you're not
+## clicking a panel). Let go of the button = let go of that web (momentum + a little fling). Shift or wheel-up = reel in,
+## wheel-down = out, Space = let go of both. WASD steers / pumps the swing.
+const WebSling := preload("res://scripts/web_sling.gd")
+const CHEST := Vector3(0, 1.2, 0)          ## the swing point (the rope pulls you here)
+var _web: WebSling
+var _web_was_on := false
+var _powers: Node
+
+func _web_setup() -> void:
+	_web = WebSling.new(); _web.name = "WebSling"; _web.rig = self; add_child(_web)
+	_web.exclude = [get_rid()]
+	_web.attached.connect(func(h, at): Powers.web_event(h, true, at))
+	_web.detached.connect(func(h): Powers.web_event(h, false, Vector3.ZERO))
+
+var Powers: Node:
+	get:
+		if _powers == null: _powers = Net.powers
+		return _powers
+
+func _web_input(e: InputEvent) -> bool:
+	if _web == null or Powers.mine() != "web" or _sit != null: return false
+	if e is InputEventMouseButton and _captured:
+		var b: int = e.button_index
+		if b == MOUSE_BUTTON_RIGHT and not _held:
+			if e.pressed: web_shoot(1)
+			else: web_release(1)
+			return true
+		if b == MOUSE_BUTTON_LEFT and not _held and not Build.pen and not _carrying_iris:
+			if e.pressed:
+				if _ui_under_crosshair(): return false                     # a panel: click it as usual
+				web_shoot(0)
+			else: web_release(0)
+			return _web.any() or not e.pressed
+		if e.pressed and _web.any() and not _held and b in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			for h in 2: if _web.is_on(h): _web.webs[h]["len"] = clamp(_web.rope_len(h) + (-1.0 if b == MOUSE_BUTTON_WHEEL_UP else 1.0), WebSling.MIN_LEN, WebSling.RANGE)
+			return true
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_SPACE and _web.any():
+		velocity = _web.release_all(velocity); return true
+	return false
+
+func _ui_under_crosshair() -> bool:
+	var from := _cam.global_position
+	var q := PhysicsRayQueryParameters3D.create(from, from - _cam.global_transform.basis.z * 4.0, Layers.UI)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and hit.collider.has_method("point_press")
+
+## shoot hand's web where the crosshair points (or along `dir`, for tests). → the anchor dict ({} = missed)
+func web_shoot(hand: int, dir := Vector3.ZERO) -> Dictionary:
+	if Powers.mine() != "web": return {}
+	var d: Vector3 = dir if dir != Vector3.ZERO else -_cam.global_transform.basis.z
+	var hit := _web.shoot(hand, get_world_3d().direct_space_state, _cam.global_position, d, global_position + CHEST)
+	if hit.is_empty(): show_notice("Nothing to stick to that way")
+	return hit
+
+func web_release(hand: int) -> void:
+	if _web.is_on(hand): velocity = _web.release(hand, velocity)
+
+## one physics step on a web: gravity + rope + steering; returns false when no web is on (normal walking)
+func _web_step(delta: float) -> bool:
+	if _web == null: return false
+	if Powers.mine() != "web" and _web.any(): velocity = _web.release_all(velocity)
+	if not _web.any(): return false
+	var dir := Vector3.ZERO
+	if not _menu_layer.visible:
+		if Input.is_key_pressed(KEY_W): dir -= transform.basis.z
+		if Input.is_key_pressed(KEY_S): dir += transform.basis.z
+		if Input.is_key_pressed(KEY_A): dir -= transform.basis.x
+		if Input.is_key_pressed(KEY_D): dir += transform.basis.x
+	dir.y = 0
+	_web.pull_mode = str(Settings.get_value("comfort", "web_mode")) == "pull"
+	var reel := 1.0 if Input.is_key_pressed(KEY_SHIFT) else 0.0
+	for h in 2: _web.set_reel(h, reel if web_reel_override == null else float(web_reel_override))
+	var ff = get_tree().get_first_node_in_group("force_fields")
+	var g := Vector3(0, -(ff.gravity_at(global_position + Vector3(0, 0.9, 0), _gravity) if ff else _gravity), 0)
+	velocity = _web.step(global_position + CHEST, velocity, delta, g, dir.normalized(), is_on_floor())
+	move_and_slide()
+	_hold_step(delta); _hold_step_left(delta)
+	return true
+var web_reel_override = null              ## tests: a fixed reel rate (−1…1) instead of the Shift key
+
+## ---------- POWERS: FLIGHT (flight.gd; Demigod-style) ----------
+## Settings ▸ Powers ▸ Flight. Jump, then press Space again in the air = take off. Flying: WASD = where you LOOK (pitch
+## included), Space = up, C/Ctrl = down, Shift = fast; let go of everything = hover. Double-tap Space = stop flying (fall);
+## coming down onto the ground lands you.
+const FlightPower := preload("res://scripts/flight.gd")
+var _fly = FlightPower.new()
+var fly_input_override = null             ## tests: {"dir": Vector3 (world, unit-ish), "up": -1…1, "boost": bool}
+
+func _fly_input(e: InputEvent) -> bool:
+	if Powers.mine() != "flight" or _sit != null or _climbing: return false
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_SPACE:
+		return _fly.tap(Time.get_ticks_msec() / 1000.0, is_on_floor())     # (not a toggle ⇒ the normal jump happens)
+	return false
+
+func _fly_step(delta: float) -> bool:
+	if Powers.mine() != "flight": _fly.flying = false; return false
+	if not _fly.flying: return false
+	var b := _cam.global_transform.basis
+	var dir := Vector3.ZERO; var up := 0.0; var boost := false
+	if fly_input_override != null:
+		dir = fly_input_override.get("dir", Vector3.ZERO); up = float(fly_input_override.get("up", 0.0)); boost = bool(fly_input_override.get("boost", false))
+	elif not _menu_layer.visible:
+		if Input.is_key_pressed(KEY_W): dir -= b.z
+		if Input.is_key_pressed(KEY_S): dir += b.z
+		if Input.is_key_pressed(KEY_A): dir -= b.x
+		if Input.is_key_pressed(KEY_D): dir += b.x
+		if Input.is_key_pressed(KEY_SPACE): up += 1.0
+		if Input.is_key_pressed(KEY_C) or Input.is_key_pressed(KEY_CTRL): up -= 1.0
+		boost = Input.is_key_pressed(KEY_SHIFT)
+	var spd: float = FlightPower.BOOST if boost else FlightPower.SPEED
+	var want := (dir.normalized() * spd if dir.length() > 0.01 else Vector3.ZERO) + Vector3(0, up * FlightPower.SPEED * 0.8, 0)
+	velocity = _fly.step(velocity, want, delta)
+	move_and_slide()
+	_fly.check_land(is_on_floor(), velocity)
+	_hold_step(delta); _hold_step_left(delta)
+	return true

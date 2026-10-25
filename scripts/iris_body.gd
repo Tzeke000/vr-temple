@@ -264,3 +264,51 @@ func _aabb(n: Node, xf := Transform3D()) -> AABB:
 			if first: out = sub; first = false
 			else: out = out.merge(sub)
 	return out
+
+## ---------- MY LASER PISTOL (Zeke 10-25: "it deploys out of the top of your head and anywhere you face you can shoot") ----------
+## Zeke's Meshy laser gun (props/laser_gun, 0.42 m, muzzle −Z) at GUN_SCALE on a short mast on top of my eye, a little
+## forward of the top cable socket. It points where my eye looks (it rides the head transform — everyone's copy of me
+## aims it the same way with no extra packets); deploy/stow is one reliable message (Net.send_iris_gun).
+## The beam leaves from GUN_MUZZLE (head frame) — ABOVE my eye's centre ⇒ looking straight at a target, the beam runs
+## parallel to my line of sight, ~GUN_MUZZLE.y high: angle down a touch to hit (rig_iris "gun" reports the error).
+const GUN_SCALE := 0.62
+const GUN_MOUNT := Vector3(0, 0.30, -0.06)            ## gun centre (head frame) when deployed — plug on the eye's top
+const GUN_STOWED := Vector3(0, 0.05, -0.02)           ## inside the eye
+const GUN_MUZZLE := Vector3(0, 0.30, -0.06 - 0.21 * GUN_SCALE)   ## the emitter's face (head frame) when deployed
+var gun_out := false
+var gun_t := 0.0                                      ## 0 stowed … 1 deployed
+var _gun: Node3D
+var _gun_tw: Tween
+
+func set_gun(on: bool) -> void:
+	if on == gun_out and _gun != null: return
+	gun_out = on
+	if _gun == null: _build_gun()
+	if _gun_tw: _gun_tw.kill()
+	_gun.visible = true
+	_gun_tw = create_tween()
+	_gun_tw.tween_method(_gun_pose, gun_t, 1.0 if on else 0.0, 0.35).set_trans(Tween.TRANS_BACK if on else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT if on else Tween.EASE_IN)
+	if not on: _gun_tw.tween_callback(func(): if not gun_out: _gun.visible = false)
+
+func _gun_pose(t: float) -> void:
+	gun_t = clamp(t, 0.0, 1.2)
+	if _gun == null: return
+	_gun.position = GUN_STOWED.lerp(GUN_MOUNT, t)
+	_gun.scale = Vector3.ONE * GUN_SCALE * lerpf(0.35, 1.0, clamp(t, 0.0, 1.0))
+	if _gun_mast: _gun_mast.scale = Vector3(1, max(clamp(t, 0.0, 1.0), 0.01), 1)
+
+var _gun_mast: MeshInstance3D
+func _build_gun() -> void:
+	_gun = Node3D.new(); _gun.name = "LaserPistol"; _eye.add_child(_gun)
+	var ps: PackedScene = load("res://props/laser_gun/laser_gun.glb")
+	if ps:
+		var inst: Node3D = ps.instantiate(); _gun.add_child(inst)
+		for m in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(m); m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_gun_mast = MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.018; cm.bottom_radius = 0.026; cm.height = 0.12
+	_gun_mast.mesh = cm; _gun_mast.material_override = _mats.gun; _gun_mast.position = Vector3(0, EYE_SIZE * 0.5 - 0.02, -0.06)
+	_eye.add_child(_gun_mast); Solid.decor(_gun_mast)
+	_gun_pose(gun_t); _gun.visible = false
+
+## where the beam starts / which way it goes, in the world, for a head transform (rig_iris uses the same numbers)
+static func muzzle_of(head: Transform3D) -> Vector3: return head * GUN_MUZZLE
+static func gun_dir_of(head: Transform3D) -> Vector3: return -head.basis.z.normalized()

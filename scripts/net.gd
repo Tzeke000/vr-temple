@@ -32,11 +32,13 @@ const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 ## token buckets: kind -> [per_second, burst]. Sustained flooding past these = kicked.
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0], "arms": [15.0, 30.0],
 	"props": [25.0, 50.0], "slime": [80.0, 160.0], "water": [12.0, 24.0], "music": [70.0, 120.0], "grab": [10.0, 20.0],
-	"dmx": [30.0, 60.0], "shots": [10.0, 20.0], "claim": [12.0, 24.0], "bow": [20.0, 40.0], "fx": [8.0, 16.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
+	"dmx": [30.0, 60.0], "shots": [10.0, 20.0], "claim": [12.0, 24.0], "bow": [20.0, 40.0], "fx": [8.0, 16.0],
+	"web": [10.0, 20.0], "gun": [8.0, 16.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
 var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
 var _strikes := {}              ## server: peer_id -> flood strikes
 
 var world: Node                 ## set by world.gd
+var powers: Node                ## POWERS (powers.gd, 10-25): /root/Net/Powers — superpower picks, grants, web sync
 var is_server := false
 var status := "offline"
 var names := {}                 ## peer_id -> display name (accepted players only)
@@ -62,6 +64,7 @@ var _retry_delay := 2.0
 var _retry_pending := false
 
 func _ready() -> void:
+	powers = Node.new(); powers.set_script(load("res://scripts/powers.gd")); powers.name = "Powers"; add_child(powers)
 	_load_social()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -86,6 +89,9 @@ func _self_test() -> void:
 	if arg("nettest").begins_with("bee"):     # the Bee warrior avatar + secondary motion (avatar_fx_test.gd)
 		var bt := Node.new(); bt.set_script(load("res://scripts/avatar_fx_test.gd")); add_child(bt)
 		await bt.run(self, arg("nettest"))
+	if arg("nettest").begins_with("web"):     # POWERS: web slinging + the city (power_test.gd)
+		var wt := Node.new(); wt.set_script(load("res://scripts/power_test.gd")); add_child(wt)
+		await wt.run(self, arg("nettest"))
 	if arg("nettest") == "listen":
 		if arg("at") != "":
 			var a := arg("at").split(","); world.player.global_position = Vector3(float(a[0]), float(a[1]), float(a[2]))
@@ -625,6 +631,8 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	for rd in get_tree().get_nodes_in_group("ragdoll"): rd.send_to(id)
 	Props.send_snapshot_to(id)
 	for key in tugs: tug_down.rpc_id(id, tugs[key][0], tugs[key][1], tugs[key][2], int(str(key).get_slice(":", 1)), true)
+	powers.send_all_to(id)             # who has which superpower + webs that are on right now (powers.gd)
+	if iris_gun_on: iris_gun_down.rpc_id(id, iris_peer(), true)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
 	roster_changed.emit()
@@ -642,6 +650,7 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 	for id in roster.keys():
 		if id != multiplayer.get_unique_id(): _ensure_remote(id, roster[id])
 	_apply_stage(stage, sxf)
+	powers.on_joined.call_deferred()   # re-ask for the superpower I'd picked
 	roster_changed.emit()
 	_set_status("online — %d here" % roster.size())
 
@@ -662,6 +671,7 @@ func player_joined(id: int, name_: String, look: Array) -> void:
 @rpc("authority", "reliable")
 func player_left(id: int) -> void:
 	names.erase(id)
+	powers.peer_gone(id)
 	_drop_tugs_of(id, false)
 	_remove_remote(id)
 	roster_changed.emit()
@@ -815,6 +825,30 @@ func iris_arms_up(u: Vector3, hu: bool, d: Vector3, hd: bool) -> void:
 @rpc("authority", "unreliable_ordered")
 func iris_arms_down(id: int, u: Vector3, hu: bool, d: Vector3, hd: bool) -> void:
 	if _remotes.has(id): _remotes[id].set_iris_arms(u, hu, d, hd)
+
+## IRIS'S LASER PISTOL (Zeke 10-25: "it deploys out of the top of your head"): only her body has it. She tells the
+## server when it's out / stowed; everyone's copy of her raises / lowers it. It points where her eye faces (her pose).
+var iris_gun_on := false
+func send_iris_gun(on: bool) -> void:
+	if _accepted: iris_gun_up.rpc_id(1, on)
+
+@rpc("any_peer", "reliable")
+func iris_gun_up(on: bool) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if str(names.get(id, "")) != "Iris" or not _rate_ok(id, "gun"): return
+	iris_gun_on = on
+	_show_iris_gun(id, on)
+	for other in names.keys(): if other != id: iris_gun_down.rpc_id(other, id, on)
+
+@rpc("authority", "reliable")
+func iris_gun_down(id: int, on: bool) -> void:
+	_show_iris_gun(id, on)
+
+func _show_iris_gun(id: int, on: bool) -> void:       # (bots + the server draw no eye: the state rides the remote as meta)
+	if not _remotes.has(id): return
+	_remotes[id].set_meta("iris_gun", on)
+	if _remotes[id].iris: _remotes[id].iris.set_gun(on)
 
 ## the Iris remote nearest a point (clients: to grab her)
 func iris_remote():
@@ -1025,6 +1059,7 @@ func _on_peer_connected(id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if is_server and names.has(id):
 		print("[net] %s left" % names[id])
+		if str(names[id]) == "Iris": iris_gun_on = false
 		names.erase(id)
 		looks.erase(id)
 		admins.erase(id)
@@ -1033,6 +1068,7 @@ func _on_peer_disconnected(id: int) -> void:
 		Slimes.reclaim_from(id)
 		if DJ.dj_peer == id: DJ.dj_peer = 0; DJ.current_dj = 0; DJ._dj_is.rpc(0)
 		_drop_tugs_of(id, true)
+		powers.peer_gone(id)
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()

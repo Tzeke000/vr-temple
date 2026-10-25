@@ -154,6 +154,22 @@ func _ready() -> void:
 					var rh: Transform3D = pf.call(Vector3.UP, -Vector3.BACK, base + Vector3(-0.38, 1.72, 0.15)) if i % 2 == 0 else pf.call(Vector3.DOWN, -Vector3.RIGHT, base + Vector3(-0.24, 0.92, 0.0))
 					ra.set_target(Transform3D(Basis(Vector3.UP, PI), base + Vector3(0, 1.62, 0)), lh, rh)
 				cam.global_position = Vector3(0, 1.4, 11.4); cam.look_at(Vector3(0, 1.0, 8.0), Vector3.UP)
+			"city_temple":                                       # POWERS 10-25: the skyline seen from the north yard
+				cam.global_position = Vector3(6, 2.0, -40); cam.look_at(Vector3(0, 30, -170), Vector3.UP)
+			"city_avenue", "city_web":                           # down the swing canyon (+ a player on a web)
+				var cy = w.get_node("City")
+				if spot == "city_web":
+					Settings.set_value("powers", "power", "web")
+					w.player.global_position = cy.to_global(Vector3(0, 20, 40)); w.player.velocity = Vector3.ZERO
+					var to: Vector3 = cy.to_global(Vector3(0, 32.8, 28)) - w.player._cam.global_position
+					w.player._yaw = atan2(-to.x, -to.z); w.player._pitch = atan2(to.y, Vector2(to.x, to.z).length()); w.player._apply_look()
+					await get_tree().physics_frame
+					w.player.web_shoot(1)
+				cam.global_position = cy.to_global(Vector3(4, 12, 70)); cam.look_at(cy.to_global(Vector3(0, 22, 0)), Vector3.UP)
+				if spot == "city_web": cam.global_position = w.player.global_position + Vector3(3.5, 2.5, 6.0); cam.look_at(cy.to_global(Vector3(0, 30, 28)), Vector3.UP)
+			"city_high":
+				var cy2 = w.get_node("City")
+				cam.global_position = cy2.to_global(Vector3(-60, 95, 110)); cam.look_at(cy2.to_global(Vector3(0, 10, -10)), Vector3.UP)
 			_:
 				cam.global_position = Vector3(20.0, 8.0, 40.0); cam.look_at(Vector3(0, 3.0, 0), Vector3.UP)
 		for i in 45: await get_tree().process_frame

@@ -6,6 +6,8 @@ extends Node3D
 ## · {"cmd":"hand","side":"L|R","to":[x,y,z]} / {"cmd":"hand","side":"R","rest":true} · {"cmd":"grab","side":"R","prop":"pp_ball_bouncy"}
 ## · {"cmd":"release","side":"R","throw":[vx,vy,vz]} · {"cmd":"say","text":"…"} · {"cmd":"voice","path":"/tmp/iris_vr_voice/x.wav"} · {"cmd":"hush"} · {"cmd":"action","name":"stage_on|drop_test|…"}
 ## · {"cmd":"kick","name":"…"} · {"cmd":"events"} (touches since last call) · {"cmd":"hearing"} (my ears: iris_hearing.gd).
+## · {"cmd":"gun","op":"deploy|stow|status|targets|aim|fire", …} MY LASER PISTOL (out of the top of my eye — see _gun_cmd)
+## · {"cmd":"power"} superpowers (powers.gd) · {"cmd":"track","name":…,"on":bool} how smoothly I see someone move (tests).
 ## I FLOAT (Zeke: "you float"): no gravity, no walking — I glide toward a target at a calm speed.
 ## MY PHYSICS (Zeke 10-23: "the physics for your own avatar and how you're going to interact with the world —
 ## what should happen and what shouldn't") — the rules, in full → research/iris_body_physics_rules_2026-10-23.md:
@@ -1191,6 +1193,15 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "allow": carry_allow, "carried_by": _carriers.keys().size()}
 		"omniscient":
 			omniscient = bool(r.get("on", not omniscient)); return {"ok": true, "omniscient": omniscient}
+		"gun":                                # MY LASER PISTOL (out of the top of my eye): op deploy|stow|status|targets|aim|fire
+			return _gun_cmd(r)
+		"track":                              # TEST/SEE: record how smoothly someone moves: {"name", "on": true} … {"name", "on": false} → stats
+			return _track_cmd(r)
+		"power":                              # superpowers (powers.gd): {"pick": "web"|""} for me, or who has what
+			if r.has("pick"): Net.powers.pick(str(r.pick))
+			var who := {}
+			for id in Net._remotes: who[Net._remotes[id].display_name] = Net.powers.power_of(id)
+			return {"ok": true, "mine": Net.powers.mine(), "people": who, "open": Net.powers.open}
 		"events":
 			var ev := _events.duplicate(); _events.clear(); return {"ok": true, "events": ev}
 	return {"ok": false, "error": "unknown cmd"}
@@ -1203,8 +1214,13 @@ func _state() -> Dictionary:
 		var ra = Net._remotes[id]
 		var hp: Vector3 = ra._head.global_position
 		if not _can_see(hp): continue
-		people.append({"name": ra.display_name, "head": [snappedf(hp.x, 0.01), snappedf(hp.y, 0.01), snappedf(hp.z, 0.01)], "dist_m": snappedf(hp.distance_to(me), 0.01),
-			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0]})
+		var row := {"name": ra.display_name, "head": [snappedf(hp.x, 0.01), snappedf(hp.y, 0.01), snappedf(hp.z, 0.01)], "dist_m": snappedf(hp.distance_to(me), 0.01),
+			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0]}
+		if Net.powers.power_of(id) != "": row["power"] = Net.powers.power_of(id)
+		if ra.get_meta("iris_gun", false): row["gun_out"] = true
+		var wl: Array = Net.powers.webs_of(id)
+		if not wl.is_empty(): row["webs"] = wl.map(func(w): return {"hand": "L" if int(w[0]) == 0 else "R", "anchor": _v3(w[1])})
+		people.append(row)
 	var near := []
 	for pid in Props._props:
 		var p = Props._props[pid]
@@ -1288,3 +1304,228 @@ func _tick_mood(delta: float) -> void:
 		var a := Color(hx); var b := Color(_color_hex)
 		if abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) < 0.06: return      # no flicker on tiny mood drift
 	_set_color(hx)
+
+## ---------- MY LASER PISTOL (Zeke 10-25: "the laser gun model is for you specifically — it deploys out of the top of your
+## head and anywhere you face you can shoot targets, so you should know how to angle for the laser") ----------
+## {"cmd":"gun","op":"deploy"} / "stow" — it rises out of the top of my eye (everyone sees it: Net.send_iris_gun)
+## {"cmd":"gun","op":"targets"}            — what I can shoot: the range's plates (id "range:N"), up/down, where, how far
+## {"cmd":"gun","op":"aim","at":[x,y,z] | "target":"range:2", "compensate":bool, "adjust":{"up_deg":…,"right_deg":…}}
+##     turns my eye. The gun sits ABOVE my eye's centre (iris_body GUN_MUZZLE) and fires along where I look ⇒ looking
+##     straight at a point, the beam lands ~0.3 m HIGH of it. compensate:true angles for me; otherwise I angle myself —
+##     the reply PREDICTS where the beam would land + the error (up/right m, degrees) so I can learn the angle.
+## {"cmd":"gun","op":"fire", …same aim fields optional} — one shot (cooldown 0.25 s) along the gun: what it hit (target /
+##     prop / building / nothing), where, and the AIM ERROR against what I meant to hit.
+## SAFETY: the beam never touches people: a shot is REFUSED when anyone is within SAFE_M of its path (or it would hit
+## them); people are never targets. Targets + props only (props get the shooting range's small nudge, if I own them).
+const GUN_COOLDOWN := 0.25
+const GUN_RANGE := 60.0
+const SAFE_M := 0.7
+var gun_shots := 0
+var _gun_cool_until := 0.0
+var _gun_last := {}
+
+func _gun_head() -> Transform3D: return get_pose()["head"]
+
+func _gun_target_point(r: Dictionary):
+	if r.has("target"):
+		var t := str(r.target)
+		if t.begins_with("range:"):
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			var i := int(t.get_slice(":", 1))
+			if rg == null or i < 0 or i >= rg.targets.size(): return null
+			return _plate_centre(rg, i)
+		if t.begins_with("prop:") and Props._props.has(t.get_slice(":", 1)): return (Props._props[t.get_slice(":", 1)] as Node3D).global_position
+		return null
+	if r.has("at"): return _vec(r.at)
+	return null
+
+func _plate_centre(rg, i: int) -> Vector3:
+	var plate: Node3D = rg.targets[i].plate
+	for c in plate.get_children(): if c is CollisionShape3D: return c.global_position
+	return plate.global_position
+
+## the eye direction that puts the BEAM (from the muzzle above my centre) exactly through `at`
+func _gun_solve(at: Vector3) -> Vector3:
+	var IrisBody = body.get_script()
+	var d := (at - _pos).normalized()
+	for _i in 8:
+		var B := Basis.looking_at(d, Vector3.UP)
+		var m: Vector3 = _pos + B * IrisBody.GUN_MUZZLE
+		d = (at - m).normalized()
+	return d
+
+func _gun_set_look(d: Vector3) -> void:
+	_look_at = _pos + d.normalized() * 20.0; _look_set = true
+
+## where a beam fired NOW would go: {from, dir, end, hit, what, collider}
+func _gun_trace() -> Dictionary:
+	var IrisBody = body.get_script()
+	var head := _gun_head()
+	var from: Vector3 = IrisBody.muzzle_of(head); var dir: Vector3 = IrisBody.gun_dir_of(head)
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * GUN_RANGE, Layers.WORLD | Layers.PROPS)
+	q.exclude = _self_rids
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	var out := {"from": from, "dir": dir, "end": from + dir * GUN_RANGE, "hit": false, "what": "nothing (open air)", "collider": null}
+	if h.is_empty(): return out
+	out.end = h.position; out.hit = true; out.collider = h.collider
+	var c = h.collider
+	if c.has_meta("range_target"):
+		var rg = Net.world.get_node_or_null("ShootingRange")
+		var i := int(c.get_meta("range_target"))
+		out.what = "range:%d" % i; out.target_up = rg.targets[i].up if rg else true
+	elif load("res://scripts/web_sling.gd").is_person(c):
+		out.what = "PERSON"; out.person = true
+		var n: Node = c
+		for _k in 6:
+			if n == null: break
+			if "display_name" in n: out.what = "PERSON (%s)" % n.display_name; out.person_name = str(n.display_name); break
+			n = n.get_parent()
+	elif c is RigidBody3D and "prop_id" in c: out.what = "prop:" + str(c.prop_id)
+	elif c.get_meta("city", false) or (c.get_parent() and c.get_parent().name == "City"): out.what = "a building (the city)"
+	else: out.what = "the world (%s)" % str(Surfaces.name_of(c))
+	return out
+
+## nobody near the beam's path (their head → feet line within SAFE_M of the beam segment) → "" or who's in the way
+func _gun_clear(from: Vector3, end: Vector3) -> String:
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		var hp: Vector3 = ra._head.global_position
+		var dmin := _seg_seg(from, end, hp, hp - Vector3(0, 1.6, 0))
+		if dmin < SAFE_M: return "%s (%.2f m from the beam)" % [ra.display_name, dmin]
+	return ""
+
+static func _seg_seg(p1: Vector3, q1: Vector3, p2: Vector3, q2: Vector3) -> float:
+	var best := INF
+	for k in 21:                                   # coarse but plenty: 5 cm steps over a 1.6 m body
+		var pt := p2.lerp(q2, k / 20.0)
+		var ab := q1 - p1; var t: float = clamp((pt - p1).dot(ab) / max(ab.length_squared(), 1e-6), 0.0, 1.0)
+		best = min(best, pt.distance_to(p1 + ab * t))
+	return best
+
+## how far off the beam is from what I meant: error at the target in its own terms (up / right / along)
+func _gun_error(tr: Dictionary, want: Vector3) -> Dictionary:
+	var from: Vector3 = tr.from; var dir: Vector3 = tr.dir
+	var t: float = max((want - from).dot(dir), 0.0)
+	var closest: Vector3 = from + dir * t
+	var off: Vector3 = closest - want
+	var right := dir.cross(Vector3.UP).normalized(); if right.length() < 0.5: right = Vector3.RIGHT
+	var up := right.cross(dir).normalized()
+	var ang := rad_to_deg(dir.angle_to((want - from).normalized()))
+	var e := {"miss_by_m": snappedf(off.length(), 0.001), "high_m": snappedf(off.dot(up), 0.001), "right_m": snappedf(off.dot(right), 0.001),
+		"angle_off_deg": snappedf(ang, 0.01), "target_dist_m": snappedf(from.distance_to(want), 0.01)}
+	if off.length() > 0.01 and t > 0.1:
+		e["to_hit"] = {"up_deg": snappedf(-rad_to_deg(atan2(off.dot(up), t)), 0.01), "right_deg": snappedf(-rad_to_deg(atan2(off.dot(right), t)), 0.01)}
+	return e
+
+func _gun_aim(r: Dictionary):
+	var want = _gun_target_point(r)
+	if want == null and (r.has("target") or r.has("at")): return "no such target (try op targets)"
+	if want != null:
+		var d: Vector3 = _gun_solve(want) if bool(r.get("compensate", false)) else (want - _pos).normalized()
+		_gun_set_look(d)
+	if r.has("adjust"):                            # nudge the angle myself (degrees: +up, +right)
+		var adj: Dictionary = r.adjust
+		var d: Vector3 = (_look_at - _pos).normalized() if _look_set else -(get_pose()["head"] as Transform3D).basis.z
+		var right: Vector3 = d.cross(Vector3.UP).normalized()
+		d = d.rotated(right, deg_to_rad(float(adj.get("up_deg", 0.0)))).rotated(Vector3.UP, -deg_to_rad(float(adj.get("right_deg", 0.0))))
+		_gun_set_look(d)
+	return want
+
+func _gun_cmd(r: Dictionary) -> Dictionary:
+	var op := str(r.get("op", "status"))
+	var IrisBody = body.get_script()
+	match op:
+		"deploy", "stow":
+			var on := op == "deploy"
+			body.set_gun(on); Net.send_iris_gun(on)
+			return {"ok": true, "deployed": on, "note": "out of the top of my eye in 0.35 s — it fires where I look; the muzzle is %.2f m above my centre" % IrisBody.GUN_MUZZLE.y if on else "stowed"}
+		"status":
+			var tr := _gun_trace()
+			return {"ok": true, "deployed": body.gun_out, "ready": body.gun_out and body.gun_t > 0.95, "muzzle": _v3(tr.from), "aim_dir": _v3(tr.dir),
+				"would_hit": tr.what, "would_hit_at": _v3(tr.end), "shots": gun_shots, "last": _gun_last}
+		"targets":
+			var out := []
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg:
+				for i in rg.targets.size():
+					var c := _plate_centre(rg, i)
+					out.append({"id": "range:%d" % i, "at": _v3(c), "up": rg.targets[i].up, "dist_m": snappedf(c.distance_to(_pos), 0.01), "small": rg.targets[i].small, "can_see": _can_see(c)})
+			return {"ok": true, "targets": out, "note": "people are never targets"}
+		"aim":
+			var want = _gun_aim(r)
+			if want is String: return {"ok": false, "error": want}
+			# (get_pose() turns my head to _look_at at once — the trace below already uses the new aim)
+			var tr := _gun_trace()
+			var res := {"ok": true, "would_hit": tr.what, "would_hit_at": _v3(tr.end)}
+			if want is Vector3: res["error"] = _gun_error(tr, want)
+			return res
+		"fire":
+			if not body.gun_out: return {"ok": false, "error": "deploy it first ({\"cmd\":\"gun\",\"op\":\"deploy\"})"}
+			if body.gun_t < 0.95: return {"ok": false, "error": "still coming out (0.35 s)"}
+			var now := Time.get_ticks_msec() / 1000.0
+			if now < _gun_cool_until: return {"ok": false, "error": "cooling down (%.2f s)" % (_gun_cool_until - now)}
+			var want = _gun_aim(r)
+			if want is String: return {"ok": false, "error": want}
+			var tr := _gun_trace()
+			if tr.get("person", false): return {"ok": false, "refused": "%s is in the line of fire — I never shoot people" % tr.get("person_name", "someone"), "would_hit": tr.what}
+			var who := _gun_clear(tr.from, tr.end)
+			if who != "": return {"ok": false, "refused": "%s is in the line of fire" % who}
+			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg == null: return {"ok": false, "error": "no beam here"}
+			var was_up: bool = tr.get("target_up", false)
+			rg.laser_shot(tr.from, tr.from + tr.dir * GUN_RANGE, _self_rids)      # the beam everyone sees + target / prop effects
+			_gun_cool_until = now + GUN_COOLDOWN; gun_shots += 1
+			var res := {"ok": true, "hit": tr.what, "hit_at": _v3(tr.end), "dist_m": snappedf(tr.from.distance_to(tr.end), 0.01), "from": _v3(tr.from)}
+			if str(tr.what).begins_with("range:"): res["target_was_up"] = was_up; res["knocked_down"] = was_up
+			if want is Vector3:
+				res["error"] = _gun_error(tr, want)
+				if r.has("target"): res["hit_what_i_meant"] = str(tr.what) == str(r.target)
+			_gun_last = res
+			return res
+	return {"ok": false, "error": "op = deploy | stow | status | targets | aim | fire"}
+
+## ---------- TRACK: how smoothly do I see someone move? (multiplayer tests of swinging) ----------
+var _track := {}
+func _track_cmd(r: Dictionary) -> Dictionary:
+	var nm := str(r.get("name", ""))
+	if bool(r.get("on", true)):
+		_track = {"name": nm, "s": [], "webs_seen": 0, "web_lines": 0}
+		process_priority = 100                     # sample AFTER the remote avatars have moved this frame
+		return {"ok": true, "tracking": nm}
+	var S: Array = _track.get("s", [])
+	_track = {}
+	if r.has("dump") and str(r.dump).begins_with("/tmp/"):      # TEST: the raw samples (t, x, y, z, webs) to a file
+		var f := FileAccess.open(str(r.dump), FileAccess.WRITE)
+		if f: for x in S: f.store_line("%.6f %.4f %.4f %.4f %d" % [x[0], x[1].x, x[1].y, x[1].z, x[2]])
+	if S.size() < 3: return {"ok": false, "error": "no samples (%d)" % S.size()}
+	var max_step := 0.0; var max_acc := 0.0; var speeds := []; var path := 0.0; var stalls := 0; var webs := 0
+	var sw_speed := 0.0; var sw_acc := 0.0
+	for i in range(1, S.size()):
+		var dt: float = S[i][0] - S[i - 1][0]
+		if dt <= 0.0: continue
+		var st: float = (S[i][1] as Vector3).distance_to(S[i - 1][1]); path += st
+		max_step = max(max_step, st); speeds.append(st / dt)
+		if i >= 2:
+			var dt2: float = S[i - 1][0] - S[i - 2][0]
+			if dt2 > 0.0:
+				var a: Vector3 = ((S[i][1] - S[i - 1][1]) / dt - (S[i - 1][1] - S[i - 2][1]) / dt2) / ((dt + dt2) * 0.5)
+				max_acc = max(max_acc, a.length())
+		if st < 0.001 and i < S.size() - 1 and speeds.size() > 2 and speeds[-2] > 3.0: stalls += 1
+		if S[i][2] > 0: webs += 1
+		if i >= 2 and S[i][2] > 0 and S[i - 1][2] > 0 and S[i - 2][2] > 0:          # ON THE WEB (the swing itself)
+			sw_speed = max(sw_speed, st / dt)
+			var dt3: float = S[i - 1][0] - S[i - 2][0]
+			if dt3 > 0.0: sw_acc = max(sw_acc, (((S[i][1] - S[i - 1][1]) / dt - (S[i - 1][1] - S[i - 2][1]) / dt3) / ((dt + dt3) * 0.5)).length())
+	speeds.sort()
+	return {"ok": true, "samples": S.size(), "secs": snappedf(S[-1][0] - S[0][0], 0.01), "path_m": snappedf(path, 0.01),
+		"max_speed": snappedf(speeds[-1], 0.01), "median_speed": snappedf(speeds[speeds.size() / 2], 0.01), "max_step_m": snappedf(max_step, 0.001),
+		"max_accel": snappedf(max_acc, 0.1), "stalls_while_fast": stalls, "frames_with_web": webs,
+		"swing_max_speed": snappedf(sw_speed, 0.01), "swing_max_accel": snappedf(sw_acc, 0.1),
+		"from": _v3(S[0][1]), "to": _v3(S[-1][1])}
+
+func _process(_delta: float) -> void:
+	if _track.is_empty(): return
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		if ra.display_name == _track.name:
+			_track.s.append([Time.get_unix_time_from_system(), ra._head.global_position, Net.powers.webs_of(id).size()])

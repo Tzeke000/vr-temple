@@ -109,6 +109,7 @@ func _ready() -> void:
 	_slider(p, "Field of view (desktop, °)", "graphics", "fov", 60.0, 120.0, 1.0)
 
 	_build_page(_page(tabs, "Build"))
+	_powers_page(_page(tabs, "Powers"))
 
 	p = _page(tabs, "Credits")
 	var cr := RichTextLabel.new(); cr.custom_minimum_size = Vector2(500, 280)
@@ -293,3 +294,40 @@ func _long_axis() -> Vector3:
 	if spec.parts[0].k == "cylinder": return Vector3(0, 1, 0)
 	if sz.x >= sz.y and sz.x >= sz.z: return Vector3(1, 0, 0)
 	return Vector3(0, 1, 0) if sz.y >= sz.z else Vector3(0, 0, 1)
+
+## ---------- Powers tab (powers.gd, 10-25): pick your superpower; hosts give powers to people ----------
+func _powers_page(p: VBoxContainer) -> void:
+	var pw = Net.powers
+	var h := _row(p, "My power")
+	var o := OptionButton.new(); var ids: Array = pw.LIST.keys()
+	for id in ids: o.add_item(pw.label(id))
+	o.selected = max(ids.find(pw.mine()), 0)
+	o.item_selected.connect(func(i: int): pw.pick(ids[i]))
+	h.add_child(o)
+	var desc := Label.new(); desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; desc.custom_minimum_size = Vector2(500, 0)
+	p.add_child(desc)
+	_option(p, "Web style", "comfort", "web_mode", ["swing", "pull"])
+	var pol := Label.new(); pol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; p.add_child(pol)
+	var admin_box := VBoxContainer.new(); p.add_child(admin_box)
+	var refresh := func():
+		var mine: String = pw.mine()
+		o.select(max(ids.find(mine), 0))
+		desc.text = str(pw.LIST.get(mine, {}).get("desc", ""))
+		if not Net.online(): pol.text = "Offline: every power is yours."
+		else: pol.text = "On this server: " + ("anyone may use any power." if pw.open else "only hosts and people a host gives a power to.")
+		for c in admin_box.get_children(): c.queue_free()
+		if Net.is_admin and Net.online():
+			var ob := CheckBox.new(); ob.text = "Powers for everyone"; ob.button_pressed = pw.open; admin_box.add_child(ob)
+			ob.toggled.connect(func(on: bool): pw.set_open(on))
+			for id in Net.names.keys():
+				if id == multiplayer.get_unique_id(): continue
+				var row := HBoxContainer.new(); admin_box.add_child(row)
+				var nl := Label.new(); nl.text = "%s — %s" % [Net.names[id], pw.label(pw.power_of(id))]; nl.custom_minimum_size = Vector2(240, 0); row.add_child(nl)
+				for pid in ids:
+					if pid == "": continue
+					var gb := CheckBox.new(); gb.text = "give " + pw.label(pid).to_lower()
+					gb.button_pressed = pid in pw.grants.get(str(Net.names[id]).to_lower(), [])
+					gb.toggled.connect(func(on: bool): pw.grant(id, pid, on)); row.add_child(gb)
+	pw.changed.connect(func(_id): refresh.call())
+	Net.roster_changed.connect(refresh)
+	refresh.call()

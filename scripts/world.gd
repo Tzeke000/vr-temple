@@ -62,6 +62,9 @@ func _ready() -> void:
 	barr.position = BARRACKS_POS
 	barr.rotation.y = atan2(-barr.position.x, -barr.position.z)     # entry wall faces the temple
 	add_child(barr)
+	var city := Node3D.new(); city.set_script(load("res://scripts/city.gd")); city.name = "City"   # POWERS 10-25: the skyline
+	city.position = CITY_POS                                         # course to web-swing through (north, past the yard)
+	add_child(city)
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
 	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn
@@ -141,6 +144,8 @@ func _spawn_player() -> void:
 		var a := rng.randf_range(-1.0, 1.0)
 		rig.position = SPAWN + Vector3(sin(a) * 1.2, 0, (1.0 - cos(a)) * 0.6)   # facing the dais
 		add_child(rig)
+		var pw := Node3D.new(); pw.set_script(load("res://scripts/power_web_vr.gd")); pw.name = "PowerWebVR"   # POWERS: VR webs
+		pw.set("rig", rig); rig.add_child(pw)                          # (an XR Tools movement provider; the rig re-collects them)
 		get_viewport().use_xr = true
 		_xr = true
 		player = rig
@@ -617,6 +622,7 @@ func _build_playground() -> void:
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
 const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple
 const AVATAR_ROOM_POS := Vector3(-40.0, -0.02, 4.0)
+const CITY_POS := Vector3(0.0, 0.0, -190.0)             # the city (city.gd): north of the yard; its gate stands at (0,0,-44)
 const BARRACKS_POS := Vector3(40.0, -0.02, 4.0)        # Zeke's barracks room (east, mirror of the avatar room)   # own building outside the ring (west), door toward the temple
 func _in_gallery(p: Vector3) -> bool:
 	return abs(p.x - GALLERY_POS.x) < 3.6 and p.z > GALLERY_POS.z - 0.6 and p.z < GALLERY_POS.z + 5.6
