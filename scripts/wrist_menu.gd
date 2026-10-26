@@ -36,7 +36,7 @@ var test_tip = null                       ## tests: a Vector3 fingertip that ove
 var test_x = null                         ## tests: true/false overrides the real X button
 
 const ROWS := [
-	[["power:", "No power"], ["power:web", "Web"], ["power:flight", "Flight"]],
+	[["power:", "None"], ["power:web", "Web"], ["power:flight", "Flight"]],
 	[["menu", "Menu"], ["sit", "Sit"], ["mic", "Mic"]],
 	[["body", "Body"]],                   # re-take the full-body trackers' standing heights (fbt.gd) — stand straight, then poke
 ]
@@ -73,7 +73,7 @@ func _add_button(id: String, text: String, p: Vector2) -> void:
 	var mat := StandardMaterial3D.new(); mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mi.material_override = mat
 	panel.add_child(mi)
-	var lb := Label3D.new(); lb.text = text; lb.font_size = 28; lb.pixel_size = 0.0007; lb.outline_size = 6
+	var lb := Label3D.new(); lb.text = text; lb.font_size = 28; lb.pixel_size = 0.00052; lb.outline_size = 6   # (fits a 4.6 cm button — seen in a sim still 10-26)
 	lb.position = Vector3(p.x, p.y, 0.001); lb.no_depth_test = true
 	panel.add_child(lb)
 	_buttons.append({"id": id, "node": mi, "mat": mat, "label": lb, "pos": p})
