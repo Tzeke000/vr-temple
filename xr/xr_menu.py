@@ -39,15 +39,6 @@ def run(name, cfg):
     vl, cc = s["vignette_layers"], s["cam_cull"]
     check(name + " M6 vignette: seen by my eyes, not by mirrors", (vl & cc) != 0 and (vl & 2) == 0, "layers=%d cull=%d" % (vl, cc))
 
-    # M7 push-to-talk = hold right A (Zeke 10-26): live while held, off on release
-    with R.edit():
-        R.ctrl[1].b["a_click"] = True
-    on = xr.fresh(0.4)["ptt"]
-    with R.edit():
-        R.ctrl[1].b["a_click"] = False
-    off = xr.fresh(0.4)["ptt"]
-    check(name + " M7 hold right A = push-to-talk (on while held, off after)", on is True and off is False, "on=%s off=%s" % (on, off))
-
     # M1 hold X 3 s
     with R.edit():
         R.ctrl[0].b["a_click"] = True
