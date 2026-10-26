@@ -91,13 +91,16 @@ func _ready() -> void:
 	menu_panel = load(XRT + "objects/viewport_2d_in_3d.tscn").instantiate()
 	# (instantiate() prints "Viewport Texture must be set to use it" ×2: XR Tools' template material holds an empty
 	#  ViewportTexture until the panel assigns its real one — harmless upstream noise, measured in harness/xr 10-25)
-	menu_panel.screen_size = Vector2(0.9, 0.72)
-	menu_panel.viewport_size = Vector2(600, 480)
+	# (research gestures_menus_mocap §1, 10-26: 0.9 × 0.72 m at 0.8 m filled ~59° × 49° of view at ~9 px/° — big AND blurry
+	#  against the headset's ~19 px/°) ⇒ 0.70 × 0.50 m at 1.0 m (~39° × 28°) with the same 600-px layout rendered 1.4× sharper
+	menu_panel.screen_size = Vector2(0.70, 0.50)
+	menu_panel.viewport_size = Vector2(840, 600)
 	menu_panel.scene = load("res://scenes/settings_menu.tscn")
 	add_child(menu_panel)
 	menu_panel.visible = false
 	menu_panel.enabled = false
 	menu_panel.connect_scene_signal("close_requested", func(): set_menu(false))
+	_scale_menu.call_deferred()
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
@@ -422,7 +425,14 @@ func haptic(side: String, amp: float, secs: float, freq := 0.0) -> void:
 	var c: XRController3D = left if side == "L" else right
 	if c: c.trigger_haptic_pulse("haptic", freq, clamp(amp * k, 0.0, 1.0), secs, 0.0)
 
-## Opens the settings panel ~0.8 m in front of the head, upright, facing you.
+## the menu's 600 × 428 layout drawn at 1.4× into the 840 × 600 texture (sharp text, same arrangement)
+func _scale_menu() -> void:
+	var root = menu_panel.get("scene_node")
+	if root is Control:
+		(root as Control).scale = Vector2(1.4, 1.4)
+		(root as Control).size = Vector2(600, 428)
+
+## Opens the settings panel ~1.0 m in front of the head, upright, facing you.
 func set_menu(on: bool) -> void:
 	menu_panel.visible = on
 	menu_panel.enabled = on
@@ -430,8 +440,10 @@ func set_menu(on: bool) -> void:
 		var head := camera.global_transform
 		var fwd := -head.basis.z; fwd.y = 0
 		fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
-		var at := head.origin + fwd * 0.8 + Vector3(0, -0.15, 0)
-		menu_panel.global_transform = Transform3D(Basis.looking_at(-fwd, Vector3.UP), at)
+		var at := head.origin + fwd * 1.0 + Vector3(0, -0.12, 0)
+		# its FRONT (+Z) must face me: looking_at(fwd) puts −Z away from my head (it was looking_at(−fwd) ⇒ I saw its BACK,
+		# mirrored text — measured in a sim screenshot 10-26; nobody had opened it in VR before)
+		menu_panel.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), at)
 
 func _apply_settings() -> void:
 	var smooth: bool = Settings.get_value("comfort", "turn_mode") == "smooth"
