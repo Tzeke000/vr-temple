@@ -46,7 +46,8 @@ func _physics_process(delta: float) -> void:
 		"body": {"pos": _v(rig.body.global_position), "on_ground": rig.body.on_ground, "enabled": rig.body.enabled,
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
-		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible}
+		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
+		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -121,6 +122,7 @@ func _read_cmds() -> void:
 			"set": Settings.set_value(c.section, c.key, c.value); _line({"ev": "ack", "cmd": ln})
 			"origin": rig.global_position = Vector3(c.pos[0], c.pos[1], c.pos[2]); _line({"ev": "ack", "cmd": ln})
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
+			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
 			"iris": _iris(c)
@@ -160,3 +162,13 @@ func _shot(c: Dictionary) -> void:
 	vp.get_texture().get_image().save_png(str(c.path))
 	vp.queue_free()
 	_line({"ev": "mark", "name": "shot", "path": str(c.path)})
+
+## the quick wrist menu: shown + every button's world position + the panel's facing + the right fingertip
+func _wrist() -> Dictionary:
+	var wm = rig.get("wrist_menu")
+	if wm == null: return {}
+	var bt := {}
+	for b in wm._buttons: bt[b.id] = _v(wm.panel.to_global(Vector3(b.pos.x, b.pos.y, 0.0)))
+	var tip = wm._tip()
+	return {"shown": wm.shown, "buttons": bt, "normal": _v(wm.panel.global_basis.z.normalized()),
+		"tip": _v(tip) if tip != null else null, "x_t": snappedf(wm._x_t, 0.01)}

@@ -74,6 +74,9 @@ func _ready() -> void:
 	# Comfort vignette: narrows the view while moving/turning (XR Tools auto mode).
 	vignette = load(XRT + "effects/vignette.tscn").instantiate()
 	camera.add_child(vignette)
+	# XR Tools draws the vignette on render layer 2 = OUR mirror-only VIS_SELF layer: the headset camera culls 2, so the
+	# player never saw it, and every mirror drew the black ring (spec P1 10-26). Layer 8 = VIS_FIRST_PERSON: my eyes only.
+	vignette.layers = 8
 	# Floating settings panel — hidden until the LEFT menu button.
 	menu_panel = load(XRT + "objects/viewport_2d_in_3d.tscn").instantiate()
 	# (instantiate() prints "Viewport Texture must be set to use it" ×2: XR Tools' template material holds an empty
@@ -85,6 +88,11 @@ func _ready() -> void:
 	menu_panel.visible = false
 	menu_panel.enabled = false
 	menu_panel.connect_scene_signal("close_requested", func(): set_menu(false))
+	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
+	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
+	add_child(wrist_menu)
+	# the laser only appears while it is ON a pointable/UI target (spec P2: "persistent red laser unwanted")
+	pointer.show_laser = 2        # XRToolsFunctionPointer.LaserShow.COLLIDE (its mask = pointable + UI layers only)
 	self_body = AnimatableBody3D.new(); self_body.set_script(load("res://scripts/self_body.gd"))
 	self_body.camera = camera
 	add_child(self_body)
@@ -116,6 +124,7 @@ func _ready() -> void:
 		add_child(pr)
 
 var teleport: Node3D
+var wrist_menu: Node3D
 
 ## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
 func refresh_movement_providers() -> void:

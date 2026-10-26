@@ -135,6 +135,13 @@ func _step(dt: float) -> void:
 		for i in n:
 			var cur := inv * (pred[i] - c)
 			if cur.distance_to(q[i]) > 0.02: q[i] = q[i].lerp(cur, 0.04)
+		# keep the rest shape CENTRED (Müller assumes Σq = 0): plasticity moved single q[i] and never re-centred, so the
+		# goal pulled the whole blob by stiff·R·mean(q) EVERY tick — torn pieces crept/circled and never slept
+		# (Zeke+Vale P0 10-26; diagnosis research/water_fracture_cutting_2026-10-26.md §3.4)
+		var mq := Vector3.ZERO
+		for i in n: mq += q[i]
+		mq /= n
+		for i in n: q[i] -= mq
 	# open hands push it aside (anyone's hand on this peer, and mine)
 	for rh in get_tree().get_nodes_in_group("remote_hand"):
 		var hp: Vector3 = rh.global_position
@@ -151,7 +158,7 @@ func _step(dt: float) -> void:
 		if not h.is_empty() and not pinned.has(i):
 			var nrm: Vector3 = h.normal
 			pred[i] = h.position + nrm * PR + Vector3(0, PR, 0) * 0.0
-			if pred[i].y < h.position.y + PR: pred[i].y = h.position.y + PR
+			if nrm.y > 0.7 and pred[i].y < h.position.y + PR: pred[i].y = h.position.y + PR   # floors only: on a table EDGE this lifted the particle (side hits injected up/sideways speed)
 		var nv := (pred[i] - x[i]) / dt
 		if not h.is_empty(): nv *= 0.6                               # sticky friction on contact
 		v[i] = nv * 0.985
