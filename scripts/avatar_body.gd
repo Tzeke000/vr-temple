@@ -179,12 +179,33 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 	var q_tw := Quaternion(0, Q.y, 0, Q.w).normalized() if absf(Q.y) + absf(Q.w) > 1e-6 else Quaternion()   # yaw about world up
 	var q_sw := Q * q_tw.inverse()
 	var acc := 0.0
+	# CHEST TRACKER (10-26): the spine BENDS so my upper chest sits where the real one is — a lean, a hunch, an arch the
+	# headset alone can't tell from a craned neck. The bend (hips→upper-chest rest direction → hips→tracker), ≤ 60°, is spread
+	# from the Spine bone up; the head still answers only to the headset.
+	var q_ch := Quaternion()
+	var uc := skel.find_bone("UpperChest")
+	var sp := skel.find_bone("Spine")
+	if fbt.has("chest") and uc >= 0 and sp >= 0 and _bone["Hips"] >= 0 and not OLD_IK:
+		# aim: the point on the hips→tracker line at MY hips→upper-chest length; the spine pivots at the Spine bone (above
+		# the pelvis) so the upper chest LANDS on that point (measured: aiming the direction alone gave half the lean)
+		var hw: Vector3 = skel.global_transform * skel.get_bone_global_pose(_bone["Hips"]).origin
+		var so: Vector3 = skel.global_transform * skel.get_bone_global_pose(sp).origin
+		var L_uc: float = (S * (_rest_global(uc).origin - _rest_global(_bone["Hips"]).origin)).length()
+		var dirw: Vector3 = ((fbt["chest"] as Vector3) - hw).normalized()
+		var v_rest: Vector3 = Basis(q_tw) * (S * (_rest_global(uc).origin - _rest_global(sp).origin))
+		var v_want: Vector3 = (hw + dirw * L_uc) - so
+		if v_rest.length() > 1e-4 and v_want.length() > 1e-4:
+			var ax := v_rest.normalized().cross(v_want.normalized())
+			var ang := v_rest.normalized().angle_to(v_want.normalized())
+			if ax.length() > 1e-5: q_ch = Quaternion(ax.normalized(), minf(ang, deg_to_rad(60.0)))
+	var bend := {"Spine": 1.0, "Chest": 1.0, "UpperChest": 1.0}   # (one tracker = one point: the upper chest must LAND on it)
 	for sb in (SPINE_SHARES if not OLD_IK else []):
 		var bi := skel.find_bone(sb[0])
 		if bi < 0: continue
 		acc += sb[1]
 		var bg := skel.get_bone_global_pose(bi)
-		skel.set_bone_global_pose(bi, Transform3D(S.inverse() * (Basis(Quaternion().slerp(q_tw, acc)) * (S * _rest_global(bi).basis.orthonormalized())), bg.origin))
+		var qb := Quaternion().slerp(q_ch, float(bend.get(sb[0], 0.0)))
+		skel.set_bone_global_pose(bi, Transform3D(S.inverse() * (Basis(qb) * Basis(Quaternion().slerp(q_tw, acc)) * (S * _rest_global(bi).basis.orthonormalized())), bg.origin))
 	if _bone["Neck"] >= 0:
 		var Qn := Quaternion().slerp(q_sw, NECK_SHARE) * Quaternion().slerp(q_tw, acc + NECK_SHARE * (1.0 - acc))   # (old: acc = 0 ⇒ NECK_SHARE of all)
 		var ng := skel.get_bone_global_pose(_bone["Neck"])

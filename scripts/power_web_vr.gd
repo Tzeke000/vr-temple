@@ -96,7 +96,10 @@ func _ready() -> void:
 	web.fired.connect(func(h, from, to, will_hit): _log("fire", h, {"to": _v(to), "will_hit": will_hit}); Net.powers.web_fire(h, from, to))
 	web.snapped.connect(func(h):
 		_log("snap", h)
-		if h < 2: _buzz(h, "snap"); state[h] = "FREE"; _loose_of.erase(h))
+		if h < 2:
+			_buzz(h, "snap"); _loose_of.erase(h)
+			if state[h] in ["HOLDING_STRAND", "SPENT"]: state[h] = "FREE"   # (10-26 W16 flake: an OLD strand snapping must never
+		)                                                         #  wipe a STUCK/CLIMBING hand's state — it stayed glued, untracked)
 	web.flung.connect(func(h, spd):
 		_log("fling", h, {"speed": snappedf(spd, 0.01)})
 		if h < 2: _buzz(h, "fling", clamp(spd / float(T.fling_max_mps), 0.25, 1.0)))
@@ -238,7 +241,7 @@ func physics_pre_movement(delta: float, player_body: XRToolsPlayerBody) -> void:
 			web.shots[h] = null
 			if web.is_on(h) and not (h < 2 and _src[h] == "grip" and state[h] == "HOLDING_STRAND"):
 				player_body.velocity = web.release(h, player_body.velocity, _ctrl(min(h, 1)).global_position)
-				if h < 2: state[h] = "FREE"; _src[h] = ""
+				if h < 2 and state[h] in ["HOLDING_STRAND", "SPENT"]: state[h] = "FREE"; _src[h] = ""   # (only a strand state — a stuck hand stays STUCK)
 	else:
 		for i in 2: if _cling_kind[i] == "stuck": _unstick(i, "power")   # power on: sticky web lets go of me (spec §7)
 	web.pull_mode = str(Settings.get_value("comfort", "web_mode")) == "pull"

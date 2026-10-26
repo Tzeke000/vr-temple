@@ -26,6 +26,7 @@ var live: Array = []                     ## roles tracking right now
 var targets := {}                        ## see header
 var rest_y := {}                         ## role -> tracker height above the floor when calibrated (standing)
 var waist_yaw_off = null                 ## (10-26) waist tracker's mounting yaw vs my facing, taken while I stand facing ahead
+var chest_rest = null                   ## the waist→chest line standing tall (waist frame) — 'upright' for the chest tracker
 var test_poses = null                    ## tests: {role: Transform3D (origin-local)} instead of real trackers
 
 func _ready() -> void:
@@ -85,11 +86,25 @@ func _physics_process(_d: float) -> void:
 			waist_yaw_off = wrapf(atan2(-hf.x, -hf.z) - wy, -PI, PI)
 		var yaw: float = wy + (float(waist_yaw_off) if waist_yaw_off != null else 0.0)
 		targets["waist"] = Transform3D(Basis(Vector3.UP, yaw), w.origin)
-	if xf.has("chest"): targets["chest"] = (xf["chest"] as Transform3D).origin
+	if xf.has("chest"):
+		# CHEST: a tracker sits on the sternum (or the back), not on the spine — so its raw point reads as a lean. With a
+		# waist tracker, the waist→chest line taken standing tall is "upright"; the target is then a point straight up the
+		# SPINE from the waist, tilted by exactly how far that line has tilted since (the mounting offset cancels)
+		var cp: Vector3 = (xf["chest"] as Transform3D).origin
+		if targets.has("waist"):
+			var wt: Transform3D = targets["waist"]
+			var loc: Vector3 = wt.basis.inverse() * (cp - wt.origin)
+			if chest_rest == null and standing and loc.length() > 0.1: chest_rest = loc
+			if chest_rest != null and loc.length() > 1e-3:
+				var a: Vector3 = (chest_rest as Vector3).normalized(); var b: Vector3 = loc.normalized()
+				var ax := a.cross(b)
+				var q := Quaternion(ax.normalized(), a.angle_to(b)) if ax.length() > 1e-6 else Quaternion()
+				cp = wt.origin + wt.basis * (q * (Vector3.UP * loc.length()))
+		targets["chest"] = cp
 
 ## re-take the standing heights (wrist panel "Body"): stand straight, feet flat
 func calibrate() -> void:
-	rest_y.clear(); waist_yaw_off = null
+	rest_y.clear(); waist_yaw_off = null; chest_rest = null
 	var floor_y: float = rig.global_position.y
 	for r in live:
 		var p = _pose(r)

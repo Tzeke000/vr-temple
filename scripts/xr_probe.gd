@@ -101,7 +101,7 @@ func _hook(sk: Skeleton3D) -> void:
 			if ab and ab.has_method("joint_report"): _snap[side + "_joints"] = ab.joint_report(pre)
 		if rig.own_body and rig.own_body.has_method("spine_report"): _snap["spine"] = rig.own_body.spine_report()
 		var legs := {}                                 # FINAL (post-IK) leg bones for the FBT suite
-		for bn in ["Hips", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"]:
+		for bn in ["Hips", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg", "UpperChest"]:
 			var bi := sk.find_bone(bn)
 			if bi >= 0: legs[bn] = _v((g * sk.get_bone_global_pose(bi)).origin)
 		_snap["legs"] = legs)
@@ -130,7 +130,8 @@ func _read_cmds() -> void:
 				var np := Vector3(c.pos[0], c.pos[1], c.pos[2])  # the body behind — it then walked toward the head, dragging me; 10-26)
 				var d: Vector3 = np - rig.global_position
 				if rig.get("body") and rig.body.has_method("teleport"):   # (XR Tools' body teleport carries the origin with it)
-					rig.body.teleport(Transform3D(rig.body.global_basis, rig.body.global_position + d))
+					var bb: Basis = Basis(Vector3.UP, float(c.yaw)) if c.has("yaw") else rig.body.global_basis   # (optional yaw: face a way)
+					rig.body.teleport(Transform3D(bb, rig.body.global_position + d))
 				else: rig.global_position = np
 				_line({"ev": "ack", "cmd": ln})
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})

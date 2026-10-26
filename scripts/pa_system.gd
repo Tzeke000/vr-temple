@@ -5,6 +5,7 @@ extends Node3D
 ## further. Research §6: decode the talker's stream a SECOND time at the speaker. Every listener does this locally
 ## from synced positions — no new network messages. A decoder per talker is warmed up when the mic comes within
 ## WARM_M of them (it joins mid-sentence with a synthesized mid-speech header) and dropped when it's been far a while.
+const Acoustics = preload("res://scripts/acoustics.gd")
 const WARM_M := 1.5
 const LIVE_M := 0.3
 const OFF_M := 0.5
@@ -18,6 +19,7 @@ const MIC_CENTRE := Vector3(-0.0586, 1.2714, 0)    ## the mic's middle on the st
 const MIC_HEAD := Vector3(-0.135, 0.046, 0)        ## the grille, in the mic's frame
 const MIC_TAIL := Vector3(0.135, -0.046, 0)
 var speaker: RigidBody3D
+var listener_override = null     ## tests: hear from this point instead of the camera
 var _taps := {}            # remote instance id -> {"player", "spk", "far_t", "ra"}
 var _led: OmniLight3D
 var _led_mat: StandardMaterial3D
@@ -53,6 +55,7 @@ func _ready() -> void:
 	speaker = RigidBody3D.new(); speaker.set_script(load("res://scripts/prop.gd")); speaker.prop_id = "pa_speaker"
 	speaker.parts = [{"k": "box", "s": Vector3(0.2, 0.3, 0.16), "c": Color(0.1, 0.1, 0.12), "m": "plastic", "o": Transform3D()}]
 	speaker.position = Vector3(0.22, 1.13, 0.0); add_child(speaker); Props.register(speaker)
+	speaker.set_meta("spl_1m", Acoustics.CLASSES.bt_table)       # a 20×30 cm Bluetooth speaker (acoustics.gd: carries ~200 m in a quiet temple)
 	for k in 2:                                                    # two drivers on the front (+Z)
 		var cone := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.055 - k * 0.025; cm.bottom_radius = cm.top_radius; cm.height = 0.01
 		cone.mesh = cm; cone.rotation_degrees = Vector3(90, 0, 0); cone.position = Vector3(0, -0.05 + k * 0.13, 0.081)
@@ -86,21 +89,27 @@ func feed(ra, packet: PackedByteArray) -> void:
 	_taps[k].spk.receive_audio_packet(packet)
 
 func _new_tap(ra) -> Dictionary:
-	var p := AudioStreamPlayer3D.new(); p.bus = "Voice"; p.unit_size = 7.0; p.max_distance = 60.0; p.max_db = 8.0
-	p.volume_db = -80.0; p.attenuation_filter_cutoff_hz = 9000.0; p.panning_strength = 1.2
+	var p := AudioStreamPlayer3D.new(); p.bus = "Voice"; p.panning_strength = 1.2
+	Acoustics.setup(p)                                             # level = real SPL math every frame (acoustics.gd)
 	speaker.add_child(p)
 	var spk = load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn").instantiate()
 	spk.audio_buffer_lag_time_target = 0.2
 	p.add_child(spk)
-	return {"player": p, "spk": spk, "far_t": 0.0, "ra": ra}
+	return {"player": p, "spk": spk, "far_t": 0.0, "ra": ra, "spl": 0.0, "noise": 0.0}
 
 func _process(delta: float) -> void:
 	var live := 0.0
+	var ear := Acoustics.listener(self) if listener_override == null else (listener_override as Vector3)
+	var noise := Acoustics.noise_at(ear, DJ.music_places()) if DJ.music_playing() else Acoustics.AMBIENT_DBA
 	for k in _taps.keys():
 		var t: Dictionary = _taps[k]
 		if not is_instance_valid(t.ra): t.player.queue_free(); _taps.erase(k); continue
 		var d: float = mouth(t.ra).distance_to(_mic_head())
-		var want := 6.0 if d < LIVE_M else (-80.0 if d > OFF_M else lerpf(6.0, -30.0, (d - LIVE_M) / (OFF_M - LIVE_M)))
+		# the mic's pickup (on the grille → full; fades by OFF_M) + the speaker's real level at MY ears, masked by any music
+		var mic_db := 0.0 if d < LIVE_M else (-80.0 if d > OFF_M else lerpf(0.0, -36.0, (d - LIVE_M) / (OFF_M - LIVE_M)))
+		var l := Acoustics.spl_at(float(speaker.get_meta("spl_1m")), speaker.global_position.distance_to(ear))
+		t.spl = l; t.noise = noise
+		var want := maxf(mic_db + Acoustics.game_db(l) + Acoustics.speech_mask_db(l, noise), -80.0)
 		t.player.volume_db = lerpf(t.player.volume_db, want, clamp(delta * 12.0, 0.0, 1.0))
 		if d < LIVE_M: live = max(live, t.ra.voice_level())
 		t.far_t = (t.far_t + delta) if d > WARM_M * 2.0 else 0.0
@@ -117,5 +126,18 @@ func status() -> Dictionary:
 	var on := []
 	for k in _taps:
 		var t: Dictionary = _taps[k]
-		if is_instance_valid(t.ra): on.append({"who": str(t.ra.display_name), "mic_m": snappedf(mouth(t.ra).distance_to(_mic_head()), 0.01), "pa_db": snappedf(t.player.volume_db, 0.1)})
+		if is_instance_valid(t.ra): on.append({"who": str(t.ra.display_name), "mic_m": snappedf(mouth(t.ra).distance_to(_mic_head()), 0.01), "pa_db": snappedf(t.player.volume_db, 0.1),
+			"spl_at_ear": snappedf(t.spl, 0.1), "noise": snappedf(t.noise, 0.1)})
 	return {"taps": on}
+
+## tests + me: what the speaker's physics gives at listener distances `dists` (m), each class's range, and masking by a stage
+## stack `stage_m` away from the listener (music playing) when I'm `mask_at` m from the speaker
+func acoustic_probe(dists: Array, stage_m: float, mask_at: float) -> Dictionary:
+	var l1 := float(speaker.get_meta("spl_1m"))
+	var at := []
+	for d in dists:
+		var l := Acoustics.spl_at(l1, float(d)); at.append({"d": d, "spl": snappedf(l, 0.01), "game_db": snappedf(Acoustics.game_db(l), 0.01)})
+	var ranges := {}
+	for k in Acoustics.CLASSES: ranges[k] = snappedf(Acoustics.audible_m(Acoustics.CLASSES[k]), 0.1)
+	var lv := Acoustics.spl_at(l1, mask_at); var n := maxf(Acoustics.AMBIENT_DBA, Acoustics.spl_at(Acoustics.CLASSES.stage_stack, stage_m))
+	return {"l1": l1, "at": at, "ranges": ranges, "mask": {"voice_spl": snappedf(lv, 0.1), "noise": snappedf(n, 0.1), "duck_db": Acoustics.speech_mask_db(lv, n)}}

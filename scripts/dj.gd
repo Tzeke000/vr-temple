@@ -8,6 +8,7 @@ extends Node
 ##   · WAV: a 16-bit WAV streamed from disk in chunks (how I DJ — and the headless tests).
 ## One DJ at a time (the server enforces it). Late joiners get a mid-stream header.
 const BITRATE := 128000
+const Acoustics = preload("res://scripts/acoustics.gd")
 var on_air := false
 var _voice_device := ""
 var source := ""
@@ -173,7 +174,22 @@ func stop() -> void:
 	_wav = null; source = ""
 	print("[dj] off air")
 
+## every place the DJ stream plays from: the PA's table speaker + the EDM stage stacks when it's up (each carries meta spl_1m)
+func music_places() -> Array:
+	var places: Array = []
+	var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
+	if pa and is_instance_valid(pa.speaker): places.append(pa.speaker)
+	places.append_array(get_tree().get_nodes_in_group("dj_speaker"))
+	return places
+
 func _process(delta: float) -> void:
+	if not _decks.is_empty():                                      # each output's level at MY ears (a stack ≫ the table speaker)
+		var ear := Acoustics.listener(self)
+		for k in _decks:
+			for o in _decks[k]:
+				if not is_instance_valid(o.player) or not is_instance_valid(o.at): continue
+				var l := Acoustics.spl_at(float(o.at.get_meta("spl_1m", Acoustics.CLASSES.bt_table)), (o.at as Node3D).global_position.distance_to(ear))
+				o.player.volume_db = lerpf(o.player.volume_db, Acoustics.game_db(l), clampf(delta * 8.0, 0.0, 1.0))
 	if on_air and source == "wav": _pump_wav(delta)
 	elif on_air and source == "mix": _pump_mix()
 	elif on_air and source == "reastream": _pump_reastream()
@@ -316,16 +332,12 @@ func _ensure_outputs(from: int) -> void:
 	if not _decks.has(from): _decks[from] = []
 	var outs: Array = _decks[from]
 	for o in outs.duplicate(): if not is_instance_valid(o.player): outs.erase(o)       # the stage was dismissed
-	var places: Array = []
-	var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
-	if pa: places.append(pa.speaker)
-	places.append_array(get_tree().get_nodes_in_group("dj_speaker"))
-	for at in places:
+	for at in music_places():
 		var have := false
 		for o in outs: if o.at == at: have = true
 		if have: continue
 		var p := AudioStreamPlayer3D.new(); p.name = "DJStream"; p.bus = "Music"
-		p.unit_size = 10.0; p.max_distance = 90.0; p.max_db = 6.0; p.attenuation_filter_cutoff_hz = 12000.0
+		Acoustics.setup(p)                                         # level from the speaker's real SPL (acoustics.gd), every frame
 		at.add_child(p)
 		var spk = load("res://addons/twovoip/voiphelper/two_voip_speaker.tscn").instantiate()
 		spk.audio_buffer_lag_time_target = 0.3

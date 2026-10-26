@@ -42,6 +42,13 @@ static func hardness(o) -> float:
 	if o is CharacterBody3D: return float(HARD.flesh)
 	return 1.0
 
+## the break limit for THIS prop: a FULL vessel breaks at a lower speed (research water_fracture §3.2 — equal peak contact
+## force, Hertz F ∝ m^0.6·v^1.2 ⇒ v_crit ∝ m^−½): LIMIT × √(m_empty / m_total). A 0.2 kg beaker + 0.25 kg water: 4.6 → 3.1 m/s
+static func limit_of(p) -> float:
+	var lim := float(LIMIT[_fam(p)])
+	if p.has_meta("shell_kg") and p.mass > 0.001: lim *= sqrt(clampf(float(p.get_meta("shell_kg")) / p.mass, 0.05, 1.0))
+	return lim
+
 ## the equivalent hit-a-wall velocity change (see LIMIT)
 static func equivalent_dv(p, dv: float, other) -> float:
 	var ratio := 1.0
@@ -68,7 +75,7 @@ func maybe_break_proxy(victim, dv_hitter: float, hitter) -> void:
 	var eff := dvb * sqrt((ma + mb) / ma) * pow(hardness(hitter), 5.0 / 6.0)
 	judged.append({"id": victim.prop_id, "dv": snappedf(dvb, 0.01), "eff": snappedf(eff, 0.01), "other": str(hitter.name), "kg_other": snappedf(ma, 0.001), "hard": snappedf(hardness(hitter), 0.01), "proxy": true})
 	if judged.size() > 30: judged.pop_front()
-	if eff < float(LIMIT[_fam(victim)]): return
+	if eff < limit_of(victim): return
 	var v: Vector3 = hitter.linear_velocity * (ma / (ma + mb))
 	if not Net.online(): _do_break(victim.prop_id, victim.global_position, v, randi()); return
 	if Net.is_server: var sd := randi(); _do_break(victim.prop_id, victim.global_position, v, sd); _break_down.rpc(victim.prop_id, victim.global_position, v, sd); return
@@ -94,7 +101,7 @@ func maybe_break(p, dv: float, other = null) -> void:
 	judged.append({"id": p.prop_id, "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "other": str(other.name) if other else "",
 		"kg_other": snappedf(other.mass, 0.001) if other is RigidBody3D else -1.0, "hard": snappedf(hardness(other), 0.01)})
 	if judged.size() > 30: judged.pop_front()
-	if eff < float(LIMIT[_fam(p)]): return
+	if eff < limit_of(p): return
 	if p.freeze and not p.is_picked_up(): return                      # a followed copy: its simulator decides
 	var v: Vector3 = p.linear_velocity
 	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi()); return

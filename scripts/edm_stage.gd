@@ -1,4 +1,5 @@
 extends Node3D
+const Acoustics = preload("res://scripts/acoustics.gd")
 ## An EDM / DJ stage set piece that builds ITSELF when spawned and is fully freed when dismissed
 ## (queue_free, not just hidden). Lights pulse to a tempo so it feels alive. This is the template
 ## for "Iris makes things appear" — any set piece is a scene like this you add_child / queue_free.
@@ -59,7 +60,7 @@ func _build() -> void:
 	var dk := Node3D.new(); dk.set_script(load("res://scripts/dj_decks.gd")); dk.name = "Decks"; add_child(dk)
 	# the DJ stream plays from the top of each stack (dj.gd finds these markers)
 	for sx in [-2.6, 2.6]:
-		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.1, 0.32); mk.add_to_group("dj_speaker"); add_child(mk)
+		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.1, 0.32); mk.add_to_group("dj_speaker"); mk.set_meta("spl_1m", Acoustics.CLASSES.stage_stack); add_child(mk)
 
 	# the show: LED wall, arch truss, moving heads, lasers + the engine that drives them from the music
 	var show := Node3D.new(); show.set_script(load("res://scripts/stage_show.gd")); show.name = "Show"; add_child(show)

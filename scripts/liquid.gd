@@ -137,7 +137,7 @@ func _physics_process(delta: float) -> void:
 			Water.transfer(self, dst, dv)
 	_draw_stream(path)
 	_show()
-	if prop and is_mine(): prop.mass = shell_kg + RHO * volume
+	if prop and is_mine(): prop.mass = shell_kg + RHO * volume; prop.set_meta("shell_kg", shell_kg)
 
 ## where the lowest rim point is, in the world
 func _lip() -> Vector3:

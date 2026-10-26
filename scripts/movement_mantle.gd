@@ -9,7 +9,7 @@ extends XRToolsMovementProvider
 
 @export var order : int = 14
 
-const REACH_AHEAD := 0.45
+const AHEAD_STEPS := [0.3, 0.45, 0.6, 0.75, 0.9]   ## where to look for the top, metres ahead of my eyes
 const PRESS_BELOW_EYES := 0.30
 const UP_S := 0.28
 const FWD_S := 0.2
@@ -39,17 +39,20 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, disabled: bo
 	f = f.normalized()
 	var space := player_body.get_world_3d().direct_space_state
 	var ex: Array[RID] = [player_body.get_rid()]
-	# open space ahead at head height?
-	var q := PhysicsRayQueryParameters3D.create(cam.origin, cam.origin + f * (REACH_AHEAD + 0.15), Layers.WORLD)
-	q.exclude = ex
-	if not space.intersect_ray(q).is_empty(): return
-	# a walkable top in front, between 0.8 m below my eyes and 0.1 m above them
-	var probe := cam.origin + f * REACH_AHEAD + Vector3.UP * 0.15
-	var dq := PhysicsRayQueryParameters3D.create(probe, probe + Vector3.DOWN * 1.0, Layers.WORLD)
-	dq.exclude = ex
-	var h := space.intersect_ray(dq)
-	if h.is_empty() or (h.normal as Vector3).y < 0.7: return
-	var top: Vector3 = h.position
+	# a walkable top in front, between 0.8 m below my eyes and 0.1 m above them — searched at several distances ahead
+	# (10-26 test: hanging off the holds my head is ~0.6 m from the wall face, so one probe at 0.45 m only ever saw air),
+	# each only while the space at head height is open that far (a wall at eye level = not above the lip yet)
+	var top := Vector3.INF
+	for ahead in AHEAD_STEPS:
+		var q := PhysicsRayQueryParameters3D.create(cam.origin, cam.origin + f * (ahead + 0.15), Layers.WORLD)
+		q.exclude = ex
+		if not space.intersect_ray(q).is_empty(): return
+		var probe: Vector3 = cam.origin + f * ahead + Vector3.UP * 0.15
+		var dq := PhysicsRayQueryParameters3D.create(probe, probe + Vector3.DOWN * 1.0, Layers.WORLD)
+		dq.exclude = ex
+		var h := space.intersect_ray(dq)
+		if not h.is_empty() and (h.normal as Vector3).y >= 0.7: top = h.position; break
+	if not top.is_finite(): return
 	if top.y < cam.origin.y - 0.8 or top.y > cam.origin.y + 0.1: return
 	# the press: a gripping hand well below my eyes (pushing up onto it), or I'm already above the lip
 	var pressed := false
