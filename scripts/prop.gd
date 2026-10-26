@@ -135,8 +135,41 @@ func _weigh_grab() -> void:
 ## Godot calls this for every AWAKE body each physics step (whoever woke it: a hit, a grab, a reset, a script) —
 ## the cheapest reliable way to tell the impact system "watch me" (sleeping_state_changed misses script wake-ups).
 var _watched := false
+## ROPES (field test 10-26 P1 "the swing and the punching bag are rigid rods"): one-sided distance constraints — a rope PULLS
+## (never pushes): taut it stops the attach point going further than `len` from its anchor (an inelastic impulse at the point,
+## so the body also swings/twists correctly), slack it does nothing — punch a bag UP and it rises and falls back, a swing seat
+## pushed up goes slack. [{anchor: Vector3 world, local: Vector3 body-frame attach point, len: float}]
+var ropes: Array = []
+func _ropes(st: PhysicsDirectBodyState3D) -> void:
+	var dt: float = st.step
+	for r in ropes:
+		var xf: Transform3D = st.transform
+		var p: Vector3 = xf * (r.local as Vector3)
+		var d: Vector3 = p - (r.anchor as Vector3)
+		var dist := d.length()
+		if dist <= float(r.len) - 0.004 or dist < 1e-6: continue    # (act from just BEFORE taut, so a resting load isn't let
+		                                                            #  free-fall one tick each time it settles a hair short)
+		var n := d / dist
+		var com: Vector3 = xf.origin + st.center_of_mass
+		var rr: Vector3 = p - com
+		var vp: Vector3 = st.linear_velocity + st.angular_velocity.cross(rr)
+		var vn := vp.dot(n) + st.total_gravity.dot(n) * dt        # (+ this tick's gravity: else a hanging load creeps 1 g·dt
+		                                                          #  per tick and never sleeps — measured 0.109 m/s 'at rest')
+		# pull back what's already over (Baumgarte, soft) — but only beyond a 3 mm slop: correcting every last bit each tick made
+		# a hanging bag jitter forever (measured 0.11 m/s 'at rest'); within the slop it just stops the outward motion
+		var over := dist - float(r.len) - 0.003
+		var bias: float = 0.2 * maxf(over, 0.0) / dt
+		var target := -bias
+		if vn <= target: continue
+		var rxn := rr.cross(n)
+		var k: float = st.inverse_mass + rxn.dot(st.inverse_inertia_tensor * rxn)
+		if k <= 1e-9: continue
+		var j: float = -(vn - target) / k
+		st.apply_impulse(n * j, p - xf.origin)          # (Godot: offset from the body ORIGIN, global)
+
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if not _watched: _watched = true; Impacts.wake(self)
+	if not ropes.is_empty() and not freeze: _ropes(st)
 	if axis_damp != Vector3.ZERO and not freeze and st.angular_velocity.length() > 0.05:
 		var bb := st.transform.basis.orthonormalized()
 		var wl: Vector3 = bb.inverse() * st.angular_velocity

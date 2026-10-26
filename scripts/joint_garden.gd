@@ -138,13 +138,17 @@ func _swing(wood: Material) -> void:
 	var bar := _block(Vector3(1.4, 0.1, 0.1), SWING_AT + Vector3(0, top + 0.05, 0), wood)
 	var rope := Color(0.85, 0.8, 0.65)
 	var drop := 1.85
+	# (10-26 field test "the swing is rigid rods"): the seat hangs on TWO REAL ROPES (rope_chain + prop.gd's one-sided rope
+	# constraint) — it swings, twists a little, and goes slack if you push it up — instead of a rigid hinge
 	var seat := _part_prop("jg_swing", [
-		_box(Vector3(0.5, 0.04, 0.28), Vector3(0, -drop, 0), Color(0.55, 0.35, 0.2)),
-		_box(Vector3(0.015, drop, 0.015), Vector3(-0.22, -drop * 0.5, 0), rope, "plastic"),
-		_box(Vector3(0.015, drop, 0.015), Vector3(0.22, -drop * 0.5, 0), rope, "plastic")],
+		_box(Vector3(0.5, 0.04, 0.28), Vector3(0, -drop, 0), Color(0.55, 0.35, 0.2))],
 		Transform3D(Basis(), SWING_AT + Vector3(0, top, 0)))
 	seat.angular_damp = 0.15                                # a swing keeps going a good while
-	_hinge(bar, seat, SWING_AT + Vector3(0, top, 0), Vector3.RIGHT, 0.0, 0.0, false)
+	for sx in [-0.22, 0.22]:
+		var rp := Node3D.new(); rp.set_script(load("res://scripts/rope_chain.gd"))
+		rp.top = to_global(SWING_AT + Vector3(sx, top, 0)); rp.length = drop - 0.02; rp.radius = 0.009; rp.color = rope
+		rp.anchor_body = bar; rp.end_body = seat; rp.weight_bearing = true
+		add_child.call_deferred(rp)
 
 ## A PUNCHING BAG on a real rope (rope_chain.gd): 25 kg, hangs 1.2 m on the rope from a gallows arm — punch it, shove
 ## it, swing it into the seesaw. The bag is a synced prop on the rope; you can grab it (it's jointed: the rope holds it).
@@ -187,4 +191,11 @@ func state() -> Dictionary:
 		var p = Props._props.get(id)
 		if p: out[id] = {"at": [snappedf(p.global_position.x, 0.01), snappedf(p.global_position.y, 0.01), snappedf(p.global_position.z, 0.01)],
 			"rot_deg": [snappedf(p.rotation_degrees.x, 0.1), snappedf(p.rotation_degrees.y, 0.1), snappedf(p.rotation_degrees.z, 0.1)], "w": snappedf(p.angular_velocity.length(), 0.01)}
+	var sw = Props._props.get("jg_swing")                      # its ropes: how far each attach point is from its anchor vs the
+	if sw and not sw.ropes.is_empty():                         # rope's length (> length + a few cm = a stretched rope)
+		var over := 0.0; var seat_y := 0.0
+		for r in sw.ropes:
+			over = maxf(over, (sw.global_transform * (r.local as Vector3)).distance_to(r.anchor) - float(r.len))
+			seat_y += (sw.global_transform * (r.local as Vector3)).y / sw.ropes.size()
+		out["swing_ropes"] = {"n": sw.ropes.size(), "max_over": snappedf(over, 0.001), "seat_y": snappedf(seat_y, 0.01), "bar_y": snappedf((sw.ropes[0].anchor as Vector3).y, 0.01)}
 	return out

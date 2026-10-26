@@ -21,8 +21,11 @@ var _mi: MeshInstance3D
 
 func _ready() -> void:
 	if weight_bearing and end_body:
-		_pin(anchor_body, end_body, top)                           # the load swings about the anchor point
+		# (10-26, field test "rigid rods"): a real ROPE on the load — prop.gd's one-sided constraint: taut it holds the load at
+		# `length` from the anchor (swings + twists like a pendulum), slack it lets go (punch the bag UP and it rises and falls)
 		_end_local = end_body.global_transform.affine_inverse() * (top + Vector3(0, -length, 0))
+		if "ropes" in end_body: end_body.ropes.append({"anchor": top, "local": _end_local, "len": length})
+		else: _pin(anchor_body, end_body, top)
 		_make_mesh(); return
 	var seg := length / segments
 	var prev: PhysicsBody3D = anchor_body
@@ -58,7 +61,13 @@ func _pin(a: PhysicsBody3D, b: PhysicsBody3D, at: Vector3) -> void:
 func points() -> PackedVector3Array:
 	var pts := PackedVector3Array(); pts.append(top)
 	if weight_bearing and end_body:
-		pts.append(end_body.global_transform * _end_local); return pts
+		var e: Vector3 = end_body.global_transform * _end_local
+		var d := top.distance_to(e)
+		var sag := 0.5 * sqrt(maxf(length * length - d * d, 0.0))   # slack: it hangs in a curve instead of a rod
+		for k in range(1, 9):
+			var t := k / 8.0
+			pts.append(top.lerp(e, t) + Vector3.DOWN * sag * 4.0 * t * (1.0 - t))
+		return pts
 	var seg := length / segments
 	for b in links: pts.append(b.global_transform * Vector3(0, -seg * 0.5, 0))
 	return pts
