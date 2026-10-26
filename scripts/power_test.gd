@@ -486,13 +486,12 @@ func _vr_rig() -> void:
 	await _frames(10)
 	T["V11b let go of the grip = off the wall"] = pw._cling[1] == null
 	pw.test_palm = null
-	# ---- FLIGHT in VR: A twice in the air (jump = right A) = fly; a FIST punched out = fly that way (reach = speed); open = hover
+	# ---- FLIGHT in VR: A in the air (jump = right A) = fly; a FIST punched out = fly that way (reach = speed); open = hover
 	Settings.set_value("powers", "power", "flight")
 	rig.body.teleport(Transform3D(Basis(), city.to_global(Vector3(0, 8, 50)))); rig.body.velocity = Vector3.ZERO
 	await _frames(3)
-	for k in 2:
-		pw.test_input[1]["ax"] = true; await _frames(2); pw.test_input[1]["ax"] = false; await _frames(4)
-	T["V12 A twice in the air = flying"] = pw.fly.flying
+	pw.test_input[1]["ax"] = true; await _frames(2); pw.test_input[1]["ax"] = false; await _frames(4)   # ONE press in the air (Zeke 10-26)
+	T["V12 A in the air = flying"] = pw.fly.flying
 	var cam_t: Transform3D = rig.camera.global_transform
 	var ffw := -cam_t.basis.z; ffw.y = 0; ffw = ffw.normalized()
 	var put_hands := func(reach: float):

@@ -580,8 +580,12 @@ func _track_hand(i: int) -> Vector3:
 func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: bool):
 	if web == null or rig == null: return false
 	var power: String = Net.powers.mine()
-	_xr_jump_enabled(power == "flight")                           # flight keeps XR Tools' jump (its A-A); otherwise A is mine
-	if power == "flight": return _flight(delta, player_body)
+	_xr_jump_enabled(false)                                       # A is ALWAYS mine (Zeke 10-26): tap = jump, hold = a bigger jump
+	if power == "flight":                                         # … and with flight, A again IN THE AIR = fly
+		if _flight(delta, player_body): return true
+		if _abilities(delta, player_body, false):
+			_comfort(delta, player_body, true); return true
+		return false
 	fly.flying = false
 	if not web.any():
 		if _abilities(delta, player_body, power == "web"):
@@ -720,8 +724,12 @@ func _flight(delta: float, player_body: XRToolsPlayerBody) -> bool:
 		for h in web.webs.size():
 			if web.is_on(h) and not (h < 2 and _src[h] == "grip"): player_body.velocity = web.release(h, player_body.velocity)
 	var ax: bool = bool(_input_of(1).get("ax", false))          # JUMP button = right A (Zeke 10-26, final)
-	if ax and not _ax_was:                                         # (the first press is XR Tools' jump)
-		if fly.tap(Time.get_ticks_msec() / 1000.0, player_body.on_ground): _log("flight", -1, {"on": fly.flying})
+	if ax and not _ax_was:                                         # (on the ground A is the jump — _abilities, tap/hold)
+		if fly.flying:                                             # flying: A twice = stop
+			if fly.tap(Time.get_ticks_msec() / 1000.0, player_body.on_ground): _log("flight", -1, {"on": fly.flying})
+		elif not player_body.on_ground:                            # in the air: A = take off (Zeke 10-26: "jump again in mid air")
+			fly.flying = true; _jump_down = false
+			_log("flight", -1, {"on": true})
 	_ax_was = ax
 	if not fly.flying:
 		_thrusting = [false, false]

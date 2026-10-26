@@ -104,6 +104,8 @@ func _ready() -> void:
 	display_name = Settings.get_value("profile", "name")
 	_apply_settings()
 	Settings.changed.connect(func(_s, _k, _v): _apply_settings())
+	Settings.changed.connect(func(s, k, _v): if s == "audio" and k == "mic_on": _mic_icon_update())
+	_mic_icon_update.call_deferred()
 	Net.notice.connect(show_notice)
 	XrSession.setup.call_deferred(self)
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
@@ -346,23 +348,37 @@ func _on_button(hand: String, b: String) -> void:
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
-		var pw = get_node_or_null("PowerWebVR")              # POWERS (web): B twice = ball material. SIT lives on the wrist panel
-		if pw: pw.by_press(1)                                # (Zeke 10-26); push-to-talk on B taps = pending his answer
+		# Zeke 10-26: with the WEB power, B is the Spider-Man button (B twice = ball material); otherwise TRIPLE-TAP B = mic on/off
+		var pw = get_node_or_null("PowerWebVR")
+		if Net.powers and Net.powers.mine() == "web" and pw: pw.by_press(1)
+		else: _b_tap()
 	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
 		Build.pen_down(); Build.pen_move(_pen_tip())
 
-## push-to-talk: right A held = my mic is live (when Talk mode is push-to-talk) + a mic icon floats low in my view
-var _ptt_icon: Label3D
-var ptt_down := false
-func _set_ptt(down: bool) -> void:
-	ptt_down = down
-	Voice.set_ptt(down)
-	if not _ptt_icon:
-		_ptt_icon = Label3D.new(); _ptt_icon.text = "● MIC"; _ptt_icon.font_size = 44; _ptt_icon.pixel_size = 0.0011
-		_ptt_icon.outline_size = 10; _ptt_icon.modulate = Color(1.0, 0.3, 0.3); _ptt_icon.no_depth_test = true
-		_ptt_icon.position = Vector3(0.0, -0.22, -0.8)
-		camera.add_child(_ptt_icon)
-	_ptt_icon.visible = down
+## TRIPLE-TAP right B (within B_TAPS_S) = microphone on/off, with a notice + a buzz (Zeke 10-26; open mic is the default).
+## No push-to-talk HOLD in VR any more (his call). A small red "MIC OFF" stays in view while it's off.
+const B_TAPS_S := 0.9
+var _b_taps: Array[float] = []
+var _mic_icon: Label3D
+func _b_tap() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	_b_taps.append(now)
+	while not _b_taps.is_empty() and now - _b_taps[0] > B_TAPS_S: _b_taps.pop_front()
+	if _b_taps.size() >= 3:
+		_b_taps.clear()
+		var on := not bool(Settings.get_value("audio", "mic_on"))
+		Settings.set_value("audio", "mic_on", on)
+		haptic("R", 0.7 if on else 0.35, 0.08)
+		show_notice("Microphone " + ("ON" if on else "OFF"))
+
+func _mic_icon_update() -> void:
+	var off := not bool(Settings.get_value("audio", "mic_on"))
+	if off and not _mic_icon:
+		_mic_icon = Label3D.new(); _mic_icon.text = "MIC OFF"; _mic_icon.font_size = 36; _mic_icon.pixel_size = 0.0010
+		_mic_icon.outline_size = 8; _mic_icon.modulate = Color(1.0, 0.3, 0.3); _mic_icon.no_depth_test = true
+		_mic_icon.position = Vector3(0.0, -0.24, -0.8)
+		camera.add_child(_mic_icon)
+	if _mic_icon: _mic_icon.visible = off
 
 ## one haptic pulse on a hand, scaled by the Haptics comfort setting (Haptics.gd builds the vocabulary)
 func haptic(side: String, amp: float, secs: float, freq := 0.0) -> void:
