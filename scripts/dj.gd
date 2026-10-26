@@ -46,7 +46,7 @@ func go_live_line(device: String) -> String:
 	var e := _encoder()
 	_voice_device = AudioServer.get_input_device()                    # put it back when I go off air
 	if device != "" and device in AudioServer.get_input_device_list(): AudioServer.set_input_device(device)
-	if Voice.mic: Voice.mic.set_process(false)                      # the voice mic would eat half the frames
+	Voice.pause_mic("dj", true)                                     # the voice mic would eat half the frames
 	_mic_btn.button_pressed = true                                   # activates the input device
 	_ptt.button_pressed = true
 	e.set_process(true)
@@ -169,7 +169,7 @@ func stop() -> void:
 	if source == "line":
 		_mic_btn.button_pressed = false
 		if _voice_device != "": AudioServer.set_input_device(_voice_device)
-		if Voice.mic and not Voice._feed_only and not Voice._test_tone: Voice.mic.set_process(true)
+		Voice.pause_mic("dj", false)                                # resumes + restarts the input this DJ node stopped
 	_wav = null; source = ""
 	print("[dj] off air")
 

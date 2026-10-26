@@ -94,6 +94,8 @@ func _ready() -> void:
 	_check(p, "Show speech bubbles", "social", "speech_bubbles")
 	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])
 	_slider(p, "Open-mic sensitivity", "audio", "vox_threshold", 0.01, 0.3, 0.01)
+	_mic_row(p)
+	_slider(p, "Mic boost (×)", "audio", "mic_gain", 0.5, 4.0, 0.25)
 	_dj_row(p)
 	_check(p, "Art-Net in (QLC+ drives the stage lights)", "audio", "artnet_in")
 	_check(p, "Reduce flashing (no strobes — photosensitivity)", "comfort", "reduce_flashing")
@@ -156,6 +158,17 @@ func _check(parent: Control, label: String, s: String, k: String) -> void:
 	c.button_pressed = bool(Settings.get_value(s, k))
 	c.toggled.connect(func(on: bool): Settings.set_value(s, k, on))
 	parent.add_child(c)
+
+## MICROPHONE: which input my voice comes from. "Default" = Windows' default recording device (in VR over Link
+## that's normally "Headset Microphone (Oculus Virtual Audio Device)"); pick one to pin it.
+func _mic_row(parent: Control) -> void:
+	var h := _row(parent, "Microphone")
+	var o := OptionButton.new()
+	var devs := AudioServer.get_input_device_list()
+	for d in devs: o.add_item(d)
+	o.selected = max(devs.find(str(Settings.get_value("audio", "mic_device"))), 0)
+	o.item_selected.connect(func(i: int): Settings.set_value("audio", "mic_device", devs[i]))
+	h.add_child(o)
 
 ## DJ LINE-IN: pick the input your music plays into (a loopback like VB-Cable / Stereo Mix, or your interface),
 ## then ON AIR streams it to everyone through the temple speakers. Your voice mic pauses while you're on air.

@@ -4,7 +4,7 @@ class_name XrSession
 ##    a mismatch makes held things and the body judder (physics ticks ≠ frames)
 ##  · VSync OFF in VR: OpenXR paces frames; a 60 Hz desktop mirror would otherwise throttle the headset
 ##  · foveated rendering actually ON: Mobile/Forward+ need viewport.vrs_mode = VRS_XR, and glow disables it
-##  · headset off / system menu ⇒ stop transmitting my mic; recenter ⇒ re-centre on the head
+##  · headset off / app hidden ⇒ pause my mic (NOT for a system menu — Voice.xr_should_pause); recenter ⇒ re-centre
 
 static func setup(rig: Node3D) -> void:
 	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
@@ -17,8 +17,12 @@ static func setup(rig: Node3D) -> void:
 		if we.environment: we.environment.glow_enabled = false          # glow turns foveation off
 	xr.session_begun.connect(func(): _match_refresh(xr))
 	if xr.get_session_state() >= OpenXRInterface.SESSION_STATE_READY: _match_refresh(xr)
-	xr.session_visible.connect(func(): Voice.set_suspended(true))       # headset off / system menu
-	xr.session_focussed.connect(func(): Voice.set_suspended(false))
+	# the mic follows the CURRENT session state (Voice polls it 1 Hz too). Was: session_visible ⇒ suspend, focussed ⇒
+	# resume — but OpenXR fires session_visible for FOCUSED→VISIBLE on every dashboard/overlay, cutting lines mid-word
+	for sig in ["session_visible", "session_focussed", "session_synchronized", "session_stopping", "session_loss_pending"]:
+		xr.connect(sig, func(): Voice.xr_update())
+	if xr.has_signal("user_presence_changed"): xr.connect("user_presence_changed", func(p: bool): Voice.xr_presence(p))
+	Voice.watch_xr(xr)
 	xr.pose_recentered.connect(func(): XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true))
 	print("[xr] foveation via VRS_XR, vsync off, glow off; refresh %s" % xr.display_refresh_rate)
 

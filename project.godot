@@ -5,6 +5,7 @@ config_version=5
 config/name="VR Iris"
 config/description="Iris's iris-eye avatar in VR — stage 1 (presence, walk-around). Quest 3 / OpenXR."
 run/main_scene="res://scenes/main.tscn"
+run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
