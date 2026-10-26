@@ -39,10 +39,38 @@ func _physics_process(delta: float) -> void:
 		if not _inside_xz(l, 0.2) or p.global_position.y - 0.5 > surf_y: continue
 		var sub := _submerged(p, surf_y)                       # [volume m³, centre]
 		if sub[0] <= 0.0: continue
-		var frac: float = sub[0] / max(_outer_volume(p), 1e-6)
-		p.apply_force(Vector3(0, RHO * G * sub[0], 0), (sub[1] as Vector3) - p.global_position)
-		p.apply_central_force(-p.linear_velocity * (4.0 * frac * p.mass + 2.0 * sub[0] * RHO * 0.1))   # water drag
-		p.angular_velocity *= 1.0 - min(2.5 * frac * delta, 0.5)
+		_water_force(p, sub, delta)
+
+## REAL WATER (field test 10-26 P0 "water is a springboard"; research water_fracture_cutting §1.2, Jolt's
+## Body::ApplyBuoyancyImpulse structure): Archimedes at the centre of buoyancy + QUADRATIC drag ½ρC_dA|v|v + ADDED MASS
+## (the water around a moving thing must move too: C_a·ρ·V_sub). Measured before: a 50 g beach ball let go under water
+## launched 0.8 m above the surface (linear drag ⇒ ~24 m/s terminal); real: ~2 m/s, a small pop.
+## Drag never reverses motion in one tick; nothing rises faster than ~g/C_a or sinks faster than g.
+func _water_force(p, sub: Array, delta: float) -> void:
+	var vol_o := maxf(_outer_volume(p), 1e-6)
+	var vsub: float = sub[0]
+	var frac: float = clampf(vsub / vol_o, 0.0, 1.0)
+	var r_c: Vector3 = (sub[1] as Vector3) - p.global_position
+	var v_rel: Vector3 = p.linear_velocity + p.angular_velocity.cross(r_c)
+	var cd := 1.05; var ca := 0.65                          # box
+	match str(p.get("shape_kind")):
+		"sphere": cd = 0.47; ca = 0.5
+		"cylinder": cd = 0.9; ca = 0.8
+	var area := 1.2 * pow(vol_o, 2.0 / 3.0) * pow(frac, 2.0 / 3.0)    # projected area of the wet part
+	var m: float = maxf(p.mass, 0.005)
+	var f_drag := -0.5 * RHO * cd * area * v_rel.length() * v_rel - v_rel * (1.2 * frac * m)   # + a small linear settle term
+	var dv := f_drag / m * delta
+	if dv.length() > v_rel.length() and dv.length() > 1e-6: f_drag *= v_rel.length() / dv.length()   # never reverse
+	var f_b := Vector3(0, RHO * G * vsub, 0)
+	var g := Vector3(0, -G, 0)
+	var m_add := ca * RHO * vsub
+	var a := (f_b + f_drag + m * g) / (m + m_add)            # the water's inertia slows every change of speed
+	p.apply_force(m * a - m * g, r_c)                         # (the engine still applies m·g itself)
+	var w: Vector3 = p.angular_velocity
+	var l := pow(vol_o, 1.0 / 3.0)
+	var tau := -0.08 * RHO * pow(l, 5.0) * w.length() * w * frac
+	p.apply_torque(tau)
+	p.angular_velocity *= 1.0 - minf(1.0 * frac * delta, 0.3)
 
 ## outer volume (what displaces water) — NOT the material volume: a hollow ball displaces its whole sphere
 static func _outer_volume(p) -> float:
