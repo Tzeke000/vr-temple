@@ -8,8 +8,12 @@ const _PERF = preload("res://scripts/perf_stats.gd")
 ##    each prop feels aerodynamic drag F = ½ρ·Cd·A·(w − v)|w − v| (ρ 1.2 kg/m³, Cd ≈ 1, A = its cross-section), so a
 ##    light foam ball hovers in it while a crate barely notices. The lever is a synced jointed prop — everyone reads
 ##    the same lever, so everyone's fan agrees with no extra networking.
-##  · MAGNET — a horseshoe magnet that pulls METAL props only (steel ball, cans, the lever's not in range): a pull that
-##    grows as 1/d² inside 2.5 m, capped so things snap onto it rather than through it.
+##  · MAGNETS (10-26, real dipoles — Zeke+Vale: "attracts the steel ball; repelling magnets desired"): the horseshoe and two
+##    BAR MAGNETS (N red / S blue) are magnetic dipoles. Bar ↔ bar and bar ↔ horseshoe feel the exact dipole–dipole force
+##    F = 3μ0/(4πr⁵)[(m1·r)m2 + (m2·r)m1 + (m1·m2)r − 5(m1·r)(m2·r)r/r²] and TORQUE τ = m2 × B1 — so like poles REPEL, unlike
+##    attract, and a free magnet turns to line up. FERROMAGNETIC props (materials.json: steel, iron, nickel, cobalt — not
+##    brass, aluminium or 304 stainless) are pulled by an INDUCED dipole: F ∝ V·m²/r⁷ — a strong grab up close, almost
+##    nothing past a hand's width (real magnets are short-ranged). Distances softened by 3 cm so contact can't explode.
 ## Forces go only on props THIS peer simulates (not frozen): the server at rest, the holder/thrower otherwise.
 
 const MOON_AT := Vector3(-3.0, 0, 0)
@@ -159,7 +163,16 @@ func _magnet(stone: Material) -> void:
 		_block(Vector3(0.14, 0.36, 0.14), top + Vector3(sx, 0.32, 0.0), red)
 		_block(Vector3(0.14, 0.08, 0.14), top + Vector3(sx, 0.54, 0.0), steel)
 	_mag_tip = top + Vector3(0, 0.55, 0.0)
-	_label("MAGNET\npulls metal only", MAG_AT + Vector3(0, 2.0, 0))
+	_label("MAGNETS\nsteel only · like poles repel", MAG_AT + Vector3(0, 2.0, 0))
+	# two BAR MAGNETS on a little table beside it: N half red, S half blue (moment along their local +X, the red end)
+	_block(Vector3(0.6, 0.8, 0.4), MAG_AT + Vector3(0.75, 0.4, 0.15), stone)
+	for k in 2:
+		var b := RigidBody3D.new(); b.set_script(load("res://scripts/prop.gd"))
+		b.prop_id = "mag_bar_a" if k == 0 else "mag_bar_b"
+		b.parts = [{"k": "box", "s": Vector3(0.05, 0.03, 0.03), "c": Color(0.85, 0.12, 0.12), "m": "steel_mild", "o": Transform3D(Basis(), Vector3(0.025, 0, 0))},
+			{"k": "box", "s": Vector3(0.05, 0.03, 0.03), "c": Color(0.15, 0.3, 0.85), "m": "steel_mild", "o": Transform3D(Basis(), Vector3(-0.025, 0, 0))}]
+		b.position = MAG_AT + Vector3(0.6 + 0.3 * k, 0.83, 0.15)
+		add_child(b); Props.register(b)
 
 # ---------- the forces ----------
 func _physics_process(delta: float) -> void:
@@ -201,12 +214,7 @@ func _physics_process_body(delta: float) -> void:
 					var area: float = _cross_section(p)
 					var f: float = 0.6 * area * vrel * abs(vrel)       # ½·ρ·Cd·A·v|v|, ρ 1.2, Cd 1
 					if abs(f) > 1e-4: p.apply_central_force(fan_d * f)
-		if p.has_method("family") and p.Materials.ferromagnetic(p.material_name) and not p.get("jointed"):   # only FERROMAGNETIC (steel, iron, nickel, cobalt — not brass/aluminium/304)
-			var to := mag - pos
-			var d := to.length()
-			if d < MAG_R and d > 0.02:
-				var pull: float = min(6.0 / (d * d), 60.0) * min(p.mass, 3.0)
-				p.apply_central_force(to / d * pull)
+		_magnetism(p, pos)
 
 static func _cross_section(p) -> float:
 	var s: Vector3 = p.size
@@ -221,3 +229,75 @@ func state() -> Dictionary:
 	return {"fan_on": fan_on, "fan_lever_deg": snappedf(fan_lever_deg(), 0.1), "moon": v3.call(to_global(MOON_AT)),
 		"fan_o": v3.call(to_global(FAN_AT + Vector3(0, 1.1 + FAN_R, 0))), "fan_d": v3.call((global_transform.basis * _fan_dir).normalized()),
 		"mag": v3.call(to_global(_mag_tip)), "lever": v3.call(fan_lever.global_position), "z": v3.call(global_transform.basis.z), "x": v3.call(global_transform.basis.x)}
+
+
+# ---------- MAGNETS (real magnetic poles, 10-26) ----------
+## GILBERT model: every magnet is a pair of POLES (charge ±q A·m at its two ends); a pole at r feels F = μ0·q1·q2/(4π r²)
+## along the line — like REPEL, unlike ATTRACT — and since forces act at the ends, a free magnet also TURNS to line up. This
+## is right up close (where the far-field dipole formula fails), which is where magnets matter. A ferromagnetic object
+## (materials.json: steel, iron, nickel, cobalt) is pulled by the field gradient: F = (χV/2μ0)·∇|B|² (χ ≈ 3, a soft-iron
+## sphere's demag-limited susceptibility) — always toward stronger field, strong only very close, as real magnets are.
+const MU0 := 1.25663706e-6
+const SOFT := 0.012                      ## m — pole distances softened (no singular snap at contact)
+const BAR_Q := 270.0                     ## A·m — a 10 × 3 × 3 cm ferrite bar (m = Br·V/μ0 ≈ 27 A·m² over 0.1 m)
+const BAR_POLE := 0.045                  ## m from the bar's centre to each pole
+const HORSE_Q := 900.0                   ## A·m — the station's big horseshoe (pole tips 36 cm apart)
+const CHI := 3.0
+const F_CAP := 60.0                      ## N — the most any magnet pair pushes/pulls (keeps Jolt stable)
+
+## every pole this peer knows: [{pos, q, body}] (body = the prop it's on, or null for the fixed horseshoe)
+func _poles() -> Array:
+	var out := []
+	var tip := to_global(_mag_tip)
+	var sx := global_basis.x.normalized() * 0.18
+	out.append({"pos": tip + sx, "q": HORSE_Q, "body": null}); out.append({"pos": tip - sx, "q": -HORSE_Q, "body": null})
+	for id in ["mag_bar_a", "mag_bar_b"]:
+		var b = Props._props.get(id)
+		if b and is_instance_valid(b) and not b.get_meta("broken", false):
+			var ax: Vector3 = b.global_basis.x.normalized() * BAR_POLE
+			out.append({"pos": b.global_position + ax, "q": BAR_Q, "body": b})        # N: the red end
+			out.append({"pos": b.global_position - ax, "q": -BAR_Q, "body": b})       # S: the blue end
+	return out
+
+static func _pole_F(q1: float, p1: Vector3, q2: float, p2: Vector3) -> Vector3:   # force on pole 2 from pole 1
+	var r := p2 - p1
+	var d2 := r.length_squared() + SOFT * SOFT
+	return MU0 / (4.0 * PI) * q1 * q2 / d2 * r / sqrt(d2)
+
+func _Bmag2(at: Vector3, skip) -> float:
+	var B := Vector3.ZERO
+	for pl in _poles_cache:
+		if pl.body == skip and skip != null: continue
+		var r: Vector3 = at - (pl.pos as Vector3)
+		var d2 := r.length_squared() + SOFT * SOFT
+		B += MU0 / (4.0 * PI) * float(pl.q) / d2 * r / sqrt(d2)
+	return B.length_squared()
+
+var _poles_cache := []
+var _poles_frame := -1
+func _magnetism(p, pos: Vector3) -> void:
+	if _poles_frame != Engine.get_physics_frames():
+		_poles_frame = Engine.get_physics_frames(); _poles_cache = _poles()
+	if p.get("jointed"): return
+	if str(p.get("prop_id")) in ["mag_bar_a", "mag_bar_b"]:
+		# each of MY poles feels every OTHER magnet's poles; applied AT the pole ⇒ force + torque
+		for mine in _poles_cache:
+			if mine.body != p: continue
+			var f := Vector3.ZERO
+			for other in _poles_cache:
+				if other.body == p: continue
+				if (other.pos as Vector3).distance_to(mine.pos) > 1.2: continue
+				f += _pole_F(other.q, other.pos, mine.q, mine.pos)
+			if f.length() > 1e-4: p.apply_force(f.limit_length(F_CAP), (mine.pos as Vector3) - p.global_position)
+		return
+	if not (p.has_method("family") and p.Materials.ferromagnetic(p.material_name)): return
+	var near := false
+	for pl in _poles_cache: if (pl.pos as Vector3).distance_to(pos) < 0.6: near = true
+	if not near: return
+	var vol: float = p.mass / maxf(p.dens_of(p.material_name), 1.0)
+	var h := 0.005
+	var g := Vector3((_Bmag2(pos + Vector3(h, 0, 0), null) - _Bmag2(pos - Vector3(h, 0, 0), null)),
+		(_Bmag2(pos + Vector3(0, h, 0), null) - _Bmag2(pos - Vector3(0, h, 0), null)),
+		(_Bmag2(pos + Vector3(0, 0, h), null) - _Bmag2(pos - Vector3(0, 0, h), null))) / (2.0 * h)
+	var f2: Vector3 = (CHI * vol / (2.0 * MU0) * g).limit_length(F_CAP)
+	if f2.length() > 1e-4: p.apply_central_force(f2)
