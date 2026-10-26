@@ -104,6 +104,10 @@ func _ready() -> void:
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
+	# MANTLE (field test P0 10-26): climb up and over any ledge (movement_mantle.gd, order 14 — before XR Tools' climb)
+	mantle = Node3D.new(); mantle.set_script(load("res://scripts/movement_mantle.gd")); mantle.name = "MovementMantle"; mantle.rig = self
+	mantle.add_to_group("movement_providers")
+	add_child(mantle)
 	# KICK (Zeke+Vale 10-26): a tap of left X — along my gaze, low when I look down (kick.gd)
 	kicker = Node3D.new(); kicker.set_script(load("res://scripts/kick.gd")); kicker.name = "Kick"; kicker.rig = self
 	add_child(kicker)
@@ -153,6 +157,7 @@ var wrist_menu: Node3D
 var fbt: Node3D
 var run: Node3D
 var kicker: Node3D
+var mantle: Node3D
 
 ## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
 func refresh_movement_providers() -> void:

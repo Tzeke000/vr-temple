@@ -48,7 +48,7 @@ func _physics_process(delta: float) -> void:
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
-		"shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+		"shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "mantle": {"active": rig.mantle.active, "last": rig.mantle.last} if rig.get("mantle") else {}, "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -147,6 +147,7 @@ func _read_cmds() -> void:
 					var a: Array = c.at; var vv: Array = c.get("v", [0, 0, 0])
 					dp.freeze = false; dp.global_position = Vector3(a[0], a[1], a[2]); dp.linear_velocity = Vector3(vv[0], vv[1], vv[2])
 				_line({"ev": "ack", "cmd": "drop"})
+			"hang": _hang(c)                              # {"cmd":"hang","near":[x,y,z]} teleport + grab that hold, same frame
 			"hold": _hold(c)                              # the climbing hold nearest a point (world): centre + radius
 			"btn": _btn(c)                                # nearest push-button: its cap top + a mark with my fingertip when it fires
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
@@ -389,3 +390,23 @@ func _climbing() -> bool:
 	for n in rig.find_children("*", "XRToolsMovementClimb", true, false):
 		return n.get("_left_handle") != null or n.get("_right_handle") != null
 	return false
+
+func _hang(c: Dictionary) -> void:
+	var a: Array = c.get("near", [0, 0, 0]); var near := Vector3(a[0], a[1], a[2])
+	var best: Node3D = null; var bd := INF
+	for n in get_tree().root.find_children("*", "StaticBody3D", true, false):
+		if not (n is XRToolsClimbable): continue
+		var d: float = (n as Node3D).global_position.distance_to(near)
+		if d < bd: bd = d; best = n
+	if best == null: _line({"ev": "mark", "name": "hang", "error": "none"}); return
+	var h: Vector3 = best.global_position
+	var out := Vector3(-h.x, 0, 6.0 - h.z).normalized()
+	var cam: Vector3 = rig.camera.global_position
+	var want := Vector3(h.x, h.y - 0.25, h.z) + out * 0.55            # where my HEAD should be
+	rig.body.teleport(Transform3D(rig.body.global_basis, rig.body.global_position + (want - cam)))
+	await get_tree().physics_frame
+	var pk = rig.right.find_child("FunctionPickup", true, false)
+	if pk:
+		if not pk._object_in_grab_area.has(best): pk._object_in_grab_area.append(best)
+		pk._pick_up_object(best)
+	_line({"ev": "mark", "name": "hang", "at": _v(h)})
