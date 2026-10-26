@@ -160,7 +160,7 @@ func _ready() -> void:
 	## notices its OWN transform changing — parented under a moved node it silently stayed behind (10-23).
 	var eb := AnimatableBody3D.new(); eb.collision_layer = Layers.REMOTE_HAND; eb.collision_mask = 0; eb.top_level = true
 	var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = EYE_SIZE * 0.5; ecs.shape = es; eb.add_child(ecs)
-	add_child(eb); _eye_body = eb
+	eb.set_meta("iris_eye", true); add_child(eb); _eye_body = eb
 	for key in ["R", "L", "U", "D"]:
 		var dir: Vector3 = {"R": Vector3.RIGHT, "L": Vector3.LEFT, "U": Vector3.UP, "D": Vector3.DOWN}[key]
 		var mi := MeshInstance3D.new(); mi.top_level = true; mi.mesh = _cable()

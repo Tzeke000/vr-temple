@@ -25,6 +25,9 @@ var _prims: Array[Node3D] = []     ## the placeholder head/torso/hands meshes
 var _floor_y := 0.0
 var _floor_t := 0.0
 const SMOOTH := 14.0     # higher = snappier
+const HAND_BOX := Vector3(0.03, 0.085, 0.19)     ## a hand (palm frame: thickness × width × wrist→fingertips)
+const HAND_BACK := 0.015                         ## its centre: half its thickness behind the palm surface
+const HAND_Z := -0.045
 
 func _ready() -> void:
 	var skin := _mat(Color(0.82, 0.78, 0.92))
@@ -79,8 +82,12 @@ func _ready() -> void:
 		var hb := AnimatableBody3D.new(); hb.top_level = true; hb.sync_to_physics = true   # moved IN the physics step (pass 5): pushes carry their real velocity
 		hb.collision_layer = Layers.REMOTE_HAND; hb.collision_mask = 0
 		hb.add_to_group("remote_hand"); hb.set_meta("avatar", self); hb.set_meta("index", i)
-		var hcs := CollisionShape3D.new(); var hbs := BoxShape3D.new(); hbs.size = Vector3(0.09, 0.05, 0.15)
-		hcs.shape = hbs; hb.add_child(hcs)
+		# the hand's REAL volume in the palm frame (OpenXR grip_surface: origin ON the palm surface, −Z = fingers, +X out of
+		# the LEFT palm / into the RIGHT one — checked against the avatar's own finger bones, harness/xr): 3 cm of hand
+		# BEHIND the palm, 8.5 cm across, wrist +5 cm … fingertips −14 cm. (10-25: the old 9 × 5 × 15 cm box was centred
+		# on the palm and turned 90° — it stuck 4.5 cm OUT of the palm, so hands met things before they touched.)
+		var hcs := CollisionShape3D.new(); var hbs := BoxShape3D.new(); hbs.size = HAND_BOX
+		hcs.shape = hbs; hcs.position = Vector3(HAND_BACK if i == 1 else -HAND_BACK, 0, HAND_Z); hb.add_child(hcs)
 		add_child(hb); hand_bodies.append(hb)
 	for m in find_children("*", "MeshInstance3D", true, false): Solid.decor(m)   # covered by the capsule / hand bodies
 	_prims = [_head.get_child(0), _head.get_child(1), _torso, _hands[0], _hands[1]]
@@ -113,7 +120,7 @@ func set_look(avatar: String, height_m: float) -> void:
 				_iris_eye_col = AnimatableBody3D.new(); _iris_eye_col.top_level = true
 				_iris_eye_col.collision_layer = Layers.REMOTE_HAND; _iris_eye_col.collision_mask = 0
 				var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = 0.21; ecs.shape = es
-				_iris_eye_col.add_child(ecs); add_child(_iris_eye_col)
+				_iris_eye_col.set_meta("iris_eye", true); _iris_eye_col.add_child(ecs); add_child(_iris_eye_col)
 		return
 	if avatar.begins_with("iris_eye"):
 		_iris_hands()
@@ -164,7 +171,7 @@ func _iris_hands() -> void:
 	for hb in hand_bodies:
 		var cs: CollisionShape3D = hb.get_child(0)
 		if cs.shape is SphereShape3D: continue
-		var sp := SphereShape3D.new(); sp.radius = 0.035; cs.shape = sp
+		var sp := SphereShape3D.new(); sp.radius = 0.035; cs.shape = sp; cs.position = Vector3.ZERO
 
 ## sitting: their avatar sits on this seat (Net.peer_sit)
 var _seat = null

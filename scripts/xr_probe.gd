@@ -62,6 +62,19 @@ func _physics_process(delta: float) -> void:
 			h["joints"] = _snap.get(side + "_joints", {})
 		d[side] = h
 	d["spine"] = _snap.get("spine", {})
+	for side in ["left", "right"]:                 # where my XR Tools collision hand actually is (it stops on solids)
+		var chn = (rig.left if side == "left" else rig.right).get_node_or_null("CollisionHand")
+		if chn: d[side]["ch"] = _v(chn.global_position)
+	# IRIS as this client draws her (harness/xr/xr_iris_touch.py): eye centre, hand tips, cable nodes
+	var ir = Net.iris_remote()
+	if ir and ir.iris:
+		var ib = ir.iris
+		var row := {"eye": _v(ib._eye.global_position), "net_head": _v(ir._head.global_position)}
+		for k in ["L", "R"]:
+			row[k] = _v((ib._arms[k].tip as Node3D).global_position)
+			var cp: Array = ib._arms[k].get("rp", [])
+			row["cab" + k] = cp.map(func(x): return _v(x))
+		d["iris"] = row
 	_line(d)
 
 ## the skeleton's FINAL pose exists only between its modifiers running and the pose restore — read it in skeleton_updated

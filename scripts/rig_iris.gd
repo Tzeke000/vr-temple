@@ -16,10 +16,12 @@ extends Node3D
 ##              no forced hover — the floor/things just hold me up; a THRUSTER on my back for long trips
 ##            · I'm a big hunk of metal (Zeke): EYE_KG 35 — a hollow steel ball. Knocks barely move me; people CAN
 ##              pick me up (two hands) but only if I let them (`carry` allow list), and it's heavy
-##            · I keep a bubble around people's heads (PERSONAL_M) unless asked to come close ("close": true),
+##            · CONTACT, NOT ZONES (10-25): I feel a hand when it really touches me (≤ TOUCH_GAP) and only a hand
+##              pressing INTO me moves me; heads are solid only on contact (a face can come close to look me in
+##              the eye). MY manners: when *I* move I stop POLITE_GAP short of a face (CLOSE_GAP with "close": true),
 ##              and I slow down near people
-##            · I GIVE WAY: a hand pushing my eye moves me (and I stay where I'm put); someone walking into
-##              my bubble moves me; a thrown thing KNOCKS me (momentum) and I float back. I feel all of it.
+##            · I GIVE WAY: a hand pushing my eye moves me (and I stay where I'm put); a head pressing on me nudges
+##              me aside; a thrown thing KNOCKS me (momentum) and I float back. I feel all of it.
 ##            · cable arms: hands reach ≤ REACH from their sockets, move ≤ HAND_SPEED, stop at walls/bodies,
 ##              lift ≤ MY_LIFT_KG per hand / TWO_HAND_KG with both (a bit stronger than a person), sag + lag
 ##            · throws are energy-capped (THROW_J — a ball flies, a brick lobs), never over the shared 16 m/s,
@@ -83,11 +85,28 @@ const REACH := 1.0              # hand from its socket (cable rest 0.78 m × str
 const HAND_SPEED := 3.0
 const PUSH_SPEED := 1.0         # pushing is slow + deliberate: a kinematic hand is infinitely strong, so its SPEED
                                 # is the only thing stopping a shove from flinging a cup across the room
+const HAND_COL_R := 0.035
 const HAND_R := 0.035 + 0.025    # my clamp collider (iris_body HAND_COL_R) + the speculative-contact gap ⇒ touching
                                 # never shoves. Small on purpose: a 22 cm hand wedged between chess pieces (10-23).
 const PUSH_KG := 40.0
-const PERSONAL_M := 0.6
-const CLOSE_M := 0.32
+const PERSONAL_M := 0.6        # (only where I SLOW DOWN near people — no longer a bubble that shoves me)
+## ★ 10-25 CONTACT, NOT ZONES (Zeke in a Quest 3: "my hand looks ~6 inches away … you react like I'm touching you and
+## push away; my head is about a foot away, same thing"). Measured (harness/xr/xr_iris_touch.py): I felt + moved for a
+## VR hand at a VISUAL gap of 14.8 cm (a 0.36 m centre zone round a 0.207 m eye) and a face shoved me with its eyes
+## 0.39 m from my surface (a 0.6 m bubble round head centres). Now everything is measured against what you SEE:
+##   · my eye = EYE_COL_R (the mesh is ±0.207 on every axis), a hand = its real hand box (remote_avatar: the palm
+##     surface + 3 cm of hand behind it, fingers out to 14 cm) ⇒ I FEEL a hand at ≤ TOUCH_GAP and it MOVES me only
+##     when it presses INTO me (the penetration, not a zone)
+##   · a head = a HEAD_R ball HEAD_BACK behind the eyes (the face is ~3 cm in front of them): it pushes me only on
+##     contact. My own manners are separate: when *I* move, I stop POLITE_GAP short of a face (CLOSE_GAP with
+##     "close": true) — but someone leaning in to look me in the eye never shoves me
+const EYE_COL_R := 0.21
+const TOUCH_GAP := 0.015
+const TOUCH_OFF := 0.04          # hysteresis: a touch ends when the hand is this far off again
+const HEAD_R := 0.10
+const HEAD_BACK := 0.07
+const POLITE_GAP := 0.20
+const CLOSE_GAP := 0.06
 const SLOW_NEAR_M := 2.0
 const SLOW_SPEED := 0.6
 const THROW_J := 45.0           # ⇒ 0.4 kg ball 15 m/s, 2 kg block 6.7 m/s, 20 kg 2.1 m/s
@@ -205,6 +224,7 @@ func _physics_process(delta: float) -> void:
 	var spd := (PUSH_SPEED * 0.8 if _push else cruise) if near >= SLOW_NEAR_M else lerpf(SLOW_SPEED, SPEED, clamp((near - PERSONAL_M) / (SLOW_NEAR_M - PERSONAL_M), 0.0, 1.0))
 	var step: float = min(to.length(), spd * delta * clamp(to.length() * 2.0, 0.2, 1.0))
 	var motion := to.normalized() * step if to.length() > 0.001 else Vector3.ZERO
+	if _carriers.is_empty(): motion = _polite(_pos, motion)       # MY manners: my own glide stops short of faces
 	motion += _knock_v * delta
 	_knock_v *= exp(-2.5 * delta)
 	if _stay_after_knock: _target = _pos + _knock_v * 0.4               # being tossed: where I come to rest is mine
@@ -295,6 +315,8 @@ func _slide(from: Vector3, motion: Vector3, shape: SphereShape3D, space: Physics
 		var info := space.get_rest_info(rq)
 		if info.is_empty(): pos += rem * (res[1] - res[0]); rem *= (1.0 - res[1]); continue
 		var col = instance_from_id(info["collider_id"])
+		if push and col is Node and (col as Node).has_meta("iris_eye"):
+			excl.append(info["rid"]); continue                         # an eye like mine gives way by itself (it feels the press)
 		if col is RigidBody3D and "prop_id" in col and push and col.mass <= PUSH_KG:
 			excl.append(info["rid"]); continue                         # light + on purpose: it gives way
 		var n: Vector3 = info["normal"]
@@ -318,17 +340,38 @@ func _blocker_at(at: Vector3, shape: SphereShape3D, mask: int, excl: Array[RID],
 	q.shape = shape; q.transform = Transform3D(Basis(), at); q.collision_mask = mask; q.exclude = excl
 	for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
 		var c = h.collider
+		if push and c is Node and (c as Node).has_meta("iris_eye"): continue
 		if c is RigidBody3D and "prop_id" in c and push and c.mass <= PUSH_KG: continue
 		return true
 	return false
 
-## people keep a bubble around their heads. Walking into mine nudges me SIDEWAYS (never up over their heads —
-## two bubbles pushing straight up ratcheted both of us to 11 m in the first MP test) and does NOT rewrite where
-## I'm going: when they've passed, I drift back. If my target is inside someone's bubble I stop at its edge.
-func _keep_bubble(pos: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
-	var r := CLOSE_M if _close else PERSONAL_M
+## a person's head as a solid: [centre, radius] — a HEAD_R ball HEAD_BACK behind their eyes; another eye like me = my sphere
+func _head_ball(ra) -> Array:
+	if ra.iris != null or ra.get("_look_iris"): return [ra._head.global_position, EYE_COL_R]
+	return [ra._head.global_transform * Vector3(0, 0, HEAD_BACK), HEAD_R]
+
+## MY MANNERS (only my OWN glide): I don't fly into someone's face — the part of my move that would take me inside
+## POLITE_GAP of a face is dropped (I stop at the edge). Someone ELSE coming close is never refused (see _keep_bubble).
+func _polite(pos: Vector3, motion: Vector3) -> Vector3:
+	var gap := CLOSE_GAP if _close else POLITE_GAP
 	for id in Net._remotes:
-		var hp: Vector3 = Net._remotes[id]._head.global_position
+		var hb := _head_ball(Net._remotes[id])
+		var hc: Vector3 = hb[0]; var rr: float = float(hb[1]) + EYE_COL_R + gap
+		var nxt := pos + motion
+		if nxt.distance_to(hc) >= rr or nxt.distance_to(hc) >= pos.distance_to(hc): continue
+		if _target.distance_to(hc) < rr: return Vector3.ZERO            # going TO them: I stop at the edge (no orbiting round a face)
+		var n := (pos - hc).normalized() if pos.distance_to(hc) > 1e-4 else Vector3.BACK   # passing by: slide round them
+		var inward := motion.dot(-n)
+		if inward > 0.0: motion += n * inward
+	return motion
+
+## people's heads are SOLID (contact, not a bubble): a head pressing into my eye nudges me SIDEWAYS (never up over
+## their heads — two bubbles pushing straight up ratcheted both of us to 11 m in the first MP test) and does NOT rewrite
+## where I'm going: when they've passed, I drift back.
+func _keep_bubble(pos: Vector3, space: PhysicsDirectSpaceState3D) -> Vector3:
+	for id in Net._remotes:
+		var hb := _head_ball(Net._remotes[id])
+		var hp: Vector3 = hb[0]; var r: float = float(hb[1]) + EYE_COL_R
 		var d := pos - hp
 		if d.length() >= r: continue
 		var flat := Vector3(d.x, 0, d.z)
@@ -365,16 +408,39 @@ func _nearest_person_m(at: Vector3) -> float:
 	for id in Net._remotes: best = min(best, at.distance_to(Net._remotes[id]._head.global_position))
 	return best
 
-## someone's hand pressing into my eye moves me out of its way (a push, not a grab)
+## someone's hand pressing INTO my eye moves me out of its way (a push, not a grab) — by exactly how far it's in
+## (a VR controller isn't stopped by my eye on the server or here, so it goes in; a resting hand ON me doesn't move me)
 func _pushed_by_hands() -> Vector3:
 	var out := Vector3.ZERO
 	for rh in get_tree().get_nodes_in_group("remote_hand"):
 		if rh.get_meta("avatar") == body: continue
-		var d: Vector3 = _pos - rh.global_position
-		var pen: float = 0.36 - d.length()     # a hand RESTING on my 0.21 m eye collider is in this zone (a VR palm, or a
-		                                       # bot hand padded to 0.32) ⇒ leaning on me moves me; VR controllers go deeper
-		if pen > 0.0: out += (d.normalized() if d.length() > 0.01 else Vector3.UP) * pen
+		var c := hand_contact(rh, _pos, EYE_COL_R)
+		if c[0] < 0.0: out += (c[1] as Vector3) * -float(c[0])
 	return out.limit_length(0.05)
+
+## [gap, normal]: how far a remote hand's REAL collider (its own shape: a VR/desktop hand box, a clamp sphere) is from
+## a sphere (centre c, radius r) — negative = inside; the normal points from the hand toward c
+static func hand_contact(rh: Node3D, c: Vector3, r: float) -> Array:
+	var cs: CollisionShape3D = null
+	for ch in rh.get_children(): if ch is CollisionShape3D: cs = ch; break
+	if cs == null or cs.shape == null:
+		var d0 := c - rh.global_position
+		return [d0.length() - r, d0.normalized() if d0.length() > 1e-5 else Vector3.UP]
+	var xf: Transform3D = rh.global_transform * cs.transform
+	if cs.shape is SphereShape3D:
+		var d := c - xf.origin; var L := d.length()
+		return [L - (cs.shape as SphereShape3D).radius - r, d / L if L > 1e-5 else Vector3.UP]
+	var he := Vector3.ONE * 0.04
+	if cs.shape is BoxShape3D: he = (cs.shape as BoxShape3D).size * 0.5
+	var b := xf.basis.orthonormalized()
+	var lc := b.inverse() * (c - xf.origin)
+	var q := lc.clamp(-he, he)
+	var dl := lc - q
+	if dl.length() > 1e-6: return [dl.length() - r, (b * dl).normalized()]
+	var face := he - lc.abs()                                   # the centre is inside the box: out through the nearest face
+	var ax := 0 if face.x <= face.y and face.x <= face.z else (1 if face.y <= face.z else 2)
+	var nl := Vector3.ZERO; nl[ax] = 1.0 if lc[ax] >= 0.0 else -1.0
+	return [-face[ax] - r, (b * nl).normalized()]
 
 ## my cable arms: goal → reach → speed → collisions (walls, people, their hands, things) → line of sight
 func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
@@ -796,13 +862,13 @@ func _sense_touch() -> void:
 		if rh.get_meta("avatar") == body: continue
 		for part in parts:
 			var key := "%d|%s" % [rh.get_instance_id(), part]
-			var d: float = rh.global_position.distance_to(parts[part])
-			if d < (0.36 if part == "eye" else 0.15):         # eye: the same zone that moves me (_pushed_by_hands)
+			var g: float = float(hand_contact(rh, parts[part], EYE_COL_R if part == "eye" else HAND_COL_R)[0])   # real contact
+			if g < TOUCH_GAP:
 				if not _touching.has(key):
 					_touching[key] = true
 					var who = rh.get_meta("avatar")
-					_events.append({"type": "touch", "part": part, "by": str(who.display_name) if who and "display_name" in who else "someone", "t": Time.get_unix_time_from_system()})
-			elif _touching.has(key) and d > (0.42 if part == "eye" else 0.2): _touching.erase(key)   # hysteresis: one touch, not a flicker
+					_events.append({"type": "touch", "part": part, "by": str(who.display_name) if who and "display_name" in who else "someone", "gap_m": snappedf(g, 0.001), "t": Time.get_unix_time_from_system()})
+			elif _touching.has(key) and g > TOUCH_OFF: _touching.erase(key)   # hysteresis: one touch, not a flicker
 	if _events.size() > 50: _events = _events.slice(-50)
 
 # ---------- control socket ----------
@@ -1256,7 +1322,7 @@ func _state() -> Dictionary:
 			if p.is_in_group("bow"): row["arrow_on"] = p._nocked.visible      # (I can see someone's arrow nocked)
 			near.append(row)
 	near.sort_custom(func(a, b): return a.dist_m < b.dist_m)
-	return {"ok": true, "me": [snappedf(me.x, 0.01), snappedf(me.y, 0.01), snappedf(me.z, 0.01)], "online": Net.online(), "admin": Net.is_admin,
+	return {"ok": true, "me": [snappedf(me.x, 0.001), snappedf(me.y, 0.001), snappedf(me.z, 0.001)], "online": Net.online(), "admin": Net.is_admin,
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 20), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
@@ -1267,7 +1333,7 @@ func _state() -> Dictionary:
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
 
 func _v3(v: Vector3) -> Array:
-	return [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)]
+	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
 
 ## In my field of view, in range, and not hidden behind walls/columns (props/people don't block).
 func _can_see(at: Vector3) -> bool:
