@@ -4,7 +4,7 @@ class_name PosePack
 const SIZE := 56
 ## + an OPTIONAL full-body-tracking block (10-26, fbt.gd): mask u8, then per set bit (FBT_KEYS order) the position rel.
 ## head i16×3 (mm); the waist adds its yaw i16 (×1e4 rad) + its standing height u16 (mm). Old 56-byte packets still parse.
-const FBT_KEYS := ["waist", "l_foot", "r_foot", "l_knee", "r_knee", "chest"]
+const FBT_KEYS := ["waist", "l_foot", "r_foot", "l_knee", "r_knee", "chest", "l_elbow", "r_elbow"]
 
 static func _q(b: PackedByteArray, at: int, q: Quaternion) -> void:
 	q = q.normalized()
@@ -28,7 +28,8 @@ static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl:
 		_q(b, at + 6, x.basis.get_rotation_quaternion())
 		at += 14
 	for i in 4: b[52 + i] = int(clamp(curl[i], 0.0, 1.0) * 255.0)
-	if int(gest[0]) != 0 or int(gest[1]) != 0: b.append(0x80 | (int(gest[0]) & 7) | ((int(gest[1]) & 7) << 3))
+	# (the gesture byte ALWAYS precedes an FBT block: an 8-key FBT mask can have bit 7 set, which would read as the gesture flag)
+	if int(gest[0]) != 0 or int(gest[1]) != 0 or not fbt.is_empty(): b.append(0x80 | (int(gest[0]) & 7) | ((int(gest[1]) & 7) << 3))
 	if fbt.is_empty(): return b
 	var mask := 0; var extra := PackedByteArray()
 	for k in FBT_KEYS.size():
@@ -51,7 +52,7 @@ static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl:
 
 ## [ok, head, left, right, t, curl]
 static func unpack(b: PackedByteArray) -> Array:
-	if b.size() < SIZE or b.size() > SIZE + 2 + 6 * FBT_KEYS.size() + 4: return [false]
+	if b.size() < SIZE or b.size() > SIZE + 2 + 6 * FBT_KEYS.size() + 4: return [false]   # (mask is one byte: ≤ 8 keys)
 	var t := b.decode_float(0)
 	var hp := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
 	if not is_finite(t) or not hp.is_finite() or hp.length() > 300.0: return [false]

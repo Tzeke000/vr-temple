@@ -136,7 +136,9 @@ func _read_cmds() -> void:
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
 			"fbt":                                       # {"cmd":"fbt","poses":{role:[x,y,z]}} origin-local fake trackers ({} = off)
 				var tp := {}
-				for r in c.get("poses", {}): var a: Array = c.poses[r]; tp[r] = Transform3D(Basis(), Vector3(a[0], a[1], a[2]))
+				for r in c.get("poses", {}):
+					var a: Array = c.poses[r]
+					tp[r] = Transform3D(Basis(Vector3.UP, deg_to_rad(float(a[3])) if a.size() > 3 else 0.0), Vector3(a[0], a[1], a[2]))
 				rig.fbt.test_poses = tp if not tp.is_empty() else null
 				if c.get("calibrate", false): rig.fbt.calibrate()
 				_line({"ev": "ack", "cmd": "fbt"})
@@ -210,7 +212,9 @@ func _wrist() -> Dictionary:
 func _fbt() -> Dictionary:
 	var f = rig.get("fbt")
 	if f == null: return {}
-	var out := {"live": f.live, "targets": {}}
+	var ob2 = rig.get("own_body")
+	var out := {"live": f.live, "targets": {}, "body_yaw": snappedf(rad_to_deg(ob2._yaw), 0.1) if ob2 and "_yaw" in ob2 else null,
+		"head_yaw": snappedf(rad_to_deg(atan2(rig.camera.global_basis.z.x, rig.camera.global_basis.z.z)), 0.1)}
 	for k in f.targets:
 		var v = f.targets[k]
 		out.targets[k] = _v(v.origin if v is Transform3D else v)

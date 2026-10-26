@@ -218,6 +218,10 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 		var k := 1.0 - exp(-delta / 0.1)
 		_pole_dir[side] = (_pole_dir[side] as Vector3).lerp(pole.normalized(), k).normalized()
 		_t[("LElbow" if side == "L" else "RElbow")].global_position = sh + global_transform.basis * (_pole_dir[side] * (_upper_len[side] + 0.3))
+		var ek := ("l" if side == "L" else "r") + "_elbow"
+		if fbt.has(ek):                                      # an ELBOW tracker: the elbow bends toward where it really is (10-26)
+			var ep: Vector3 = fbt[ek]
+			_t[("LElbow" if side == "L" else "RElbow")].global_position = sh + (ep - sh).normalized() * (_upper_len[side] + 0.3)
 
 ## SITTING: hips on the seat, thighs forward, shins down, feet on the floor; head + hands still tracked.
 func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, delta: float) -> void:
@@ -548,7 +552,10 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var head_yaw := atan2(-fwd.x, -fwd.z) if fwd.length() > 0.05 else _yaw
 	# body follows the head's yaw smoothly (turning your head a little doesn't spin your whole body)
 	var diff := wrapf(head_yaw - _yaw, -PI, PI)
-	if abs(diff) > deg_to_rad(35.0): _yaw += diff * clamp(delta * 4.0, 0.0, 1.0)
+	if fbt.has("waist"):                                     # a waist tracker: my body faces where my HIPS face (10-26)
+		var wf2: Vector3 = -(fbt["waist"] as Transform3D).basis.z
+		_yaw += wrapf(atan2(-wf2.x, -wf2.z) - _yaw, -PI, PI) * clamp(delta * 12.0, 0.0, 1.0)
+	elif abs(diff) > deg_to_rad(35.0): _yaw += diff * clamp(delta * 4.0, 0.0, 1.0)
 	_yaw = wrapf(_yaw, -PI, PI)
 	var body := Basis(Vector3.UP, _yaw)
 	global_transform = Transform3D(body, Vector3(head.origin.x, floor_y, head.origin.z) + body * Vector3(0, 0, 0.06))

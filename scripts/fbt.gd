@@ -25,6 +25,7 @@ var nodes := {}                          ## role -> XRController3D
 var live: Array = []                     ## roles tracking right now
 var targets := {}                        ## see header
 var rest_y := {}                         ## role -> tracker height above the floor when calibrated (standing)
+var waist_yaw_off = null                 ## (10-26) waist tracker's mounting yaw vs my facing, taken while I stand facing ahead
 var test_poses = null                    ## tests: {role: Transform3D (origin-local)} instead of real trackers
 
 func _ready() -> void:
@@ -73,12 +74,22 @@ func _physics_process(_d: float) -> void:
 			targets[sd[0] + "_foot"] = p
 		if xf.has(sd[1] + "_knee"): targets[sd[0] + "_knee"] = (xf[sd[1] + "_knee"] as Transform3D).origin
 		if xf.has(sd[1] + "_elbow"): targets[sd[0] + "_elbow"] = (xf[sd[1] + "_elbow"] as Transform3D).origin
-	if xf.has("waist"): targets["waist"] = xf["waist"]
+	if xf.has("waist"):
+		# the WAIST tracker's facing → my body's facing (hips turn on their own, not with my head). Its mounting angle is
+		# arbitrary, so the offset to my head's yaw is taken when I first stand tall with it (and on "Body")
+		var w: Transform3D = xf["waist"]
+		var wf := -w.basis.z; wf.y = 0
+		var wy: float = atan2(-wf.x, -wf.z) if wf.length() > 0.1 else 0.0
+		if waist_yaw_off == null and standing:
+			var hf: Vector3 = -rig.camera.global_basis.z; hf.y = 0
+			waist_yaw_off = wrapf(atan2(-hf.x, -hf.z) - wy, -PI, PI)
+		var yaw: float = wy + (float(waist_yaw_off) if waist_yaw_off != null else 0.0)
+		targets["waist"] = Transform3D(Basis(Vector3.UP, yaw), w.origin)
 	if xf.has("chest"): targets["chest"] = (xf["chest"] as Transform3D).origin
 
 ## re-take the standing heights (wrist panel "Body"): stand straight, feet flat
 func calibrate() -> void:
-	rest_y.clear()
+	rest_y.clear(); waist_yaw_off = null
 	var floor_y: float = rig.global_position.y
 	for r in live:
 		var p = _pose(r)
