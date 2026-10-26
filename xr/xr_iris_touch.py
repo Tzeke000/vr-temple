@@ -182,7 +182,8 @@ def main():
     cab = s["iris"]["cabR"]
     if cab:
         mid = cab[len(cab) // 2]
-        base = [list(p) for p in cab]
+        e0 = s["iris"]["eye"]
+        base = [sub(p, e0) for p in cab]                                  # in my eye's frame (I may drift a mm)
         with rm.edit():
             rm.ctrl[0].rot = quat_axis_angle((0, 1, 0), 90)              # left palm faces forward
         s_ref = xr.fresh(0.6); c_ref = list(rm.ctrl[0].pos)
@@ -194,13 +195,12 @@ def main():
             f = min(1.0, (time.time() - t0) / 2.0)
             palm_to(0, add(a, mul(sub(b, a), f)), s_ref, c_ref); time.sleep(0.04)
             xr.poll(); st = xr.last
-            cc = st["iris"]["cabR"]; hp = st["left"]["palm_pos"]
+            cc = st["iris"]["cabR"]; ee = st["iris"]["eye"]
             if cc and len(cc) == len(base):
-                # deflection of the node nearest the hand vs the undisturbed cable (my head barely moves)
-                maxdef = max(maxdef, max(dist(cc[j], base[j]) for j in range(len(cc))))
-        time.sleep(1.5); st = xr.fresh(0.3)
-        settle = max(dist(st["iris"]["cabR"][j], base[j]) for j in range(len(base))) if st["iris"]["cabR"] else -1
-        palm_to(0, sub(mid, mul(fwd, 0.45)), st, list(rm.ctrl[0].pos)); time.sleep(1.0)
+                maxdef = max(maxdef, max(dist(sub(cc[j], ee), base[j]) for j in range(len(cc))))
+        palm_to(0, sub(mid, mul(fwd, 0.45)), xr.fresh(0.1), list(rm.ctrl[0].pos))      # the hand goes away again
+        time.sleep(1.5); st = xr.fresh(0.3); ee = st["iris"]["eye"]
+        settle = max(dist(sub(st["iris"]["cabR"][j], ee), base[j]) for j in range(len(base))) if st["iris"]["cabR"] else -1
         out["A"] = {"max_cable_deflection": maxdef, "after_settle": settle}
         print("A arm: my right cable deflected max %.3f m by a hand sweeping through it; %.3f m off 1.5 s later" % (maxdef, settle), flush=True)
         if STRICT:
@@ -238,13 +238,14 @@ def main():
         rm.ctrl[1].squeeze = 1.0
     time.sleep(0.8)
     s_ref = xr.fresh(0.3); c_ref = list(rm.ctrl[1].pos); p0 = s_ref["right"]["palm_pos"]
+    g0 = dist(s_ref["iris"]["R"], p0)                                 # where her clamp sits in my palm when I close it
     follow = []; t0 = time.time()
     while time.time() - t0 < 3.6:
         tt = time.time() - t0
         off = [0.0, 0.06 * math.sin(tt * 2 * math.pi * 1.25), 0.0]          # 1.25 Hz shake, ±6 cm
         palm_to(1, add(p0, off), s_ref, c_ref); time.sleep(0.05)
         xr.poll(); st = xr.last
-        follow.append(dist(st["iris"]["R"], st["right"]["palm_pos"]))
+        follow.append(abs(dist(st["iris"]["R"], st["right"]["palm_pos"]) - g0))
     gev = me.ev()
     tip_span = None
     with rm.edit():
@@ -261,7 +262,7 @@ def main():
     if STRICT:
         R["G1 grabbing my hand → I feel it (hand_grabbed by Watcher)"] = any(e["type"] == "hand_grabbed" and e.get("by") == "Watcher" for e in gev)
         R["G2 shaking it → handshake"] = any(e["type"] == "handshake" for e in gev)
-        R["G3 my hand follows the shaker's (VR client's view, p90 ≤ 8 cm)"] = out["G"]["follow_p90"] is not None and out["G"]["follow_p90"] <= 0.08
+        R["G3 my hand stays in the shaker's (VR client's view, p90 ≤ 8 cm)"] = R["G1 grabbing my hand → I feel it (hand_grabbed by Watcher)"] and out["G"]["follow_p90"] is not None and out["G"]["follow_p90"] <= 0.08
         R["G4 let go → released + my hand back home (< 3 cm)"] = any(e["type"] == "hand_released" for e in gev) and back < 0.03
         R["G5 a handshake doesn't carry me (not picked_up)"] = not any(e["type"] == "picked_up" for e in gev)
     json.dump(out, open("/tmp/xr_iris_touch_%s.json" % TAG, "w"), indent=1)

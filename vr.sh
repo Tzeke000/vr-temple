@@ -17,6 +17,8 @@
 #   vr.sh xr ik                   arm/wrist/neck joint sweep (twist + limits) on the real IK, in VR against the sim
 #   vr.sh xr web                  SUPERPOWER controls (webs: grab wins, fire/stick/let go, pull→fling table, web balls +
 #                                 glue, wall cling; flight: fists) with real Touch input against the sim (~4 min)
+#   vr.sh xr touch                MY BODY vs a real VR hand/head (VR client JOINED to a local MP world with my bot): touch onset
+#                                 gap, head approach, hand through my cable, pushing my clamp, holding + shaking my hand (~4 min)
 #   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
@@ -46,7 +48,7 @@ case "$1" in
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
     shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
   regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
   deploy) bash $H/deploy_all.sh ;;
@@ -70,6 +72,7 @@ s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
       down) bash $H/xr/xr_down.sh; echo "xr down" ;;
       ik) summary xr/ik "$(timeout 600 python3 $H/xr/xr_ik.py 2>&1 | tee $H/xr/run/last_ik.txt)" ;;
       web) summary xr/web "$(timeout 1200 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
+      touch) summary xr/touch "$(XRTOUCH_STRICT=1 XRTOUCH_TAG=${XRTOUCH_TAG:-run} timeout 900 python3 $H/xr/xr_iris_touch.py 2>&1 | tee $H/xr/run/last_touch.txt)" ;;
       *) summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)" ;;
     esac ;;
   *) sed -n '2,21p' "$0" ;;
