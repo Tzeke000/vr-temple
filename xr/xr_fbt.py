@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""xr_fbt.py — FULL-BODY TRACKING (Zeke 10-26: SlimeTora/HaritoraX → SteamVR trackers) against the simulated headset.
+
+Monado can't fake vive_tracker_htcx devices, so the trackers are injected at the fbt.gd seam (`test_poses`, the same
+code path after the XRController3D read). Everything else is the real rig + avatar + PosePack.
+
+F1 no trackers ⇒ no live roles, no FBT block (old 56-byte packets)
+F2 waist + feet + knees on (standing) ⇒ all live; calibration; avatar feet land on the foot trackers (≤ 6 cm)
+F3 step the left foot 35 cm forward + lift 20 cm ⇒ the avatar's left foot follows (≤ 6 cm), the right foot stays
+F4 waist moves 25 cm sideways (a lean/step) ⇒ the avatar's hips follow (≤ 8 cm horizontally)
+F5 PosePack round trip carries every target to everyone else (≤ 2 mm)
+F6 trackers off again ⇒ legs fall back to the guessed stance
+"""
+import math
+import sys
+import time
+
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from xrlib import XR, check, summary  # noqa: E402
+
+
+def d2(a, b): return math.hypot(a[0] - b[0], a[2] - b[2])
+def d3(a, b): return math.dist(a, b)
+
+
+def run():
+    xr = XR(ctrl="touch", no_palm=True, secs=150)
+    s = xr.wait(lambda s: s["left"]["aim"] and s["t"] > 4.0 and s["fbt"].get("Hips"), 60)
+    if not check("F0 rig + avatar up", s is not None):
+        xr.close(); return
+    f = s["fbt"]
+    check("F1 no trackers: nothing live, no FBT in the packet", f["live"] == [] and len(f["roundtrip"]) == 1, str(f["live"]))
+
+    # standing trackers (origin-local): waist 1.0 m, feet on the floor 8 cm up (tracker on top of the foot), knees 0.5 m
+    poses = {"waist": [0.0, 1.0, 0.0], "left_foot": [-0.12, 0.10, 0.02], "right_foot": [0.12, 0.10, 0.02],
+             "left_knee": [-0.11, 0.50, -0.05], "right_knee": [0.11, 0.50, -0.05]}
+    xr.cmd(cmd="fbt", poses=poses, calibrate=True)
+    s = xr.wait(lambda s: len(s["fbt"]["live"]) == 5, 5)
+    xr.cmd(cmd="fbt", poses=poses, calibrate=True)        # (calibrate once the roles are live)
+    s = xr.fresh(1.0)
+    f = s["fbt"]; o = s["origin"]
+    check("F2 all five roles live", sorted(f["live"]) == sorted(poses), str(f["live"]))
+    lf, rf = f["targets"]["l_foot"], f["targets"]["r_foot"]
+    el = d2(f["LeftFoot"], lf); er = d2(f["RightFoot"], rf)
+    check("F2 avatar feet on the foot trackers (horizontal ≤ 6 cm)", el < 0.06 and er < 0.06, "L %.3f R %.3f m" % (el, er))
+
+    # F3 step + lift the left foot
+    p2 = dict(poses); p2["left_foot"] = [-0.12, 0.30, -0.35]; p2["left_knee"] = [-0.11, 0.62, -0.30]
+    rf0 = f["RightFoot"]
+    xr.cmd(cmd="fbt", poses=p2)
+    s = xr.fresh(1.0); f = s["fbt"]
+    el = d2(f["LeftFoot"], f["targets"]["l_foot"]); stay = d3(f["RightFoot"], rf0)
+    lift = f["LeftFoot"][1] - f["RightFoot"][1]
+    check("F3 stepped left foot followed (horizontal ≤ 6 cm) and LIFTED 20 cm (±4), right foot stayed (≤ 3 cm)",
+          el < 0.06 and abs(lift - 0.20) < 0.04 and stay < 0.03, "L off %.3f m, lift %.3f m, R moved %.3f m" % (el, lift, stay))
+
+    # F4 waist sideways 25 cm
+    hips0 = f["Hips"]
+    p3 = dict(poses); p3["waist"] = [0.25, 1.0, 0.0]
+    xr.cmd(cmd="fbt", poses=p3)
+    s = xr.fresh(1.0); f = s["fbt"]
+    wt = f["targets"]["waist"]
+    check("F4 hips follow the waist tracker (horizontal ≤ 8 cm)", d2(f["Hips"], wt) < 0.08,
+          "hips %s waist %s (was %s)" % (f["Hips"], wt, hips0))
+
+    # F5 network round trip
+    rt = f["roundtrip"]; worst = 0.0
+    for k in ("waist", "l_foot", "r_foot", "l_knee", "r_knee"):
+        worst = max(worst, d3(rt[k], f["targets"][k]) if k in rt else 9.0)
+    check("F5 PosePack carries every tracker target (≤ 2 mm)", rt["ok"] and worst < 0.002, "worst %.4f m" % worst)
+
+    # F6 off
+    xr.cmd(cmd="fbt", poses={})
+    s = xr.fresh(1.0); f = s["fbt"]
+    check("F6 trackers off ⇒ nothing live, legs back to the guessed stance", f["live"] == [] and len(f["roundtrip"]) == 1)
+    xr.close()
+
+
+if __name__ == "__main__":
+    run()
+    sys.exit(1 if summary() else 0)
