@@ -47,7 +47,8 @@ func _physics_process(delta: float) -> void:
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
-		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run()}
+		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
+		"palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -140,6 +141,7 @@ func _read_cmds() -> void:
 					var a: Array = c.at; var vv: Array = c.get("v", [0, 0, 0])
 					dp.freeze = false; dp.global_position = Vector3(a[0], a[1], a[2]); dp.linear_velocity = Vector3(vv[0], vv[1], vv[2])
 				_line({"ev": "ack", "cmd": "drop"})
+			"btn": _btn(c)                                # nearest push-button: its cap top + a mark with my fingertip when it fires
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
 			"watch": _watch = c.get("props", [])
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
@@ -338,3 +340,21 @@ func _run() -> Dictionary:
 	if pb and "_movement_providers" in pb: inlist = pb._movement_providers.has(r)
 	return {"swing": snappedf(r.swing, 0.01), "engaged": r.engaged, "speed": snappedf(r.speed, 0.01), "conf": snappedf(r._conf, 0.01),
 		"in_list": inlist, "enabled": r.enabled, "stick_click": rig.input_state(0).get("stick_click", false)}
+
+## BUTTONS (field test P1 "fire ~3 in before the fingertip reaches"): the nearest press_button; when it fires, report where
+## my real fingertip was (palm pose, fingers along −Z, 9.5 cm) relative to the cap's top
+var _btn_node: Node3D
+func _btn(_c: Dictionary) -> void:
+	var best: Node3D = null; var bd := INF
+	for b in get_tree().get_nodes_in_group("pressable"):
+		var d: float = (b as Node3D).global_position.distance_to(rig.camera.global_position)
+		if d < bd: bd = d; best = b
+	if best == null: _line({"ev": "mark", "name": "btn", "error": "none"}); return
+	if _btn_node != best:
+		_btn_node = best
+		best.pressed.connect(func():
+			var tip: Vector3 = rig.palm_r.global_transform * Vector3(0, 0, -0.095)
+			var top: Vector3 = best.to_global(Vector3(0, best.REST_Y + best.CAP_H * 0.5, 0))
+			_line({"ev": "mark", "name": "btn_fired", "tip_above_top": snappedf(tip.y - top.y, 0.001)}))
+	var top: Vector3 = best.to_global(Vector3(0, best.REST_Y + best.CAP_H * 0.5, 0))
+	_line({"ev": "mark", "name": "btn", "top": _v(top), "dist": snappedf(bd, 0.01)})

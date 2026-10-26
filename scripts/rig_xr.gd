@@ -47,6 +47,9 @@ func _ready() -> void:
 		add_child(gc)                                  # the GRIP pose: palm fallback source (see _palm_watch)
 		if side == "left_hand": palm_l = pc; grip_l = gc
 		else: palm_r = pc; grip_r = gc
+	for pr in find_children("*", "Node3D", true, false):       # press volumes follow the PALM (fingertip-accurate buttons)
+		if pr.is_in_group("hand_presser") or pr.get_script() == load("res://scripts/hand_presser.gd"):
+			pr.palm = palm_l if str(pr.get_meta("side", "")) == "left_hand" else palm_r
 	# PlayerBody (collision + gravity + height calibration) must sit directly under the origin.
 	body = load(XRT + "player/player_body.tscn").instantiate()
 	add_child(body)
@@ -98,6 +101,10 @@ func _ready() -> void:
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
+	# RUNNING (Zeke 10-26): arm-swing + left-stick-click sprint, mode in Settings ▸ Comfort (movement_armswing.gd, order 11)
+	run = Node3D.new(); run.set_script(load("res://scripts/movement_armswing.gd")); run.name = "MovementRun"; run.rig = self
+	run.add_to_group("movement_providers")       # (XR Tools providers get the group from their .tscn; this one is built in code)
+	add_child(run)
 	# FULL-BODY TRACKING: every SteamVR tracker role (SlimeTora/HaritoraX, SlimeVR, Vive) — used only while it tracks
 	fbt = Node3D.new(); fbt.set_script(load("res://scripts/fbt.gd")); fbt.rig = self
 	add_child(fbt)
@@ -137,6 +144,7 @@ func _ready() -> void:
 var teleport: Node3D
 var wrist_menu: Node3D
 var fbt: Node3D
+var run: Node3D
 
 ## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
 func refresh_movement_providers() -> void:
@@ -186,6 +194,7 @@ func _controller(tracker: String) -> XRController3D:
 	# the hand's physical pressing volume (buttons in the world read these)
 	var pr := Node3D.new(); pr.set_script(load("res://scripts/hand_presser.gd"))
 	pr.controller = c
+	pr.set_meta("side", tracker)
 	ch.add_child(pr)
 	# grab: grip to pick up (any loose object), second hand on it = two-handed; held objects keep
 	# colliding through the collision hand and weigh it down

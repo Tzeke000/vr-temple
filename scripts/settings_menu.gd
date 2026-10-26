@@ -73,6 +73,9 @@ func _ready() -> void:
 	p = _page(tabs, "Comfort")
 	_option(p, "Moving (VR)", "comfort", "locomotion", ["smooth", "teleport"])
 	_option(p, "Turning", "comfort", "turn_mode", ["snap", "smooth"])
+	_option(p, "Running (VR)", "comfort", "run_mode", ["both", "armswing", "joystick"])     # Zeke 10-26
+	_option(p, "Arm-swing direction", "comfort", "run_dir", ["blend", "head", "hands"])
+	_slider(p, "Sprint speed (m/s)", "comfort", "sprint_speed", 4.5, 8.0, 0.5)
 	_slider(p, "Snap angle (°)", "comfort", "snap_angle", 15, 90, 15)
 	_slider(p, "Smooth turn speed", "comfort", "smooth_turn_speed", 0.5, 5.0, 0.1)
 	_slider(p, "Move speed (m/s)", "comfort", "move_speed", 1.0, 6.0, 0.25)

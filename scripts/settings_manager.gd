@@ -16,7 +16,8 @@ const DEFAULTS := {
 	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0},
 	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "physics_hold": true,
-		"web_mode": "swing"},                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
+		"web_mode": "swing",
+		"run_mode": "both", "run_dir": "blend", "sprint_speed": 6.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
 	"input": {"mouse_sens": 1.0, "invert_y": false},
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},
 	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": ""},
