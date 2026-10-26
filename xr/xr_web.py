@@ -579,13 +579,16 @@ def main():
         check("W15 holding the laser pistol: its trigger FIRES THE PISTOL, never a web", held and s["gun"]["shots"] == shots0 + 1 and not W.since(n, "fire", 1),
               "held %s, shots %d → %d, web fires %d" % (held, shots0, s["gun"]["shots"], len(W.since(n, "fire", 1))))
         with R.edit():
+            R.ctrl[1].pos = [0.23, 1.45, -0.35]                  # lift it clear of its rack (let go by the socket = it docks back)
+        W.fresh(0.5)
+        n = W.mark(); grip(1, 0.0); W.fresh(0.06); grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.06); grip(1, 1.0); s = W.fresh(0.5)
+        check("W15c grip double-tap while handling the pistol never shoots a ball (it re-grabs the gun)", not W.since(n, "ball") and s["hands"][1]["held"] == "train_laser",
+              "events %s" % [e["ev"] for e in W.since(n)][:8])
+        with R.edit():
             R.ctrl[0].pos = [-0.25, 1.45, -0.35]
         aim(0, world_dir=[0.0, 0.3, -1.0])                        # anything over there (the temple)
         n = W.mark(); trig(0, 1.0); fe0 = W.wait_ev(n, "fire", 0, 1.0); trig(0, 0.0)
         check("W15b …the EMPTY other hand still shoots a web", fe0 is not None)
-        n = W.mark(); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0); s = W.fresh(0.5)
-        check("W15c grip double-tap while handling the pistol never shoots a ball (it re-grabs the gun)", not W.since(n, "ball") and s["hands"][1]["held"] == "train_laser",
-              "events %s" % [e["ev"] for e in W.since(n)][:8])
         grip(1, 0.0); W.fresh(0.3)
     else:
         check("W15 the laser pistol prop exists", False, "no train_laser")
@@ -623,7 +626,7 @@ def main():
     time.sleep(0.8)
     body([wall_x - 0.42, 0.05, -180.0], yaw=-math.pi / 2)        # back where I was, the hand on the blob again
     with R.edit():
-        R.ctrl[1].pos = [0.12, 1.35, -0.25]
+        R.ctrl[1].pos = [0.12, 1.35, -0.31]
     rs = W.wait_ev(n, "stuck", 1, 3.0)
     print("re-stuck:", rs, flush=True)
     n = W.mark()
@@ -659,6 +662,79 @@ def main():
     xr.cmd(cmd="set", section="powers", key="power", value="web")
     with R.edit():
         R.ctrl[0].pos = [-0.21, 1.12, -0.30]; R.ctrl[1].pos = [0.23, 1.13, -0.29]
+    time.sleep(0.5)
+
+    # ================================================================ W20–W23 CHARGED JUMPS + WALL RUNNING (spec §8)
+    def a_press(secs):
+        with R.edit():
+            R.ctrl[1].b["a_click"] = True
+        time.sleep(secs)
+        with R.edit():
+            R.ctrl[1].b["a_click"] = False
+    def peak_rise(window=2.5, y0=None):
+        if y0 is None: y0 = W.fresh(0.05)["body"]["pos"][1]
+        pk = y0; t0 = time.time()
+        while time.time() - t0 < window:
+            s1 = W.fresh(0.0); pk = max(pk, s1["body"]["pos"][1])
+        return pk - y0
+    xr.cmd(cmd="set", section="powers", key="power", value="web")
+    body(city(-3, 0.05, 60)); time.sleep(0.8)
+    y_g = W.fresh(0.3)["body"]["pos"][1]
+    n = W.mark(); a_press(0.08); tap_rise = peak_rise(1.5, y_g)
+    time.sleep(0.5); y_g = W.fresh(0.3)["body"]["pos"][1]
+    n2 = W.mark(); a_press(1.0); full_rise = peak_rise(2.5, y_g)
+    charges = W.since(n2, "jump_charge", 1)
+    js = W.since(n, "jump", 1)
+    print("JUMPS: tap rose %.2f m, held 1 s rose %.2f m; jump events %s; charge buzzes %d" % (tap_rise, full_rise, [(e["v"], e["held"]) for e in js], len(charges)), flush=True)
+    check("W20 A tap = a small jump (~0.45 m); HOLD = charge (buzzes) then a much bigger jump on release (powered, ≥ 3 m)",
+          0.25 < tap_rise < 0.7 and full_rise >= 3.0 and len(charges) >= 3, "tap %.2f m, held %.2f m, %d charge buzzes" % (tap_rise, full_rise, len(charges)))
+    # head-on at a wall: no wall run
+    n = W.mark()
+    W.cmd(cmd="body", pos=[wall_x - 1.6, 3.0, -172.0], vel=[7.0, 0.0, 0.0], yaw=-math.pi / 2)
+    time.sleep(1.0)
+    check("W21 flying HEAD-ON into a wall never starts a wall run", not W.since(n, "wallrun"), "events %s" % [e["ev"] for e in W.since(n)][:6])
+    # parallel at speed: a wall run, sagging as it slows, then off
+    n = W.mark()
+    W.cmd(cmd="body", pos=[wall_x - 0.55, 3.0, -165.0], vel=[0.0, 0.5, -8.0], yaw=math.pi)
+    wr = W.wait_ev(n, "wallrun", -1, 1.0)
+    s1 = W.fresh(0.4); vy1 = s1["body"]["vel"][1]; on1 = s1["wallrun"]
+    s2 = W.fresh(1.2); vy2 = s2["body"]["vel"][1]; on2 = s2["wallrun"]
+    we = W.wait_ev(n, "wallrun_end", -1, 4.0)
+    print("WALL RUN: entry %s; at 0.4 s on %s vy %.2f; at 1.6 s on %s vy %.2f; end %s" % (wr, on1, vy1, on2, vy2, we), flush=True)
+    check("W21b along a wall at speed (parallel, close) = WALL RUN", wr is not None and on1, str(wr))
+    check("W21c it SAGS as it goes on (sliding down), then drops off", wr is not None and vy2 < vy1 and we is not None, "vy %.2f → %.2f, end %s" % (vy1, vy2, we))
+    time.sleep(1.5)
+    # wall jump: away + up, keeping the speed along the wall
+    n = W.mark()
+    W.cmd(cmd="body", pos=[wall_x - 0.55, 3.0, -165.0], vel=[0.0, 0.5, -8.0], yaw=math.pi)
+    W.wait_ev(n, "wallrun", -1, 1.0); time.sleep(0.3)
+    sb = W.fresh(0.0)
+    a_press(0.08)
+    wj = W.wait_ev(n, "wall_jump", 1, 1.0)
+    sa = W.fresh(0.15)
+    va = sa["body"]["vel"]
+    check("W22 jump during a wall run = a WALL JUMP: away from the wall + up, keeping the speed along it",
+          wj is not None and va[0] < -2.5 and wj["up"] >= 2.5 and va[1] > -1.0 and va[2] < -5.0, "before %s after %s, up kick %s" % (sb["body"]["vel"], va, wj and wj["up"]))
+    time.sleep(2.0)
+    # chains: 4 wall jumps without touching the ground — powered keeps full strength, a human fades after 2
+    def chain(power):
+        xr.cmd(cmd="set", section="powers", key="power", value=power)
+        body(city(-3, 0.05, 60)); time.sleep(1.0)              # (touch the ground: the count resets)
+        ups = []
+        for k in range(4):
+            n = W.mark()
+            W.cmd(cmd="body", pos=[wall_x - 0.55, 4.0, -165.0], vel=[0.0, 0.5, -8.0], yaw=math.pi)
+            W.wait_ev(n, "wallrun", -1, 1.0); time.sleep(0.2)
+            a_press(0.08)
+            e = W.wait_ev(n, "wall_jump", 1, 1.0)
+            ups.append(e["up"] if e else None)
+            time.sleep(0.3)
+        return ups
+    pw_ups = chain("web"); hu_ups = chain("")
+    print("WALL-JUMP CHAINS (up m/s per jump): powered %s, human %s" % (pw_ups, hu_ups), flush=True)
+    check("W23 powered: wall jump after wall jump at full strength (no fatigue)", None not in pw_ups and min(pw_ups) > 0.95 * max(pw_ups), str(pw_ups))
+    check("W23b human: ~2 good wall jumps, then they weaken", None not in hu_ups and hu_ups[2] < 0.6 * hu_ups[0] and hu_ups[1] > 0.95 * hu_ups[0], str(hu_ups))
+    xr.cmd(cmd="set", section="powers", key="power", value="web")
     time.sleep(0.5)
 
     # ================================================================ W9 FLIGHT
@@ -739,6 +815,8 @@ def main():
     press_a(); time.sleep(0.15); press_a()
     s = W.fresh(0.8)
     check("W9h with the WEB power A-A is just a jump (no flight)", not s["flying"])
+    xr.cmd(cmd="set", section="powers", key="power", value="")   # leave the sim's settings as we found them (no power)
+    time.sleep(0.5)
     xr.close()
 
 
