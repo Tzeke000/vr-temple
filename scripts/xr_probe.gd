@@ -48,7 +48,7 @@ func _physics_process(delta: float) -> void:
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
-		"palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+		"kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -126,7 +126,13 @@ func _read_cmds() -> void:
 		if typeof(c) != TYPE_DICTIONARY: continue
 		match str(c.get("cmd", "")):
 			"set": Settings.set_value(c.section, c.key, c.value); _line({"ev": "ack", "cmd": ln})
-			"origin": rig.global_position = Vector3(c.pos[0], c.pos[1], c.pos[2]); _line({"ev": "ack", "cmd": ln})
+			"origin":                                    # teleport ME: the XR origin AND the PlayerBody (moving only the origin left
+				var np := Vector3(c.pos[0], c.pos[1], c.pos[2])  # the body behind — it then walked toward the head, dragging me; 10-26)
+				var d: Vector3 = np - rig.global_position
+				if rig.get("body") and rig.body.has_method("teleport"):   # (XR Tools' body teleport carries the origin with it)
+					rig.body.teleport(Transform3D(rig.body.global_basis, rig.body.global_position + d))
+				else: rig.global_position = np
+				_line({"ev": "ack", "cmd": ln})
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
 			"fbt":                                       # {"cmd":"fbt","poses":{role:[x,y,z]}} origin-local fake trackers ({} = off)
 				var tp := {}

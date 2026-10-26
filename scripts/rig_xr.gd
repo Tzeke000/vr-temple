@@ -101,6 +101,10 @@ func _ready() -> void:
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
+	# KICK (Zeke+Vale 10-26): a tap of left X — along my gaze, low when I look down (kick.gd)
+	kicker = Node3D.new(); kicker.set_script(load("res://scripts/kick.gd")); kicker.name = "Kick"; kicker.rig = self
+	add_child(kicker)
+	wrist_menu.x_tap.connect(func(): kicker.kick())
 	# RUNNING (Zeke 10-26): arm-swing + left-stick-click sprint, mode in Settings ▸ Comfort (movement_armswing.gd, order 11)
 	run = Node3D.new(); run.set_script(load("res://scripts/movement_armswing.gd")); run.name = "MovementRun"; run.rig = self
 	run.add_to_group("movement_providers")       # (XR Tools providers get the group from their .tscn; this one is built in code)
@@ -145,6 +149,7 @@ var teleport: Node3D
 var wrist_menu: Node3D
 var fbt: Node3D
 var run: Node3D
+var kicker: Node3D
 
 ## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
 func refresh_movement_providers() -> void:
@@ -446,8 +451,11 @@ func get_pose() -> Dictionary:
 
 ## the trackers' targets for my avatar (+ the waist tracker's standing height, for hip scaling); {} when none are on
 func fbt_targets() -> Dictionary:
-	if fbt == null or fbt.targets.is_empty(): return {}
+	var kf = kicker.foot_target if kicker else null              # a kick drives the right foot (unless a real tracker does)
+	if fbt == null or fbt.targets.is_empty():
+		return {"r_foot": kf} if kf is Vector3 else {}
 	var t: Dictionary = fbt.targets.duplicate()
+	if kf is Vector3 and not t.has("r_foot"): t["r_foot"] = kf
 	if t.has("waist"): t["waist_rest_h"] = float(fbt.rest_y.get("waist", 0.0))
 	return t
 

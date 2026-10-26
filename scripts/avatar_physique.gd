@@ -164,3 +164,17 @@ func describe() -> String:
 	for n in ["head", "chest", "hips", "l_upperarm", "l_thigh"]:
 		if segs.has(n): parts.append("%s r%.0fcm %.1fkg" % [n, segs[n].r * 100.0, segs[n].mass])
 	return "total %.1f kg (%s)" % [total_mass, ", ".join(parts)]
+
+## a segment passes THROUGH things for a moment (the kick: the leg's kinematic capsules would hit with infinite mass —
+## the kick's own foot model transfers the momentum instead; kick.gd 10-26)
+func ghost(names: Array, secs: float) -> void:
+	for n in names:
+		if not segs.has(n): continue
+		var b: AnimatableBody3D = segs[n].body
+		if not b.has_meta("layer0"): b.set_meta("layer0", b.collision_layer)
+		b.collision_layer = 0
+	await get_tree().create_timer(secs).timeout
+	for n in names:
+		if segs.has(n) and is_instance_valid(segs[n].body):
+			var b: AnimatableBody3D = segs[n].body
+			b.collision_layer = int(b.get_meta("layer0", b.collision_layer))
