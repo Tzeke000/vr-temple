@@ -38,7 +38,7 @@ var test_x = null                         ## tests: true/false overrides the rea
 const ROWS := [
 	[["power:", "None"], ["power:web", "Web"], ["power:flight", "Flight"]],
 	[["menu", "Menu"], ["sit", "Sit"], ["mic", "Mic"]],
-	[["body", "Body"]],                   # re-take the full-body trackers' standing heights (fbt.gd) — stand straight, then poke
+	[["body", "Body"], ["rec", "Rec"]],                   # re-take the full-body trackers' standing heights (fbt.gd) — stand straight, then poke
 ]
 
 func _ready() -> void:
@@ -135,6 +135,7 @@ func _active(id: String) -> bool:
 		"sit": return rig._sit != null
 		"mic": return bool(Settings.get_value("audio", "mic_on"))
 		"body": return rig.get("fbt") != null and not rig.fbt.live.is_empty()
+		"rec": return rig.get("mocap") != null and rig.mocap.recording
 	return false
 
 func _refresh() -> void:
@@ -146,6 +147,7 @@ func _refresh() -> void:
 		if b.id == "sit": b.label.text = "Stand" if on else "Sit"
 		if b.id == "mic": b.label.text = "Mic on" if on else "Mic off"
 		if b.id == "body": b.label.text = ("Body %d" % rig.fbt.live.size()) if on else "Body"
+		if b.id == "rec": b.label.text = "Stop" if on else "Rec"
 
 ## a press = the fingertip ENTERS the button's column from the FRONT (armed), then sinks PRESS_DEPTH past the face.
 ## (v1 needed the crossing inside ONE frame — a slow, careful poke never fired; caught by xr_menu.py 10-26.)
@@ -176,6 +178,8 @@ func _press(id: String) -> void:
 			_set_shown(false); rig.set_menu(not rig.menu_panel.visible)
 		"sit":
 			rig.toggle_sit()
+		"rec":
+			if rig.get("mocap"): rig.mocap.toggle()
 		"body":
 			if rig.get("fbt") == null or rig.fbt.live.is_empty():
 				rig.show_notice("No body trackers on (SteamVR ▸ Manage Trackers)")

@@ -48,7 +48,7 @@ func _physics_process(delta: float) -> void:
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
-		"shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "mantle": {"active": rig.mantle.active, "last": rig.mantle.last} if rig.get("mantle") else {}, "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+		"gest": rig.gestures.shown if rig.get("gestures") else [], "mocap": {"rec": rig.mocap.recording, "frames": rig.mocap.frames, "path": ProjectSettings.globalize_path(rig.mocap.path) if rig.mocap.path != "" else ""} if rig.get("mocap") else {}, "gest_rt": _gest_rt(), "shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "mantle": {"active": rig.mantle.active, "last": rig.mantle.last} if rig.get("mantle") else {}, "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -153,6 +153,7 @@ func _read_cmds() -> void:
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
 			"watch": _watch = c.get("props", [])
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
+			"mocap": (rig.mocap.start() if c.get("on", true) else rig.mocap.stop()); _line({"ev": "ack", "cmd": "mocap"})
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
@@ -410,3 +411,8 @@ func _hang(c: Dictionary) -> void:
 		if not pk._object_in_grab_area.has(best): pk._object_in_grab_area.append(best)
 		pk._pick_up_object(best)
 	_line({"ev": "mark", "name": "hang", "at": _v(h)})
+
+func _gest_rt() -> Array:                                 # what everyone else would receive (PosePack round trip)
+	var p: Dictionary = rig.get_pose()
+	var u := PosePack.unpack(PosePack.pack(p.head, p.left, p.right, 1.0, Vector4.ZERO, p.get("fbt", {}), p.get("gest", [0, 0])))
+	return u[7] if u[0] else []

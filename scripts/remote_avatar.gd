@@ -267,8 +267,10 @@ var _buf := []                  ## [[sender_t, head, left, right], …] oldest f
 var _play_t := -1.0             ## my playback clock, in the SENDER's time, kept DELAY behind their newest pose
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)
 var _fbt_rel := {}               ## their full-body trackers, relative to their head (posepack FBT block); {} = none
-func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15), fbt := {}) -> void:
+var gest := [0, 0]
+func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15), fbt := {}, g := [0, 0]) -> void:
 	curl = c
+	gest = g
 	_fbt_rel = {}
 	for k in fbt:
 		var v = fbt[k]
@@ -367,6 +369,7 @@ func _process(delta: float) -> void:
 			elif v is Vector3: fb[k] = v + hp0
 			else: fb[k] = v
 		body.fbt = fb
+		if "gesture" in body: body.gesture = gest
 		body.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, _floor_y, delta)
 	# body capsule: floor to just above the head (follows crouching), standing under the head
 	var hp := _head.global_position

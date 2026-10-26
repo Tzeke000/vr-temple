@@ -15,7 +15,8 @@ static func _uq(b: PackedByteArray, at: int) -> Quaternion:
 	var q := Quaternion(b.decode_s16(at) / 32767.0, b.decode_s16(at + 2) / 32767.0, b.decode_s16(at + 4) / 32767.0, b.decode_s16(at + 6) / 32767.0)
 	return q.normalized() if q.length() > 0.5 else Quaternion()
 
-static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl: Vector4, fbt := {}) -> PackedByteArray:
+## + (10-26) an optional GESTURE byte right after the 56: 0x80 | left id (3 bits) | right id << 3 — older packets have no 0x80 flag
+static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl: Vector4, fbt := {}, gest := [0, 0]) -> PackedByteArray:
 	var b := PackedByteArray(); b.resize(SIZE)
 	b.encode_float(0, t)
 	b.encode_float(4, h.origin.x); b.encode_float(8, h.origin.y); b.encode_float(12, h.origin.z)
@@ -27,6 +28,7 @@ static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl:
 		_q(b, at + 6, x.basis.get_rotation_quaternion())
 		at += 14
 	for i in 4: b[52 + i] = int(clamp(curl[i], 0.0, 1.0) * 255.0)
+	if int(gest[0]) != 0 or int(gest[1]) != 0: b.append(0x80 | (int(gest[0]) & 7) | ((int(gest[1]) & 7) << 3))
 	if fbt.is_empty(): return b
 	var mask := 0; var extra := PackedByteArray()
 	for k in FBT_KEYS.size():
@@ -49,7 +51,7 @@ static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl:
 
 ## [ok, head, left, right, t, curl]
 static func unpack(b: PackedByteArray) -> Array:
-	if b.size() < SIZE or b.size() > SIZE + 1 + 6 * FBT_KEYS.size() + 4: return [false]
+	if b.size() < SIZE or b.size() > SIZE + 2 + 6 * FBT_KEYS.size() + 4: return [false]
 	var t := b.decode_float(0)
 	var hp := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
 	if not is_finite(t) or not hp.is_finite() or hp.length() > 300.0: return [false]
@@ -60,8 +62,12 @@ static func unpack(b: PackedByteArray) -> Array:
 		var rel := Vector3(b.decode_s16(at), b.decode_s16(at + 2), b.decode_s16(at + 4)) / 1000.0
 		hands.append(Transform3D(Basis(_uq(b, at + 6)), hp + rel)); at += 14
 	var fbt := {}
-	if b.size() > SIZE:
-		var mask: int = b[SIZE]; at = SIZE + 1
+	var gest := [0, 0]
+	var o := SIZE
+	if b.size() > SIZE and (b[SIZE] & 0x80):
+		gest = [b[SIZE] & 7, (b[SIZE] >> 3) & 7]; o = SIZE + 1
+	if b.size() > o:
+		var mask: int = b[o]; at = o + 1
 		for k in FBT_KEYS.size():
 			if not (mask & (1 << k)): continue
 			if at + 6 > b.size(): return [false]
@@ -72,4 +78,4 @@ static func unpack(b: PackedByteArray) -> Array:
 				fbt["waist"] = Transform3D(Basis(Vector3.UP, yaw), p); fbt["waist_rest_h"] = b.decode_u16(at + 2) / 1000.0; at += 4
 			else: fbt[FBT_KEYS[k]] = p
 		if at != b.size(): return [false]
-	return [true, h, hands[0], hands[1], t, Vector4(b[52], b[53], b[54], b[55]) / 255.0, fbt]
+	return [true, h, hands[0], hands[1], t, Vector4(b[52], b[53], b[54], b[55]) / 255.0, fbt, gest]

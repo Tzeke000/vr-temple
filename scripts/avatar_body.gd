@@ -48,6 +48,12 @@ var _blink_p := -1.0
 var seat = null                   ## Transform3D while sitting (origin = seat surface, basis = facing), else null
 var seat_floor := 0.0
 var springs: SkeletonModifier3D = null   ## avatar_springs.gd when the rig has antenna/tail/wing bones (the Bee)
+var gesture := [0, 0]             ## displayed hand gesture per hand (gestures.gd ids; 0 = none → live curl)
+var _gw := [0.0, 0.0]             ## blend toward the gesture's finger preset
+## per gesture: [thumb, index, middle, ring, little] curl (0 straight … 1 curled) — Touch moves middle/ring/pinky together, so a
+## peace sign / rock-on / finger-gun need presets (research gestures_menus_mocap §2.2)
+const GESTURE_CURL := [[], [1.0, 1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0, 0.0], [0.8, 0.0, 1.0, 1.0, 1.0],
+	[0.9, 0.0, 0.0, 1.0, 1.0], [0.9, 0.0, 1.0, 1.0, 0.0], [0.0, 0.0, 1.0, 1.0, 1.0], [0.0, 1.0, 1.0, 1.0, 1.0]]
 var fbt := {}                     ## FULL-BODY TRACKING targets this frame (fbt.gd keys; world space) — {} = none: legs are guessed
 var peer_id := 0                  ## whose body this is (Net peer id; my own = my id) — grabs are looked up by it
 
@@ -278,14 +284,22 @@ func _find_fingers() -> void:
 				var axis_l: Vector3 = (_rest_global(b).basis.orthonormalized().inverse() * axis_g).normalized()
 				var which := 2 if f == "Thumb" else (1 if f == "Index" else 0)
 				var ang: float = angles[chain[k]] * (0.6 if f == "Thumb" else 1.0)
-				_fingers.append([b, skel.get_bone_rest(b).basis.get_rotation_quaternion(), axis_l, deg_to_rad(ang), 0 if side == "Left" else 1, which])
+				_fingers.append([b, skel.get_bone_rest(b).basis.get_rotation_quaternion(), axis_l, deg_to_rad(ang), 0 if side == "Left" else 1, which,
+					["Thumb", "Index", "Middle", "Ring", "Little"].find(f)])
 
 func _pose_fingers() -> void:
+	var dt := get_process_delta_time()
+	for h in 2: _gw[h] = move_toward(_gw[h], 1.0 if int(gesture[h]) > 0 else 0.0, dt / 0.08)   # blend over 80 ms
 	for fd in _fingers:
 		var g: float = curl.x if fd[4] == 0 else curl.z
 		var t: float = curl.y if fd[4] == 0 else curl.w
 		var th: float = thumb[fd[4]]
 		var c: float = g if fd[5] == 0 else (t if fd[5] == 1 else (th if th >= 0.0 else min(g, max(t, g * 0.6))))
+		var gid: int = int(gesture[fd[4]])
+		if gid > 0 and gid < GESTURE_CURL.size() and fd.size() > 6 and int(fd[6]) >= 0:
+			var preset: float = GESTURE_CURL[gid][int(fd[6])]
+			if gid == 1 and int(fd[6]) == 1: preset = maxf(t, 0.6)          # a fist's index follows the trigger
+			c = lerpf(c, preset, _gw[fd[4]])
 		skel.set_bone_pose_rotation(fd[0], fd[1] * Quaternion(fd[2], fd[3] * clamp(c, 0.0, 1.0)))
 
 ## FACE: the mouth opens with the voice (VRChat-style "aa" lip flap) and the eyes blink every few seconds.

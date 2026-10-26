@@ -108,6 +108,11 @@ func _ready() -> void:
 	mantle = Node3D.new(); mantle.set_script(load("res://scripts/movement_mantle.gd")); mantle.name = "MovementMantle"; mantle.rig = self
 	mantle.add_to_group("movement_providers")
 	add_child(mantle)
+	# GESTURES + MOCAP (Zeke 10-26): hand poses → avatar fingers (+ everyone sees them); record my body for the music scenes
+	gestures = Node.new(); gestures.set_script(load("res://scripts/gestures.gd")); gestures.name = "Gestures"; gestures.rig = self
+	add_child(gestures)
+	mocap = Node.new(); mocap.set_script(load("res://scripts/mocap.gd")); mocap.name = "Mocap"; mocap.rig = self
+	add_child(mocap)
 	# KICK (Zeke+Vale 10-26): a tap of left X — along my gaze, low when I look down (kick.gd)
 	kicker = Node3D.new(); kicker.set_script(load("res://scripts/kick.gd")); kicker.name = "Kick"; kicker.rig = self
 	add_child(kicker)
@@ -158,6 +163,8 @@ var fbt: Node3D
 var run: Node3D
 var kicker: Node3D
 var mantle: Node3D
+var gestures: Node
+var mocap: Node
 
 ## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
 func refresh_movement_providers() -> void:
@@ -465,7 +472,8 @@ func _apply_settings() -> void:
 	display_name = Settings.get_value("profile", "name")
 
 func get_pose() -> Dictionary:
-	return {"head": camera.global_transform, "left": _palm_pose(0), "right": _palm_pose(1), "curl": curl(), "fbt": fbt_targets()}
+	return {"head": camera.global_transform, "left": _palm_pose(0), "right": _palm_pose(1), "curl": curl(), "fbt": fbt_targets(),
+		"gest": gestures.shown if gestures else [0, 0]}
 
 ## the trackers' targets for my avatar (+ the waist tracker's standing height, for hip scaling); {} when none are on
 func fbt_targets() -> Dictionary:
