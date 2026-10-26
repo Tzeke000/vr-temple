@@ -10,6 +10,7 @@ const G := 9.80665
 const INNER := Vector3(1.1, 0.42, 0.65)      # inner size (x, depth, z); the floor is the ground
 const LEVEL := 0.32                          # water surface height above the floor
 var _water: MeshInstance3D
+var _water_mat: StandardMaterial3D
 
 func _ready() -> void:
 	var tile := StandardMaterial3D.new(); tile.albedo_color = Color(0.85, 0.9, 0.92); tile.roughness = 0.35
@@ -24,12 +25,19 @@ func _ready() -> void:
 	_water.position = Vector3(0, LEVEL * 0.5, 0)
 	var m := StandardMaterial3D.new(); m.albedo_color = Color(0.35, 0.62, 0.85, 0.45); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.roughness = 0.04; m.metallic_specular = 0.8; _water.material_override = m
+	if ResourceLoader.exists("res://textures/water_calm/nor.png"):   # (10-26) a real rippling surface (CC0 normal map, drifts)
+		m.normal_enabled = true; m.normal_texture = load("res://textures/water_calm/nor.png"); m.normal_scale = 0.6
+		m.uv1_scale = Vector3(3, 3, 3)
+		_water_mat = m
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(_water); Solid.decor(_water)
 	var sign_ := Label3D.new(); sign_.text = "WILL IT FLOAT?"; sign_.pixel_size = 0.002; sign_.font_size = 40; sign_.outline_size = 8
 	sign_.position = Vector3(0, 0.9, -(INNER.z * 0.5 + 0.1)); add_child(sign_)
 
 func _inside_xz(local: Vector3, margin: float) -> bool:
 	return abs(local.x) < INNER.x * 0.5 + margin and abs(local.z) < INNER.z * 0.5 + margin
+
+func _process(delta: float) -> void:
+	if _water_mat: _water_mat.uv1_offset += Vector3(0.012, 0.007, 0) * delta     # the surface drifts slowly
 
 func _physics_process(delta: float) -> void:
 	var surf_y := global_position.y + LEVEL

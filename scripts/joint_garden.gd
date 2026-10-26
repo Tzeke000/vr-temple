@@ -157,7 +157,7 @@ func _punching_bag(wood: Material) -> void:
 	_block(Vector3(0.12, 2.85, 0.12), BAG_AT + Vector3(0, 1.425, -0.55), wood)              # post
 	var arm := _block(Vector3(0.1, 0.1, 0.7), BAG_AT + Vector3(0, 2.8, -0.25), wood)           # arm over the bag
 	var bag := _part_prop("jg_bag", [
-		{"k": "cylinder", "s": Vector3(0.17, 0.75, 0), "c": Color(0.45, 0.12, 0.1), "m": "rubber", "o": Transform3D()},
+		{"k": "cylinder", "s": Vector3(0.17, 0.75, 0), "c": Color(0.45, 0.12, 0.1), "m": "rubber", "o": Transform3D(), "tex": "leather"},
 		{"k": "cylinder", "s": Vector3(0.12, 0.05, 0), "c": Color(0.15, 0.15, 0.15), "m": "rubber", "o": Transform3D(Basis(), Vector3(0, 0.4, 0))}],
 		Transform3D(Basis(), top + Vector3(0, -1.2 - 0.425, 0)))
 	bag.mass = 25.0

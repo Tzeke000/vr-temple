@@ -50,7 +50,10 @@ func _ready() -> void:
 
 func _make_mesh() -> void:
 	_im = ImmediateMesh.new(); _mi = MeshInstance3D.new(); _mi.mesh = _im
-	var m := StandardMaterial3D.new(); m.albedo_color = color; m.roughness = 0.95; _mi.material_override = m
+	# (10-26) a real twisted-fibre rope texture (ambientCG Rope001, CC0) — world-triplanar: the mesh is built in world space
+	var m: StandardMaterial3D = PBR.mat("rope", 0.06, color.lightened(0.15)) if ResourceLoader.exists("res://textures/rope/diff.jpg") else StandardMaterial3D.new()
+	if m.albedo_texture == null: m.albedo_color = color; m.roughness = 0.95
+	_mi.material_override = m
 	_mi.top_level = true; add_child(_mi); Solid.decor(_mi)
 
 func _pin(a: PhysicsBody3D, b: PhysicsBody3D, at: Vector3) -> void:

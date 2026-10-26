@@ -525,6 +525,8 @@ func _build_parts() -> void:
 		_small_margin(cs.shape, sz, str(pt.k))
 		var mname := str(pt.m)
 		var mat: StandardMaterial3D = Build.piece_mat(mname, pt.c)
+		if pt.has("tex") and ResourceLoader.exists("res://textures/%s/diff.jpg" % pt.tex):   # (10-26) a real PBR texture
+			mat = PBR.mat_local(str(pt.tex), 0.3, (pt.c as Color).lightened(0.25))
 		mi.material_override = mat
 		mi.visibility_range_end = 80.0; mi.visibility_range_end_margin = 8.0
 		mi.transform = pt.o; cs.transform = pt.o

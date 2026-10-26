@@ -4,6 +4,12 @@ class_name PBR
 ## Cached per (name, scale, tint).
 static var _cache := {}
 
+## the same PBR set mapped in the OBJECT's own space (it sticks to a thing that moves — a bag, a rope prop) (10-26)
+static func mat_local(name: String, meters_per_tile := 0.3, tint := Color.WHITE) -> StandardMaterial3D:
+	var m: StandardMaterial3D = mat(name, meters_per_tile, tint).duplicate()
+	m.uv1_world_triplanar = false
+	return m
+
 static func mat(name: String, meters_per_tile := 2.0, tint := Color.WHITE) -> StandardMaterial3D:
 	var key := "%s|%.2f|%s" % [name, meters_per_tile, tint.to_html()]
 	if _cache.has(key): return _cache[key]
