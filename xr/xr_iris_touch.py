@@ -18,6 +18,7 @@ feel is read from my bot (events + position).
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import time
@@ -30,7 +31,8 @@ MP = "/data/projects/vr_iris/harness/mp"
 IV = MP + "/xs/godot/app_userdata/VR Iris/invites"
 TAG = os.environ.get("XRTOUCH_TAG", "run")
 STRICT = os.environ.get("XRTOUCH_STRICT", "0") == "1"
-EYE_MESH_R = 0.207          # measured: iris_eye_body.glb scaled to 0.42 → ±0.207 on every axis (sockets/text to 0.22)
+_SZ = float(re.search(r"const EYE_SIZE := ([0-9.]+)", open("/data/projects/vr_iris/project/scripts/iris_body.gd").read()).group(1))
+EYE_MESH_R = 0.207 * _SZ / 0.42   # measured at 0.42 → ±0.207 (the glb is scaled to EYE_SIZE, so it follows the body's size)
 FINGER_R = 0.009            # a bone joint sits inside the finger: its surface is ~9 mm out
 HAND_PTS = ["Hand", "IndexProximal", "IndexDistal", "ThumbProximal", "ThumbDistal", "MiddleDistal", "LittleDistal"]
 
