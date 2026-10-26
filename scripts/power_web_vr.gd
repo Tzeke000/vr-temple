@@ -26,6 +26,11 @@ extends XRToolsMovementProvider
 ##    GRIP on any surface        cling — climb walls hand over hand
 ##  ANYONE (power or not): grab + swing on hanging strands, climb tied ones. WITHOUT the power, a hand that touches a
 ##    STICKY blob STICKS (pull it away hard to peel it free); turning the power on frees it.
+##  JUMPS + WALL RUNS (web power or none; spec §8)
+##    A tap = a small jump; HOLD A = charge (buzzes build), let go = a bigger jump (powered: much bigger); next to a wall
+##    it's a WALL JUMP (away + up, keeping your momentum). Fly along a wall fast enough and close enough, roughly
+##    PARALLEL (head-on never counts) = WALL RUN: you keep going, sag as you slow, then drop off. No auto-crawl —
+##    grab the wall to climb. Humans: a short run, ~2 good wall jumps; powered: chain them as long as you keep moving.
 ##  FLIGHT (power)               A, A in the air = fly; a FIST punched out = fly that way (reach = speed, both = boost);
 ##                               open hands = hover; left stick drifts; A, A = stop.
 ## Not while the menu is open; in TELEPORT locomotion the left trigger stays the teleport.
@@ -575,11 +580,15 @@ func _track_hand(i: int) -> Vector3:
 func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: bool):
 	if web == null or rig == null: return false
 	var power: String = Net.powers.mine()
+	_xr_jump_enabled(power == "flight")                           # flight keeps XR Tools' jump (its A-A); otherwise A is mine
 	if power == "flight": return _flight(delta, player_body)
 	fly.flying = false
 	if not web.any():
+		if _abilities(delta, player_body, power == "web"):
+			_comfort(delta, player_body, true); return true
 		_comfort(delta, player_body, false)
 		return false
+	wallrun = false
 	var chest := player_body.global_position + player_body.up_player * CHEST_H
 	var v := player_body.velocity
 	for i in 2:                                                   # the hand on the rope: hand-over-hand + (powered) the pull-fling
@@ -594,6 +603,117 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: b
 	player_body.velocity = player_body.move_player(v)
 	_comfort(delta, player_body, true)
 	return true
+
+# ---------------------------------------------------------------- JUMPS + WALL RUNNING (spec §8) — MovementAbilities
+var wallrun := false
+var _wr_n := Vector3.ZERO
+var _wr_t := 0.0
+var _wr_speed0 := 0.0
+var _wr_up := false
+var _wr_cool := 0.0
+var _wall_jumps := 0
+var _jump_down := false
+var _jump_t0 := 0.0
+var _jump_tick := 0.0
+var jump_stats := {"jumps": [], "wall_jumps": [], "runs": 0}
+var _xr_jump: Node
+
+func _xr_jump_enabled(on: bool) -> void:
+	if _xr_jump == null:
+		for p in get_tree().get_nodes_in_group("movement_providers"):
+			if p is XRToolsMovementJump and rig.is_ancestor_of(p): _xr_jump = p
+	if _xr_jump and _xr_jump.enabled != on: _xr_jump.enabled = on
+
+## the wall beside me (left or right of where I'm going, or ahead): {n, point, dist} or {}
+func _wall_near(pb: XRToolsPlayerBody, dir: Vector3, reach: float) -> Dictionary:
+	var space := pb.get_world_3d().direct_space_state
+	var from := pb.global_position + Vector3.UP * 1.0
+	var side := dir.cross(Vector3.UP).normalized() if dir.length() > 0.1 else Vector3.RIGHT
+	var best := {}
+	for d in [side, -side, dir.normalized() if dir.length() > 0.1 else Vector3.FORWARD]:
+		var q := PhysicsRayQueryParameters3D.create(from, from + d * (reach + 0.3), Layers.WORLD)
+		q.exclude = [pb.get_rid()]
+		var h := space.intersect_ray(q)
+		if h.is_empty() or abs(h.normal.y) > 0.35 or WebSling.is_person(h.collider): continue
+		var dist: float = from.distance_to(h.position) - 0.3
+		if best.is_empty() or dist < float(best.dist): best = {"n": Vector3(h.normal.x, 0, h.normal.z).normalized(), "point": h.position, "dist": dist}
+	return best
+
+## → true when it drove the body exclusively this step (a wall run)
+func _abilities(delta: float, pb: XRToolsPlayerBody, powered: bool) -> bool:
+	var ax: bool = bool(_input_of(1).get("ax", false))
+	var g: float = pb.gravity.length()
+	if pb.on_ground: _wall_jumps = 0
+	_wr_cool = max(_wr_cool - delta, 0.0)
+	# ---- the charged jump: press = charge (buzzes), release = jump
+	if ax and not _jump_down:
+		_jump_down = true; _jump_t0 = _ptime; _jump_tick = 0.0
+	var charge: float = clamp((_ptime - _jump_t0) / float(T.jump_charge_s), 0.0, 1.0) if _jump_down else 0.0
+	if _jump_down and ax and _ptime - _jump_t0 > float(T.jump_tap_s):
+		_jump_tick -= delta
+		if _jump_tick <= 0.0:
+			_jump_tick = 0.15
+			if rig and rig.has_method("haptic"): rig.haptic("R", 0.12 + 0.45 * charge, 0.03)
+			_log("jump_charge", 1, {"charge": snappedf(charge, 0.01)})
+	if _jump_down and not ax:
+		_jump_down = false
+		var held: float = _ptime - _jump_t0
+		var vmax: float = float(T.jump_powered_mps) if powered else float(T.jump_human_mps)
+		var vj: float = float(T.jump_tap_mps) if held < float(T.jump_tap_s) else lerp(float(T.jump_tap_mps), vmax, charge)
+		var wall := {}
+		if not pb.on_ground:
+			wall = {"n": _wr_n} if wallrun else _wall_near(pb, Vector3(pb.velocity.x, 0, pb.velocity.z), 0.6)
+		if not wall.is_empty():                                   # WALL JUMP: away + up, keeping the momentum along the wall
+			var fade: float = 1.0 if powered or _wall_jumps < int(T.human_wall_jumps) else float(T.human_wall_jump_fade)
+			var n: Vector3 = wall.n
+			var vh := Vector3(pb.velocity.x, 0, pb.velocity.z); var tang := vh - n * vh.dot(n)
+			pb.velocity = tang + n * float(T.wall_jump_out_mps) * fade + Vector3.UP * vj * fade
+			_wall_jumps += 1; wallrun = false; _wr_cool = 0.25
+			jump_stats.wall_jumps.append(snappedf(vj * fade, 0.01))
+			_log("wall_jump", 1, {"n": _v(n), "up": snappedf(vj * fade, 0.01), "count": _wall_jumps, "fade": fade}); _buzz(1, "fling", 0.6 + 0.4 * charge)
+			return false
+		if pb.on_ground:
+			pb.velocity += pb.up_player * vj
+			jump_stats.jumps.append(snappedf(vj, 0.01))
+			_log("jump", 1, {"v": snappedf(vj, 0.01), "held": snappedf(held, 0.01), "charge": snappedf(charge, 0.01)}); _buzz(1, "fling", 0.4 + 0.6 * charge)
+	# ---- the wall run
+	var vh := Vector3(pb.velocity.x, 0, pb.velocity.z)
+	if not wallrun:
+		if pb.on_ground or _wr_cool > 0.0 or vh.length() < 1.0: return false
+		var w := _wall_near(pb, vh, float(T.wr_dist_m))
+		if w.is_empty() or float(w.dist) > float(T.wr_dist_m): return false
+		var n: Vector3 = w.n
+		var tang := vh - n * vh.dot(n)
+		var into: float = max(-vh.dot(n), 0.0)
+		var ang: float = rad_to_deg(atan2(into, tang.length()))
+		var need: float = float(T.wr_min_powered_mps) if powered else float(T.wr_min_mps)
+		if tang.length() < need or ang > float(T.wr_max_angle_deg):
+			if into > 1.0 and ang > float(T.wr_max_angle_deg) and not _headon_logged: _headon_logged = true; _log("wallrun_refused", -1, {"angle": snappedf(ang, 0.1), "speed": snappedf(tang.length(), 0.01)})
+			return false
+		wallrun = true; _wr_n = n; _wr_t = 0.0; _wr_speed0 = tang.length()
+		_wr_up = powered and pb.velocity.y > 1.0 and _wr_speed0 >= float(T.wr_up_powered_mps)
+		jump_stats.runs += 1
+		_log("wallrun", -1, {"speed": snappedf(_wr_speed0, 0.01), "angle": snappedf(ang, 0.1), "up": _wr_up}); _buzz(0, "cling"); _buzz(1, "cling")
+	_headon_logged = false
+	_wr_t += delta
+	var still := _wall_near(pb, vh if vh.length() > 0.5 else -_wr_n.cross(Vector3.UP), float(T.wr_dist_m) + 0.2)
+	if not still.is_empty(): _wr_n = still.n
+	var t_dir := (vh - _wr_n * vh.dot(_wr_n))
+	var speed: float = t_dir.length()
+	t_dir = t_dir.normalized() if speed > 0.01 else Vector3.ZERO
+	speed = max(speed - (float(T.wr_decay_powered) if powered else float(T.wr_decay)) * delta, 0.0)
+	var frac: float = clamp(speed / max(_wr_speed0, 0.1), 0.0, 1.0)
+	var vy: float = pb.velocity.y
+	if _wr_up and speed >= float(T.wr_up_powered_mps) * 0.6: vy = move_toward(vy, 0.0, g * 0.3 * delta)       # powered: running UP the wall
+	else: vy = move_toward(vy, -float(T.wr_sag_mps) * (1.0 - frac), g * 0.5 * delta)                          # sag as it slows
+	var done: bool = still.is_empty() or pb.on_ground or speed < float(T.wr_exit_mps) or (not powered and _wr_t > float(T.wr_time_human_s))
+	if done:
+		wallrun = false; _wr_cool = 0.3
+		_log("wallrun_end", -1, {"t": snappedf(_wr_t, 0.01), "speed": snappedf(speed, 0.01), "vy": snappedf(vy, 0.01)})
+		return false
+	pb.velocity = pb.move_player(t_dir * speed + Vector3.UP * vy - _wr_n * 0.5)
+	return true
+var _headon_logged := false
 
 func _flight(delta: float, player_body: XRToolsPlayerBody) -> bool:
 	if web.any():
@@ -672,7 +792,7 @@ func _web_probe(pb: XRToolsPlayerBody) -> void:
 	_probe.store_line(JSON.stringify({"ev": "web", "t": snappedf(Time.get_ticks_msec() / 1000.0, 0.001), "power": Net.powers.mine(),
 		"body": {"pos": _v(pb.global_position), "vel": _v(pb.velocity), "on_ground": pb.on_ground}, "climbing": climbing,
 		"flying": fly.flying, "hands": hs, "fades": web.fading_count(), "balls": Net.powers.glue.balls.size(), "blobs": Net.powers.glue.describe(),
-		"strands": Net.powers.strands.describe(), "torso": web.is_on(web.TORSO), "last_impact": snappedf(float(Net.powers.glue.stats.get("last_impact", 0.0)), 0.001),
+		"strands": Net.powers.strands.describe(), "torso": web.is_on(web.TORSO), "wallrun": wallrun, "wall_jumps": _wall_jumps, "jump_down": _jump_down, "last_impact": snappedf(float(Net.powers.glue.stats.get("last_impact", 0.0)), 0.001),
 		"yaw": snappedf(rig.global_rotation.y, 0.0001), "origin": _v(rig.global_position), "head": _v(rig.camera.global_position),
 		"car": _v(Props._props["city_car"].global_position) if Props._props.has("city_car") else null, "xt": _xt_props(),
 		"gun": {"shots": int(gun.get("shots")), "at": _v(gun.global_position), "held": gun.is_picked_up()} if gun != null and gun.get("shots") != null else null}))

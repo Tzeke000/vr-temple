@@ -67,6 +67,27 @@ extends Resource
 @export var peel_mps := 1.8              ## an UNPOWERED hand stuck in sticky web peels free when pulled away this fast…
 @export var peel_m := 0.22               ## …or this far from where it stuck
 
+# ---------------------------------------------------------------- jumps + wall running (spec §8)
+@export_group("Jumps and wall running")
+@export var jump_tap_mps := 2.9          ## a tap (≈ the old XR Tools jump: ~0.45 m)
+@export var jump_human_mps := 4.2        ## held fully, no power (~0.9 m)
+@export var jump_powered_mps := 9.0      ## held fully, web power (~4 m)
+@export var jump_charge_s := 0.8         ## hold this long for the full jump
+@export var jump_tap_s := 0.15           ## shorter than this = a tap
+@export var wr_dist_m := 0.75            ## a wall this close (beside me) can be run on
+@export var wr_min_mps := 5.0            ## tangential speed needed to start (no power)
+@export var wr_min_powered_mps := 4.0    ## …with the web power
+@export var wr_max_angle_deg := 35.0     ## approach angle into the wall: steeper (head-on) never starts a wall run
+@export var wr_decay := 2.5              ## m/s² speed lost along the wall (no power)…
+@export var wr_decay_powered := 0.6      ## …with the power
+@export var wr_exit_mps := 2.5           ## slower than this = off the wall
+@export var wr_sag_mps := 5.0            ## the downward slide speed it sags toward as the run slows
+@export var wr_time_human_s := 1.2       ## a human wall run is brief
+@export var wr_up_powered_mps := 6.0     ## powered + this fast + moving up at entry = run UP the wall
+@export var wall_jump_out_mps := 4.5     ## a wall jump pushes away from the wall this fast (plus up, keeping momentum)
+@export var human_wall_jumps := 2        ## a human gets ~2 good wall jumps…
+@export var human_wall_jump_fade := 0.4  ## …then they're this much as strong (powered: no fatigue)
+
 static var _t: Resource
 static func get_tuning() -> Resource:
 	if _t == null:
