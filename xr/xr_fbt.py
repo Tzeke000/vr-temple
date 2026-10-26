@@ -69,6 +69,15 @@ def run():
         worst = max(worst, d3(rt[k], f["targets"][k]) if k in rt else 9.0)
     check("F5 PosePack carries every tracker target (≤ 2 mm)", rt["ok"] and worst < 0.002, "worst %.4f m" % worst)
 
+    # F7 (10-26) the waist tracker turns my BODY on its own: calibrated facing ahead, then the tracker turns 50° (head still)
+    xr.cmd(cmd="fbt", poses=poses, calibrate=True); time.sleep(0.6)
+    y0 = xr.fresh(0.6)["fbt"]["body_yaw"]
+    p4 = dict(poses); p4["waist"] = [0.0, 1.0, 0.0, 50.0]
+    xr.cmd(cmd="fbt", poses=p4)
+    y1 = xr.fresh(1.2)["fbt"]["body_yaw"]
+    turn = ((y1 - y0 + 180) % 360) - 180
+    check("F7 turning the waist tracker 50° turns my avatar's body ~50° (head unmoved)", abs(abs(turn) - 50) < 8, "body %.1f → %.1f (%.1f°)" % (y0, y1, turn))
+
     # F6 off
     xr.cmd(cmd="fbt", poses={})
     s = xr.fresh(1.0); f = s["fbt"]
