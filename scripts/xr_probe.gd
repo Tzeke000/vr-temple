@@ -47,7 +47,7 @@ func _physics_process(delta: float) -> void:
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
-		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask}
+		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "ptt": rig.ptt_down}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r

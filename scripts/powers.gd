@@ -16,7 +16,7 @@ signal changed(id: int)                ## someone's power changed (id = peer, or
 const LIST := {
 	"": {"name": "No power", "desc": "Just you."},
 	"web": {"name": "Web slinging", "desc": "Desktop: hold right / left mouse = shoot a web from that hand (it sticks if you're still holding when it lands), let go = let go; hold Shift + let go = PULL (longer = harder fling); wheel = reel; middle mouse = a web ball (glues things ~2 min); Space or W at a wall = cling + climb.\nVR: grabbing always wins (props, holds). Trigger FULLY = shoot a web, keep it held and it sticks; PULL your hand back to fling (harder = faster); let go = it dissolves. Grip twice quickly = a web ball (glues things ~2 min). Grip a wall = cling + climb."},
-	"flight": {"name": "Flight", "desc": "Desktop: jump, then Space again in the air = fly. WASD = where you look, Space up, C down, Shift fast, nothing = hover; double-tap Space = stop.\nVR: jump (A), then A again in the air = fly. Make a FIST and punch out where you want to go (further = faster, both fists = boost); open hands = hover; left stick drifts. A twice = stop."},
+	"flight": {"name": "Flight", "desc": "Desktop: jump, then Space again in the air = fly. WASD = where you look, Space up, C down, Shift fast, nothing = hover; double-tap Space = stop.\nVR: jump (B), then B again in the air = fly. Make a FIST and punch out where you want to go (further = faster, both fists = boost); open hands = hover; left stick drifts. B twice = stop."},
 }
 const WEB_REACH_SLACK := 12.0          ## server: an anchor may be RANGE + this from where it last saw you (latency)
 

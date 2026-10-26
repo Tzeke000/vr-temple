@@ -580,7 +580,7 @@ func _track_hand(i: int) -> Vector3:
 func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: bool):
 	if web == null or rig == null: return false
 	var power: String = Net.powers.mine()
-	_xr_jump_enabled(power == "flight")                           # flight keeps XR Tools' jump (its A-A); otherwise A is mine
+	_xr_jump_enabled(power == "flight")                           # flight keeps XR Tools' jump (its B-B); otherwise B is mine
 	if power == "flight": return _flight(delta, player_body)
 	fly.flying = false
 	if not web.any():
@@ -641,7 +641,7 @@ func _wall_near(pb: XRToolsPlayerBody, dir: Vector3, reach: float) -> Dictionary
 
 ## → true when it drove the body exclusively this step (a wall run)
 func _abilities(delta: float, pb: XRToolsPlayerBody, powered: bool) -> bool:
-	var ax: bool = bool(_input_of(1).get("ax", false))
+	var ax: bool = bool(_input_of(1).get("by", false))          # JUMP button = right B (Zeke 10-26; was A)
 	var g: float = pb.gravity.length()
 	if pb.on_ground: _wall_jumps = 0
 	_wr_cool = max(_wr_cool - delta, 0.0)
@@ -719,7 +719,7 @@ func _flight(delta: float, player_body: XRToolsPlayerBody) -> bool:
 	if web.any():
 		for h in web.webs.size():
 			if web.is_on(h) and not (h < 2 and _src[h] == "grip"): player_body.velocity = web.release(h, player_body.velocity)
-	var ax: bool = bool(_input_of(1).get("ax", false))
+	var ax: bool = bool(_input_of(1).get("by", false))          # JUMP button = right B (Zeke 10-26)
 	if ax and not _ax_was:                                         # (the first press is XR Tools' jump)
 		if fly.tap(Time.get_ticks_msec() / 1000.0, player_body.on_ground): _log("flight", -1, {"on": fly.flying})
 	_ax_was = ax
