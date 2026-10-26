@@ -754,6 +754,7 @@ func _update_ground_information(delta: float):
 		ground_node = null
 		ground_physics = null
 		_previous_ground_node = null
+		ground_velocity = Vector3.ZERO      # (IRIS TEMPLE PATCH 10-26: a lost ground used to leave its velocity behind)
 		return
 
 	# Categorize the type of ground contact
@@ -775,10 +776,29 @@ func _update_ground_information(delta: float):
 		on_ground = false
 
 	# Detect ground velocity under players feet
-	if _previous_ground_node == ground_node:
+	# (IRIS TEMPLE PATCH 10-26, field test P0 "standing on a ball / props flings or shifts me"): XR Tools used the velocity
+	# of the MATERIAL POINT under the foot — on a rolling/spinning ball that's ω×r, sideways and UP at several m/s, added to
+	# the player every tick. A loose prop now carries you only if it's heavy enough to bear you (≥ half your weight; a ball
+	# squirts out under you instead), only with its OWN linear velocity (never its spin), never upward, ≤ 1.5 m/s sideways.
+	# Hinged/frozen things (seesaw, lifts, the boat on its joint) keep the surface velocity, capped the same way.
+	var rb := ground_node as RigidBody3D
+	if rb and not rb.freeze and not bool(rb.get("jointed")):
+		var pkg: float = Strength.body_kg(get_parent())
+		if rb.mass < 0.5 * pkg:
+			ground_velocity = Vector3.ZERO
+		else:
+			var gv := rb.linear_velocity
+			var hv := Vector3(gv.x, 0.0, gv.z).limit_length(1.5)
+			ground_velocity = Vector3(hv.x, minf(gv.y, 0.0), hv.z)
+	elif _previous_ground_node == ground_node:
 		var pos_old := _previous_ground_global
 		var pos_new := ground_node.to_global(_previous_ground_local)
 		ground_velocity = (pos_new - pos_old) / delta
+		if rb:
+			var hv2 := Vector3(ground_velocity.x, 0.0, ground_velocity.z).limit_length(1.5)
+			ground_velocity = Vector3(hv2.x, clampf(ground_velocity.y, -3.0, 1.0), hv2.z)
+	else:
+		ground_velocity = Vector3.ZERO
 
 	# Update ground velocity information
 	_previous_ground_node = ground_node

@@ -51,6 +51,13 @@ func _ready() -> void:
 	body = load(XRT + "player/player_body.tscn").instantiate()
 	add_child(body)
 	body.owner = self
+	# STANDING ON PROPS (field test P0, measured xr_stand.py 10-26: a spinning 50 g beach ball under my feet launched me
+	# 42 m up at 31 m/s): Godot's CharacterBody3D adds its FLOOR's contact-point velocity (spin included) and fires it into
+	# the player on leaving ("platform_on_leave = ADD_VELOCITY"). XR Tools already tracks ground velocity itself (patched
+	# in player_body.gd: mass-gated, no spin, never upward) — so the engine's own platform logic is switched off.
+	(body as CharacterBody3D).platform_floor_layers = 0
+	(body as CharacterBody3D).platform_wall_layers = 0
+	(body as CharacterBody3D).platform_on_leave = CharacterBody3D.PLATFORM_ON_LEAVE_DO_NOTHING
 	# Left stick: smooth locomotion. Right stick: snap turn (comfort default; smooth = setting later).
 	move = load(XRT + "functions/movement_direct.tscn").instantiate()
 	move.strafe = true

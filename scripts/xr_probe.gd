@@ -134,6 +134,7 @@ func _read_cmds() -> void:
 				if c.get("calibrate", false): rig.fbt.calibrate()
 				_line({"ev": "ack", "cmd": "fbt"})
 			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
+			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
@@ -251,3 +252,22 @@ func _mirror_check(c: Dictionary) -> void:
 			var img: Image = [m._vp, m._vp_r][i].get_texture().get_image()
 			if img: img.resize(320, int(320.0 * img.get_height() / img.get_width())); img.save_png(str(c.path) + ("_L.png" if i == 0 else "_R.png"))
 	_line(out)
+
+## STANDING ON PROPS (field test P0): put a prop right under my feet (me on top of it), spin it, then report — the suite
+## watches my origin + body velocity drift while I stand there
+func _under(c: Dictionary) -> void:
+	var p = Props._props.get(str(c.get("prop", "")))
+	if p == null: _line({"ev": "mark", "name": "under", "error": "no prop"}); return
+	var r := 0.1
+	for mi in p.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = (mi as MeshInstance3D).get_aabb()
+		r = max(r, max(bb.size.x, bb.size.y, bb.size.z) * 0.5 * (mi as Node3D).global_basis.get_scale().x)
+		break
+	var feet: Vector3 = rig.body.global_position
+	p.freeze = false
+	p.global_position = feet + Vector3(0, r + 0.01, 0)
+	p.linear_velocity = Vector3.ZERO
+	var sp: Array = c.get("spin", [0, 0, 0])
+	p.angular_velocity = Vector3(sp[0], sp[1], sp[2])
+	rig.global_position += Vector3(0, 2.0 * r + 0.03, 0)
+	_line({"ev": "mark", "name": "under", "r": snappedf(r, 0.001), "mass": p.mass, "prop": str(c.prop)})
