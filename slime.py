@@ -20,4 +20,10 @@ for kind in ("putty","runny"):
     R["S tear "+kind]= len(S())>len(sl2)
     c({"cmd":"slime","op":"release","side":"R"}); c({"cmd":"slime","op":"release","side":"L"}); c({"cmd":"hand","side":"R","rest":True}); c({"cmd":"hand","side":"L","rest":True})
     time.sleep(2.0); sl2=S(); print("   after release", {k2:(v["at"],v["particles"]) for k2,v in sl2.items()})
+    # DRIFT (Zeke+Vale P0 10-26: torn putty "crawls in circles" / creeps back toward the hand): every piece must come to
+    # rest — from 2 s after release, its centre may move < 5 mm over the next 4 s (before the 10-26 fix: putty crept 6–18 mm while runny sat at 0)
+    p0={k2:v["at"] for k2,v in sl2.items()}; time.sleep(4.0); p1={k2:v["at"] for k2,v in S().items()}
+    drift={k2:round(math.dist(p0[k2],p1[k2]),3) for k2 in p0 if k2 in p1}
+    print("   drift over 4 s", drift)
+    R["S rests after tear "+kind]= bool(drift) and max(drift.values())<0.005
 print("\nRESULTS"); [print(("PASS " if v else "FAIL ")+k) for k,v in R.items()]
