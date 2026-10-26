@@ -609,6 +609,7 @@ def main():
         R.ctrl[1].pos = [0.12, 1.35, -0.40]                      # touch it
     se = W.wait_ev(n, "stuck", 1, 3.0)
     s = W.fresh(0.3)
+    print("W16 DEBUG events:", [(e.get("ev"), e.get("hand"), e.get("why")) for e in W.since(n)][:12], "state", s["hands"][1]["state"], flush=True)
     check("W16 unpowered: a hand that touches sticky web STICKS (+ buzz)", se is not None and s["hands"][1]["state"] == "STUCK", str(se))
     grip(1, 1.0); W.fresh(0.2); grip(1, 0.0); s = W.fresh(0.4)
     check("W16b opening the hand doesn't free it (glue doesn't care)", s["hands"][1]["state"] == "STUCK")

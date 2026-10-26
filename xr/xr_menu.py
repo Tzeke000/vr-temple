@@ -39,6 +39,22 @@ def run(name, cfg):
     vl, cc = s["vignette_layers"], s["cam_cull"]
     check(name + " M6 vignette: seen by my eyes, not by mirrors", (vl & cc) != 0 and (vl & 2) == 0, "layers=%d cull=%d" % (vl, cc))
 
+    # M7 TRIPLE-TAP right B = microphone on/off (Zeke 10-26; no power active), twice = back on; two taps alone do nothing
+    def tap_b(n):
+        for _ in range(n):
+            with R.edit():
+                R.ctrl[1].b["b_click"] = True
+            time.sleep(0.07)
+            with R.edit():
+                R.ctrl[1].b["b_click"] = False
+            time.sleep(0.09)
+    m0 = xr.fresh(0.3)["mic_on"]
+    tap_b(2); m2 = xr.fresh(1.2)["mic_on"]
+    tap_b(3); m3 = xr.fresh(0.5)["mic_on"]
+    tap_b(3); m4 = xr.fresh(0.5)["mic_on"]
+    check(name + " M7 triple-tap B toggles the mic (2 taps don't)", m0 is True and m2 is True and m3 is False and m4 is True,
+          "start %s, after 2 taps %s, 3 taps %s, 3 more %s" % (m0, m2, m3, m4))
+
     # M1 hold X 3 s
     with R.edit():
         R.ctrl[0].b["a_click"] = True
