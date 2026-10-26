@@ -684,7 +684,7 @@ func pose(pk: PackedByteArray) -> void:
 	if not names.has(id) or not _rate_ok(id, "pose"): return
 	var u := PosePack.unpack(pk)
 	if not u[0] or not (_xf_ok(u[1]) and _xf_ok(u[2]) and _xf_ok(u[3])): return
-	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5])   # the server keeps a copy too
+	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5], u[6])   # the server keeps a copy too
 	for other in names.keys():
 		if other != id: peer_pose.rpc_id(other, id, pk)
 
@@ -692,7 +692,7 @@ func pose(pk: PackedByteArray) -> void:
 func peer_pose(id: int, pk: PackedByteArray) -> void:
 	if not _remotes.has(id): return
 	var u := PosePack.unpack(pk)
-	if u[0]: _remotes[id].push_pose(u[4], u[1], u[2], u[3], u[5])
+	if u[0]: _remotes[id].push_pose(u[4], u[1], u[2], u[3], u[5], u[6])
 
 @rpc("any_peer", "reliable")
 func request_action(action: String, data: Dictionary) -> void:
@@ -1134,7 +1134,7 @@ func _physics_process(delta: float) -> void:
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
-	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15))))
+	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {})))
 
 func _set_status(t: String) -> void:
 	status = t

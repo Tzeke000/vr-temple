@@ -266,8 +266,15 @@ var samples := []
 var _buf := []                  ## [[sender_t, head, left, right], …] oldest first
 var _play_t := -1.0             ## my playback clock, in the SENDER's time, kept DELAY behind their newest pose
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)
-func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15)) -> void:
+var _fbt_rel := {}               ## their full-body trackers, relative to their head (posepack FBT block); {} = none
+func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15), fbt := {}) -> void:
 	curl = c
+	_fbt_rel = {}
+	for k in fbt:
+		var v = fbt[k]
+		if v is Transform3D: _fbt_rel[k] = Transform3D(v.basis, v.origin - h.origin)
+		elif v is Vector3: _fbt_rel[k] = v - h.origin
+		else: _fbt_rel[k] = v
 	var now := Time.get_ticks_msec() / 1000.0
 	if not _buf.is_empty() and t <= _buf.back()[0]: return    # out of order
 	_buf.append([t, h, l, r])
@@ -352,6 +359,14 @@ func _process(delta: float) -> void:
 			q.exclude = [_body.get_rid()]
 			var hit := get_world_3d().direct_space_state.intersect_ray(q)
 			_floor_y = hit.position.y if not hit.is_empty() else _head.global_position.y - 1.6
+		var hp0: Vector3 = _head.global_position                  # their trackers ride their (interpolated) head
+		var fb := {}
+		for k in _fbt_rel:
+			var v = _fbt_rel[k]
+			if v is Transform3D: fb[k] = Transform3D(v.basis, v.origin + hp0)
+			elif v is Vector3: fb[k] = v + hp0
+			else: fb[k] = v
+		body.fbt = fb
 		body.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, _floor_y, delta)
 	# body capsule: floor to just above the head (follows crouching), standing under the head
 	var hp := _head.global_position

@@ -18,6 +18,7 @@ var _ik: TwoBoneIK3D
 var _t := {}                  # target / pole nodes by name
 var _rest_eye := 1.6          # avatar eye height at scale 1 (measured)
 var _rest_hips := 0.9
+var _rest_ankle := 0.08            ## this avatar's ankle (foot bone) height when standing, unscaled — FBT feet sit here + their lift
 var _hips_rest := Vector3.ZERO     ## the Hips bone's rest pose position (parent space)
 var _scale := 1.0
 var _yaw := 0.0
@@ -47,6 +48,7 @@ var _blink_p := -1.0
 var seat = null                   ## Transform3D while sitting (origin = seat surface, basis = facing), else null
 var seat_floor := 0.0
 var springs: SkeletonModifier3D = null   ## avatar_springs.gd when the rig has antenna/tail/wing bones (the Bee)
+var fbt := {}                     ## FULL-BODY TRACKING targets this frame (fbt.gd keys; world space) — {} = none: legs are guessed
 var peer_id := 0                  ## whose body this is (Net peer id; my own = my id) — grabs are looked up by it
 
 static func available() -> PackedStringArray:
@@ -88,6 +90,7 @@ func setup(id: String, height_m: float) -> bool:
 		_eye_vec = skel.global_transform.affine_inverse() * look_pos - _rest_global(_bone["Head"]).origin   # skeleton space, rest
 	_rest_eye = _rest_global(_bone["Head"]).origin.y + _eye_up
 	_rest_hips = _rest_global(_bone["Hips"]).origin.y
+	_rest_ankle = _rest_global(_bone["LeftFoot"]).origin.y if _bone.has("LeftFoot") else 0.08
 	_hips_rest = skel.get_bone_rest(_bone["Hips"]).origin
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
@@ -399,7 +402,8 @@ func _eyes_on_headset(head: Transform3D) -> void:
 	# (no force_update_all_bone_transforms here: it runs the MODIFIER pipeline mid-frame — get_bone_global_pose already
 	#  re-derives dirty bones, measured 10-25)
 	var d: Vector3 = head.origin - _eye_world()
-	var dh := Vector3(d.x, 0, d.z).limit_length(0.2)
+	# (a WAIST TRACKER pins the hips where the real hips are: only a little slide toward the eyes, the spine does the rest)
+	var dh := Vector3(d.x, 0, d.z).limit_length(0.05 if fbt.has("waist") else 0.2)
 	var stand_room: float = (_rest_hips * _scale) - (skel.global_transform * skel.get_bone_global_pose(_bone["Hips"]).origin).y + global_position.y
 	var dv: float = clamp(d.y, -0.12, maxf(stand_room, 0.0))         # never lift the hips above standing (feet would float)
 	var ds := skel.global_transform.basis.inverse() * (dh + Vector3(0, dv, 0))      # world → skeleton space (incl. scale)
@@ -538,6 +542,15 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var eye_h := head.origin.y - floor_y
 	var hips_h: float = min(_rest_hips * _scale, eye_h - (_rest_eye - _rest_hips) * _scale)
 	hips_h = max(hips_h, 0.25)
+	if fbt.has("waist"):
+		# WAIST TRACKER: the body stands where the waist is (lean, step, sit back) and the hips ride its height, scaled by
+		# the tracker's standing height (calibration) so a belt-high tracker puts THIS avatar's hips at their hips
+		var w: Transform3D = fbt["waist"]
+		var wf := -w.basis.z; wf.y = 0
+		global_transform = Transform3D(body, Vector3(w.origin.x, floor_y, w.origin.z))
+		var rest_w: float = float(fbt.get("waist_rest_h", 0.0))
+		var wh: float = w.origin.y - floor_y
+		hips_h = clamp(wh * (_rest_hips * _scale / rest_w) if rest_w > 0.3 else wh, 0.2, _rest_hips * _scale * 1.05)
 	var hips_world := global_transform * Vector3(0, hips_h, 0)
 	var hp := skel.get_bone_pose_position(_bone["Hips"])
 	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
@@ -547,3 +560,13 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	_t["RFoot"].global_position = global_transform * Vector3(0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["LKnee"].global_position = global_transform * Vector3(-0.12, hips_h * 0.5, -0.6)
 	_t["RKnee"].global_position = global_transform * Vector3(0.12, hips_h * 0.5, -0.6)
+	# FEET / KNEES from trackers when they're on (fbt.gd): the foot goes where the foot is; a knee tracker becomes the
+	# knee's POLE (40 cm in front of the knee, along the body's forward) so the leg bends the way the real one does
+	var bf := global_transform.basis * Vector3.FORWARD
+	for sd in [["l", "L"], ["r", "R"]]:
+		if fbt.has(sd[0] + "_foot"):
+			var fp: Vector3 = fbt[sd[0] + "_foot"]               # fbt.gd: y = floor + how far the foot is LIFTED
+			fp.y = max(fp.y, floor_y) + _rest_ankle * _scale         # … on top of THIS avatar's own ankle height
+			_t[sd[1] + "Foot"].global_position = fp
+		if fbt.has(sd[0] + "_knee"):
+			_t[sd[1] + "Knee"].global_position = (fbt[sd[0] + "_knee"] as Vector3) + bf * 0.4

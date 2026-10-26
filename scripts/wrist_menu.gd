@@ -38,6 +38,7 @@ var test_x = null                         ## tests: true/false overrides the rea
 const ROWS := [
 	[["power:", "No power"], ["power:web", "Web"], ["power:flight", "Flight"]],
 	[["menu", "Menu"], ["sit", "Sit"], ["mic", "Mic"]],
+	[["body", "Body"]],                   # re-take the full-body trackers' standing heights (fbt.gd) — stand straight, then poke
 ]
 
 func _ready() -> void:
@@ -45,7 +46,7 @@ func _ready() -> void:
 	panel = Node3D.new(); panel.name = "Panel"
 	add_child(panel)
 	var w := 3 * BTN.x + 2 * GAP + 0.02
-	var h := 2 * BTN.y + GAP + 0.03
+	var h := ROWS.size() * BTN.y + (ROWS.size() - 1) * GAP + 0.03
 	var back := MeshInstance3D.new()
 	var bm := BoxMesh.new(); bm.size = Vector3(w, h, 0.004)
 	back.mesh = bm; back.position = Vector3(0, -0.004, -0.004)
@@ -56,7 +57,7 @@ func _ready() -> void:
 	for r in ROWS.size():
 		for c in ROWS[r].size():
 			var spec: Array = ROWS[r][c]
-			var p := Vector2((c - 1) * (BTN.x + GAP), (0.5 - r) * (BTN.y + GAP))
+			var p := Vector2((c - 1) * (BTN.x + GAP), ((ROWS.size() - 1) * 0.5 - r) * (BTN.y + GAP))
 			_add_button(str(spec[0]), str(spec[1]), p)
 	_hold_label = Label3D.new(); _hold_label.font_size = 36; _hold_label.pixel_size = 0.0011
 	_hold_label.outline_size = 8; _hold_label.no_depth_test = true; _hold_label.modulate = Color(1, 0.9, 0.55)
@@ -133,6 +134,7 @@ func _active(id: String) -> bool:
 		"menu": return rig.menu_panel.visible
 		"sit": return rig._sit != null
 		"mic": return bool(Settings.get_value("audio", "mic_on"))
+		"body": return rig.get("fbt") != null and not rig.fbt.live.is_empty()
 	return false
 
 func _refresh() -> void:
@@ -143,6 +145,7 @@ func _refresh() -> void:
 		b.mat.albedo_color = col
 		if b.id == "sit": b.label.text = "Stand" if on else "Sit"
 		if b.id == "mic": b.label.text = "Mic on" if on else "Mic off"
+		if b.id == "body": b.label.text = ("Body %d" % rig.fbt.live.size()) if on else "Body"
 
 ## a press = the fingertip ENTERS the button's column from the FRONT (armed), then sinks PRESS_DEPTH past the face.
 ## (v1 needed the crossing inside ONE frame — a slow, careful poke never fired; caught by xr_menu.py 10-26.)
@@ -173,6 +176,11 @@ func _press(id: String) -> void:
 			_set_shown(false); rig.set_menu(not rig.menu_panel.visible)
 		"sit":
 			rig.toggle_sit()
+		"body":
+			if rig.get("fbt") == null or rig.fbt.live.is_empty():
+				rig.show_notice("No body trackers on (SteamVR ▸ Manage Trackers)")
+			else:
+				rig.fbt.calibrate(); rig.show_notice("Body trackers calibrated: " + ", ".join(rig.fbt.live))
 		"mic":
 			var on := not bool(Settings.get_value("audio", "mic_on"))
 			Settings.set_value("audio", "mic_on", on)

@@ -47,7 +47,7 @@ func _physics_process(delta: float) -> void:
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
-		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "ptt": rig.ptt_down}
+		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "ptt": rig.ptt_down, "fbt": _fbt()}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -98,7 +98,12 @@ func _hook(sk: Skeleton3D) -> void:
 			_snap[side] = bones
 			var ab = rig.own_body
 			if ab and ab.has_method("joint_report"): _snap[side + "_joints"] = ab.joint_report(pre)
-		if rig.own_body and rig.own_body.has_method("spine_report"): _snap["spine"] = rig.own_body.spine_report())
+		if rig.own_body and rig.own_body.has_method("spine_report"): _snap["spine"] = rig.own_body.spine_report()
+		var legs := {}                                 # FINAL (post-IK) leg bones for the FBT suite
+		for bn in ["Hips", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg"]:
+			var bi := sk.find_bone(bn)
+			if bi >= 0: legs[bn] = _v((g * sk.get_bone_global_pose(bi)).origin)
+		_snap["legs"] = legs)
 
 static func _jsonable(st: Dictionary) -> Dictionary:
 	var o := {}
@@ -122,6 +127,12 @@ func _read_cmds() -> void:
 			"set": Settings.set_value(c.section, c.key, c.value); _line({"ev": "ack", "cmd": ln})
 			"origin": rig.global_position = Vector3(c.pos[0], c.pos[1], c.pos[2]); _line({"ev": "ack", "cmd": ln})
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
+			"fbt":                                       # {"cmd":"fbt","poses":{role:[x,y,z]}} origin-local fake trackers ({} = off)
+				var tp := {}
+				for r in c.get("poses", {}): var a: Array = c.poses[r]; tp[r] = Transform3D(Basis(), Vector3(a[0], a[1], a[2]))
+				rig.fbt.test_poses = tp if not tp.is_empty() else null
+				if c.get("calibrate", false): rig.fbt.calibrate()
+				_line({"ev": "ack", "cmd": "fbt"})
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
@@ -172,3 +183,23 @@ func _wrist() -> Dictionary:
 	var tip = wm._tip()
 	return {"shown": wm.shown, "buttons": bt, "normal": _v(wm.panel.global_basis.z.normalized()),
 		"tip": _v(tip) if tip != null else null, "x_t": snappedf(wm._x_t, 0.01)}
+
+## full-body tracking: live roles + where MY avatar's hips/feet/knees actually are (bone world positions) + a PosePack
+## round trip of the FBT block (what everyone else would receive)
+func _fbt() -> Dictionary:
+	var f = rig.get("fbt")
+	if f == null: return {}
+	var out := {"live": f.live, "targets": {}}
+	for k in f.targets:
+		var v = f.targets[k]
+		out.targets[k] = _v(v.origin if v is Transform3D else v)
+	out.merge(_snap.get("legs", {}))                  # post-IK bone positions (skeleton_updated hook)
+	var p: Dictionary = rig.get_pose()
+	var u := PosePack.unpack(PosePack.pack(p.head, p.left, p.right, 1.0, Vector4(0.1, 0.2, 0.3, 0.4), p.fbt))
+	var rt := {"ok": u[0]}
+	if u[0]:
+		for k in u[6]:
+			var v = u[6][k]
+			if v is Transform3D or v is Vector3: rt[k] = _v(v.origin if v is Transform3D else v)
+	out["roundtrip"] = rt
+	return out

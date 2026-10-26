@@ -91,6 +91,9 @@ func _ready() -> void:
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
+	# FULL-BODY TRACKING: every SteamVR tracker role (SlimeTora/HaritoraX, SlimeVR, Vive) — used only while it tracks
+	fbt = Node3D.new(); fbt.set_script(load("res://scripts/fbt.gd")); fbt.rig = self
+	add_child(fbt)
 	# the laser only appears while it is ON a pointable/UI target (spec P2: "persistent red laser unwanted")
 	pointer.show_laser = 2        # XRToolsFunctionPointer.LaserShow.COLLIDE (its mask = pointable + UI layers only)
 	self_body = AnimatableBody3D.new(); self_body.set_script(load("res://scripts/self_body.gd"))
@@ -125,6 +128,7 @@ func _ready() -> void:
 
 var teleport: Node3D
 var wrist_menu: Node3D
+var fbt: Node3D
 
 ## (re)build the PlayerBody's movement-provider list from this rig's providers, in XR Tools' `order`
 func refresh_movement_providers() -> void:
@@ -395,7 +399,14 @@ func _apply_settings() -> void:
 	display_name = Settings.get_value("profile", "name")
 
 func get_pose() -> Dictionary:
-	return {"head": camera.global_transform, "left": _palm_pose(0), "right": _palm_pose(1), "curl": curl()}
+	return {"head": camera.global_transform, "left": _palm_pose(0), "right": _palm_pose(1), "curl": curl(), "fbt": fbt_targets()}
+
+## the trackers' targets for my avatar (+ the waist tracker's standing height, for hip scaling); {} when none are on
+func fbt_targets() -> Dictionary:
+	if fbt == null or fbt.targets.is_empty(): return {}
+	var t: Dictionary = fbt.targets.duplicate()
+	if t.has("waist"): t["waist_rest_h"] = float(fbt.rest_y.get("waist", 0.0))
+	return t
 
 ## the palm pose my avatar (and everyone else) sees: on the held object while it's blocked, else my real palm
 func _palm_pose(i: int) -> Transform3D:
@@ -674,5 +685,6 @@ func _process(delta: float) -> void:
 		own_body.talk_level = Voice.level()
 		own_body.curl = curl()
 		own_body.thumb = thumb_curl()
+		own_body.fbt = fbt_targets()
 		own_body.drive(camera.global_transform, _palm_pose(0), _palm_pose(1), global_position.y, delta)
 		own_body.feed_ground(body.on_ground or not body.enabled, delta)          # airborne ⇒ wings flutter (the Bee)

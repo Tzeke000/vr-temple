@@ -2,6 +2,9 @@ class_name PosePack
 ## Compact pose packets (load test 10-23: poses were ~90 % of the server's upload). 56 bytes instead of ~190:
 ##   t f32 · head pos f32×3 · head quat i16×4 · per hand: pos rel. head i16×3 (mm) + quat i16×4 · curl u8×4
 const SIZE := 56
+## + an OPTIONAL full-body-tracking block (10-26, fbt.gd): mask u8, then per set bit (FBT_KEYS order) the position rel.
+## head i16×3 (mm); the waist adds its yaw i16 (×1e4 rad) + its standing height u16 (mm). Old 56-byte packets still parse.
+const FBT_KEYS := ["waist", "l_foot", "r_foot", "l_knee", "r_knee", "chest"]
 
 static func _q(b: PackedByteArray, at: int, q: Quaternion) -> void:
 	q = q.normalized()
@@ -12,7 +15,7 @@ static func _uq(b: PackedByteArray, at: int) -> Quaternion:
 	var q := Quaternion(b.decode_s16(at) / 32767.0, b.decode_s16(at + 2) / 32767.0, b.decode_s16(at + 4) / 32767.0, b.decode_s16(at + 6) / 32767.0)
 	return q.normalized() if q.length() > 0.5 else Quaternion()
 
-static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl: Vector4) -> PackedByteArray:
+static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl: Vector4, fbt := {}) -> PackedByteArray:
 	var b := PackedByteArray(); b.resize(SIZE)
 	b.encode_float(0, t)
 	b.encode_float(4, h.origin.x); b.encode_float(8, h.origin.y); b.encode_float(12, h.origin.z)
@@ -24,11 +27,29 @@ static func pack(h: Transform3D, l: Transform3D, r: Transform3D, t: float, curl:
 		_q(b, at + 6, x.basis.get_rotation_quaternion())
 		at += 14
 	for i in 4: b[52 + i] = int(clamp(curl[i], 0.0, 1.0) * 255.0)
+	if fbt.is_empty(): return b
+	var mask := 0; var extra := PackedByteArray()
+	for k in FBT_KEYS.size():
+		var key: String = FBT_KEYS[k]
+		if not fbt.has(key): continue
+		mask |= 1 << k
+		var pos: Vector3 = (fbt[key] as Transform3D).origin if fbt[key] is Transform3D else fbt[key]
+		var rel: Vector3 = (pos - h.origin) * 1000.0
+		var e := PackedByteArray(); e.resize(6)
+		e.encode_s16(0, int(clamp(rel.x, -32000, 32000))); e.encode_s16(2, int(clamp(rel.y, -32000, 32000))); e.encode_s16(4, int(clamp(rel.z, -32000, 32000)))
+		extra.append_array(e)
+		if key == "waist":
+			var w: Transform3D = fbt[key]; var f := -w.basis.z
+			var e2 := PackedByteArray(); e2.resize(4)
+			e2.encode_s16(0, int(round(atan2(-f.x, -f.z) * 10000.0)))
+			e2.encode_u16(2, int(clamp(float(fbt.get("waist_rest_h", 0.0)) * 1000.0, 0.0, 3000.0)))
+			extra.append_array(e2)
+	b.append(mask); b.append_array(extra)
 	return b
 
 ## [ok, head, left, right, t, curl]
 static func unpack(b: PackedByteArray) -> Array:
-	if b.size() != SIZE: return [false]
+	if b.size() < SIZE or b.size() > SIZE + 1 + 6 * FBT_KEYS.size() + 4: return [false]
 	var t := b.decode_float(0)
 	var hp := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
 	if not is_finite(t) or not hp.is_finite() or hp.length() > 300.0: return [false]
@@ -38,4 +59,17 @@ static func unpack(b: PackedByteArray) -> Array:
 	for i in 2:
 		var rel := Vector3(b.decode_s16(at), b.decode_s16(at + 2), b.decode_s16(at + 4)) / 1000.0
 		hands.append(Transform3D(Basis(_uq(b, at + 6)), hp + rel)); at += 14
-	return [true, h, hands[0], hands[1], t, Vector4(b[52], b[53], b[54], b[55]) / 255.0]
+	var fbt := {}
+	if b.size() > SIZE:
+		var mask: int = b[SIZE]; at = SIZE + 1
+		for k in FBT_KEYS.size():
+			if not (mask & (1 << k)): continue
+			if at + 6 > b.size(): return [false]
+			var p := hp + Vector3(b.decode_s16(at), b.decode_s16(at + 2), b.decode_s16(at + 4)) / 1000.0; at += 6
+			if FBT_KEYS[k] == "waist":
+				if at + 4 > b.size(): return [false]
+				var yaw := b.decode_s16(at) / 10000.0
+				fbt["waist"] = Transform3D(Basis(Vector3.UP, yaw), p); fbt["waist_rest_h"] = b.decode_u16(at + 2) / 1000.0; at += 4
+			else: fbt[FBT_KEYS[k]] = p
+		if at != b.size(): return [false]
+	return [true, h, hands[0], hands[1], t, Vector4(b[52], b[53], b[54], b[55]) / 255.0, fbt]
