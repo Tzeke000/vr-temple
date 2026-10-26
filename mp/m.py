@@ -28,15 +28,20 @@ m0=me.st()["me"]
 t.c({"cmd":"hand","side":"L","rest":True}); r=t.c({"cmd":"release","side":"L"})
 t.c({"cmd":"move","to":[m0[0]+0.35,m0[1],m0[2]],"close":True}); W(4)
 a=me.st()["me"]; b=t.st()["me"]; print("M1 me", a, "tester", b, "gap", round(D(a,b),2), "I moved", round(D(a,m0),2), "blocked_by", me.st()["body"]["blocked_by"], "carried", me.st()["body"]["carried"], "close", me.st()["body"]["close"], "people", me.st()["people"], "ev", [x for x in me.ev() if x["type"] in ("blocked","picked_up","hit")][-4:])
-R["M1 bubble kept (>=0.58)"]= D(a,b)>=0.58
-if D(a,m0) < 0.01:
-    print("FROZEN? try a move:", me.c({"cmd":"move","to":[a[0]-0.5,a[1],a[2]]})); W(1.5); print("   after move", me.st()["me"], me.st()["body"])
+# (10-25 contact, not a bubble: someone coming close never shoves me — their manners stop THEM; heads are solid only on contact)
+R["M1 someone coming close (close:true) doesn't shove me (moved < 2 cm) and never overlaps me (centres >= 0.41)"]= D(a,m0)<0.02 and D(a,b)>=0.41
+# M1b MY manners: I glide straight at Tester's face — I stop short of it on my own (POLITE_GAP), not in it
+b=t.st()["me"]; away=[a[i]-b[i] for i in range(3)]; na=math.sqrt(sum(x*x for x in away))
+me.c({"cmd":"move","to":[b[i]+away[i]/na*1.3 for i in range(3)]}); W(4.5); a0=me.st()["me"]
+me.c({"cmd":"move","to":b}); W(4); a1=me.st()["me"]; print("M1b I flew at Tester's face: me", a0, "->", a1, "gap", round(D(a1,t.st()["me"]),3))
+R["M1b I stop short of a face when I move (started >= 1 m off, came in, stopped with centres 0.45-0.6)"]= D(a0,b)>=1.0 and 0.45<=D(a1,t.st()["me"])<=0.6
+me.c({"cmd":"move","to":a}); W(3)
 # M2 Tester's hand pushes my eye (deliberately, 1 m/s): I give way; its hand never stays inside me; I stay where put
 m0=me.st()["me"]; me.ev(); t.c({"cmd":"look","at":m0}); sk=t.st()["body"]["hands"]["L"]; dv=[m0[i]-sk[i] for i in range(3)]; n=math.sqrt(sum(x*x for x in dv))
 t.c({"cmd":"hand","side":"L","to":[m0[i]+dv[i]/n*0.35 for i in range(3)],"push":True}); W(2.5)
 a=me.st()["me"]; hl=t.st()["body"]["hands"]["L"]; e=me.ev(); print("M2 pushed: me", m0, "->", a, "moved", round(D(a,m0),2), "hand-eye", round(D(hl,a),2), hl, [x["type"]+":"+x["part"] for x in e], "TESTER EV", [x for x in t.ev() if x["type"]=="blocked"])
 t.c({"cmd":"hand","side":"L","rest":True}); W(2.0); a2=me.st()["me"]; print("   after hand withdrawn", a2)
-R["M2 felt + gave way"]= any(x["type"]=="touch" and x["part"]=="eye" for x in e) and D(a,m0)>0.05 and D(hl,a)>=0.28
+R["M2 felt + gave way"]= any(x["type"]=="touch" and x["part"]=="eye" for x in e) and D(a,m0)>0.05 and D(hl,a)>=0.19   # (palm ON my 0.21 surface, not in me)
 R["M2 I stay where put"]= D(a2,a)<0.15
 # M7 my eye vs the crate stack (served by the SERVER): no push = untouched; push = it moves for everyone
 P=props(); cr=P["p9"]["at"]; print("crate p9", cr)
