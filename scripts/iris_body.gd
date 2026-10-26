@@ -17,7 +17,7 @@ extends Node3D
 ## The eye model faces +Z in glTF (three.js), Godot's forward is −Z ⇒ it's turned 180° (10-23 fix:
 ## Zeke saw my back). Eye + hand tips are solid (REMOTE_HAND) so people can touch / high-five me.
 
-const EYE_SIZE := 0.42
+const EYE_SIZE := 0.50                ## (10-26, Zeke: "make me a bit BIGGER" — the hardware budget, research §4: ~0.50 m, 42 kg)
 const HAND_COL_R := 0.035
 const N := 18                    # chain nodes
 const ARM_LEN := 0.78            # rest cable length (stretches up to MAX_STRETCH)
@@ -519,7 +519,8 @@ func _aabb(n: Node, xf := Transform3D()) -> AABB:
 const GUN_SCALE := 0.62
 const GUN_MOUNT := Vector3(0, 0.30, -0.06)            ## gun centre (head frame) when deployed — plug on the eye's top
 const GUN_STOWED := Vector3(0, 0.05, -0.02)           ## inside the eye
-const GUN_MUZZLE := Vector3(0, 0.30, -0.06 - 0.21 * GUN_SCALE)   ## the emitter's face (head frame) when deployed
+const GUN_MUZZLE := Vector3(0, EYE_SIZE * 0.5 + 0.09, -0.06 - 0.21 * GUN_SCALE)   ## (the mast rides the eye top: 0.30 at the old 0.42 eye)
+## (was 0.30 for EYE_SIZE 0.42)   ## the emitter's face (head frame) when deployed
 var gun_out := false
 var gun_t := 0.0                                      ## 0 stowed … 1 deployed
 var _gun: Node3D

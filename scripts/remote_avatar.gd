@@ -121,7 +121,7 @@ func set_look(avatar: String, height_m: float) -> void:
 			if not _iris_eye_col:     # my eye is solid on the server + other bots too (pushes resting things when I push on purpose)
 				_iris_eye_col = AnimatableBody3D.new(); _iris_eye_col.top_level = true
 				_iris_eye_col.collision_layer = Layers.REMOTE_HAND; _iris_eye_col.collision_mask = 0
-				var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = 0.21; ecs.shape = es
+				var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = 0.25; ecs.shape = es      # (= iris_body EYE_SIZE / 2, 10-26)
 				_iris_eye_col.set_meta("iris_eye", true); _iris_eye_col.add_child(ecs); add_child(_iris_eye_col)
 		return
 	if avatar.begins_with("iris_eye"):

@@ -77,7 +77,7 @@ const FOV_V := 70.0
 const SIGHT_M := 25.0
 var omniscient := false
 ## physics (see header)
-const EYE_R := 0.21 + 0.025     # my eye collider is 0.21 — I STOP 2.5 cm early: Jolt's speculative contacts
+const EYE_R := 0.25 + 0.025     # my eye collider is 0.25 (EYE_SIZE 0.50, 10-26) — I STOP 2.5 cm early: Jolt's speculative contacts
                                 # push light things from ~2 cm away, so "touching" must keep that gap
 const EYE_KG := 42.0            # (10-26, Zeke: heavier than the R740 — imagine the hardware inside: CPU, RAM, AI accelerators,
                                 # cooling, battery, a mini jet ⇒ ~42 kg ≈ 93 lb; research locomotion_daynight_pa_mass §4)
@@ -105,7 +105,7 @@ const PERSONAL_M := 0.6        # (only where I SLOW DOWN near people — no long
 ##   · a head = a HEAD_R ball HEAD_BACK behind the eyes (the face is ~3 cm in front of them): it pushes me only on
 ##     contact. My own manners are separate: when *I* move, I stop POLITE_GAP short of a face (CLOSE_GAP with
 ##     "close": true) — but someone leaning in to look me in the eye never shoves me
-const EYE_COL_R := 0.21
+const EYE_COL_R := 0.25                ## (= iris_body EYE_SIZE / 2 — 10-26: bigger)
 const TOUCH_GAP := 0.015
 const TOUCH_OFF := 0.04          # hysteresis: a touch ends when the hand is this far off again
 const HEAD_R := 0.10
