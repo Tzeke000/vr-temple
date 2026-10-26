@@ -23,7 +23,9 @@ c({"cmd":"kick","prop":"jg_swing","at":[s0[0],s0[1]-1.85,s0[2]],"j":[Z[0]*12,0,Z
 for k in range(14): time.sleep(0.25); xs.append(J()["jg_swing"]["rot_deg"][0])
 print("swing angle over 3.5 s:", xs)
 R["J4 swing swings back and forth (pendulum)"]= max(xs)>15 and min(xs)<-15
-R["J5 swing hangs from its bar (pivot fixed)"]= math.dist(s0, at("jg_swing")["at"])<0.03
+time.sleep(4); sr=J()["swing_ropes"] if "swing_ropes" in J() else c({"cmd":"joints"})["joints"].get("swing_ropes")
+print("swing ropes after the swing:", sr)
+R["J5 swing hangs from its bar on 2 real ropes (10-26): never stretched > 3 cm, seat back below the bar"]= sr is not None and sr["n"]==2 and sr["max_over"] < 0.03 and sr["seat_y"] < sr["bar_y"] - 1.5
 L0=at("jg_lever")["at"]; knob=[L0[0],L0[1]+0.57,L0[2]]
 c({"cmd":"kick","prop":"jg_lever","at":knob,"j":[Z[0]*4,0,Z[2]*4]}); time.sleep(1.0); j=J(); print("lever:", j["lever_deg"], "lamp", j["lamp_on"])
 R["J6 lever pulled -> lamp on"]= j["lamp_on"] and j["lever_deg"]>25
