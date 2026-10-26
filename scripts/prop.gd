@@ -11,7 +11,23 @@ const FRICTION := {"wood": 0.6, "stone": 0.7, "metal": 0.4, "glass": 0.3, "ceram
 const BOUNCE := {"rubber": 0.75, "foam": 0.2, "plastic": 0.45, "bouncy": 0.93, "metal": 0.15, "stone": 0.08}
 
 var prop_id := ""
-var material_name := "wood"
+var material_name := "wood"         ## any id or alias in res://data/materials.json (193 real materials — Materials.gd)
+var finish := "smooth"              ## polished | smooth | matte | rough | sandblasted | wet | oily | icy (friction, bounce, look)
+const Materials = preload("res://scripts/materials.gd")
+
+## the material's real numbers when the database knows it (Zeke 10-26: the engine + real material data do the work);
+## the old 9-entry tables stay only as a fallback for names the database doesn't have
+static func dens_of(m: String, dflt := 1000.0) -> float:
+	return Materials.density(m, float(DENSITY.get(m, dflt))) if Materials.has(m) else float(DENSITY.get(m, dflt))
+static func fric_of(m: String, fin := "smooth") -> float:
+	return Materials.friction(m, fin) if Materials.has(m) else float(FRICTION.get(m, 0.6))
+func _phys_mat() -> PhysicsMaterial:
+	if Materials.has(material_name): return Materials.physics_material(material_name, finish).duplicate()
+	var pm := PhysicsMaterial.new(); pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
+	return pm
+## the coarse family older systems speak (impact sounds, rolling tables, break limits): "metal", "glass", "wood" …
+func family() -> String:
+	return Materials.family(material_name) if Materials.has(material_name) else material_name
 var shape_kind := "box"                  # box | sphere | cylinder
 var size := Vector3(0.2, 0.2, 0.2)       # box: full extents; sphere: x = radius; cylinder: x = radius, y = height
 var color := Color(0.6, 0.45, 0.3)
@@ -73,7 +89,7 @@ func _ready() -> void:
 			mi.mesh = m; cs.shape = s; vol = size.x * size.y * size.z
 	_small_margin(cs.shape, size if shape_kind != "sphere" else Vector3(size.x, 0, 0), shape_kind)
 	if hollow > 0.0: vol *= hollow
-	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.02)
+	mass = max(vol * dens_of(material_name), 0.02)
 	_hollow_inertia()
 	_roll_r = size.x
 	match shape_kind:
@@ -81,15 +97,20 @@ func _ready() -> void:
 		"cylinder": _air_area = (PI * size.x * size.x + 2.0 * size.x * size.y) * 0.5; _air_cd = 0.8
 		_: _air_area = (size.x * size.y + size.y * size.z + size.x * size.z) / 3.0; _air_cd = 1.05
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; linear_damp = 0.0      # real air drag replaces the flat 10 %/s
-	if shape_kind == "sphere": _roll_mu = float(Impacts.ROLL.get(material_name, 0.006))
-	elif shape_kind == "cylinder": _roll_mu = float(Impacts.ROLL_CYL.get(material_name, Impacts.ROLL_CYL_DEFAULT))
-	var pm := PhysicsMaterial.new()
-	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
-	physics_material_override = pm
+	if shape_kind == "sphere": _roll_mu = float(Impacts.ROLL.get(family(), 0.006))
+	elif shape_kind == "cylinder": _roll_mu = float(Impacts.ROLL_CYL.get(family(), Impacts.ROLL_CYL_DEFAULT))
+	physics_material_override = _phys_mat()
 	var mat := StandardMaterial3D.new(); mat.albedo_color = color
-	mat.roughness = 0.2 if material_name in ["metal", "glass", "ceramic"] else 0.75
-	mat.metallic = 0.85 if material_name == "metal" else 0.0
-	if material_name == "glass":
+	if Materials.has(material_name):                    # the LOOK from the same data: roughness by finish, metal, clear glass
+		var vm: StandardMaterial3D = Materials.visual(material_name, finish)
+		mat.roughness = vm.roughness; mat.metallic = vm.metallic
+		if vm.metallic > 0.5 and color == Color.WHITE: mat.albedo_color = vm.albedo_color   # bare metal: its measured colour
+		if vm.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = vm.albedo_color.a
+	else:
+		mat.roughness = 0.2 if family() in ["metal", "glass", "ceramic"] else 0.75
+		mat.metallic = 0.85 if family() == "metal" else 0.0
+	if family() == "glass" and mat.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = 0.45
 	mi.material_override = mat
 	mi.visibility_range_end = 50.0; mi.visibility_range_end_margin = 5.0   # performance (research §5): small things vanish far off
@@ -459,16 +480,18 @@ func _build_parts() -> void:
 		mi.visibility_range_end = 80.0; mi.visibility_range_end_margin = 8.0
 		mi.transform = pt.o; cs.transform = pt.o
 		add_child(mi); add_child(cs); Solid.decor(mi)
-		var kg: float = vol * DENSITY.get(mname, 800.0) * float(pt.get("h", 1.0))   # h: fraction that's material (a mug's thin wall)
+		var kg: float = vol * dens_of(mname, 800.0) * float(pt.get("h", 1.0))   # h: fraction that's material (a mug's thin wall)
 		total += kg; com += pt.o.origin * kg
-		fr += FRICTION.get(mname, 0.6) * kg; bo += BOUNCE.get(mname, 0.05) * kg
+		var ppm: PhysicsMaterial = Materials.physics_material(mname) if Materials.has(mname) else null
+		fr += fric_of(mname) * kg; bo += ((ppm.bounce * (-1.0 if ppm.absorbent else 1.0)) if ppm else float(BOUNCE.get(mname, 0.05))) * kg
 	mass = max(total, 0.02)
 	var rr := 0.0
 	for pt in parts: if str(pt.k) in ["cylinder", "ball"]: rr = max(rr, (pt.s as Vector3).x)
 	if rr > 0.0 and not str(prop_id).begins_with("b"): _roll_mu = 0.03; _roll_r = rr   # a carved piece on its side wobbles to a stop (not built pieces: #11)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = com / max(total, 0.0001)
-	var pm := PhysicsMaterial.new(); pm.friction = fr / max(total, 0.0001); pm.bounce = bo / max(total, 0.0001)
+	var pm := PhysicsMaterial.new(); pm.friction = fr / max(total, 0.0001); var bavg: float = bo / max(total, 0.0001)
+	pm.absorbent = bavg < 0.0; pm.bounce = absf(bavg)
 	physics_material_override = pm
 	material_name = str(parts[0].m)
 	enabled = not fixed
@@ -549,15 +572,14 @@ func _build_model() -> void:
 		var cs := CollisionShape3D.new(); cs.shape = bs; cs.position = box.get_center(); add_child(cs)
 		vol = box.size.x * box.size.y * box.size.z
 	if hollow > 0.0: vol *= hollow
-	mass = max(vol * DENSITY.get(material_name, 1000.0), 0.05)
+	mass = max(vol * dens_of(material_name), 0.05)
 	if mass_kg > 0.0: mass = mass_kg
 	if com_local.is_finite():
 		center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; center_of_mass = com_local
 	if model_collider == "sphere": _hollow_inertia()
 	if model_collider != "" or air_cd > 0.0: _aero()          # (other models keep no drag: an AABB is a poor drag area for a blade)
-	var pm := PhysicsMaterial.new()
-	pm.friction = FRICTION.get(material_name, 0.6); pm.bounce = BOUNCE.get(material_name, 0.05)
-	if bounce >= 0.0: pm.bounce = bounce
+	var pm := _phys_mat()
+	if bounce >= 0.0: pm.bounce = bounce; pm.absorbent = false
 	physics_material_override = pm
 	picked_up.connect(func(_p): Props.local_grabbed(self))
 	dropped.connect(func(_p): Props.local_dropped(self))

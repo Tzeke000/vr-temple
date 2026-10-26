@@ -201,7 +201,7 @@ func _physics_process_body(delta: float) -> void:
 					var area: float = _cross_section(p)
 					var f: float = 0.6 * area * vrel * abs(vrel)       # ½·ρ·Cd·A·v|v|, ρ 1.2, Cd 1
 					if abs(f) > 1e-4: p.apply_central_force(fan_d * f)
-		if str(p.material_name) == "metal" and not p.get("jointed"):
+		if p.has_method("family") and p.Materials.ferromagnetic(p.material_name) and not p.get("jointed"):   # only FERROMAGNETIC (steel, iron, nickel, cobalt — not brass/aluminium/304)
 			var to := mag - pos
 			var d := to.length()
 			if d < MAG_R and d > 0.02:

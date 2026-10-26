@@ -9,18 +9,20 @@ class_name Surfaces
 ## Tagging: PBR textures carry their name (sandstone/travertine/monastery → stone, marble, wood); a material or body can
 ## carry meta "surface" to say exactly; untagged → stone. Done once after the world builds + for anything built later.
 
+## (10-26 materials.json) a HARD floor carries bounce 0.34 and a moving thing carries (its real e − 0.34) — Godot-Jolt ADDS
+## the two — so a ball on stone/tile/metal bounces with its measured coefficient of restitution. Soft floors stay absorbent.
 const TABLE := {
-	"stone":  {"f": 0.75, "b": 0.0,  "absorb": false, "roll": 1.0},
-	"marble": {"f": 0.45, "b": 0.0,  "absorb": false, "roll": 0.6},
-	"tile":   {"f": 0.6,  "b": 0.0,  "absorb": false, "roll": 0.9},
-	"wood":   {"f": 0.55, "b": 0.05, "absorb": false, "roll": 1.3},
-	"metal":  {"f": 0.4,  "b": 0.0,  "absorb": false, "roll": 0.7},
-	"glass":  {"f": 0.3,  "b": 0.0,  "absorb": false, "roll": 0.6},
+	"stone":  {"f": 0.75, "b": 0.34,  "absorb": false, "roll": 1.0},
+	"marble": {"f": 0.45, "b": 0.34,  "absorb": false, "roll": 0.6},
+	"tile":   {"f": 0.6,  "b": 0.34,  "absorb": false, "roll": 0.9},
+	"wood":   {"f": 0.55, "b": 0.3, "absorb": false, "roll": 1.3},
+	"metal":  {"f": 0.4,  "b": 0.34,  "absorb": false, "roll": 0.7},
+	"glass":  {"f": 0.3,  "b": 0.34,  "absorb": false, "roll": 0.6},
 	"rubber": {"f": 1.0,  "b": 0.1,  "absorb": true,  "roll": 3.0},
 	"carpet": {"f": 0.95, "b": 0.4,  "absorb": true,  "roll": 3.5},
 	"grass":  {"f": 0.85, "b": 0.35, "absorb": true,  "roll": 5.0},
 	"sand":   {"f": 0.9,  "b": 0.6,  "absorb": true,  "roll": 15.0},
-	"ice":    {"f": 0.03, "b": 0.0,  "absorb": false, "roll": 0.3}}
+	"ice":    {"f": 0.03, "b": 0.34,  "absorb": false, "roll": 0.3}}
 ## a PROP as the surface (a ball rolling on a crate / the seesaw): its material's equivalent
 const PROP_AS := {"wood": "wood", "stone": "stone", "metal": "metal", "glass": "glass", "ceramic": "tile", "plastic": "tile",
 	"rubber": "rubber", "bouncy": "rubber", "foam": "carpet"}

@@ -178,7 +178,7 @@ func _physics_process_body(delta: float) -> void:
 			if held and (p.freeze or p.get_contact_count() == 0): pass       # a yank of the hand, not a hit
 			else:
 				_last[id] = _t
-				play(pos, str(p.material_name), dv, p.mass, _size(p))
+				play(pos, _fam(p), dv, p.mass, _size(p))
 				_feel(p, dv)
 				if not p.freeze and dv > 2.0:                                        # my prop hit a breakable copy someone ELSE
 					var o = hit_by(p, dvv)                                             # simulates: it can't feel it — I judge it
@@ -347,7 +347,7 @@ func _roll_sounds(delta: float) -> void:
 			pl.play(randf() * 0.8)
 		var p = c.p
 		pl.global_position = p.global_position
-		var mat := str(p.material_name)
+		var mat := _fam(p)
 		var loud: float = clamp(sqrt(c.speed * clamp(p.mass, 0.05, 20.0)) / 4.0, 0.03, 0.9)
 		pl.volume_db = linear_to_db(loud) + float(QUIET_ROLL.get(mat, 0.0)) - (2.0 if c.kind == "roll" else 6.0)
 		var base: float = 0.6 if mat in ["stone", "wood"] else (1.4 if mat in ["metal", "glass", "ceramic"] else 0.9)
@@ -358,3 +358,10 @@ func rollers_state() -> Array:
 	for rl in _rollers:
 		if rl.id != "": out.append({"id": rl.id, "kind": rl.kind, "db": snappedf(rl.player.volume_db, 0.1), "pitch": snappedf(rl.player.pitch_scale, 0.01), "playing": rl.player.playing})
 	return out
+
+
+## the coarse family (metal/glass/wood/…) of a prop's real material — prop.family() maps the 193-material database
+## (materials.json) onto the families these tables speak; plain names pass through
+static func _fam(p) -> String:
+	if p != null and p.has_method("family"): return str(p.family())
+	return str(p.get("material_name")) if p != null else ""

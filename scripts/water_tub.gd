@@ -80,7 +80,7 @@ func _water_force(p, sub: Array, delta: float) -> void:
 ## outer volume (what displaces water) — NOT the material volume: a hollow ball displaces its whole sphere
 static func _outer_volume(p) -> float:
 	if p.get("open_shell") == true:                        # an open shell (a helmet) floods: only its metal displaces water
-		return p.mass / float(p.DENSITY.get(p.material_name, 1000.0))
+		return p.mass / p.dens_of(p.material_name)
 	if not p.parts.is_empty():
 		var v := 0.0
 		for pt in p.parts:

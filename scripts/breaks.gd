@@ -30,13 +30,13 @@ var broken := {}                 ## prop id -> time it broke (server/offline: wh
 var count := 0
 
 func is_breakable(p) -> bool:
-	return LIMIT.has(str(p.material_name)) and not str(p.prop_id).begins_with("b") and p.has_meta("home")
+	return LIMIT.has(_fam(p)) and not str(p.prop_id).begins_with("b") and p.has_meta("home")
 
 ## how hard (unyielding) a thing is, 0..1
 static func hardness(o) -> float:
 	if o == null or not is_instance_valid(o): return 1.0
 	if o.has_meta("surface"): return float(HARD.get(str(o.get_meta("surface")), 1.0))
-	if o.get("material_name") != null: return float(HARD.get(str(o.material_name), 0.8))
+	if o.get("material_name") != null: return float(HARD.get(_fam(o), 0.8))
 	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.OWN_ARMS)) != 0:
 		return float(HARD.flesh)                                  # a hand, an arm, a body
 	if o is CharacterBody3D: return float(HARD.flesh)
@@ -68,7 +68,7 @@ func maybe_break_proxy(victim, dv_hitter: float, hitter) -> void:
 	var eff := dvb * sqrt((ma + mb) / ma) * pow(hardness(hitter), 5.0 / 6.0)
 	judged.append({"id": victim.prop_id, "dv": snappedf(dvb, 0.01), "eff": snappedf(eff, 0.01), "other": str(hitter.name), "kg_other": snappedf(ma, 0.001), "hard": snappedf(hardness(hitter), 0.01), "proxy": true})
 	if judged.size() > 30: judged.pop_front()
-	if eff < float(LIMIT[str(victim.material_name)]): return
+	if eff < float(LIMIT[_fam(victim)]): return
 	var v: Vector3 = hitter.linear_velocity * (ma / (ma + mb))
 	if not Net.online(): _do_break(victim.prop_id, victim.global_position, v, randi()); return
 	if Net.is_server: var sd := randi(); _do_break(victim.prop_id, victim.global_position, v, sd); _break_down.rpc(victim.prop_id, victim.global_position, v, sd); return
@@ -94,7 +94,7 @@ func maybe_break(p, dv: float, other = null) -> void:
 	judged.append({"id": p.prop_id, "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "other": str(other.name) if other else "",
 		"kg_other": snappedf(other.mass, 0.001) if other is RigidBody3D else -1.0, "hard": snappedf(hardness(other), 0.01)})
 	if judged.size() > 30: judged.pop_front()
-	if eff < float(LIMIT[str(p.material_name)]): return
+	if eff < float(LIMIT[_fam(p)]): return
 	if p.freeze and not p.is_picked_up(): return                      # a followed copy: its simulator decides
 	var v: Vector3 = p.linear_velocity
 	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi()); return
@@ -135,8 +135,8 @@ func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false) 
 	_set_whole(p, false)
 	if silent: return                                              # a late joiner: it's just already broken
 	_shards(p, at, v, seed)
-	Impacts.play(at, str(p.material_name), 6.0, 2.0, 0.3)          # the heavy smash
-	Impacts.play(at + Vector3(0, 0.05, 0), str(p.material_name), 3.0, 0.4, 0.1)   # + the tinkle
+	Impacts.play(at, _fam(p), 6.0, 2.0, 0.3)          # the heavy smash
+	Impacts.play(at + Vector3(0, 0.05, 0), _fam(p), 3.0, 0.4, 0.1)   # + the tinkle
 	print("[breaks] %s shattered" % id)
 
 func _set_whole(p, whole: bool) -> void:
@@ -155,9 +155,9 @@ func _shards(p, at: Vector3, v: Vector3, seed: int) -> void:
 	if DisplayServer.get_name() == "headless": return
 	var rng := RandomNumberGenerator.new(); rng.seed = seed
 	var col: Color = p.color
-	var mat := StandardMaterial3D.new(); mat.albedo_color = Color(col.r, col.g, col.b, 0.55 if str(p.material_name) == "glass" else 1.0)
+	var mat := StandardMaterial3D.new(); mat.albedo_color = Color(col.r, col.g, col.b, 0.55 if _fam(p) == "glass" else 1.0)
 	mat.roughness = 0.1; mat.metallic_specular = 0.9
-	if str(p.material_name) == "glass": mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if _fam(p) == "glass": mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var root: Node = Net.world if Net.world else get_tree().current_scene
 	for k in SHARDS:
 		var b := RigidBody3D.new()
@@ -206,3 +206,10 @@ func _respawn(id: String) -> void:
 ## a late joiner: what's broken right now (so they don't see a whole one that isn't there)
 func send_all_to(peer: int) -> void:
 	for id in broken: _break_down.rpc_id(peer, id, Props._props[id].global_position if Props._props.has(id) else Vector3.ZERO, Vector3.ZERO, 0, true)
+
+
+## the coarse family (metal/glass/wood/…) of a prop's real material — prop.family() maps the 193-material database
+## (materials.json) onto the families these tables speak; plain names pass through
+static func _fam(p) -> String:
+	if p != null and p.has_method("family"): return str(p.family())
+	return str(p.get("material_name")) if p != null else ""

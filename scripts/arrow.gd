@@ -67,7 +67,7 @@ func _physics_process(delta: float) -> void:
 		if rd and rd.has_method("hit"): rd.hit(MASS * spd, h.position)
 	var n: Vector3 = h.normal
 	var head_on: float = -vel.normalized().dot(n)
-	var hard: bool = col is RigidBody3D and "material_name" in col and col.material_name in ["stone", "metal", "glass"]
+	var hard: bool = col is RigidBody3D and "material_name" in col and (col.family() if col.has_method("family") else col.material_name) in ["stone", "metal", "glass", "ceramic"]
 	if spd > STICK_MIN and head_on > 0.5 and not hard:
 		_stuck = true
 		var depth: float = clamp((spd - STICK_MIN) * 0.003, 0.01, 0.12)

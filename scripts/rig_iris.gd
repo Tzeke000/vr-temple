@@ -1204,6 +1204,15 @@ func _handle(r: Dictionary) -> Dictionary:
 			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}
 			_pushtest(str(r.get("prop")), float(r.get("speed", 1.4)), float(r.get("secs", 1.5)))
 			return {"ok": true, "started": true}
+		"floorinfo":                          # what's under a point: collider class, surface tag, its physics material
+			var at := _vec(r.get("at"))
+			var q := PhysicsRayQueryParameters3D.create(at, at + Vector3(0, -5, 0), Layers.WORLD | Layers.PROPS)
+			var h := get_world_3d().direct_space_state.intersect_ray(q)
+			if h.is_empty(): return {"ok": true, "hit": false}
+			var c = h.collider
+			var pm = c.get("physics_material_override")
+			return {"ok": true, "hit": true, "y": h.position.y, "class": c.get_class(), "name": str(c.name), "path": str(c.get_path()),
+				"surface": Surfaces.name_of(c), "bounce": pm.bounce if pm else null, "absorbent": pm.absorbent if pm else null, "friction": pm.friction if pm else null}
 		"heldpair":                           # OFFLINE TESTS ONLY: two props held by two real pickups, driven into each other
 			if Net.online(): return {"ok": false}
 			_heldpair(str(r.get("a", "pp_crate_0")), str(r.get("b", "pp_crate_1")))
