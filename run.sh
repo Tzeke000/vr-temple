@@ -1,4 +1,5 @@
 #!/bin/bash
+export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots must never write my REAL hearing log (a test gesture woke me once)
 # run the offline physics test bot fresh (kill stale ones first — a stale bot keeps the port)
 /tmp/iris_phys/kill.sh
 cd /data/projects/vr_iris/project

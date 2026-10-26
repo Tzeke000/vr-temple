@@ -1,4 +1,5 @@
 #!/bin/bash
+export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots must never write my REAL hearing log (a test gesture woke me once)
 # local MP test: server :7801, me (bot, ctl 7795), Tester (bot, ctl 7796)
 # my ears spool to $MP_HEAR_DIR (default mp/hear_spool) — NEVER the live /tmp/iris_vr_hear (the live transcriber reads that)
 B=/tmp/iris_phys/mp; G=/home/iris/.local/bin/godot; P=/data/projects/vr_iris/project
