@@ -322,7 +322,9 @@ func physics_pre_movement(delta: float, player_body: XRToolsPlayerBody) -> void:
 
 ## B (right) / Y (left): a double tap toggles that hand's ball material; a single right B keeps meaning "sit" (after the
 ## window). Returns true when the press is taken (rig_xr then doesn't sit at once).
-## B / Y taps are COUNTED and resolved once the taps stop (double_tap_s after the last one): exactly 2 = sticky ↔ elastic.
+## B / Y taps are COUNTED and resolved once the taps stop (double_tap_s after the last one): exactly 1 = SHOOT a web ball
+## from that hand (Zeke 10-26, his option 2: a short wait so a double/triple never throws a stray ball; double-GRIP still
+## shoots too — he'll compare), exactly 2 = sticky ↔ elastic.
 ## (Zeke 10-26: triple-tap right B = mic on/off EVEN with the web power — rig_xr counts the same taps; waiting for the
 ##  taps to end is what keeps a triple tap from also flipping the balls.)
 var _by_n := [0, 0]
@@ -333,11 +335,13 @@ func by_press(i: int) -> bool:
 	_by_n[i] += 1; _by_t[i] = now
 	return true
 
-func _by_resolve() -> void:
+func _by_resolve(player_body: XRToolsPlayerBody) -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	for i in 2:
 		if _by_n[i] == 0 or now - float(_by_t[i]) <= float(T.double_tap_s): continue
 		var n: int = _by_n[i]; _by_n[i] = 0
+		if n == 1 and _powered() and not _holding_object(i):
+			_fire_ball(i, player_body)
 		if n == 2 and _powered():
 			ball_mat[i] = "elastic" if ball_mat[i] == "sticky" else "sticky"
 			_log("material", i, {"mat": ball_mat[i]}); _buzz(i, ball_mat[i])
@@ -584,7 +588,7 @@ func _track_hand(i: int) -> Vector3:
 # ---------------------------------------------------------------- movement
 func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: bool):
 	if web == null or rig == null: return false
-	_by_resolve()
+	_by_resolve(player_body)
 	var power: String = Net.powers.mine()
 	_xr_jump_enabled(false)                                       # A is ALWAYS mine (Zeke 10-26): tap = jump, hold = a bigger jump
 	if power == "flight":                                         # … and with flight, A again IN THE AIR = fly
