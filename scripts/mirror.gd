@@ -5,6 +5,12 @@ extends Node3D
 ## Modes (button on the frame, per person — like VRChat): Off · Avatars only · Everything.
 ## Your OWN avatar is drawn on visual layer VIS_SELF: hidden from your eyes, visible in mirrors.
 ## Quality = Settings ▸ Graphics ▸ Mirror quality. Only renders while someone is in front and close.
+## ★ STEREO (Zeke+Vale P0 10-26: "shrinks/zooms with distance, a moving 3-D picture, wrong angle"): ONE camera at the
+## head centre fed BOTH eyes ⇒ zero disparity ⇒ the reflection sat ON the glass while parallax said "deep". Now each eye
+## gets its own reflected camera (XR eye poses, get_transform_for_view) and the glass shader picks by VIEW_INDEX — the
+## V-Sekai godot_planar_reflection method (research rope_magnets_mirror_shapes_2026-10-26 §1). The eye cameras are posed
+## in RenderingServer.frame_pre_draw (the pose the eyes render with — no one-frame swim). Quality changes RESOLUTION
+## only; the frustum is analytic per eye, so every tier shows the same geometry.
 
 enum Mode { OFF, AVATARS, EVERYTHING }
 const MODE_NAMES := ["MIRROR: OFF", "MIRROR: AVATARS", "MIRROR: EVERYTHING"]
@@ -15,8 +21,11 @@ const VIS_FIRST_PERSON := 8   ## my head-less first-person body (my eyes only, n
 const W := 1.6
 const H := 2.1
 var mode := Mode.OFF
-var _vp: SubViewport
+var _vp: SubViewport               ## left eye (and the flat-screen view)
 var _cam: Camera3D
+var _vp_r: SubViewport             ## right eye (VR)
+var _cam_r: Camera3D
+var _active := false
 var _glass: MeshInstance3D
 var _mat: ShaderMaterial
 var _dark: StandardMaterial3D
@@ -29,8 +38,10 @@ const SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back;
 uniform sampler2D view : source_color, filter_linear;
+uniform sampler2D view_r : source_color, filter_linear;
 void fragment() {
-	ALBEDO = texture(view, vec2(1.0 - UV.x, UV.y)).rgb;
+	vec2 uv = vec2(1.0 - UV.x, UV.y);
+	ALBEDO = (VIEW_INDEX == VIEW_RIGHT) ? texture(view_r, uv).rgb : texture(view, uv).rgb;
 }
 """
 
@@ -42,12 +53,22 @@ func _ready() -> void:
 		var m := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = spec[0]
 		m.mesh = b; m.position = spec[1]; m.material_override = wood
 		add_child(m); Solid.box(m)
-	_vp = SubViewport.new(); _vp.name = "MirrorView"
-	_vp.handle_input_locally = false; _vp.msaa_3d = Viewport.MSAA_2X
-	add_child(_vp)
-	_cam = Camera3D.new(); _cam.current = true; _cam.projection = Camera3D.PROJECTION_FRUSTUM
-	_cam.keep_aspect = Camera3D.KEEP_HEIGHT
-	_vp.add_child(_cam)
+	# the back of the glass: a solid panel (spec P1: invisible from behind, hands/head/body passed through it)
+	var back := MeshInstance3D.new(); var bk := BoxMesh.new(); bk.size = Vector3(W, H, 0.03)
+	back.mesh = bk; back.position = Vector3(0, H * 0.5 + 0.2, -0.02); back.material_override = wood
+	add_child(back); Solid.box(back)
+	var pair := []
+	for nm in ["MirrorView", "MirrorViewR"]:
+		var vp := SubViewport.new(); vp.name = nm
+		vp.handle_input_locally = false; vp.msaa_3d = Viewport.MSAA_2X
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		add_child(vp)
+		var cam := Camera3D.new(); cam.current = true; cam.projection = Camera3D.PROJECTION_FRUSTUM
+		cam.keep_aspect = Camera3D.KEEP_HEIGHT
+		vp.add_child(cam)
+		pair.append([vp, cam])
+	_vp = pair[0][0]; _cam = pair[0][1]; _vp_r = pair[1][0]; _cam_r = pair[1][1]
+	RenderingServer.frame_pre_draw.connect(_pose_cameras)
 	_bg_env = Environment.new(); _bg_env.background_mode = Environment.BG_COLOR
 	_bg_env.background_color = Color(0.08, 0.07, 0.1); _bg_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_bg_env.ambient_light_color = Color(0.7, 0.68, 0.75); _bg_env.ambient_light_energy = 1.0
@@ -55,6 +76,7 @@ func _ready() -> void:
 	_glass.mesh = q; _glass.position = Vector3(0, H * 0.5 + 0.2, 0.0)
 	_mat = ShaderMaterial.new(); var sh := Shader.new(); sh.code = SHADER; _mat.shader = sh
 	_mat.set_shader_parameter("view", _vp.get_texture())
+	_mat.set_shader_parameter("view_r", _vp_r.get_texture())
 	_dark = StandardMaterial3D.new(); _dark.albedo_color = Color(0.05, 0.06, 0.08); _dark.metallic = 0.9; _dark.roughness = 0.08
 	add_child(_glass); Solid.decor(_glass)
 	# VRChat-style panel beside the glass: point + trigger (VR) or look + click (desktop)
@@ -86,12 +108,40 @@ func set_mode(m: int) -> void:
 	for b in _buttons:
 		b.active = (b.label_text == "OFF" and mode == Mode.OFF) or (mode != Mode.OFF and b.label_text.to_lower() == _quality)
 	_glass.material_override = _dark if mode == Mode.OFF else _mat
-	_cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else (0xFFFFF & ~VIS_FIRST_PERSON)
-	_cam.environment = _bg_env if mode == Mode.AVATARS else null
+	for cam in [_cam, _cam_r]:
+		cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else (0xFFFFF & ~VIS_FIRST_PERSON)
+		cam.environment = _bg_env if mode == Mode.AVATARS else null
 
 func _apply_quality() -> void:
 	var h: int = {"low": 512, "medium": 1024, "high": 1600}.get(_quality, 1024)
 	_vp.size = Vector2i(int(h * W / H), h)
+	_vp_r.size = _vp.size                     # per EYE (like VRChat): quality is resolution only, never perspective
+
+## where the eyes are this frame: [left, right] world positions. VR: the runtime's eye poses (sanity-checked against
+## a 5–8 cm IPD, else head ± 3.2 cm). Flat screen: the one camera for both.
+func eye_positions(viewer: Camera3D) -> Array:
+	var c := viewer.global_position
+	var xi := XRServer.primary_interface
+	if viewer is XRCamera3D and xi and xi.is_initialized():
+		var org := viewer.get_parent() as Node3D
+		var ot: Transform3D = org.global_transform if org else Transform3D()
+		var l: Vector3 = xi.get_transform_for_view(0, ot).origin
+		var r: Vector3 = xi.get_transform_for_view(1, ot).origin
+		var ipd := l.distance_to(r)
+		if ipd > 0.045 and ipd < 0.085 and l.is_finite() and r.is_finite(): return [l, r]
+		var hx := viewer.global_basis.x.normalized() * 0.032
+		return [c - hx, c + hx]
+	return [c, c]
+
+## a reflected camera for an eye at `c`: behind the glass, looking back through it, near plane = the glass rectangle
+func reflect_camera(c: Vector3) -> Dictionary:
+	var n := global_transform.basis.z.normalized()          # the glass faces local +Z
+	var p0 := _glass.global_position
+	var mx := global_transform.basis.x.normalized(); var my := global_transform.basis.y.normalized()
+	var d := (c - p0).dot(n)
+	var c2 := c - 2.0 * d * n                                 # the eye reflected behind the glass
+	var rel := p0 - c2
+	return {"xf": Transform3D(Basis(-mx, my, -n), c2), "offset": Vector2(rel.dot(-mx), rel.dot(my)), "near": d}
 
 func _process(_d: float) -> void:
 	var viewer := get_viewport().get_camera_3d()
@@ -106,10 +156,21 @@ func _process(_d: float) -> void:
 		for corner in [Vector3(-W, -H, 0), Vector3(W, -H, 0), Vector3(-W, H, 0), Vector3(W, H, 0), Vector3.ZERO]:
 			if viewer.is_position_in_frustum(_glass.global_transform * (corner * 0.5)): seen = true; break
 		active = seen
+	var stereo := active and viewer is XRCamera3D
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
-	if not active: return
-	var mx := global_transform.basis.x.normalized(); var my := global_transform.basis.y.normalized()
-	var c2 := c - 2.0 * d * n                                 # the viewer reflected behind the glass
-	_cam.global_transform = Transform3D(Basis(-mx, my, -n), c2)   # looks along +n, back through the glass
-	var rel := p0 - c2
-	_cam.set_frustum(H, Vector2(rel.dot(-mx), rel.dot(my)), d, 60.0)
+	_vp_r.render_target_update_mode = SubViewport.UPDATE_ALWAYS if stereo else SubViewport.UPDATE_DISABLED
+	_mat.set_shader_parameter("view_r", _vp_r.get_texture() if stereo else _vp.get_texture())
+	_active = active
+	if active: _pose_cameras()                               # (again in frame_pre_draw with the freshest head pose)
+
+func _pose_cameras() -> void:
+	if not _active or not is_inside_tree(): return
+	var viewer := get_viewport().get_camera_3d()
+	if viewer == null: return
+	var eyes := eye_positions(viewer)
+	var i := 0
+	for cam in [_cam, _cam_r]:
+		var r := reflect_camera(eyes[i]); i += 1
+		if float(r.near) < 0.02: continue
+		cam.global_transform = r.xf
+		cam.set_frustum(H, r.offset, r.near, 60.0)

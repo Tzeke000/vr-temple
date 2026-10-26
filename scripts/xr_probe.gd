@@ -133,6 +133,7 @@ func _read_cmds() -> void:
 				rig.fbt.test_poses = tp if not tp.is_empty() else null
 				if c.get("calibrate", false): rig.fbt.calibrate()
 				_line({"ev": "ack", "cmd": "fbt"})
+			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
@@ -203,3 +204,50 @@ func _fbt() -> Dictionary:
 			if v is Transform3D or v is Vector3: rt[k] = _v(v.origin if v is Transform3D else v)
 	out["roundtrip"] = rt
 	return out
+
+## MIRROR OPTICS: stand `stand` m in front of the world mirror, turn it on, then for test points in front of the glass check
+## that each EYE's reflected camera puts the point's mirror image exactly where the line eye → image crosses the glass
+## (the physics of a plane mirror), and that the two eyes disagree (stereo) by the right amount. Saves both eye images.
+func _mirror_check(c: Dictionary) -> void:
+	var m = Net.world.get_node_or_null("Mirror") if Net.world else null
+	if m == null: _line({"ev": "mark", "name": "mirror", "error": "no mirror"}); return
+	m.set_mode(m.Mode.EVERYTHING)
+	var n: Vector3 = m.global_transform.basis.z.normalized()
+	var g: MeshInstance3D = m._glass
+	var stand := float(c.get("stand", 2.0))
+	var want: Vector3 = g.global_position + n * stand
+	var cam: Camera3D = rig.camera
+	rig.global_position += Vector3(want.x - cam.global_position.x, 0, want.z - cam.global_position.z)
+	rig.global_rotation.y = atan2(n.x, n.z)                     # face the glass (−Z = −n)
+	for k in 12: await get_tree().process_frame
+	var eyes: Array = m.eye_positions(cam)
+	var worst := 0.0; var disp := []
+	var mx: Vector3 = m.global_transform.basis.x.normalized(); var my: Vector3 = m.global_transform.basis.y.normalized()
+	for P in [g.global_position + n * 0.5 + mx * 0.3, g.global_position + n * 1.2 - my * 0.4, g.global_position + n * 0.2 + mx * -0.5 + my * 0.6]:
+		var d0: float = (P - g.global_position).dot(n)
+		var Pm: Vector3 = P - 2.0 * d0 * n                       # the mirror image of P
+		var uvs := []
+		for i in 2:
+			var e: Vector3 = eyes[i]
+			var r: Dictionary = m.reflect_camera(e)
+			var cm: Camera3D = [m._cam, m._cam_r][i]
+			cm.global_transform = r.xf; cm.set_frustum(m.H, r.offset, r.near, 60.0)
+			var vp: SubViewport = [m._vp, m._vp_r][i]
+			var px: Vector2 = cm.unproject_position(P)              # where the reflected camera draws P …
+			var uv_cam := Vector2(1.0 - px.x / vp.size.x, px.y / vp.size.y)   # … as glass UV (the shader flips x)
+			var dir: Vector3 = Pm - e                              # … vs where eye → image crosses the glass
+			var t: float = (g.global_position - e).dot(n) / dir.dot(n)
+			var hit: Vector3 = e + dir * t
+			var loc: Vector3 = g.global_transform.affine_inverse() * hit
+			var uv_true := Vector2(loc.x / m.W + 0.5, 0.5 - loc.y / m.H)
+			worst = max(worst, (uv_cam - uv_true).length() * m.H)    # metres on the glass
+			uvs.append(uv_true)
+		disp.append(snappedf((uvs[0] - uvs[1]).length() * m.W, 0.0001))
+	var out := {"ev": "mark", "name": "mirror", "worst_m": snappedf(worst, 0.00001), "disparity_m": disp,
+		"ipd": snappedf((eyes[0] as Vector3).distance_to(eyes[1]), 0.0001), "right_on": m._vp_r.render_target_update_mode == SubViewport.UPDATE_ALWAYS}
+	if c.has("path"):
+		await RenderingServer.frame_post_draw
+		for i in 2:
+			var img: Image = [m._vp, m._vp_r][i].get_texture().get_image()
+			if img: img.resize(320, int(320.0 * img.get_height() / img.get_width())); img.save_png(str(c.path) + ("_L.png" if i == 0 else "_R.png"))
+	_line(out)

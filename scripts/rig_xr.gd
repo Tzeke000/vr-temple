@@ -65,7 +65,7 @@ func _ready() -> void:
 	left.add_child(teleport); teleport.owner = self
 	for tm in teleport.find_children("*", "MeshInstance3D", true, false): Solid.decor(tm)
 	var jump = load(XRT + "functions/movement_jump.tscn").instantiate()
-	jump.jump_button_action = "by_button"        # Zeke 10-26: JUMP = right B (right A = push-to-talk)
+	jump.jump_button_action = "ax_button"        # Zeke 10-26 (final): JUMP = right A; push-to-talk = triple-tap B (TBD)
 	right.add_child(jump); jump.owner = self
 	# Right-hand laser pointer (trigger = click) for menus.
 	pointer = load(XRT + "functions/function_pointer.tscn").instantiate()
@@ -108,7 +108,6 @@ func _ready() -> void:
 	XrSession.setup.call_deferred(self)
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
-	right.button_released.connect(func(b: String): if b == "ax_button": _set_ptt(false))
 	right.button_released.connect(func(b: String): if b == "trigger_click": Build.pen_up())
 	right.button_released.connect(func(b: String): if b == "grip_click": _carry_release(1))
 	left.button_released.connect(func(b: String): if b == "grip_click": _carry_release(0))
@@ -344,13 +343,11 @@ func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
 		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i): _try_carry(i)
-	if b == "ax_button" and hand == "right":                 # Zeke 10-26: PUSH-TO-TALK = hold right A (+ a mic icon)
-		_set_ptt(true)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
-		var pw = get_node_or_null("PowerWebVR")              # POWERS (web): B twice = ball material. B itself = JUMP (XR Tools /
-		if pw: pw.by_press(1)                                # the web charged jump); SIT moved to the wrist panel (Zeke 10-26)
+		var pw = get_node_or_null("PowerWebVR")              # POWERS (web): B twice = ball material. SIT lives on the wrist panel
+		if pw: pw.by_press(1)                                # (Zeke 10-26); push-to-talk on B taps = pending his answer
 	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
 		Build.pen_down(); Build.pen_move(_pen_tip())
 
