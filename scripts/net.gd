@@ -742,8 +742,9 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 			if sender != 0 and not admins.has(sender):
 				_notify(sender, "Only hosts can change the time of day."); return
 			if world and world.daynight:
-				world.daynight.set_phase(0.12 if action == "make_day" else 0.62)
-				if is_server: daytime.rpc(world.daynight.phase)
+				var tgt := 0.12 if action == "make_day" else 0.62
+				world.daynight.sync_phase(tgt)                       # glides ~30 s (10-26: nothing snaps)
+				if is_server: daytime.rpc(tgt)
 		"drop_test", "reset_cans", "lanes_test", "ragdoll_reset":
 			var ps = world.get_node_or_null("PhysicsPlayground") if world else null
 			if ps: ps.call(action)
@@ -1014,7 +1015,7 @@ func said(id: int, text: String) -> void:
 
 @rpc("authority", "unreliable_ordered")
 func daytime(phase: float) -> void:
-	if world and world.daynight: world.daynight.set_phase(phase)
+	if world and world.daynight: world.daynight.sync_phase(phase)
 
 ## ---------- moderation ----------
 ## Client: ask the server to remove a player (only works if we joined with the admin code).
