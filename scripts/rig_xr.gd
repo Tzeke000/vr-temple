@@ -188,6 +188,37 @@ func _try_carry(i: int) -> void:
 	if palm.global_position.distance_to(ir._head.global_position) > 0.36: return
 	_carrying[i] = true; Net.carry_iris(true, i); haptic("L" if i == 0 else "R", 0.6, 0.12)
 
+## HOLDING IRIS'S HAND (10-25, Zeke: "grab your hands and shake them"): grip with your palm on one of her clamps (≤ 10 cm)
+## → Net.iris_hand → her body: her hand follows yours until you let go (a handshake). An empty hand only.
+var _iris_hand := ["", ""]                  ## per hand: "L"/"R" = which of her hands I'm holding
+var _iris_hand_body := [null, null]
+var _iris_hand_off := [Vector3.ZERO, Vector3.ZERO]   ## where her clamp sits in my palm (the same rule her body uses)
+## MY copy of her held hand sits in my palm with no network lag (her body is still the authority for everyone else)
+func iris_hand_hold() -> Dictionary:
+	var out := {}
+	for i in 2: if _iris_hand[i] != "": out[_iris_hand[i]] = _palm_pose(i) * _iris_hand_off[i]
+	return out
+func _try_iris_hand(i: int) -> bool:
+	var pk = _pickup(i)
+	if pk and pk.picked_up_object: return false
+	var ir = Net.iris_remote()
+	if ir == null: return false
+	var palm: XRController3D = palm_l if i == 0 else palm_r
+	var best := ""; var bd := 0.10
+	for k in ["L", "R"]:
+		var tp: Vector3 = (ir.iris._arms[k].tip as Node3D).global_position if ir.iris else ir._hands[0 if k == "L" else 1].global_position
+		var d := palm.global_position.distance_to(tp)
+		if d < bd: bd = d; best = k
+	if best == "": return false
+	_iris_hand[i] = best
+	var tp0: Vector3 = (ir.iris._arms[best].tip as Node3D).global_position if ir.iris else ir._hands[0 if best == "L" else 1].global_position
+	_iris_hand_off[i] = (_palm_pose(i).affine_inverse() * tp0).limit_length(0.12)
+	var ch = (left if i == 0 else right).get_node_or_null("CollisionHand")      # my collision hand mustn't fight her clamp
+	var tb = ir.iris._arms[best].body if ir.iris else null
+	if ch and tb: ch.add_collision_exception_with(tb); _iris_hand_body[i] = tb
+	Net.iris_hand(true, i, best); haptic("L" if i == 0 else "R", 0.4, 0.08)
+	return true
+
 ## SLIME: a closed hand in a slime holds the bit it closes on
 var _sliming := [false, false]
 func _try_slime(i: int) -> bool:
@@ -222,6 +253,12 @@ func _try_tug(i: int) -> bool:
 	return true
 
 func _carry_release(i: int) -> void:
+	if _iris_hand[i] != "":
+		Net.iris_hand(false, i, _iris_hand[i]); _iris_hand[i] = ""
+		var ch = (left if i == 0 else right).get_node_or_null("CollisionHand")
+		if ch and _iris_hand_body[i] and is_instance_valid(_iris_hand_body[i]): ch.remove_collision_exception_with(_iris_hand_body[i])
+		_iris_hand_body[i] = null
+		return
 	if _tugging[i] != null:
 		Net.tug(_tugging[i][0], _tugging[i][1], i, false); _tugging[i] = null
 		return
@@ -293,7 +330,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
-		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i): _try_carry(i)
+		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i): _try_carry(i)
 	if b == "ax_button" and hand == "left":
 		Voice.set_ptt(true)
 	if b == "menu_button" and hand == "left":

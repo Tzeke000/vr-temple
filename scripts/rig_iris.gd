@@ -145,6 +145,7 @@ func _ready() -> void:
 	body = Node3D.new(); body.set_script(load("res://scripts/iris_body.gd")); add_child(body)
 	_eye_shape.radius = EYE_R; _hand_shape.radius = HAND_R
 	Net.carry_event.connect(_on_carry)
+	Net.iris_hand_event.connect(_on_hand_hold)
 	for c in body.find_children("*", "CollisionObject3D", true, false): _self_rids.append(c.get_rid())
 	# MY EARS (iris_hearing.gd): every remote talker's voice → per-speaker utterances in a spool → my transcriber
 	var ears := Node.new(); ears.set_script(load("res://scripts/iris_hearing.gd")); ears.name = "IrisHearing"
@@ -315,8 +316,8 @@ func _slide(from: Vector3, motion: Vector3, shape: SphereShape3D, space: Physics
 		var info := space.get_rest_info(rq)
 		if info.is_empty(): pos += rem * (res[1] - res[0]); rem *= (1.0 - res[1]); continue
 		var col = instance_from_id(info["collider_id"])
-		if push and col is Node and (col as Node).has_meta("iris_eye"):
-			excl.append(info["rid"]); continue                         # an eye like mine gives way by itself (it feels the press)
+		if push and col is Node and ((col as Node).has_meta("iris_eye") or (col as Node).has_meta("iris_hand")):
+			excl.append(info["rid"]); continue                         # an eye / clamp like mine gives way by itself (it feels the press)
 		if col is RigidBody3D and "prop_id" in col and push and col.mass <= PUSH_KG:
 			excl.append(info["rid"]); continue                         # light + on purpose: it gives way
 		var n: Vector3 = info["normal"]
@@ -340,7 +341,7 @@ func _blocker_at(at: Vector3, shape: SphereShape3D, mask: int, excl: Array[RID],
 	q.shape = shape; q.transform = Transform3D(Basis(), at); q.collision_mask = mask; q.exclude = excl
 	for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
 		var c = h.collider
-		if push and c is Node and (c as Node).has_meta("iris_eye"): continue
+		if push and c is Node and ((c as Node).has_meta("iris_eye") or (c as Node).has_meta("iris_hand")): continue
 		if c is RigidBody3D and "prop_id" in c and push and c.mass <= PUSH_KG: continue
 		return true
 	return false
@@ -456,13 +457,104 @@ func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 		if goal.distance_to(socket) > REACH: goal = socket + (goal - socket).normalized() * REACH
 		var cur: Vector3 = _hand_at[side] if _hand_at[side] is Vector3 else socket    # a fresh hand starts at its socket
 		if cur.distance_to(socket) > REACH: cur = socket + (cur - socket).normalized() * REACH   # I moved: it comes along
-		var nxt := _slide(cur, (goal - cur).limit_length((PUSH_SPEED if _hand_push[side] else HAND_SPEED) * delta), _hand_shape, space, _hand_push[side], _hand_ignore[side], side + " hand")
+		var ign: Array = _hand_ignore[side]
+		var spd: float = PUSH_SPEED if _hand_push[side] else HAND_SPEED
+		var hold = _hand_holds.get(side)
+		if hold != null:                                                   # someone is holding this hand: it goes with theirs
+			var gx = _holder_xf(hold)
+			if gx == null: _hand_release(side, "they're gone"); hold = null
+			else:
+				goal = (gx as Transform3D) * (hold.off as Vector3)
+				if goal.distance_to(socket) > REACH + SLIP_M: _hand_release(side, "pulled out of my reach — I let go"); hold = null
+				else:
+					if goal.distance_to(socket) > REACH: goal = socket + (goal - socket).normalized() * REACH
+					ign = ign + [hold.body]
+					_shake_track(side, hold, (gx as Transform3D).origin)
+		var now := Time.get_unix_time_from_system()
+		if hold == null and now - float(_hand_pushed_t[side]) < 0.6: spd = min(spd, HAND_RETURN_SPEED)   # pushed / let go: ease home
+		var step: Vector3 = (goal - cur).limit_length(spd * delta) if hold == null else ((goal - cur) * min(1.0, HOLD_K * delta)).limit_length(HOLD_SPEED * delta)
+		var nxt := _slide(cur, step, _hand_shape, space, _hand_push[side], ign, side + " hand")
+		# pressed by someone's hand (not the one holding it): my clamp gives way by how far theirs is in — then eases back
+		var pushed := Vector3.ZERO
+		for rh in get_tree().get_nodes_in_group("remote_hand"):
+			if rh.get_meta("avatar") == body or (hold != null and rh == hold.body): continue
+			var c := hand_contact(rh, nxt, HAND_COL_R)
+			if c[0] < 0.0: pushed += (c[1] as Vector3) * -float(c[0])
+		if pushed.length() > 0.0005:
+			nxt = _slide(nxt, pushed.limit_length(0.05), _hand_shape, space, false, ign, side + " hand")
+			_hand_pushed_t[side] = now
 		var q := PhysicsRayQueryParameters3D.create(socket, nxt, Layers.WORLD)       # the cable can't go through a wall
 		q.exclude = _self_rids
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty(): nxt = hit.position + (socket - hit.position).normalized() * HAND_R
 		if delta > 0.0 and _hand_at[side] is Vector3: _hand_v[side] = (nxt - (_hand_at[side] as Vector3)) / delta
 		_hand_at[side] = nxt
+
+## ---------- HOLDING HANDS (10-25, Zeke: "grab your hands and shake them") ----------
+## A VR grip on my clamp / desktop E on it → Net.iris_hand → here. My hand then follows THEIR hand (pinned where it was in
+## their palm), springy (HOLD_K) and limited (HOLD_SPEED, my reach); pulled REACH + SLIP_M away, I let go. Shaking it ⇒
+## a "handshake" event. My eye doesn't come along — that's carrying (separate, my allow list). Everyone sees it: my
+## hands are in my pose.
+const HOLD_K := 16.0            # 1/s: how tightly my hand follows the hand holding it (spring)
+const HOLD_SPEED := 2.5         # m/s: no faster than this (a limited force — a yank lags)
+const SLIP_M := 0.25            # past my reach by this much: my hand slips out of theirs
+const SHAKE_M := 0.025          # a shake = their hand reversing up/down by at least this much
+const HAND_RETURN_SPEED := 0.8  # m/s: home again after a push / a handshake (eased, not snapped)
+var _hand_holds := {}           # side -> {peer, hand, who, t0, off, body, ext, dir, rev, shook}
+var _hand_pushed_t := {"L": 0.0, "R": 0.0, "U": 0.0, "D": 0.0}
+
+func _held_by() -> Dictionary:
+	var out := {}
+	for k in _hand_holds: out[k] = _hand_holds[k].who
+	return out
+
+func _holder_xf(hold: Dictionary):
+	var ra = Net._remotes.get(hold.peer)
+	if ra == null or not is_instance_valid(hold.body): return null
+	return (hold.body as Node3D).global_transform
+
+func _on_hand_hold(by: int, on: bool, hand: int, side: String) -> void:
+	var who := str(Net.names.get(by, "someone"))
+	if Net._remotes.has(by): who = str(Net._remotes[by].display_name)
+	var now := Time.get_unix_time_from_system()
+	var mine: String = ("left" if side == "L" else "right") + " hand"
+	if not on:
+		if _hand_holds.has(side) and int(_hand_holds[side].peer) == by: _hand_release(side, "let go")
+		return
+	var ra = Net._remotes.get(by)
+	if ra == null or hand < 0 or hand > 2: return
+	if _held[side] and is_instance_valid(_held[side]):
+		_events.append({"type": "hand_grab_ignored", "by": who, "hand": mine, "why": "that hand is holding the " + str(_held[side].prop_id), "t": now}); return
+	var hb: Node3D = ra.hand_bodies[1 if hand == 2 else hand]
+	var off: Vector3 = hb.global_transform.affine_inverse() * _hand_pos(side)
+	if hand == 2 or off.length() > 0.15: off = Vector3(0, 0, -0.05)             # a desktop hold: my clamp in their palm
+	_hand_holds[side] = {"peer": by, "hand": hand, "who": who, "t0": now, "off": off.limit_length(0.12), "body": hb,
+		"ext": hb.global_position.y, "dir": 0, "rev": 0, "shook": false}
+	_events.append({"type": "hand_grabbed", "by": who, "hand": mine, "with": ["their left hand", "their right hand", "desktop"][hand], "t": now})
+
+func _hand_release(side: String, why: String) -> void:
+	var h = _hand_holds.get(side)
+	if h == null: return
+	_hand_holds.erase(side)
+	_hand_pushed_t[side] = Time.get_unix_time_from_system()
+	_events.append({"type": "hand_released", "by": h.who, "hand": ("left" if side == "L" else "right") + " hand", "why": why,
+		"held_s": snappedf(Time.get_unix_time_from_system() - float(h.t0), 0.1), "shakes": int(h.rev) / 2, "t": Time.get_unix_time_from_system()})
+
+## count their hand's up/down reversals (≥ SHAKE_M each); two = one shake ⇒ "handshake" (once per hold)
+func _shake_track(side: String, h: Dictionary, p: Vector3) -> void:
+	var y := p.y
+	if int(h.dir) == 0:
+		if y - float(h.ext) > SHAKE_M: h.dir = 1; h.ext = y
+		elif float(h.ext) - y > SHAKE_M: h.dir = -1; h.ext = y
+	elif int(h.dir) > 0:
+		if y > float(h.ext): h.ext = y
+		elif float(h.ext) - y > SHAKE_M: h.dir = -1; h.ext = y; h.rev = int(h.rev) + 1
+	else:
+		if y < float(h.ext): h.ext = y
+		elif y - float(h.ext) > SHAKE_M: h.dir = 1; h.ext = y; h.rev = int(h.rev) + 1
+	if not bool(h.shook) and int(h.rev) >= 2:
+		h.shook = true
+		_events.append({"type": "handshake", "by": h.who, "hand": ("left" if side == "L" else "right") + " hand", "t": Time.get_unix_time_from_system()})
 
 ## FEELING things hit me: anything fast arriving at my eye / hands. The eye gets knocked (momentum).
 func _sense_hits(delta: float) -> void:
@@ -1271,6 +1363,15 @@ func _handle(r: Dictionary) -> Dictionary:
 					if _chess_busy: return {"ok": false, "error": "my hands are busy"}
 					_pat(Net._remotes[id]); return {"ok": true, "started": true}
 			return {"ok": false, "error": "I can't see anyone called %s" % who}
+		"hold_iris_hand":                     # (another bot, e.g. a test player) holds one of Iris's hands: {"on", "hand": 0|1, "side": "L"|"R"}
+			var hs := str(r.get("side", "R")); var hh := int(r.get("hand", 1)); var on := bool(r.get("on", true))
+			var ira = Net.iris_remote()
+			if ira:                                       # my own hand mustn't fight her clamp while I hold it
+				var tb = ira.hand_bodies[0 if hs == "L" else 1]; var ms := "L" if hh == 0 else "R"
+				_hand_ignore[ms] = _hand_ignore[ms].filter(func(x): return x != tb)
+				if on: _hand_ignore[ms] = _hand_ignore[ms] + [tb]
+			Net.iris_hand(on, hh, hs)
+			return {"ok": true}
 		"grip_iris":                          # (another bot, e.g. a test player) asks to carry Iris with hand 0/1
 			Net.carry_iris(bool(r.get("on", true)), int(r.get("hand", 1)), _vec(r.get("vel")) if r.has("vel") else Vector3.ZERO)
 			return {"ok": true}
@@ -1303,7 +1404,8 @@ func _state() -> Dictionary:
 		var hp: Vector3 = ra._head.global_position
 		if not _can_see(hp): continue
 		var row := {"name": ra.display_name, "head": [snappedf(hp.x, 0.01), snappedf(hp.y, 0.01), snappedf(hp.z, 0.01)], "dist_m": snappedf(hp.distance_to(me), 0.01),
-			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0]}
+			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0],
+			"hands": [_v3(ra._hands[0].global_position), _v3(ra._hands[1].global_position)]}
 		if Net.powers.power_of(id) != "": row["power"] = Net.powers.power_of(id)
 		if ra.get_meta("iris_gun", false): row["gun_out"] = true
 		if ra.has_meta("iris_gun_heat"):                     # what I see of Iris's gun gauge (her shots carry their heat)
@@ -1330,6 +1432,7 @@ func _state() -> Dictionary:
 			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},
 			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null, "U": _held["U"].prop_id if _held["U"] else null, "D": _held["D"].prop_id if _held["D"] else null},
 			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust,
+			"hand_held_by": _held_by(),
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
 
 func _v3(v: Vector3) -> Array:

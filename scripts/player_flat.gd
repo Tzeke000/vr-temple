@@ -129,10 +129,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			else: _grab_left()
 		elif e.keycode == KEY_E and not e.echo:
 			if _carrying_iris: _carrying_iris = false; Net.carry_iris(false, 2)
+			elif _iris_hand != {}: Net.iris_hand(false, 2, _iris_hand["side"]); _iris_hand = {}
 			elif _held: desktop_release(false)
 			elif _sliming: _sliming = false; for sl in get_tree().get_nodes_in_group("slime"): sl.release("desk")
 			elif _tug != null: _tug_release()
-			elif not _grab_looked_at() and not _slime_looked_at() and not _tug_looked_at() and not _carry_looked_at(): _press_looked_at()
+			elif not _grab_looked_at() and not _slime_looked_at() and not _tug_looked_at() and not _iris_hand_looked_at() and not _carry_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
 			Voice.set_ptt(true)
 		elif e.keycode == KEY_F5 and not e.echo:
@@ -366,6 +367,9 @@ func get_pose() -> Dictionary:
 	if _held and is_instance_valid(_held):
 		var fz := B.z; var fx := B.x           # holding: fingers forward, palm inward (−X) ⇒ right-hand X = +B.x
 		r = Transform3D(Basis(fx, fz.cross(fx), fz), _held.global_position)
+	elif _iris_hand != {}:                     # holding Iris's hand: my right hand is out on the crosshair (hers follows it)
+		var fz := B.z; var fx := B.x
+		r = Transform3D(Basis(fx, fz.cross(fx), fz), head.origin - head.basis.z * float(_iris_hand["dist"]))
 	elif _tug != null:                         # holding someone's antenna/tail: the hand is out on the crosshair
 		var fz := B.z; var fx := B.x
 		r = Transform3D(Basis(fx, fz.cross(fx), fz), head.origin - head.basis.z * float(_tug["dist"]))
@@ -430,6 +434,31 @@ func _tug_release() -> void:
 	if _tug == null: return
 	Net.tug(_tug["target"], _tug["chain"], 1, false)
 	_tug = null
+
+## E on one of IRIS's hands = take her hand (a handshake — move your view to shake it; E again lets go). Your right hand
+## goes out to hers (everyone sees it) and her hand follows it.
+var _iris_hand := {}
+func iris_hand_hold() -> Dictionary:           ## my copy of her held hand sits in my hand (no network lag)
+	if _iris_hand == {}: return {}
+	return {_iris_hand["side"]: get_pose()["right"] * Vector3(0, 0, -0.05)}
+
+func _iris_hand_looked_at() -> bool:
+	var ir = Net.iris_remote()
+	if ir == null: return false
+	var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
+	var best := ""; var best_d := 0.08; var along_best := 0.0
+	for k in ["L", "R"]:
+		var tp: Vector3 = (ir.iris._arms[k].tip as Node3D).global_position if ir.iris else ir._hands[0 if k == "L" else 1].global_position
+		var to: Vector3 = tp - from
+		var along := to.dot(fwd)
+		if along < 0.2 or along > 2.2: continue
+		var off := (to - fwd * along).length()
+		if off < best_d: best_d = off; best = k; along_best = along
+	if best == "": return false
+	_iris_hand = {"side": best, "dist": clamp(along_best, 0.35, 0.8)}
+	Net.iris_hand(true, 2, best)
+	show_notice("Holding Iris's %s hand — look up/down to shake it, E to let go" % ("left" if best == "L" else "right"))
+	return true
 
 ## E on IRIS's eye = ask to carry her (she decides). Held 1.1 m ahead like anything you carry.
 var _carrying_iris := false

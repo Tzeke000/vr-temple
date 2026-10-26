@@ -94,6 +94,8 @@ func _ready() -> void:
 	visible = false
 
 var _got_header := false
+var _hold_w := {"L": 0.0, "R": 0.0}     ## how much my copy of Iris's hand follows MY hand (0..1, eased over 0.15 s)
+var _hold_at := {"L": null, "R": null}
 var _iris_eye_col: AnimatableBody3D = null
 ## Iris's top/bottom arm targets (null = hanging free) + smoothed copies
 var _arm_u = null
@@ -171,7 +173,7 @@ func _iris_hands() -> void:
 	for hb in hand_bodies:
 		var cs: CollisionShape3D = hb.get_child(0)
 		if cs.shape is SphereShape3D: continue
-		var sp := SphereShape3D.new(); sp.radius = 0.035; cs.shape = sp; cs.position = Vector3.ZERO
+		var sp := SphereShape3D.new(); sp.radius = 0.035; cs.shape = sp; cs.position = Vector3.ZERO; hb.set_meta("iris_hand", true)
 
 ## sitting: their avatar sits on this seat (Net.peer_sit)
 var _seat = null
@@ -329,7 +331,18 @@ func _process(delta: float) -> void:
 			_arm_d_s = _arm_d if _arm_d_s == null else (_arm_d_s as Vector3).lerp(_arm_d, clamp(delta * 12.0, 0.0, 1.0))
 			dt = Transform3D(Basis(), _arm_d_s)
 		else: _arm_d_s = null
-		iris.drive(_head.global_transform, _hands[0].global_transform, _hands[1].global_transform, delta, ut, dt)
+		# a hand of hers that I'M holding: my copy draws it in my hand now (her body follows mine ~0.1 s later for everyone)
+		var lx: Transform3D = _hands[0].global_transform; var rx: Transform3D = _hands[1].global_transform
+		var me = Net.world.player if Net.world else null
+		var lh: Dictionary = me.iris_hand_hold() if me and me.has_method("iris_hand_hold") else {}
+		for k in ["L", "R"]:
+			var w: float = _hold_w[k]
+			w = clampf(w + (delta if lh.has(k) else -delta) / 0.15, 0.0, 1.0); _hold_w[k] = w
+			if lh.has(k): _hold_at[k] = lh[k]
+			if w > 0.0 and _hold_at[k] is Vector3:
+				if k == "L": lx = Transform3D(lx.basis, lx.origin.lerp(_hold_at[k], w))
+				else: rx = Transform3D(rx.basis, rx.origin.lerp(_hold_at[k], w))
+		iris.drive(_head.global_transform, lx, rx, delta, ut, dt)
 	# their VRM avatar: find the floor under them now and then, then drive head + hands + legs
 	if body and body.ready_ok:
 		_floor_t -= delta

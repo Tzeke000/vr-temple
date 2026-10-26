@@ -816,6 +816,34 @@ func carry_refused() -> void:
 		if "_carrying_iris" in world.player: world.player._carrying_iris = false
 		if "_carrying" in world.player: world.player._carrying = [false, false]
 
+## ---------- holding Iris's HAND (10-25, Zeke: "grab your hands and shake them") ----------
+## A player grips one of her clamps (VR grip on it / desktop E looking at it) → server (they're near it) → Iris's own
+## body: her hand follows theirs (springy, limited, her reach) until they let go — a handshake. Her hand is in her
+## pose, so everyone sees it shake. Not a carry: her eye stays where it is. hand: 0 L, 1 R, 2 desktop; side "L"/"R".
+signal iris_hand_event(by: int, on: bool, hand: int, side: String)
+
+func iris_hand(on: bool, hand: int, side: String) -> void:
+	if not _accepted: return
+	iris_hand_up.rpc_id(1, on, hand, side)
+
+@rpc("any_peer", "reliable")
+func iris_hand_up(on: bool, hand: int, side: String) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or not _rate_ok(id, "action"): return
+	if hand < 0 or hand > 2 or not side in ["L", "R"]: return
+	var ip := iris_peer()
+	if ip == 0 or ip == id: return
+	if on and _remotes.has(id) and _remotes.has(ip):              # only from close by (her clamp ↔ their hand / their eyes)
+		var her: Vector3 = _remotes[ip]._hands[0 if side == "L" else 1].global_position
+		var theirs: Vector3 = _remotes[id]._hands[hand].global_position if hand < 2 else _remotes[id]._head.global_position
+		if her.distance_to(theirs) > (0.4 if hand < 2 else 2.8): return
+	iris_hand_down.rpc_id(ip, id, on, hand, side)
+
+@rpc("authority", "reliable")
+func iris_hand_down(by: int, on: bool, hand: int, side: String) -> void:
+	iris_hand_event.emit(by, on, hand, side)
+
 ## Iris's top + bottom arms (only her body has them): she sends their tip targets ~15 Hz, everyone's copy follows
 @rpc("any_peer", "unreliable_ordered")
 func iris_arms_up(u: Vector3, hu: bool, d: Vector3, hd: bool) -> void:

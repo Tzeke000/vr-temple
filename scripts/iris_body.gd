@@ -34,6 +34,15 @@ const WIRE_R := 0.0095
 const BUNDLE_R := 0.021
 const RING := 6
 const SAMPLES := 34
+## ★ 10-25 MY CABLES ARE FELT (Zeke in VR: "my hand pretty much passes through your arms"): every peer's copy of my
+## cables is pushed aside by the hands it knows — everyone else's hands (the remote_hand colliders: the real hand box)
+## and this peer's OWN player's hands — so a hand sweeping through an arm deflects it, the cable physics carries it
+## and it settles back. No packets: every peer knows every hand already. The tip (my clamp) isn't moved here — my
+## bot owns my hands (rig_iris pushes/holds them; everyone sees that through my pose).
+const CABLE_R := BUNDLE_R + WIRE_R           ## the bundle's outer radius
+const HAND_CAP_R := 0.03                     ## a hand as a capsule: palm-to-back thickness ~3 cm, wrist → fingertips
+var _pushers: Array = []                     ## this frame: [a, b, r, local_side] capsules ("" = someone else's hand)
+var _buzz_t := {"L": 0.0, "R": 0.0}
 const CABLE_SHADER := """
 shader_type spatial;
 render_mode cull_back;
@@ -179,7 +188,7 @@ func _ready() -> void:
 			# HAND_COL_R + 2.5 cm (Jolt's speculative gap) ⇒ touching never shoves, pushing does. Other peers +
 			# the server give my copy the same sphere (remote_avatar _iris_hands)
 			var bcs := CollisionShape3D.new(); var bs := SphereShape3D.new(); bs.radius = HAND_COL_R; bcs.shape = bs
-			body.add_child(bcs); add_child(body)
+			body.set_meta("iris_hand", true); body.add_child(bcs); add_child(body)
 		_arms[key] = {"p": [], "pp": [], "dir": dir, "mesh": mi, "tip": tip, "body": body, "L": 0.0, "sides": []}
 
 var hand_vel := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]   # remote_hand contract — index 0..3 (L R U D)
@@ -278,6 +287,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 	if _nozzle: _tick_thruster(head, delta)
 	if _gun_heat_vis: _tick_heat_vis(delta)
 	var goals := {"L": left, "R": right, "U": up, "D": down}
+	_pushers = _gather_pushers(head.origin)
 	# equal substeps (≤ SUB_MAX) over this frame; the root (my head) and the hand targets are interpolated across them
 	var first := (_arms["L"].p as Array).is_empty() or _head_prev.origin.distance_to(head.origin) > 1.5
 	if first: _head_prev = head; _goal_prev = goals.duplicate(); _h_prev = 0.0
@@ -389,8 +399,65 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 			if i == 0: p[2] = (p[2] as Vector3) - c2
 			elif tip2: p[i] = (p[i] as Vector3) + c2
 			else: p[i] = (p[i] as Vector3) + c2 * 0.5; p[i + 2] = (p[i + 2] as Vector3) - c2 * 0.5
+		if not _pushers.is_empty(): _push_cable(p, N if free else N - 1)
 	p[0] = root
 	if not free: p[N - 1] = tip_goal
+
+## hands near me this frame, as capsules: everyone else's hand colliders + (on a player's machine) their own two hands
+func _gather_pushers(at: Vector3) -> Array:
+	var out := []
+	if not is_inside_tree(): return out
+	for rh in get_tree().get_nodes_in_group("remote_hand"):
+		if rh.get_meta("avatar", null) == self or not (rh is CollisionObject3D) or (rh as CollisionObject3D).collision_layer == 0: continue
+		if (rh as Node3D).global_position.distance_to(at) > 2.2: continue
+		var cs: CollisionShape3D = null
+		for c in rh.get_children(): if c is CollisionShape3D: cs = c; break
+		if cs == null: continue
+		var xf: Transform3D = (rh as Node3D).global_transform * cs.transform
+		if cs.shape is SphereShape3D: out.append([xf.origin, xf.origin, (cs.shape as SphereShape3D).radius, ""])
+		elif cs.shape is BoxShape3D:
+			var he: Vector3 = (cs.shape as BoxShape3D).size * 0.5
+			var l: float = max(he.z - HAND_CAP_R, 0.0)
+			out.append([xf * Vector3(0, 0, l), xf * Vector3(0, 0, -l), HAND_CAP_R, ""])
+	var me = Net.world.player if Net.world else null
+	if me and me != get_parent() and me.has_method("get_pose"):         # this machine's own player (not my own bot)
+		var pose: Dictionary = me.get_pose()
+		for sd in ["L", "R"]:
+			var px: Transform3D = pose["left" if sd == "L" else "right"]
+			if px.origin.distance_to(at) > 2.2: continue
+			var c := px * Vector3(-0.015 if sd == "L" else 0.015, 0, -0.045)      # remote_avatar's hand box, as a capsule
+			var ax := px.basis.orthonormalized().z * 0.065
+			out.append([c + ax, c - ax, HAND_CAP_R, sd])
+	return out
+
+## push cable nodes 3 … upto-1 out of the hands (the socket end stays in its socket; a held cable's tip stays on my hand)
+func _push_cable(p: Array, upto: int) -> void:
+	for pu in _pushers:
+		var a: Vector3 = pu[0]; var b: Vector3 = pu[1]; var rr: float = float(pu[2]) + CABLE_R
+		var ab := b - a; var abl := ab.length_squared()
+		for i in range(3, upto):
+			var x: Vector3 = p[i]
+			var t := 0.0 if abl < 1e-9 else clampf((x - a).dot(ab) / abl, 0.0, 1.0)
+			var q := a + ab * t
+			var d := x - q; var dl := d.length()
+			if dl >= rr: continue
+			var n := d / dl if dl > 1e-5 else _perp(ab)
+			p[i] = q + n * rr
+			if pu[3] != "" and rr - dl > 0.004: _buzz(str(pu[3]))
+
+static func _perp(ab: Vector3) -> Vector3:
+	if ab.length() < 1e-6: return Vector3.UP
+	var an := ab.normalized()
+	var u := Vector3.UP if abs(an.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
+	return (u - an * u.dot(an)).normalized()
+
+## a light buzz in this player's hand when it brushes my cable (VR only; at most every 0.15 s)
+func _buzz(sd: String) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if now - float(_buzz_t.get(sd, 0.0)) < 0.15: return
+	_buzz_t[sd] = now
+	var me = Net.world.player if Net.world else null
+	if me and me.has_method("haptic"): me.haptic(sd, 0.12, 0.03)
 
 static func _clamp_reach(root: Vector3, g: Vector3) -> Vector3:
 	var reach: float = ARM_LEN * MAX_STRETCH
