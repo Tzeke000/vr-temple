@@ -299,7 +299,8 @@ func _on_button(hand: String, b: String) -> void:
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
-		toggle_sit()
+		var pw = get_node_or_null("PowerWebVR")              # POWERS (web): B twice = ball material; a single B sits after the window
+		if pw == null or not pw.by_press(1): toggle_sit()
 	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
 		Build.pen_down(); Build.pen_move(_pen_tip())
 

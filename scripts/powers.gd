@@ -28,12 +28,14 @@ var _lines := {}                       ## "id:hand" -> MeshInstance3D (others' w
 var _headless := DisplayServer.get_name() == "headless"
 var _cfg_loaded := false
 var glue: Node                         ## web balls + glue (web_glue.gd): /root/Net/Powers/WebGlue
+var strands: Node                      ## loose (10 s) + constructed strands (web_strands.gd): /root/Net/Powers/WebStrands
 var _flying := {}                      ## "id:hand" -> {to, t, dist} others' strands in flight (looks only)
 var _fades := []                       ## others' strands dissolving: {mi, from, to, t}
 var _props_of := {}                    ## "id:hand" -> [prop_id, local] others' webs on a moving PROP
 
 func _ready() -> void:
 	glue = Node.new(); glue.set_script(load("res://scripts/web_glue.gd")); glue.name = "WebGlue"; add_child(glue)
+	strands = Node.new(); strands.set_script(load("res://scripts/web_strands.gd")); strands.name = "WebStrands"; add_child(strands)
 
 func my_key() -> int:
 	return multiplayer.get_unique_id() if Net.online() else 0
@@ -156,9 +158,11 @@ func send_all_to(id: int) -> void:
 			var pk := "%d:%d" % [pid, h]
 			if _props_of.has(pk): _web_prop_down.rpc_id(id, pid, int(h), _props_of[pk][0], _props_of[pk][1])
 	glue.send_all_to(id)
+	strands.send_all_to(id)
 
 func peer_gone(id: int) -> void:
 	picked.erase(id); _clear_webs(id)
+	if strands: strands.peer_gone(id)
 
 # ---------------------------------------------------------------- webs
 ## the local swinger: a web stuck (on) / let go (off). body = what it stuck to (a loose PROP: others draw to the prop)
@@ -182,7 +186,7 @@ var _web_seq := {}                     ## server: "id:hand" -> event counter (a 
 func _web_up(hand: int, on: bool, at: Vector3) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or not Net._rate_ok(id, "web") or hand < 0 or hand > 1 or not at.is_finite(): return
+	if not Net.names.has(id) or not Net._rate_ok(id, "web") or hand < 0 or hand > 2 or not at.is_finite(): return
 	var k := "%d:%d" % [id, hand]
 	_web_seq[k] = int(_web_seq.get(k, 0)) + 1
 	var seq: int = _web_seq[k]
@@ -199,7 +203,7 @@ func _web_up(hand: int, on: bool, at: Vector3) -> void:
 func _web_prop_up(hand: int, ref: String, loc: Vector3) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or hand < 0 or hand > 1 or not loc.is_finite() or loc.length() > 6.0 or not Props._props.has(ref): return
+	if not Net.names.has(id) or hand < 0 or hand > 2 or not loc.is_finite() or loc.length() > 6.0 or not Props._props.has(ref): return
 	if not (webs.has(id) and webs[id].has(hand)): return               # (only for a web the server accepted)
 	_web_prop(id, hand, ref, loc)
 	for other in Net.names.keys(): if other != id: _web_prop_down.rpc_id(other, id, hand, ref, loc)
@@ -216,12 +220,16 @@ func _fire_up(hand: int, to: Vector3) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not Net.names.has(id) or not Net._rate_ok(id, "web") or hand < 0 or hand > 1 or not to.is_finite(): return
-	if power_of(id) != "web" or not _in_reach(id, to): return
+	if power_of(id) != "web": return
+	if not _in_reach(id, to):                                  # (just teleported? its pose may lag: look again once)
+		await get_tree().create_timer(0.3).timeout
+		if not Net.names.has(id) or not _in_reach(id, to): return
 	for other in Net.names.keys(): if other != id: _fire_down.rpc_id(other, id, hand, to)
 
 @rpc("authority", "reliable")
 func _fire_down(id: int, hand: int, to: Vector3) -> void:
 	_flying["%d:%d" % [id, hand]] = {"to": to, "t": 0.0}
+	if OS.get_environment("GLUE_DEBUG") != "": print("[gluedbg] fire_down %d %d at %d" % [id, hand, Time.get_ticks_msec()])
 
 ## a web can't reach further than RANGE (+ latency slack) from where I last heard that person was (the NEWEST pose, not
 ## the 0.1 s-late interpolated copy)
@@ -271,7 +279,7 @@ func _process(delta: float) -> void:
 		for h in webs[id]:
 			var k := "%d:%d" % [id, h]
 			if not _lines.has(k): _lines[k] = WebLook.make_strand(self)
-			var from: Vector3 = r._hands[h].global_position; var to := _anchor_now(id, h)
+			var from: Vector3 = _hand_of(r, h); var to := _anchor_now(id, h)
 			_last_from[k] = from; _last_to[k] = to
 			WebLook.update_strand(_lines[k], from, to, 0.0, 1.0)
 	for k in _flying.keys():
@@ -285,12 +293,12 @@ func _process(delta: float) -> void:
 			continue
 		if webs.has(id) and webs[id].has(h): _flying.erase(k); continue
 		if not _lines.has(k): _lines[k] = WebLook.make_strand(self)
-		var from: Vector3 = r._hands[h].global_position
+		var from: Vector3 = _hand_of(r, h)
 		var to: Vector3 = f.to
-		var tip: Vector3 = from + (to - from).normalized() * min(float(f.t) * WebSling.WEB_SPEED, from.distance_to(to))
+		var tip: Vector3 = from + (to - from).normalized() * min(float(f.t) * float(WebSling.WebTuning.get_tuning().web_speed_mps), from.distance_to(to))
 		_last_from[k] = from; _last_to[k] = tip
 		WebLook.update_strand(_lines[k], from, tip, 0.0, 0.9)
-		if float(f.t) * WebSling.WEB_SPEED > from.distance_to(to) + 8.0: _flying.erase(k); _web_state(id, h, false, tip)   # no stick came: it missed / let go
+		if float(f.t) * float(WebSling.WebTuning.get_tuning().web_speed_mps) > from.distance_to(to) + 8.0: _flying.erase(k); _web_state(id, h, false, tip)   # no stick came: it missed / let go
 	for i in range(_fades.size() - 1, -1, -1):
 		var fd: Dictionary = _fades[i]
 		fd.t = float(fd.t) + delta
@@ -299,6 +307,11 @@ func _process(delta: float) -> void:
 			if is_instance_valid(fd.mi): fd.mi.queue_free()
 			_fades.remove_at(i); continue
 		WebLook.update_strand(fd.mi, fd.from, (fd.to as Vector3) + Vector3.DOWN * 2.0 * kk * kk, (fd.from as Vector3).distance_to(fd.to) * 0.25 * kk, 0.9 * (1.0 - kk))
+
+## where someone's strand leaves them: a hand, or (slot 2) their torso
+static func _hand_of(r, h: int) -> Vector3:
+	if h < 2: return r._hands[h].global_position
+	return r._head.global_position + Vector3(0, -0.45, 0)
 
 ## for tests/bots: what this peer sees of someone's webs  → [[hand, anchor], …]
 func webs_of(id: int) -> Array:

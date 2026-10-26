@@ -177,6 +177,11 @@ func _process(delta: float) -> void:
 		var pp := get_pose(); _web.set_body_point(global_position + CHEST); _web.draw([pp["left"].origin, pp["right"].origin], delta)
 		_web_was_on = _web.any() or _web.is_flying(0) or _web.is_flying(1)
 	if _yanking: _yank_charge = min(_yank_charge + delta / YANK_FULL_S, 1.0)
+	if _mmb_t > 0.0 and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) and Powers.mine() == "web":    # hold = cycle the ball size
+		var held_s: float = Time.get_ticks_msec() / 1000.0 - _mmb_t
+		var steps := int(held_s / float(_web.T.size_cycle_s))
+		if steps > 0 and steps != _mmb_steps: _mmb_steps = steps; _mmb_cycled = true; ball_size = (ball_size + 1) % 3; show_notice("size: " + ["normal", "large", "extra-large"][ball_size])
+	elif _mmb_t > 0.0 and not Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE): _mmb_t = 0.0; _mmb_steps = 0
 	if _prompt: _update_prompt(delta)
 	if _third: _place_tp()
 	if _charging: _charge = min(_charge + delta / 0.6, 1.0)
@@ -730,6 +735,8 @@ func _web_setup() -> void:
 	_web.detached.connect(func(h): Powers.web_event(h, false, Vector3.ZERO))
 	_web.fired.connect(func(h, from, to, _w): Powers.web_fire(h, from, to))
 	_web.player_kg = Strength.body_kg(self)
+	_web.released.connect(func(_h, info): Powers.strands.add_loose(info))          # let go = it HANGS for 10 s (spec §4)
+	_web.landed_loose.connect(func(_h, info): Powers.strands.add_loose(info))
 
 var Powers: Node:
 	get:
@@ -744,8 +751,13 @@ func _web_input(e: InputEvent) -> bool:
 			_yanking = false
 			for h in 2: if _web.is_on(h): velocity = _web.yank(h, _yank_charge, global_position + CHEST, velocity)
 		return true
-	if e is InputEventMouseButton and _captured and e.pressed and e.button_index == MOUSE_BUTTON_MIDDLE and not _held:
-		web_ball(); return true
+	if e is InputEventMouseButton and _captured and e.button_index == MOUSE_BUTTON_MIDDLE and not _held:
+		if e.pressed: _mmb_t = Time.get_ticks_msec() / 1000.0; _mmb_cycled = false
+		elif not _mmb_cycled: web_ball()                                   # a click = a ball of the selected size
+		else: show_notice("Web ball size: " + ["normal", "large", "extra-large"][ball_size])   # held = it only SELECTS
+		return true
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_B:
+		ball_mat = "elastic" if ball_mat == "sticky" else "sticky"; show_notice("Web balls: " + ball_mat); return true
 	if e is InputEventMouseButton and _captured:
 		var b: int = e.button_index
 		if b == MOUSE_BUTTON_RIGHT and not _held:
@@ -791,8 +803,13 @@ func web_ball(dir := Vector3.ZERO) -> void:
 	if Powers.mine() != "web": return
 	var d: Vector3 = dir if dir != Vector3.ZERO else -_cam.global_transform.basis.z
 	var g = Net.powers.glue
-	g.fire_ball(_cam.global_position + d * 0.4 + Vector3(0, -0.15, 0), d * g.BALL_SPEED + Vector3.UP * 1.5 + velocity, self)
+	g.fire_ball(_cam.global_position + d * 0.4, d, velocity, self, ball_size, ball_mat)      # (on the crosshair line: balls fly straight)
+var ball_size := 0                        ## desktop web balls: size 0/1/2 (normal/large/XL) — middle mouse held = cycle (release = select)
+var ball_mat := "sticky"                  ## "sticky" | "elastic" — X toggles (while you have the web power)
 const YANK_FULL_S := 0.6                  ## desktop: Shift held this long = the hardest pull
+var _mmb_t := 0.0
+var _mmb_cycled := false
+var _mmb_steps := 0
 var _yanking := false
 var _yank_charge := 0.0
 

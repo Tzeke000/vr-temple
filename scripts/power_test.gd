@@ -6,6 +6,7 @@ extends Node
 ##   --nettest=webswing  online: pick the web power (the server confirms), then swing down the avenue (others watch)
 ## Prints "[webtest] PASS|FAIL <name>" + "[webtest] info …" lines (harness powers.py / mp/webmp.py collect them).
 const WebSling := preload("res://scripts/web_sling.gd")
+var TUNE = preload("res://scripts/web_tuning.gd").get_tuning()
 var net
 var T := {}
 var info := []
@@ -231,7 +232,7 @@ func _offline() -> void:
 	var charge: float = pl._yank_charge
 	ks = InputEventKey.new(); ks.keycode = KEY_SHIFT; ks.pressed = false; pl._unhandled_input(ks)
 	var v_after: float = pl.velocity.dot(u)
-	var want: float = WebSling.fling_speed(WebSling.PULL_DEAD + 0.2 + charge * 3.2)
+	var want: float = WebSling.fling_speed(float(TUNE.pull_dead_mps) + 0.2 + charge * 3.2)
 	info.append("desktop pull: Shift held %.2f (charge %.2f) → closing speed %.2f → %.2f m/s (fling_speed says %.2f)" % [0.3, charge, v_before, v_after, want])
 	T["Y1 desktop pull (hold Shift + let go) flings you up the strand at the pull's speed"] = charge > 0.3 and abs(v_after - want) < 0.6
 	pl.web_release(1)
@@ -569,10 +570,12 @@ func _glue() -> void:
 	# ---- G4 a REAL web ball (middle mouse) at a crate on the street: it splats on it and glues it to the ground
 	var c3 := _crate("gt_c3", city.to_global(Vector3(-3, 0.16, 62)))
 	await _frames(40)
-	_aim_at(c3.global_position + Vector3(0, -0.12, 0) + (pl._cam.global_position - c3.global_position).normalized() * 0.16)   # the seam at its base
+	var to_cam: Vector3 = pl._cam.global_position - c3.global_position; to_cam.y = 0.0
+	_aim_at(c3.global_position + Vector3(0, -0.135, 0) + to_cam.normalized() * 0.15)   # the seam at its base (a ball flies straight now)
 	var balls0: int = glue.stats.balls; var bonds0: int = glue.stats.bonds
 	var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_MIDDLE; mb.pressed = true
 	pl._capture(true); pl._captured = true; pl._unhandled_input(mb)
+	mb = InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_MIDDLE; mb.pressed = false; pl._unhandled_input(mb)   # (a click: fires on release)
 	await _wait_s(1.0)
 	var on_c3: bool = glue.glue_count(c3) >= 1
 	var p0: Vector3 = c3.global_position
@@ -603,7 +606,7 @@ func _glue() -> void:
 	var thr: int = held.min() if not held.is_empty() else -1
 	var below_fail := rows.filter(func(r): return r.n < thr).all(func(r): return not r.held)
 	var above_hold := rows.filter(func(r): return r.n >= thr).all(func(r): return r.held)
-	info.append("car strength (blob S = %.0f N, roof seam): %s" % [glue.BLOB_STRENGTH, rows.map(func(r): return "%d→%s(drop %.2f m, peak use %.2f)" % [r.n, "HOLDS" if r.held else "falls", r.drop, r.util])])
+	info.append("car strength (blob S = %.0f N, roof seam): %s" % [float(TUNE.blob_strength_n), rows.map(func(r): return "%d→%s(drop %.2f m, peak use %.2f)" % [r.n, "HOLDS" if r.held else "falls", r.drop, r.util])])
 	info.append("car strength (grid over the side): %s" % [rows2.map(func(r): return "%d→%s(bonded %d, drop %.2f m)" % [r.n, "HOLDS" if r.held else "falls", r.bonded, r.drop])])
 	info.append("car threshold %d blobs" % thr)
 	T["G6 a 1300 kg car on a wall needs ~12 web blobs (threshold 11–14; every count below it falls, every count above holds)"] = thr >= 11 and thr <= 14 and below_fail and above_hold
@@ -633,7 +636,7 @@ func _glue() -> void:
 	var u: Vector3 = ((pl._web.anchor(1) as Vector3) - _chest()).normalized() if pl._web.is_on(1) else Vector3.ZERO
 	var v0c: float = pl.velocity.dot(u)
 	pl.velocity = pl._web.yank(1, 0.6, _chest(), pl.velocity)
-	var want: float = WebSling.fling_speed(WebSling.PULL_DEAD + 0.2 + 0.6 * 3.2)
+	var want: float = WebSling.fling_speed(float(TUNE.pull_dead_mps) + 0.2 + 0.6 * 3.2)
 	info.append("web on the car: pull → I close at %.2f m/s (alone it'd be %.2f; the car takes %.0f %%)" % [pl.velocity.dot(u) - v0c, want, 100.0 * WebSling.PLAYER_KG / (car.mass + WebSling.PLAYER_KG)])
 	T["G7b …but a web on the 1300 kg CAR pulls YOU to it"] = pl._web.anchor_body(1) == car and pl.velocity.dot(u) - v0c > want * 0.85
 	pl.web_release(1)
@@ -651,8 +654,159 @@ func _glue() -> void:
 		snapped.append([kg, pl._web.stats.snaps > s0, snappedf(pl._web.stats.max_tension, 1.0)])
 		pl.web_release(1)
 	pl._web.player_kg = Strength.body_kg(pl)
-	info.append("line strength %.0f N: %s ([kg, snapped, peak tension N])" % [WebSling.LINE_STRENGTH, snapped])
+	info.append("line strength %.0f N: %s ([kg, snapped, peak tension N])" % [float(TUNE.line_strength_n), snapped])
 	T["G8 a swing line holds a person (80 kg) but snaps past its strength (500 kg)"] = not snapped[0][1] and snapped[1][1]
+	await _spec_tests()
+
+## ---- SPEC 10-25 (Zeke + Vale) authority-side checks: constructed strands, fraying, reinforcement, the 10 s loose strand,
+## ball flight, sizes, tear + residue, flails
+func _spec_tests() -> void:
+	var glue = net.powers.glue; var st = net.powers.strands
+	var bridge_body: Node3D = null
+	var space := get_viewport().world_3d.direct_space_state
+	var under: Vector3 = city.to_global(Vector3(-3, 30, 28))
+	var hq := space.intersect_ray(PhysicsRayQueryParameters3D.create(under, under + Vector3.UP * 8.0, Layers.WORLD))
+	var top: Vector3 = hq.position if not hq.is_empty() else under + Vector3.UP * 2.8
+	bridge_body = hq.collider if not hq.is_empty() else null
+	await _put(city.to_global(Vector3(-3, 0.05, 60)), Vector3.ZERO)
+	# S1 a tied strand from the sky bridge holds a crate: tension = its weight, near-inextensible
+	var c := _crate("st_c1", top + Vector3(0, -6.0, 0), 0.3)
+	await _frames(3)
+	st.tie(bridge_body, top, c, c.global_position + Vector3(0, 0.15, 0))
+	await _wait_s(4.0)
+	var B = st.built.values()[0] if st.built.size() > 0 else null
+	var w: float = c.mass * Strength.G
+	var stretch: float = top.distance_to(c.global_position + Vector3(0, 0.15, 0)) - float(B.rest) if B else -1.0
+	info.append("tied strand: %.1f kg crate hangs, tension %.0f N (weight %.0f N), stretch %.3f m, damage %.3f" % [c.mass, float(B.tension) if B else -1.0, w, stretch, float(B.damage) if B else -1.0])
+	T["S1 a strand tied from the bridge to a crate holds it: tension ≈ its weight (±10 %), stretch < 3 cm, no damage"] = B != null and abs(float(B.tension) - w) < w * 0.1 and stretch < 0.03 and float(B.damage) == 0.0
+	for id in st.built.keys(): st._remove_built(id, "dissolved")
+	c.queue_free(); Props.unregister("st_c1")
+	# S2 overload FRAYS a strand for good, then it SNAPS (and the crate falls); S3 two strands share it and hold
+	var heavy_kg := 0.8 * float(TUNE.line_strength_n) / Strength.G          # 80 % of one strand's strength
+	for n in [1, 2]:
+		var hc := _crate("st_h%d" % n, top + Vector3(0, -6.0, 0), 0.3, "stone")
+		await _frames(2)
+		hc.mass = heavy_kg
+		for k in n: st.tie(bridge_body, top + Vector3(0.1 * k - 0.05 * (n - 1), 0, 0), hc, hc.global_position + Vector3(0.1 * k - 0.05 * (n - 1), 0.15, 0))
+		var snaps0: int = st.stats.snaps; var dmg := []; var y0: float = hc.global_position.y
+		for k in 8:
+			await _wait_s(0.5)
+			var dm := 0.0
+			for B2 in st.built.values(): dm = max(dm, float(B2.damage))
+			dmg.append(snappedf(dm, 0.001))
+		var fell: bool = y0 - hc.global_position.y > 1.0
+		info.append("%d strand(s) under %.0f kg (80 %% of one strand): damage over 4 s %s, snapped %d, fell %s" % [n, heavy_kg, dmg, st.stats.snaps - snaps0, fell])
+		if n == 1: T["S2 one strand at 80 % of its strength FRAYS (damage only grows) and then SNAPS — the load falls"] = dmg[0] > 0.0 and st.stats.snaps > snaps0 and fell
+		else: T["S3 two strands share the same load: no fraying, it holds (reinforcing distributes load)"] = st.stats.snaps == snaps0 and not fell and dmg.max() == 0.0
+		for id in st.built.keys(): st._remove_built(id, "dissolved")
+		hc.queue_free(); Props.unregister("st_h%d" % n)
+	# S4 the LOOSE strand: hangs 10 s; grabbed at 9 s = the clock pauses; released = a fresh 10 s
+	var a_pt: Vector3 = top
+	var lid: String = st.add_loose({"anchor": a_pt, "body": bridge_body, "local": a_pt, "len": 20.0, "from": a_pt + Vector3(5, -5, 0), "vel": Vector3.ZERO})
+	await _wait_s(9.0)
+	var alive9: bool = st.loose.has(lid)
+	st.grab_loose(lid, a_pt)
+	await _wait_s(3.0)
+	var paused: bool = st.loose.has(lid) and float(st.loose[lid].t_left) > 0.5
+	st.release_loose(lid, {"len": 20.0, "from": a_pt + Vector3(0, -20, 0)})
+	var fresh: float = float(st.loose[lid].t_left) if st.loose.has(lid) else -1.0
+	await _wait_s(9.5)
+	var alive_after: bool = st.loose.has(lid)
+	await _wait_s(1.0)
+	var gone: bool = not st.loose.has(lid)
+	var end_y: float = -1.0
+	info.append("loose strand: alive at 9 s %s, held 3 s → still there %s, released → %.1f s left, alive 9.5 s later %s, gone at 10.5 s %s" % [alive9, paused, fresh, alive_after, gone])
+	T["S4 a let-go strand hangs 10 s; grabbing pauses it; each release restarts a full 10 s; then it's gone"] = alive9 and paused and abs(fresh - float(TUNE.loose_life_s)) < 0.05 and alive_after and gone
+	# S5 web BALLS fly straight (no drop), speed from the aim distance, they carry my velocity, their impact is capped
+	var wall_pt: Vector3 = city.to_global(Vector3(city.wall_x, 2.0, 10.0))
+	var res := []
+	for dist in [8.0, 24.0]:
+		var org: Vector3 = wall_pt - Vector3(dist, 0, 0)
+		var n0: int = glue.blobs.size()
+		var v: Vector3 = glue.fire_ball(org, Vector3.RIGHT, Vector3.ZERO, null)
+		await _wait_s(dist / max(v.length(), 1.0) + 0.3)
+		var hit_y := -99.0
+		for bl in glue.blobs.values():
+			if bl.residue or not is_instance_valid(bl.a): continue
+			var at: Vector3 = bl.a.global_transform * (bl.a_local as Vector3)
+			if abs(at.x - wall_pt.x) < 0.05 and abs(at.z - wall_pt.z) < 0.5: hit_y = at.y
+		res.append([dist, snappedf(v.length(), 0.1), snappedf(hit_y - wall_pt.y, 0.001)])
+		for id in glue.blobs.keys(): glue._remove(id, "test")
+	var vs: Vector3 = glue.fire_ball(wall_pt - Vector3(12, 0, 0), Vector3.RIGHT, Vector3(0, 0, 5.0), null)
+	info.append("balls: [dist m, launch m/s, drop at the wall m] %s; with me moving 5 m/s sideways the ball's velocity %s" % [res, vs])
+	T["S5 balls fly STRAIGHT (no drop) and faster for farther aims (consistent arrival)"] = abs(res[0][2]) < 0.02 and abs(res[1][2]) < 0.02 and res[1][1] > res[0][1] * 1.8
+	T["S5b a ball carries my own velocity (swing drift)"] = abs(vs.z - 5.0) < 0.01
+	await _put(city.to_global(Vector3(-5.5, 0.05, 80)), Vector3.ZERO)       # (out of the shot's path)
+	var lc := _crate("st_light", city.to_global(Vector3(-4.6, 0.12, 40)), 0.2)   # (a lane clear of the earlier crates)
+	await _wait_s(1.0)
+	var imp_hits := []
+	for dist in [6.0, 30.0]:
+		lc.global_position = city.to_global(Vector3(-4.6, 0.11, 40)); lc.linear_velocity = Vector3.ZERO; lc.angular_velocity = Vector3.ZERO
+		await _wait_s(0.5)
+		glue.stats.last_impact = 0.0
+		glue.fire_ball(lc.global_position + city.global_basis * Vector3(0, 0, dist), city.global_basis * Vector3(0, 0, -1), Vector3.ZERO, null)   # down the clear avenue
+		await _wait_s(1.2)
+		imp_hits.append([dist, snappedf(float(glue.stats.get("last_impact", 0.0)), 0.001)])
+		for id in glue.blobs.keys(): glue._remove(id, "test")
+	info.append("impact impulse on a crate [dist, N·s]: %s (cap %.1f)" % [imp_hits, float(TUNE.impact_cap_ns)])
+	T["S5c a far (60 m/s) shot hits no harder than the impact cap (a near one is below it)"] = abs(imp_hits[1][1] - float(TUNE.impact_cap_ns)) < 0.01 and imp_hits[0][1] < float(TUNE.impact_cap_ns)
+	lc.queue_free(); Props.unregister("st_light")
+	# S6 SIZES: a large / XL ball = more material spread over more contact links (more total strength)
+	var sizes := []
+	for sz in [0, 1, 2]:
+		var gc := _crate("st_sz%d" % sz, city.to_global(Vector3(-6 - sz * 2.0, 0.26, 30)), 0.5)
+		await _wait_s(1.0)
+		var b0: int = glue.stats.blobs
+		glue._splat(gc, gc.global_position + Vector3(0, -0.24, 0.25), Vector3(0, 0, 1), Vector3.ZERO, sz, "sticky")
+		await _frames(3)
+		var cap := 0.0; var links := 0
+		for bl in glue.blobs.values():
+			if bl.b != null and (bl.a == gc or bl.b == gc) and not bl.residue: cap += float(bl.strength); links += 1
+		sizes.append([sz, glue.stats.blobs - b0, links, snappedf(cap, 1.0)])
+	info.append("ball sizes [size, blobs, bonded links, total N]: %s" % [sizes])
+	T["S6 larger balls = more contact links + more total capacity (normal < large < XL)"] = sizes[0][3] < sizes[1][3] and sizes[1][3] < sizes[2][3] and sizes[2][2] > sizes[0][2]
+	for sz in [0, 1, 2]: Props._props["st_sz%d" % sz].queue_free(); Props.unregister("st_sz%d" % sz)
+	for id in glue.blobs.keys(): glue._remove(id, "test")
+	# S7 sticky glue binds two touching spheres; pulling them apart TEARS it and leaves residue on BOTH
+	var s1 := RigidBody3D.new(); s1.set_script(load("res://scripts/prop.gd")); s1.prop_id = "st_s1"; s1.shape_kind = "sphere"; s1.size = Vector3(0.15, 0, 0)
+	s1.position = city.to_global(Vector3(-3, 0.12, 48)); net.world.add_child(s1); Props.register(s1)
+	var s2 := RigidBody3D.new(); s2.set_script(load("res://scripts/prop.gd")); s2.prop_id = "st_s2"; s2.shape_kind = "sphere"; s2.size = Vector3(0.15, 0, 0)
+	s2.position = city.to_global(Vector3(-2.695, 0.12, 48)); net.world.add_child(s2); Props.register(s2)
+	await _wait_s(1.0)
+	glue.add_blob(s1, s1.global_position + (s2.global_position - s1.global_position).normalized() * 0.15, (s2.global_position - s1.global_position).normalized())
+	await _frames(2)
+	var bound: int = glue.glue_count(s1, s2)
+	s2.apply_central_impulse(Vector3(1, 0, 0) * s2.mass * 0.8)            # a gentle tug: still bound
+	await _wait_s(0.6)
+	var still: int = glue.glue_count(s1, s2)
+	var r0: int = int(glue.stats.get("residues", 0))
+	s2.apply_central_impulse(Vector3(1, 0.3, 0) * s2.mass * 40.0)          # a hard yank: tears
+	await _wait_s(0.6)
+	var torn: bool = glue.glue_count(s1, s2) == 0
+	var resid: int = int(glue.stats.get("residues", 0)) - r0
+	info.append("spheres: bound %d, after a tug %d, after a yank torn %s, residues %d" % [bound, still, torn, resid])
+	T["S7 sticky web binds two touching spheres; a hard pull TEARS it, leaving residue on both"] = bound == 1 and still == 1 and torn and resid == 2
+	s1.queue_free(); s2.queue_free(); Props.unregister("st_s1"); Props.unregister("st_s2")
+	# S8 the same web on a WOODEN vs a METAL sphere: same pull, very different motion (mass); let go = it flies on (tangent)
+	var flail := []
+	for m in ["wood", "metal"]:
+		var sp := RigidBody3D.new(); sp.set_script(load("res://scripts/prop.gd")); sp.prop_id = "st_f_" + m; sp.shape_kind = "sphere"; sp.size = Vector3(0.15, 0, 0); sp.material_name = m
+		sp.position = city.to_global(Vector3(-3, 0.16, 50)); net.world.add_child(sp); Props.register(sp)
+		await _put(city.to_global(Vector3(-3, 0.05, 56)), Vector3.ZERO)
+		await _wait_s(0.8)
+		_aim_at(sp.global_position)
+		pl.web_shoot(1, Vector3.ZERO, true)
+		var on: bool = pl._web.anchor_body(1) == sp
+		pl.velocity = pl._web.yank(1, 0.5, _chest(), pl.velocity)
+		await get_tree().physics_frame
+		var sv: float = sp.linear_velocity.length()
+		pl.web_release(1)
+		await _wait_s(0.1)
+		flail.append([m, snappedf(sp.mass, 0.01), on, snappedf(sv, 0.01), snappedf(sp.linear_velocity.length(), 0.01)])
+		sp.queue_free(); Props.unregister("st_f_" + m)
+		await _wait_s(0.3)
+	info.append("flail [material, kg, webbed, speed after the pull, 0.1 s after letting go]: %s" % [flail])
+	T["S8 same web logic, different mass: the wooden sphere comes much faster than the metal one; let go = it keeps flying"] = flail[0][2] and flail[1][2] and flail[0][3] > flail[1][3] * 2.0 and flail[0][4] > 1.0
 
 ## one strength trial: hoist the car to the wall, n blobs along the roof seam (or a grid over its wall side), let go
 func _car_trial(n: int, layout: String) -> Dictionary:
@@ -714,6 +868,16 @@ func _glue_mp() -> void:
 	pl.web_release(1)
 	print("[webtest] RELEASED")
 	await get_tree().create_timer(2.0).timeout
+	var st = net.powers.strands                                       # a TIED strand: asked of the server, everyone sees it
+	st.tie(null, bridge, null, city.to_global(Vector3(2, 0.0, 28)))
+	for k in 30:
+		if st.built.size() > 0: break
+		await get_tree().create_timer(0.1).timeout
+	print("[webtest] TIED %d" % st.built.size())
+	await get_tree().create_timer(1.5).timeout
+	for id in st.built.keys(): st.dissolve(id)
+	await get_tree().create_timer(1.0).timeout
+	print("[webtest] UNTIED %d" % st.built.size())
 	# the car: LIFT CAR (the server hoists it), then web balls at the roof seam from up in the air
 	net.do_action("car_hoist")
 	print("[webtest] HOIST")
@@ -726,12 +890,10 @@ func _glue_mp() -> void:
 	for k in n:
 		pl.global_position = spot - Vector3(0, pl.EYE_H, 0); pl.velocity = Vector3.ZERO
 		var z: float = lerp(ab.position.z + 0.3, ab.end.z - 0.3, (k + 0.5) / n)
-		var tgt: Vector3 = xf * Vector3(ab.end.x - 0.05, ab.end.y, z)
+		var tgt: Vector3 = xf * Vector3(ab.end.x - 0.025, ab.end.y, z)
 		var from: Vector3 = pl._cam.global_position
-		var d: Vector3 = tgt - from; var flat: float = Vector2(d.x, d.z).length(); var tf: float = flat / float(net.powers.glue.BALL_SPEED)
-		var aim_pt: Vector3 = tgt + Vector3(0, 0.5 * 9.80665 * tf * tf - 1.5 * tf, 0)
-		_aim_at(aim_pt)
-		pl.web_ball((aim_pt - from).normalized())
+		_aim_at(tgt)                                               # (balls fly straight: aim right at it)
+		pl.web_ball((tgt - from).normalized())
 		for f in 14:
 			pl.global_position = spot - Vector3(0, pl.EYE_H, 0); pl.velocity = Vector3.ZERO
 			await get_tree().physics_frame
@@ -743,7 +905,7 @@ func _glue_mp() -> void:
 	await get_tree().create_timer(1.5).timeout
 	print("[webtest] CLAIM owner %d frozen %s" % [car.owner_peer, car.freeze])
 	T["N3 the server refused my claim on the glued car (it stays the server's)"] = car.owner_peer == 1 and car.freeze
-	await get_tree().create_timer(3.0).timeout
+	await get_tree().create_timer(14.0).timeout                        # (a late joiner arrives meanwhile: it must get the glue)
 	net.do_action("car_reset")
 	await get_tree().create_timer(1.0).timeout
 	print("[webtest] DONE")
@@ -765,7 +927,8 @@ func _watch() -> void:
 		var car = Props._props.get(city.CAR_ID)
 		var bonded := 0
 		for bl in net.powers.glue.blobs.values(): if bl.b != null: bonded += 1
-		print("[watch] %.3f fly %d on %d fade %d balls %d blobs %d bonded %d car %.3f %.3f %.3f owner %d" % [Time.get_unix_time_from_system(), lk.flying.size(), lk.on.size(), lk.fading,
-			net.powers.glue.balls.size(), net.powers.glue.blobs.size(), bonded, car.global_position.x, car.global_position.y, car.global_position.z, car.owner_peer])
+		print("[watch] %.3f fly %d on %d fade %d balls %d blobs %d bonded %d car %.3f %.3f %.3f owner %d loose %d built %d" % [Time.get_unix_time_from_system(), lk.flying.size(), lk.on.size(), lk.fading,
+			net.powers.glue.balls.size(), net.powers.glue.blobs.size(), bonded, car.global_position.x, car.global_position.y, car.global_position.z, car.owner_peer,
+			net.powers.strands.loose.size(), net.powers.strands.built.size()])
 		await get_tree().create_timer(0.1).timeout
 
