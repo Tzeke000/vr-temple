@@ -1,0 +1,9 @@
+xr up: monado (3448905), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+PASS M0 rig up
+PASS M1 a high hold  — {'at': [15.4169, 4.2961, 3.5874], 'ev': 'mark', 'name': 'hold', 'r': 0.07, 't': 19.163}
+  palm [15.3181, 4.2961, 3.6029] hold [15.4169, 4.2961, 3.5874] gap 0.030
+  facing [0.988, 0.0, -0.1546] wall dir [0.9879757492848505, 0, -0.1546089222038562]
+PASS M2 hanging on the hold (climbing)  — climbing True, head y 1.64, hold y 4.30, mantle {'active': False, 'last': {}}, held ['', '<null>']
+  mantle: {'lip': '(15.49589, 4.5, 3.575015)', 'to': '(15.69349, 4.52, 3.544093)'} body [15.698, 4.501, 3.543] climbing False
+PASS M3 I went up and over: standing on the ledge top, holds released  — body y 4.50, ledge 4.50
+4 pass, 0 fail

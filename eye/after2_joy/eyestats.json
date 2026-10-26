@@ -1,0 +1,20 @@
+{
+ "iris_eye": {
+  "ball_clip_pct": 5.29,
+  "ball_sat_pct": 13.81,
+  "ball_mean_lum": 152.7,
+  "iris_clip_pct": 0.0,
+  "iris_sat_pct": 8.61,
+  "iris_mean_lum": 188.4,
+  "iris_detail_std": 43.3
+ },
+ "iris_eye_vr_night": {
+  "ball_clip_pct": 0.03,
+  "ball_sat_pct": 4.65,
+  "ball_mean_lum": 87.2,
+  "iris_clip_pct": 0.0,
+  "iris_sat_pct": 7.21,
+  "iris_mean_lum": 172.8,
+  "iris_detail_std": 55.8
+ }
+}

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """xr_mantle.py — MANTLE (field test P0 10-26: climbing had "no mantle").
-Hang from a hold near the top of the playground climbing wall, pull down (climb up) and keep pushing down: I go up and
+Grip the top hold of the playground climbing wall from its foot, pull down (climb up) and keep pushing down: I go up and
 over onto the wall's top ledge and stand there (body on the ledge, holds released).
 """
 import math
@@ -36,23 +36,28 @@ def run():
         xr.close(); return
     h = mk["at"]; r = mk["r"]
     d = [0.0 - h[0], 0.0, 6.0 - h[2]]; L = math.hypot(d[0], d[2]); nrm = [d[0] / L, 0.0, d[2] / L]
-    # the hand where the hold will be once I'm hung there (head 0.25 m below it, 0.55 m out): head→hold in stage coords
-    st0 = xr.fresh(0.2)
-    w = [-nrm[0] * 0.55, 0.25, -nrm[2] * 0.55]
-    sv = to_stage(w, st0["yaw"])
-    with R.edit():
-        R.ctrl[1].pos = [R.head_pos[0] + sv[0], R.head_pos[1] + sv[1] - 0.02, R.head_pos[2] + sv[2] + 0.06]
-        R.ctrl[1].squeeze = 1.0                            # (gripping, as you'd be while hanging)
-    time.sleep(0.3)
-    stb = xr.fresh(0.1); print("  before hang: ctrl1", R.ctrl[1].pos, "right aim", stb["right"]["aim"], "palm", stb["palm_r_pos"], "head", stb["head"], flush=True)
-    n = len(xr.marks); xr.cmd(cmd="hang", near=h); mark(xr, "hang", n)
-    for k in range(6):
-        st = xr.fresh(0.08); print("  after hang: climbing %s head %s palm %s held %s" % (st["climbing"], st["head"], st["palm_r_pos"], st["held"]), flush=True)
+    # stand at the wall's foot under the top hold, then (the sim lets an arm be any length) put the palm ON that hold
+    # the way xr_climb does — iterate the controller until the palm is just off the hold's surface — and grip
+    # FACING the wall (the mantle looks for a ledge straight ahead of my eyes): forward −Z turned by yaw = −nrm
+    xr.cmd(cmd="origin", pos=[h[0] + nrm[0] * 0.55, 0.05, h[2] + nrm[2] * 0.55]); time.sleep(1.0)
+    for _ in range(6):
+        st = xr.fresh(0.3)
+        target = [h[i] + nrm[i] * (r + 0.03) for i in range(3)]
+        dd = to_stage([target[i] - st["palm_r_pos"][i] for i in range(3)], st["yaw"])
+        with R.edit(): R.ctrl[1].pos = [R.ctrl[1].pos[k] + dd[k] for k in range(3)]
+    st = xr.fresh(0.3)
+    print("  palm %s hold %s gap %.3f" % (st["palm_r_pos"], h, math.dist(st["palm_r_pos"], h) - r), flush=True)
+    with R.edit(): R.ctrl[1].squeeze = 1.0
     st = xr.fresh(0.5)
-    if not check("M2 hanging on the hold (climbing)", st["climbing"], "climbing %s, head y %.2f, hold y %.2f" % (st["climbing"], st["head"][1], h[1])):
+    # (gripped) now LOOK at the wall — the mantle looks for a ledge straight ahead of my eyes; the head turns in stage space
+    a = math.atan2(nrm[0], nrm[2]) - st["yaw"]
+    with R.edit(): R.head_rot = (0.0, math.sin(a / 2), 0.0, math.cos(a / 2))
+    st = xr.fresh(0.5)
+    print("  facing", st["head_fwd"], "wall dir", [-nrm[0], 0, -nrm[2]], flush=True)
+    if not check("M2 hanging on the hold (climbing)", st["climbing"], "climbing %s, head y %.2f, hold y %.2f, mantle %s, held %s" % (st["climbing"], st["head"][1], h[1], st.get("mantle"), st.get("held"))):
         xr.close(); return
     top_y = None
-    for k in range(70):                                # pull the hand down 70 cm, slowly (climb up + press)
+    for k in range(400):                               # pull the hand down (climb up the wall) until I go over the top
         with R.edit(): R.ctrl[1].pos = [R.ctrl[1].pos[0], R.ctrl[1].pos[1] - 0.01, R.ctrl[1].pos[2]]
         time.sleep(0.025)
         xr.poll()
@@ -60,6 +65,7 @@ def run():
     st = xr.fresh(1.2)
     m = st.get("mantle", {}).get("last", {})
     lip = m.get("lip")
+    if isinstance(lip, str): lip = [float(x) for x in lip.strip("()").split(",")]   # (Vector3 → str in the probe JSON)
     print("  mantle:", m, "body", st["body"]["pos"], "climbing", st["climbing"], flush=True)
     check("M3 I went up and over: standing on the ledge top, holds released",
           lip is not None and abs(st["body"]["pos"][1] - lip[1]) < 0.15 and not st["climbing"],

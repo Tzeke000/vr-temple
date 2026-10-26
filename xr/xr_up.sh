@@ -1,0 +1,33 @@
+#!/bin/bash
+export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots must never write my REAL hearing log (a test gesture woke me once)
+# xr_up.sh — bring up a SIMULATED HEADSET on this server and launch the game in VR against it.
+#   Xvfb :77 (window only; the game renders with Vulkan on the V100) → Monado (null compositor, REMOTE driver patched to
+#   present Oculus Touch / Meta Touch Plus / Index controllers, optionally without a palm pose like SteamVR) → godot --vr
+# env: XR_CTRL=touch|touch_plus|index (default touch)  XR_NO_PALM=1|0 (default 1 = SteamVR-like)  XR_SECS (default 240)
+#      XR_FPS (null compositor rate, default 72 = Quest 3)  XR_ARGS (extra game args)
+# Probe output: the game writes JSON lines to $XR_PROBE (rig_xr.gd, env IRIS_XR_PROBE) and reads one-line JSON
+# commands from $XR_PROBE.cmd. Stop everything with xr_down.sh.
+X=/data/projects/vr_iris/harness/xr
+M=/data/projects/vr_iris/tools/monado-inst
+P=/data/projects/vr_iris/project
+G=$HOME/.local/bin/godot
+mkdir -p $X/run $X/data; chmod 700 $X/run
+bash $X/xr_down.sh
+# 1) a display for the game window (the XR views go to Monado, not here)
+if ! xdpyinfo -display :77 >/dev/null 2>&1; then
+  Xvfb :77 -screen 0 1280x720x24 -nolisten tcp < /dev/null > $X/run/xvfb.log 2>&1 &
+  sleep 1
+fi
+# 2) Monado: null compositor, remote driver on 127.0.0.1:4242
+rm -f $X/run/monado_comp_ipc
+( cd $X && exec env XRT_NO_STDIN=1 XDG_CONFIG_HOME=$X/cfg XDG_RUNTIME_DIR=$X/run XRT_COMPOSITOR_NULL=1 XRT_COMPOSITOR_NULL_FPS=${XR_FPS:-72} \
+  REMOTE_CONTROLLER=${XR_CTRL:-touch} REMOTE_NO_PALM=${XR_NO_PALM:-1} XRT_LOG=${XRT_LOG:-info} \
+  $M/bin/monado-service ) < /dev/null > $X/run/monado.log 2>&1 &
+for i in $(seq 1 40); do ss -ltn | grep -q "127.0.0.1:4242" && [ -S $X/run/monado_comp_ipc ] && break; sleep 0.25; done
+[ -S $X/run/monado_comp_ipc ] || { echo "MONADO FAILED"; tail -20 $X/run/monado.log; exit 1; }
+# 3) the game, in VR (isolated user:// so tests never touch real settings; no --join ⇒ offline)
+rm -f "${XR_PROBE:-$X/run/probe.jsonl}" "${XR_PROBE:-$X/run/probe.jsonl}.cmd"
+( cd $P && exec env DISPLAY=:77 XDG_DATA_HOME=$X/data XR_RUNTIME_JSON=$M/share/openxr/1/openxr_monado.json XDG_RUNTIME_DIR=$X/run \
+  IRIS_XR_PROBE=${XR_PROBE:-$X/run/probe.jsonl} timeout ${XR_SECS:-240} $G --path . --rendering-driver vulkan -- --vr $XR_ARGS \
+ ) < /dev/null > $X/run/game.log 2>&1 &
+echo "xr up: monado ($(cat $X/run/monado.pid 2>/dev/null)), game log $X/run/game.log, probe ${XR_PROBE:-$X/run/probe.jsonl}"

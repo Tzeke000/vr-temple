@@ -1,0 +1,24 @@
+xr up: monado (3427278), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+PASS X0 VR client joined, sees me, has avatar hands
+me (bot) [0.59, 1.326, 8.457] me (VR client's copy) [0.5902, 1.3262, 8.4572] head [0.5902, 1.6262, 9.0776]
+E eye: touch felt at visual gap 0.02 m, first moved (>=1 cm) at gap 0.007 m
+H head: I first moved when the player's eyes were 0.034 m from my surface (closest reached 0.028)
+A arm: my right cable deflected max 0.525 m by a hand sweeping through it; 0.013 m off 1.5 s later
+P push: my right hand gave way 0.053 m, 0.000 m off 2 s after; events ['touch:right hand']
+G grab: VR client sees my clamp p50 0.003 / p90 0.007 m from the grabbing palm while shaking; events ['touch', 'hand_grabbed', 'handshake', 'hand_released']; back 0.000 m
+
+RESULTS
+PASS E1 I feel a hand on my eye only at contact (visual gap <= 2 cm)
+PASS E2 a hand doesn't move me before it touches (first move at gap <= 1 cm)
+PASS H1 a face can come close enough to look me in the eye (eyes 6 cm from my surface) without shoving me
+PASS H2 …but a head is solid: it does move me once it's really on me (eyes ≤ 3 cm + a frame)
+PASS A1 a hand sweeping through my cable pushes it aside (> 3 cm)
+PASS A2 the cable settles back (< 1.5 cm off 1.5 s later)
+PASS P1 a palm pressing my clamp pushes my hand (> 1.5 cm)
+PASS P2 it springs back (< 2 cm off after 2 s)
+PASS G1 grabbing my hand → I feel it (hand_grabbed by Watcher)
+PASS G2 shaking it → handshake
+PASS G3 my hand stays in the shaker's (VR client's view, p90 ≤ 8 cm)
+PASS G4 let go → released + my hand back home (< 3 cm)
+PASS G5 a handshake doesn't carry me (not picked_up)
+14 pass, 0 fail

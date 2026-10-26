@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "/data/projects/vr_iris/harness/xr/xr_input.py", line 205, in <module>
+    run(n, CONFIGS[n])
+KeyError: 'mantle'

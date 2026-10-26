@@ -1,0 +1,24 @@
+PASS IK sweep: game up with my avatar
+PASS IK sweep: hand stays on the controller (gap within 3 cm of median 0.054 m)  — 0/120 poses off: []
+poses beyond this avatar's reach (excluded from joint limits): 0 of 120 []
+FAIL IK sweep: wrist_twist within [-60, 60]  — worst 88.3 at overhead/supinate80/right; 14 of 120 outside
+FAIL IK sweep: forearm_roll within [-80, 80]  — worst 107.9 at overhead/supinate80/right; 9 of 120 outside
+PASS IK sweep: elbow_hinge_err within [0, 25]  — worst 0.0 at rest_low/neutral/left; 0 of 120 outside
+PASS IK sweep: elbow_flex within [0, 150]  — worst 121.5 at face/neutral/right; 0 of 120 outside
+FAIL IK sweep: wrist_bend within [0, 85]  — worst 132.5 at side_out/supinate80/right; 20 of 120 outside
+FAIL IK sweep: wrist_flex within [-75, 80]  — worst -81.7 at across/pronate80/left; 2 of 120 outside
+FAIL IK sweep: wrist_dev within [-45, 35]  — worst 74.6 at rest_low/pitch_up45/right; 37 of 120 outside
+PASS IK sweep: elbow_in within [-1, 0.6]  — worst -1.0 at chest/pitch_down45/left; 0 of 120 outside
+PASS IK sweep: left/right mirror (|wrist twist| differs ≤ 8°)  — max diff 2.1°
+
+per-metric p50 / p95 / max |value|:
+  wrist_twist        25.5   74.5   88.3
+  forearm_roll       31.1   91.0  107.9
+  elbow_hinge_err     0.0    0.0    0.0
+  elbow_flex         62.9  115.0  121.5
+  wrist_bend         52.8  129.3  132.5
+  wrist_flex         21.9   72.6   81.7
+  wrist_dev          31.4   66.3   74.6
+  elbow_in            0.4    1.0    1.0
+  elbow_up            0.3    0.9    1.0
+6 pass, 5 fail

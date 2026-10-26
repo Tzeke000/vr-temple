@@ -1,0 +1,29 @@
+pose set: NATURAL (fingers along the arm, thumb up, then ±45/80° variations)
+PASS IK sweep: game up with my avatar
+PASS SPINE: no single joint takes > 60% of a look (worst down60 36.0°)  — ahead max 0 of 0; yaw_l30 max 18 of 30; yaw_r30 max 18 of 30; down60 max 36 of 60; up30 max 18 of 30; tilt20 max 12 of 20; down45_yaw30 max 32 of 54
+FAIL SPINE: avatar EYES on the headset horizontally while looking around (≤ 1 cm)  — max 0.184 m
+FAIL SPINE: eyes never above the headset, ≤ 12 cm below it (old chain: 23 cm looking down 60°)  — vertical eyes−headset per look [-0.0, -0.0, -0.0, -0.226, 0.053, -0.008, -0.169] (a gap only where staying standing caps the hips)
+PASS IK sweep: hand stays on the controller (gap within 3 cm of median 0.048 m)  — 0/120 poses off: []
+poses beyond this avatar's reach (excluded from joint limits): 30 of 120 ['high_fwd', 'low_side', 'overhead', 'reach_fwd', 'side_out']
+FAIL IK sweep: wrist_twist within [-60, 60]  — worst -88.5 at face/supinate80/right; 20 of 90 outside
+FAIL IK sweep: forearm_roll within [-80, 80]  — worst -83.2 at overhead/pitch_up45/left; 6 of 90 outside
+FAIL IK sweep: elbow_hinge_err within [0, 25]  — worst 59.1 at overhead/supinate80/right; 22 of 90 outside
+PASS IK sweep: elbow_flex within [0, 150]  — worst 112.3 at face/supinate80/right; 0 of 90 outside
+PASS IK sweep: wrist_flex within [-75, 80]  — worst 64.5 at holster/yaw_in45/left; 0 of 90 outside
+PASS IK sweep: elbow_in within [-1, 0.6]  — worst -1.0 at face/pronate80/left; 0 of 80 outside
+FAIL IK sweep: wrist_bend p95 ≤ 85°  — p95 85.6°, max 88.7°
+PASS IK sweep: wrist_dev p95 ≤ 76°  — p95 59.7°, max 87.5°
+PASS IK sweep: no elbow-up 'chicken wing' with hands below the shoulder (elbow_up ≤ 0.5)  — 0 of 60: []
+PASS IK sweep: left/right mirror (|wrist twist| differs ≤ 8°)  — max diff 0.7°
+
+per-metric p50 / p95 / max |value|:
+  wrist_twist        32.6   81.7   88.5
+  forearm_roll       31.9   82.0   83.2
+  elbow_hinge_err    12.5   41.2   59.1
+  elbow_flex         61.5  107.0  112.3
+  wrist_flex         18.7   53.3   64.5
+  elbow_in            0.4    1.0    1.0
+  wrist_bend         36.4   85.6   88.7
+  wrist_dev          17.8   59.7   87.5
+  elbow_up (signed, +1 = straight up)  p50 -0.20  p95 0.00  max 0.10
+9 pass, 6 fail

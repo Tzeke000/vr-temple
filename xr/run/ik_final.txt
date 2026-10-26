@@ -1,0 +1,35 @@
+pose set: NATURAL (fingers along the arm, thumb up, then ±45/80° variations)
+  look ahead         joints {'Chest': 0.0, 'Head': 0.0, 'Neck': 0.0, 'Spine': 0.0, 'UpperChest': 0.0}  avatar eyes − headset [0.0, -0.046, 0.0]
+  look yaw_l30       joints {'Chest': 1.8, 'Head': 14.4, 'Neck': 9.6, 'Spine': 2.4, 'UpperChest': 1.8}  avatar eyes − headset [0.0, -0.046, -0.0]
+  look yaw_r30       joints {'Chest': 1.8, 'Head': 14.4, 'Neck': 9.6, 'Spine': 2.4, 'UpperChest': 1.8}  avatar eyes − headset [0.0, -0.046, -0.0]
+  look down60        joints {'Chest': 3.6, 'Head': 28.8, 'Neck': 19.2, 'Spine': 4.8, 'UpperChest': 3.6}  avatar eyes − headset [0.0, 0.0, -0.0]
+  look up30          joints {'Chest': 1.8, 'Head': 14.4, 'Neck': 9.6, 'Spine': 2.4, 'UpperChest': 1.8}  avatar eyes − headset [0.0, -0.073, -0.0]
+  look tilt20        joints {'Chest': 1.2, 'Head': 9.6, 'Neck': 6.4, 'Spine': 1.6, 'UpperChest': 1.2}  avatar eyes − headset [-0.001, -0.041, 0.0]
+  look down45_yaw30  joints {'Chest': 3.2, 'Head': 25.8, 'Neck': 17.2, 'Spine': 4.3, 'UpperChest': 3.2}  avatar eyes − headset [0.0, 0.0, -0.0]
+PASS SPINE: no single joint takes > 60% of a look (worst down60 28.8°)  — ahead max 0 of 0; yaw_l30 max 14 of 30; yaw_r30 max 14 of 30; down60 max 29 of 60; up30 max 14 of 30; tilt20 max 10 of 20; down45_yaw30 max 26 of 54
+PASS SPINE: avatar EYES on the headset horizontally while looking around (≤ 1 cm)  — max 0.001 m
+PASS SPINE: eyes never above the headset; vertical gap only from the standing cap (feet stay down)  — vertical eyes−headset per look [-0.046, -0.046, -0.046, 0.0, -0.073, -0.041, 0.0]
+PASS IK sweep: hand stays on the controller (gap within 3 cm of median 0.055 m)  — 0/120 poses off: []
+poses beyond this avatar's reach (excluded from joint limits): 0 of 120 []
+PASS IK sweep: wrist_twist within [-60, 60]  — worst -56.8 at face/pitch_down45/left; 0 of 120 outside
+PASS IK sweep: forearm_roll within [-80, 80]  — worst -69.4 at face/pitch_down45/left; 0 of 120 outside
+PASS IK sweep: elbow_hinge_err within [0, 25]  — worst 0.0 at rest_low/neutral/left; 0 of 120 outside
+PASS IK sweep: elbow_flex within [0, 150]  — worst 134.2 at face/neutral/right; 0 of 120 outside
+PASS IK sweep: wrist_flex within [-75, 80]  — worst 58.1 at side_out/yaw_in45/left; 0 of 120 outside
+PASS IK sweep: elbow_in within [-1, 0.6]  — worst -1.0 at overhead/neutral/left; 0 of 120 outside
+PASS IK sweep: wrist_bend p95 ≤ 85°  — p95 81.4°, max 95.5°
+PASS IK sweep: wrist_dev p95 ≤ 76°  — p95 73.2°, max 84.5°
+PASS IK sweep: no elbow-up 'chicken wing' with hands below the shoulder (elbow_up ≤ 0.5)  — 0 of 84: []
+PASS IK sweep: left/right mirror (|wrist twist| differs ≤ 8°)  — max diff 2.7°
+
+per-metric p50 / p95 / max |value|:
+  wrist_twist        24.2   45.6   56.8
+  forearm_roll       29.6   55.7   69.4
+  elbow_hinge_err     0.0    0.0    0.0
+  elbow_flex         81.3  131.7  134.2
+  wrist_flex         13.2   46.6   58.1
+  elbow_in            0.3    1.0    1.0
+  wrist_bend         37.1   81.4   95.5
+  wrist_dev          25.0   73.2   84.5
+  elbow_up (signed, +1 = straight up)  p50 -0.30  p95 0.30  max 0.70
+15 pass, 0 fail

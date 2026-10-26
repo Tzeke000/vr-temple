@@ -1,0 +1,12 @@
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": ""}
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": ""}
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": ""}
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": "flight"}
+{"cmd": "set", "section": "powers", "key": "power", "value": "web"}
+{"cmd": "set", "section": "powers", "key": "power", "value": ""}

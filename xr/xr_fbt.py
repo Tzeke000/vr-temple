@@ -78,6 +78,24 @@ def run():
     turn = ((y1 - y0 + 180) % 360) - 180
     check("F7 turning the waist tracker 50° turns my avatar's body ~50° (head unmoved)", abs(abs(turn) - 50) < 8, "body %.1f → %.1f (%.1f°)" % (y0, y1, turn))
 
+    # F8 (10-26) CHEST tracker on the sternum (10 cm in front of the spine): calibrated standing ⇒ my spine upright; lean the
+    # waist→chest line 30° forward ⇒ my spine leans the same way, ~30°
+    def ang(u, v):
+        n = math.sqrt(sum(x * x for x in u)) * math.sqrt(sum(x * x for x in v))
+        return math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(u, v)) / n))))
+    def sub(a, b): return [a[i] - b[i] for i in range(3)]
+    pc = dict(poses); pc["chest"] = [0.0, 1.42, -0.10]
+    xr.cmd(cmd="fbt", poses=pc); xr.wait(lambda s: "chest" in s["fbt"]["live"], 5)
+    xr.cmd(cmd="fbt", poses=pc, calibrate=True); s = xr.fresh(1.0); f = s["fbt"]
+    up0 = ang(sub(f["UpperChest"], f["Hips"]), [0, 1, 0])
+    L = math.hypot(0.42, 0.10); a0 = math.atan2(0.10, 0.42); a1 = a0 + math.radians(30)
+    pl = dict(pc); pl["chest"] = [0.0, 1.0 + L * math.cos(a1), -L * math.sin(a1)]
+    xr.cmd(cmd="fbt", poses=pl); s = xr.fresh(1.0); f = s["fbt"]
+    sp = sub(f["UpperChest"], f["Hips"]); lean = ang(sp, [0, 1, 0])
+    tl = sub(f["targets"]["chest"], f["targets"]["waist"])
+    check("F8 chest tracker: upright when calibrated (≤ 8°), a 30° lean leans my spine 30° (±8) toward the tracker (≤ 10°)",
+          up0 <= 8 and abs(lean - 30) <= 8 and ang(sp, tl) <= 10, "rest %.1f°, lean %.1f°, vs tracker line %.1f°" % (up0, lean, ang(sp, tl)))
+
     # F6 off
     xr.cmd(cmd="fbt", poses={})
     s = xr.fresh(1.0); f = s["fbt"]

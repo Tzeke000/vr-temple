@@ -1,0 +1,6 @@
+xr up: monado (3449355), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+PASS C0 rig up
+PASS C1 a climbing hold  — {'at': [15.3663, 1.1662, 3.3852], 'ev': 'mark', 'name': 'hold', 'r': 0.07, 't': 20.436}
+PASS C2 gripping: climbing, and the PALM sits on the hold (−2.5 … +2.5 cm off its surface)  — climbing True, palm -0.000 m off the surface (before grip 0.030)
+PASS C3 pulling down 25 cm lifts me ~25 cm and the palm stays on the hold  — rose 0.250 m, palm -0.000 m off
+4 pass, 0 fail

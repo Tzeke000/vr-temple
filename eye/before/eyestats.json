@@ -1,0 +1,56 @@
+{
+ "iris_eye": {
+  "ball_clip_pct": 87.56,
+  "ball_sat_pct": 92.35,
+  "ball_mean_lum": 251.9,
+  "iris_clip_pct": 100.0,
+  "iris_sat_pct": 100.0,
+  "iris_mean_lum": 255.0,
+  "iris_detail_std": 0.0
+ },
+ "iris_eye_34": {
+  "ball_clip_pct": 79.77,
+  "ball_sat_pct": 90.41,
+  "ball_mean_lum": 250.0,
+  "iris_clip_pct": 98.26,
+  "iris_sat_pct": 100.0,
+  "iris_mean_lum": 254.9,
+  "iris_detail_std": 0.2
+ },
+ "iris_eye_night": {
+  "ball_clip_pct": 0.97,
+  "ball_sat_pct": 60.92,
+  "ball_mean_lum": 188.9,
+  "iris_clip_pct": 5.3,
+  "iris_sat_pct": 100.0,
+  "iris_mean_lum": 246.7,
+  "iris_detail_std": 7.2
+ },
+ "iris_eye_vr": {
+  "ball_clip_pct": 81.63,
+  "ball_sat_pct": 91.24,
+  "ball_mean_lum": 250.1,
+  "iris_clip_pct": 100.0,
+  "iris_sat_pct": 100.0,
+  "iris_mean_lum": 255.0,
+  "iris_detail_std": 0.0
+ },
+ "iris_eye_vr_34": {
+  "ball_clip_pct": 73.36,
+  "ball_sat_pct": 89.2,
+  "ball_mean_lum": 247.4,
+  "iris_clip_pct": 94.86,
+  "iris_sat_pct": 100.0,
+  "iris_mean_lum": 254.9,
+  "iris_detail_std": 0.5
+ },
+ "iris_eye_vr_night": {
+  "ball_clip_pct": 0.01,
+  "ball_sat_pct": 60.14,
+  "ball_mean_lum": 179.2,
+  "iris_clip_pct": 0.06,
+  "iris_sat_pct": 100.0,
+  "iris_mean_lum": 241.9,
+  "iris_detail_std": 9.0
+ }
+}

@@ -1,0 +1,114 @@
+"""xrlib.py — helpers for XR suites: bring up the simulated headset + game, read the game's probe, send commands.
+
+    from xrlib import XR
+    xr = XR(ctrl="touch", no_palm=True)     # Monado + game in VR (xr_up.sh); xr.r = Remote (controllers/head)
+    s = xr.wait(lambda s: s["left"]["aim"], 60)
+    with xr.r.edit(): xr.r.ctrl[0].stick = [0, 1]
+    ...
+    xr.close()
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from remote import Remote, quat_axis_angle, quat_mul  # noqa: E402
+
+RESULTS = []
+
+
+def check(name, ok, detail=""):
+    RESULTS.append((name, ok))
+    print(("PASS " if ok else "FAIL ") + name + ("  — " + detail if detail else ""), flush=True)
+    return ok
+
+
+class XR:
+    def __init__(self, ctrl="touch", no_palm=True, secs=300, probe=None, args="", boot_timeout=120):
+        self.probe = probe or os.path.join(HERE, "run", "probe_%s.jsonl" % ctrl)
+        env = dict(os.environ, XR_CTRL=ctrl, XR_NO_PALM="1" if no_palm else "0", XR_SECS=str(secs), XR_PROBE=self.probe,
+                   XR_ARGS=args)
+        out = subprocess.run(["bash", os.path.join(HERE, "xr_up.sh")], env=env, capture_output=True, text=True)
+        print(out.stdout.strip(), flush=True)
+        if out.returncode != 0:
+            print(out.stderr)
+            raise SystemExit("xr_up failed")
+        self.r = Remote()
+        self._ofs = 0
+        self.last = None
+        self.marks = []
+        self.events = []
+        t0 = time.time()
+        while time.time() - t0 < boot_timeout:
+            if self.poll():
+                break
+            time.sleep(0.5)
+        if self.last is None:
+            os.system("grep -n 'SCRIPT ERROR' -A3 %s/run/game.log | head -20" % HERE)
+            raise SystemExit("game never produced a probe state line (see harness/xr/run/game.log)")
+
+    def poll(self):
+        """read new probe lines; returns True if a state line arrived"""
+        if not os.path.exists(self.probe):
+            return False
+        got = False
+        with open(self.probe) as f:
+            f.seek(self._ofs)
+            data = f.read()
+        nl = data.rfind("\n")
+        if nl < 0:
+            return False
+        self._ofs += nl + 1
+        for ln in data[:nl].split("\n"):
+            try:
+                d = json.loads(ln)
+            except ValueError:
+                continue
+            if d.get("ev") == "state":
+                self.last = d
+                got = True
+            elif d.get("ev") == "mark":
+                self.marks.append(d)
+            elif d.get("ev") == "input":
+                self.events.append(d)
+        return got
+
+    def wait(self, pred, timeout=30.0, what=""):
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            self.poll()
+            if self.last is not None:
+                try:
+                    if pred(self.last):
+                        return self.last
+                except (KeyError, TypeError, IndexError):
+                    pass
+            time.sleep(0.05)
+        return None
+
+    def fresh(self, secs=0.4):
+        """the first state line written at least `secs` from now (inputs had time to land)"""
+        time.sleep(secs)
+        self.poll()
+        t = self.last["t"] if self.last else 0
+        return self.wait(lambda s: s["t"] > t, 5)
+
+    def cmd(self, **kw):
+        with open(self.probe + ".cmd", "a") as f:
+            f.write(json.dumps(kw) + "\n")
+
+    def close(self):
+        try:
+            self.r.close()
+        except Exception:
+            pass
+        subprocess.run(["bash", os.path.join(HERE, "xr_down.sh")])
+
+
+def summary():
+    p = sum(1 for _, ok in RESULTS if ok)
+    print("%d pass, %d fail" % (p, len(RESULTS) - p))
+    return len(RESULTS) - p
