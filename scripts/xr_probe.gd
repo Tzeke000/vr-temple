@@ -48,7 +48,7 @@ func _physics_process(delta: float) -> void:
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
-		"shards": _shards_info(), "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+		"shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -147,6 +147,7 @@ func _read_cmds() -> void:
 					var a: Array = c.at; var vv: Array = c.get("v", [0, 0, 0])
 					dp.freeze = false; dp.global_position = Vector3(a[0], a[1], a[2]); dp.linear_velocity = Vector3(vv[0], vv[1], vv[2])
 				_line({"ev": "ack", "cmd": "drop"})
+			"hold": _hold(c)                              # the climbing hold nearest a point (world): centre + radius
 			"btn": _btn(c)                                # nearest push-button: its cap top + a mark with my fingertip when it fires
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
 			"watch": _watch = c.get("props", [])
@@ -373,3 +374,18 @@ func _shards_info() -> Dictionary:
 		lowest = minf(lowest, b.global_position.y)
 		if b.has_method("is_picked_up") and b.is_picked_up(): held += 1
 	return {"n": n, "kg": snappedf(kg, 0.0001), "vmax": snappedf(vmax, 0.01), "of": of, "held": held, "lowest": snappedf(lowest, 0.01) if n else null}
+
+func _hold(c: Dictionary) -> void:
+	var a: Array = c.get("near", [0, 0, 0]); var near := Vector3(a[0], a[1], a[2])
+	var best: Node3D = null; var bd := INF
+	for n in get_tree().root.find_children("*", "StaticBody3D", true, false):
+		if not (n is XRToolsClimbable): continue
+		var d: float = (n as Node3D).global_position.distance_to(near)
+		if d < bd: bd = d; best = n
+	if best == null: _line({"ev": "mark", "name": "hold", "error": "none"}); return
+	_line({"ev": "mark", "name": "hold", "at": _v(best.global_position), "r": 0.07})
+
+func _climbing() -> bool:
+	for n in rig.find_children("*", "XRToolsMovementClimb", true, false):
+		return n.get("_left_handle") != null or n.get("_right_handle") != null
+	return false

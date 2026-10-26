@@ -74,6 +74,12 @@ func pick_up(by: Node3D) -> void:
 
 		# Set the temporary to the current positon
 		point.global_transform = by.global_transform
+		# (IRIS TEMPLE PATCH 10-26, field test P0 "climbing holds anchor 4–5 in below the hand"): movement_climb pins the
+		# CONTROLLER'S AIM point to this handle, but the hand you see is drawn at the PALM, several cm lower and behind ⇒ the
+		# palm hung below the hold. Put the handle where the aim point must be for the PALM to sit on the hold's SURFACE
+		# (closest surface point to the palm): handle = aim + (contact − palm). The hand snaps onto the hold on grab.
+		var adj = _palm_on_surface(by)
+		if adj != null: point.global_position = adj
 
 	# Save the grab
 	_grabs[by] = point
@@ -107,3 +113,28 @@ func _get_grab_point(by : Node3D) -> Node3D:
 	# Return the best grab point
 	print_verbose("%s> picked grab-point %s" % [name, point])
 	return point
+
+
+## (IRIS TEMPLE PATCH 10-26) where the controller's aim point must be so the PALM rests on this hold's surface; null = keep
+func _palm_on_surface(by: Node3D):
+	var ctl := XRHelpers.get_xr_controller(by)
+	var rig = by.owner
+	if ctl == null or rig == null or rig.get("palm_l") == null: return null
+	var palm: Node3D = rig.palm_l if ctl.tracker == &"left_hand" else rig.palm_r
+	if palm == null: return null
+	var pp: Vector3 = palm.global_position
+	# the hold's surface point nearest the palm: a ray from outside, along palm → hold centre
+	var centre: Vector3 = global_position
+	for c in get_children():
+		if c is CollisionShape3D: centre = (c as Node3D).global_position; break
+	var dir := centre - pp
+	if dir.length() < 1e-4: return null
+	var from := pp - dir.normalized() * 0.25
+	var q := PhysicsRayQueryParameters3D.create(from, centre + dir.normalized() * 0.05)
+	var cl = get("collision_layer")
+	q.collision_mask = int(cl) if cl != null and int(cl) != 0 else 0xFFFFFFFF
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	if h.is_empty() or not (h.collider == self or is_ancestor_of(h.collider)): return null
+	var contact: Vector3 = h.position
+	if contact.distance_to(pp) > 0.2: return null               # (a grab that far off: leave XR Tools' anchor)
+	return ctl.global_position + (contact - pp)
