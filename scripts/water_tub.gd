@@ -38,8 +38,13 @@ func _physics_process(delta: float) -> void:
 		var l := to_local(p.global_position)
 		if not _inside_xz(l, 0.2) or p.global_position.y - 0.5 > surf_y: continue
 		var sub := _submerged(p, surf_y)                       # [volume m³, centre]
+		var was_in: bool = _wet.get(p.get_instance_id(), false)
+		_wet[p.get_instance_id()] = sub[0] > 0.0
 		if sub[0] <= 0.0: continue
+		if not was_in and p.linear_velocity.y < -0.6:          # it just hit the water: splash + ripple
+			splash(Vector3(p.global_position.x, surf_y, p.global_position.z), -p.linear_velocity.y, pow(_outer_volume(p), 1.0 / 3.0))
 		_water_force(p, sub, delta)
+	_hands_splash(surf_y, delta)
 
 ## REAL WATER (field test 10-26 P0 "water is a springboard"; research water_fracture_cutting §1.2, Jolt's
 ## Body::ApplyBuoyancyImpulse structure): Archimedes at the centre of buoyancy + QUADRATIC drag ½ρC_dA|v|v + ADDED MASS
@@ -120,3 +125,68 @@ func _sample(xf: Transform3D, half: Vector3, vol: float, surf_y: float, n: int) 
 				if wp.y < surf_y and _inside_xz(to_local(wp), 0.0): below += 1; c += wp
 	if below == 0: return [0.0, Vector3.ZERO]
 	return [vol * float(below) / float(n * n * n), c / below]
+
+## ── SPLASHES + RIPPLES (field test 10-26 P0 "no splash or ripple"): anything entering the water faster than ~0.6 m/s —
+## a thrown thing, a dropped thing, MY HANDS — throws droplets (count + height from impact speed and size) and an
+## expanding ring that fades. Visual only (each client makes its own from what it sees).
+var _wet := {}
+var _hand_prev := [Vector3.INF, Vector3.INF]
+var _splash_cool := 0.0
+
+func _hands_splash(surf_y: float, delta: float) -> void:
+	_splash_cool = maxf(_splash_cool - delta, 0.0)
+	if Engine.is_editor_hint() or DisplayServer.get_name() == "headless": return
+	var pl = Net.world.player if Net.world else null
+	if pl == null or not pl.has_method("get_pose"): return
+	var pose: Dictionary = pl.get_pose()
+	var hands := [pose.get("left"), pose.get("right")]
+	for i in 2:
+		if not (hands[i] is Transform3D): continue
+		var hp: Vector3 = (hands[i] as Transform3D).origin
+		var prev: Vector3 = _hand_prev[i]
+		_hand_prev[i] = hp
+		if prev == Vector3.INF or delta <= 0.0: continue
+		var l := to_local(hp)
+		if not _inside_xz(l, 0.0): continue
+		var vy := (hp.y - prev.y) / delta
+		if prev.y > surf_y and hp.y <= surf_y and vy < -0.6 and _splash_cool <= 0.0:   # a hand slapping in
+			splash(Vector3(hp.x, surf_y, hp.z), -vy, 0.09); _splash_cool = 0.12
+
+func splash(at: Vector3, speed: float, size: float) -> void:
+	if DisplayServer.get_name() == "headless": return
+	var k := clampf(speed * size * 2.0, 0.15, 3.0)            # how big: speed × size
+	var drops := GPUParticles3D.new()
+	drops.amount = int(clampf(10.0 + 40.0 * k, 12.0, 120.0)); drops.lifetime = 0.5 + 0.25 * k
+	drops.one_shot = true; drops.explosiveness = 0.95
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3.UP; pm.spread = 35.0
+	pm.initial_velocity_min = 0.6 * sqrt(speed); pm.initial_velocity_max = 1.5 * sqrt(speed)
+	pm.gravity = Vector3(0, -9.8, 0); pm.scale_min = 0.6; pm.scale_max = 1.4
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	pm.emission_ring_axis = Vector3.UP; pm.emission_ring_radius = maxf(size * 0.5, 0.03); pm.emission_ring_inner_radius = 0.0
+	pm.emission_ring_height = 0.0
+	drops.process_material = pm
+	var q := SphereMesh.new(); q.radius = 0.008 + 0.006 * minf(k, 2.0); q.height = q.radius * 2.0; q.radial_segments = 6; q.rings = 3
+	var dm := StandardMaterial3D.new(); dm.albedo_color = Color(0.8, 0.9, 1.0, 0.7); dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.roughness = 0.05; q.material = dm
+	drops.draw_pass_1 = q
+	drops.global_position = at + Vector3(0, 0.01, 0)
+	get_tree().root.add_child(drops)
+	drops.emitting = true
+	get_tree().create_timer(drops.lifetime + 0.6).timeout.connect(drops.queue_free)
+	# the ripple: a thin ring that grows and fades
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new(); tm.inner_radius = 0.9; tm.outer_radius = 1.0; tm.rings = 24; tm.ring_segments = 4
+	ring.mesh = tm
+	var rm := StandardMaterial3D.new(); rm.albedo_color = Color(0.9, 0.95, 1.0, 0.5); rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = rm; ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring.global_position = at + Vector3(0, 0.004, 0)
+	var r0 := maxf(size * 0.5, 0.03)
+	ring.scale = Vector3(r0, 0.02, r0)
+	get_tree().root.add_child(ring)
+	var tw := ring.create_tween().set_parallel(true)
+	var r1 := r0 + 0.25 + 0.35 * k
+	tw.tween_property(ring, "scale", Vector3(r1, 0.01, r1), 0.9 + 0.3 * k).set_ease(Tween.EASE_OUT)
+	tw.tween_property(rm, "albedo_color:a", 0.0, 0.9 + 0.3 * k)
+	tw.chain().tween_callback(ring.queue_free)

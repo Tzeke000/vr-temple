@@ -47,7 +47,7 @@ func _physics_process(delta: float) -> void:
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
-		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug()}
+		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run()}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -134,6 +134,12 @@ func _read_cmds() -> void:
 				if c.get("calibrate", false): rig.fbt.calibrate()
 				_line({"ev": "ack", "cmd": "fbt"})
 			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
+			"drop":                                       # {"cmd":"drop","prop":id,"at":[x,y,z],"v":[..]} world-space
+				var dp = Props._props.get(str(c.get("prop", "")))
+				if dp:
+					var a: Array = c.at; var vv: Array = c.get("v", [0, 0, 0])
+					dp.freeze = false; dp.global_position = Vector3(a[0], a[1], a[2]); dp.linear_velocity = Vector3(vv[0], vv[1], vv[2])
+				_line({"ev": "ack", "cmd": "drop"})
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
 			"watch": _watch = c.get("props", [])
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
@@ -323,3 +329,12 @@ func _watched() -> Dictionary:
 		var p = Props._props.get(str(id))
 		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze]
 	return out
+
+func _run() -> Dictionary:
+	var r = rig.get("run")
+	if r == null: return {}
+	var inlist := false
+	var pb = rig.body
+	if pb and "_movement_providers" in pb: inlist = pb._movement_providers.has(r)
+	return {"swing": snappedf(r.swing, 0.01), "engaged": r.engaged, "speed": snappedf(r.speed, 0.01), "conf": snappedf(r._conf, 0.01),
+		"in_list": inlist, "enabled": r.enabled, "stick_click": rig.input_state(0).get("stick_click", false)}
