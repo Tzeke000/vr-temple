@@ -29,6 +29,11 @@ def run():
     if not check("R0 rig up", s is not None):
         xr.close(); return
     base = [[-0.22, 1.05, -0.25], [0.22, 1.05, -0.25]]
+    OPEN = [0.0, 0.05, -150.0]                       # the city avenue (CITY_POS z −190 + 40): open ground ahead along −Z
+
+    def to_open():
+        with R.edit(): R.ctrl[0].stick = [0.0, 0.0]
+        xr.cmd(cmd="origin", pos=OPEN); time.sleep(0.9)
     stop = threading.Event()
 
     def pump(amp=0.22, hz=1.6, both=True, secs=4.0):
@@ -45,16 +50,21 @@ def run():
         with R.edit():
             R.ctrl[0].pos = list(base[0]); R.ctrl[1].pos = list(base[1])
 
-    def peak_speed(fn, secs):
+    def peak_speed(fn, secs, mid=(0.45, 0.9)):
+        """peak, and the mean over the MIDDLE of the run (fractions of secs) — not the wind-down after it stops"""
         th = threading.Thread(target=fn); th.start()
-        pk = 0.0; t0 = time.time(); last = []
+        pk = 0.0; t0 = time.time(); mids = []
         while time.time() - t0 < secs:
-            xr.poll(); v = hspeed(xr.last); pk = max(pk, v); last.append(v); time.sleep(0.03)
+            xr.poll(); v = hspeed(xr.last); pk = max(pk, v)
+            if mid[0] * secs <= time.time() - t0 <= mid[1] * secs: mids.append(v)
+            time.sleep(0.03)
         th.join()
-        return pk, (sum(last[-15:]) / max(1, len(last[-15:])))
+        return pk, (sum(mids) / max(1, len(mids)))
 
     # R1
+    to_open()
     pk, steady = peak_speed(lambda: pump(secs=4.0), 4.2)
+    print("  run state:", xr.last.get("run"), flush=True)
     check("R1 arm-swing pumping (no stick) → running ≥ 4 m/s", steady >= 4.0, "peak %.2f, steady %.2f m/s" % (pk, steady))
     # R6
     time.sleep(1.2); v6 = hspeed(xr.fresh(0.1))
@@ -82,19 +92,24 @@ def run():
         time.sleep(0.6)
 
     # R3 stick walk / stick sprint
+    to_open()
     with R.edit(): R.ctrl[0].stick = [0.0, 1.0]
     time.sleep(1.2); vw = hspeed(xr.fresh(0.1))
     with R.edit(): R.ctrl[0].b["thumbstick_click"] = True
     time.sleep(1.3); vs = hspeed(xr.fresh(0.1))
+    print("  run state (sprint):", xr.last.get("run"), flush=True)
     with R.edit(): R.ctrl[0].b["thumbstick_click"] = False
     check("R3 stick = walk (~3 m/s), stick + left-stick click = sprint (≥ 5.5 m/s)", 2.5 < vw < 3.5 and vs >= 5.5, "walk %.2f, sprint %.2f" % (vw, vs))
-    # R4 stick + pumping
-    pk, steady = peak_speed(lambda: pump(secs=3.5), 3.7)
+    # R4 stick + pumping (from a fresh spot: the sprint above may have run me into a wall)
+    to_open()
+    with R.edit(): R.ctrl[0].stick = [0.0, 1.0]
+    pk, steady = peak_speed(lambda: pump(secs=1.6), 1.7, mid=(0.5, 0.95))
     check("R4 stick + pumping → the faster (≥ 4 m/s), never added (≤ 6.3)", 4.0 <= steady and pk <= 6.3, "peak %.2f, steady %.2f" % (pk, steady))
     with R.edit(): R.ctrl[0].stick = [0.0, 0.0]
     time.sleep(1.2)
 
     # R5 joystick-only mode
+    to_open()
     xr.cmd(cmd="set", section="comfort", key="run_mode", value="joystick")
     time.sleep(0.3)
     pk, _ = peak_speed(lambda: pump(secs=3.0), 3.2)
