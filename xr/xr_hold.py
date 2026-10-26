@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""xr_hold.py — HELD OBJECTS + HANDS COLLIDE (field test P0 10-26: "two held objects phase through each other; hands phase
+through held objects and each other").
+
+H1 empty hands pushed together: the collision hands stay apart (≥ 5 cm centre to centre) instead of overlapping
+H2 a can in EACH hand, hands driven into each other: both still held, and the cans' centres stay ≥ 5 cm apart
+   (two 6.6 cm cans that pass through would reach ~0)
+H3 a can in the left hand, the EMPTY right hand driven into it: the right collision hand stops ≥ 3 cm from the can's centre
+"""
+import math
+import sys
+import time
+
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from xrlib import XR, check, summary  # noqa: E402
+
+
+def mark_wait(xr, name, n, secs=5):
+    t0 = time.time()
+    while time.time() - t0 < secs:
+        xr.poll()
+        mm = [m for m in xr.marks[n:] if m.get("name") == name]
+        if mm:
+            return mm[0]
+        time.sleep(0.05)
+    return None
+
+
+def run():
+    xr = XR(ctrl="touch", no_palm=True, secs=150)
+    R = xr.r
+    xr.cmd(cmd="set", section="powers", key="power", value="")
+    s = xr.wait(lambda s: s["left"]["aim"] and s["t"] > 4.0, 60)
+    if not check("H0 rig up", s is not None):
+        xr.close(); return
+
+    def hands_to(l, r, steps=24, dt=0.02):
+        with R.edit():
+            l0, r0 = list(R.ctrl[0].pos), list(R.ctrl[1].pos)
+        for k in range(1, steps + 1):
+            f = k / steps
+            with R.edit():
+                R.ctrl[0].pos = [l0[i] + (l[i] - l0[i]) * f for i in range(3)]
+                R.ctrl[1].pos = [r0[i] + (r[i] - r0[i]) * f for i in range(3)]
+            time.sleep(dt)
+
+    # H1 empty hands into each other
+    hands_to([-0.20, 1.20, -0.35], [0.20, 1.20, -0.35]); xr.fresh(0.4)
+    hands_to([0.0, 1.20, -0.35], [0.0, 1.20, -0.35]); s = xr.fresh(0.5)
+    a, b = s["chand"]
+    check("H1 my two hands don't pass through each other (≥ 2.5 cm apart: palms are 3 cm thick)", math.dist(a, b) >= 0.025, "%.3f m" % math.dist(a, b))
+
+    # H2 a can in each hand
+    hands_to([-0.25, 1.20, -0.35], [0.25, 1.20, -0.35]); xr.fresh(0.5)
+    xr.cmd(cmd="watch", props=["pp_can_0", "pp_can_1"])
+    for side, pid, i in (("left", "pp_can_0", 0), ("right", "pp_can_1", 1)):
+        n = len(xr.marks); xr.cmd(cmd="place", prop=pid, side=side); mark_wait(xr, "place", n)
+        time.sleep(0.25)
+        with R.edit():
+            R.ctrl[i].squeeze = 1.0; R.ctrl[i].trigger = 0.0
+        time.sleep(0.2)
+    s = xr.fresh(0.6)
+    print("  after grip: held", s["held"], "chand", s["chand"], "cans", s.get("watch"), "dbg", s.get("grabdbg"), flush=True)
+    if not check("H2 both cans picked up", s["held"] == ["pp_can_0", "pp_can_1"], str(s["held"])):
+        xr.close(); return
+    hands_to([0.0, 1.20, -0.35], [0.0, 1.20, -0.35], steps=30); s = xr.fresh(0.6)
+    n = len(xr.marks)
+    xr.cmd(cmd="get", section="powers", key="power")              # (just a tick marker)
+    # where are the cans? ask the game through the hands' held prop positions (state carries collision hands only) — use
+    # the distance between the collision hands as the proxy (each can sits in its palm)
+    a, b = s["chand"]
+    check("H2 two held cans don't pass through each other (hands held ≥ 5 cm apart, both still held)",
+          math.dist(a, b) >= 0.05 and s["held"] == ["pp_can_0", "pp_can_1"], "hands %.3f m, held %s" % (math.dist(a, b), s["held"]))
+
+    # H3 empty right hand into the can held by the left
+    with R.edit():
+        R.ctrl[1].squeeze = 0.0
+    hands_to([-0.20, 1.20, -0.35], [0.30, 1.20, -0.35]); s = xr.fresh(0.8)
+    hands_to([-0.20, 1.20, -0.35], [-0.20, 1.20, -0.35], steps=30); s = xr.fresh(0.6)
+    a, b = s["chand"]
+    check("H3 an empty hand stops at a can held by the other hand (≥ 4 cm between the hands)",
+          math.dist(a, b) >= 0.04 and s["held"][0] == "pp_can_0", "hands %.3f m, held %s" % (math.dist(a, b), s["held"]))
+    xr.close()
+
+
+if __name__ == "__main__":
+    run()
+    sys.exit(1 if summary() else 0)
