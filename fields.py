@@ -24,8 +24,13 @@ c({"cmd":"place","prop":"pp_crate_5","at":jet}); time.sleep(1.2); cb=at("pp_crat
 R["F4 a 13 kg crate barely notices the fan"]= along2 < along*0.4
 # magnet: a can 0.8 m to the side of the tip gets pulled in; a wooden block doesn't
 g=F["mag"]; x=F["x"]; spot=[g[0]-x[0]*0.8, g[1], g[2]-x[2]*0.8]
-c({"cmd":"place","prop":"pp_can_0","at":spot}); time.sleep(1.5); cn=at("pp_can_0"); dm=math.dist(cn,g); print("can to magnet", round(dm,2))
-R["F5 magnet pulls a metal can onto it"]= dm < 0.35
+# (10-26 real magnets: poles at the tips ±0.18 m along x; a magnet's grab is SHORT-ranged)
+pole=[g[0]+x[0]*0.18, g[1], g[2]+x[2]*0.18]
+near=[pole[0], pole[1]+0.25, pole[2]]                 # 25 cm ABOVE a pole tip, falling onto it
+c({"cmd":"place","prop":"pp_can_0","at":near}); time.sleep(1.5); cn=at("pp_can_0"); dp=math.dist(cn,pole); print("steel can dropped onto a pole -> %.3f m from it" % dp)
+R["F5 a steel can dropped onto a pole tip STAYS on it (< 12 cm)"]= dp < 0.12
+c({"cmd":"place","prop":"pp_can_0","at":spot}); time.sleep(1.5); cn=at("pp_can_0"); dm=math.dist(cn,g); print("can 0.8 m away -> %.2f m from the magnet" % dm)
+R["F5b from 0.8 m it is NOT pulled in (real magnets are short-ranged)"]= dm > 0.5
 c({"cmd":"place","prop":"pp_throw_0","at":spot}); time.sleep(1.5); rb=at("pp_throw_0"); print("rubber ball to magnet", round(math.dist(rb,g),2))
 R["F6 magnet ignores rubber"]= math.dist(rb,g) > 0.5
 print("RESULTS"); [print("PASS" if v else "FAIL", k) for k,v in R.items()]
