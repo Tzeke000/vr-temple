@@ -50,8 +50,8 @@ def run(name, cfg):
             time.sleep(0.09)
     m0 = xr.fresh(0.3)["mic_on"]
     tap_b(2); m2 = xr.fresh(1.2)["mic_on"]
-    tap_b(3); m3 = xr.fresh(0.5)["mic_on"]
-    tap_b(3); m4 = xr.fresh(0.5)["mic_on"]
+    tap_b(3); m3 = xr.fresh(0.8)["mic_on"]
+    tap_b(3); m4 = xr.fresh(0.8)["mic_on"]
     check(name + " M7 triple-tap B toggles the mic (2 taps don't)", m0 is True and m2 is True and m3 is False and m4 is True,
           "start %s, after 2 taps %s, 3 taps %s, 3 more %s" % (m0, m2, m3, m4))
 

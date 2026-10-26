@@ -551,14 +551,22 @@ def main():
             R.ctrl[1].b["b_click"] = False
         time.sleep(0.07)
     n = W.mark(); press_b(); press_b()
-    s = W.fresh(0.3)
+    s = W.fresh(0.7)                                             # (10-26: acted on once the taps STOP — double_tap_s 0.4)
     me = W.since(n, "material", 1)
     check("W14 right B twice: that hand's balls become ELASTIC (+ its own buzz)", bool(me) and me[0]["mat"] == "elastic" and s["hands"][1]["mat"] == "elastic"
           and s["hands"][0]["mat"] == "sticky" and any(e["kind"] == "elastic" for e in W.since(n, "buzz", 1)), str(me))
-    n = W.mark(); press_b(); press_b(); s = W.fresh(0.3)
+    n = W.mark(); press_b(); press_b(); s = W.fresh(0.7)
     check("W14b …twice again: back to STICKY", s["hands"][1]["mat"] == "sticky")
     n = W.mark(); press_b(); time.sleep(0.6); s = W.fresh(0.1)
     check("W14c a single B is NOT a material change (it keeps its old meaning)", not W.since(n, "material") and s["hands"][1]["mat"] == "sticky")
+    # W14d (Zeke 10-26) TRIPLE-tap B with the web power = mic off — and the balls do NOT flip; again = mic back on
+    mic0 = xr.fresh(0.1)["mic_on"]
+    n = W.mark(); press_b(); press_b(); press_b(); W.fresh(0.8)
+    mic1 = xr.fresh(0.1)["mic_on"]; s = W.fresh(0.05); mat1 = s["hands"][1]["mat"]
+    press_b(); press_b(); press_b(); W.fresh(0.8)
+    mic2 = xr.fresh(0.1)["mic_on"]
+    check("W14d web power: triple-tap B toggles the MIC and never the ball material", mic0 is True and mic1 is False and mic2 is True
+          and mat1 == "sticky" and not W.since(n, "material"), "mic %s→%s→%s, mat %s, flips %d" % (mic0, mic1, mic2, mat1, len(W.since(n, "material"))))
 
     # ================================================================ W15 THE LASER PISTOL: its trigger fires IT; the other hand still webs
     s = W.fresh(0.2)
