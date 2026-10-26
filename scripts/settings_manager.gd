@@ -20,6 +20,7 @@ const DEFAULTS := {
 	"input": {"mouse_sens": 1.0, "invert_y": false},
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},
 	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": ""},
+	"archery": {"rest_side": "draw_hand"},       ## arrow side: draw_hand (Zeke 10-26, thumb-draw) | bow_hand (Western 3-finger)
 	"powers": {"power": ""},                     ## my chosen superpower (powers.gd LIST) — the server still decides
 }
 
