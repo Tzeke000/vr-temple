@@ -9,7 +9,10 @@ def drop(pid, h=0.5, v=(0,0,0)):
     r=c({"cmd":"impacts","n":6}); return [x for x in r["heard"]][-(r["count"]-n0):] if r["count"]>n0 else []
 for pid,mat in [("water_glass_0","glass"),("pp_ball_metal","metal"),("pp_ball_foam","foam"),("pp_crate_5","wood"),("p0","ceramic")]:
     h=drop(pid); print(pid, h)
-    R[f"I {pid} drop -> {mat} sound"]= len(h)>0 and h[0]["mat"]==mat
+    # (10-26 real materials: the glass dropped before still bounces — real e 0.85 — so match THIS prop's sounds by mass)
+    kg=c({"cmd":"call","prop":pid,"method":"get","args":["mass"]}).get("ret")
+    mine=[x for x in h if kg is None or abs(float(x.get("kg",0))-float(kg))<0.01]
+    R[f"I {pid} drop -> {mat} sound"]= len(mine)>0 and mine[0]["mat"]==mat
 # a ball resting on the floor makes no sound
 time.sleep(2); n0=c({"cmd":"impacts"})["count"]; time.sleep(2); R["I quiet at rest"]= c({"cmd":"impacts"})["count"]==n0
 # rolling: same push, rubber vs metal ball on the floor
