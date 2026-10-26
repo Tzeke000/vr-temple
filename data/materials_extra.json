@@ -1,0 +1,13 @@
+{
+  "_about": "Game-specific additions to materials.json (foods etc.) - same fields, merged at load by scripts/materials.gd. Values from published food-engineering data; sources below.",
+  "sources": {
+    "apple": "Apple density 0.80-0.88 g/cm3 (whole fruit floats): Mohsenin, Physical Properties of Plant and Animal Materials (1986); fresh apple CoR ~0.3-0.5 on hard surfaces (bruising studies)",
+    "banana": "Banana density ~0.95 g/cm3 (unpeeled floats barely)",
+    "orange": "Orange density ~0.85-0.96 g/cm3 with peel (floats; peeled ~1.04 sinks)"
+  },
+  "materials": {
+    "apple_fruit": {"name": "Apple (fresh fruit)", "category": "food", "state_stp": "solid", "density_kg_m3": 840, "friction_static": 0.55, "friction_kinetic": 0.45, "restitution": 0.35, "brittle": false, "magnetic": "diamagnetic", "visual": {"albedo_srgb": [0.7, 0.12, 0.1], "metallic": 0, "roughness_smooth": 0.45}, "provenance": "reference:mohsenin"},
+    "banana_fruit": {"name": "Banana (fresh, unpeeled)", "category": "food", "state_stp": "solid", "density_kg_m3": 950, "friction_static": 0.5, "friction_kinetic": 0.4, "restitution": 0.2, "brittle": false, "magnetic": "diamagnetic", "visual": {"albedo_srgb": [0.95, 0.85, 0.3], "metallic": 0, "roughness_smooth": 0.55}, "provenance": "reference:mohsenin"},
+    "orange_fruit": {"name": "Orange (with peel)", "category": "food", "state_stp": "solid", "density_kg_m3": 900, "friction_static": 0.6, "friction_kinetic": 0.5, "restitution": 0.4, "brittle": false, "magnetic": "diamagnetic", "visual": {"albedo_srgb": [0.95, 0.5, 0.08], "metallic": 0, "roughness_smooth": 0.6}, "provenance": "reference:mohsenin"}
+  }
+}

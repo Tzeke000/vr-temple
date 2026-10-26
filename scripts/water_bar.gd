@@ -33,6 +33,7 @@ func _cup(id: String, r: float, h: float, ir: float, ih: float, fill: float, col
 	var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
 	p.prop_id = id; p.shape_kind = "cylinder"; p.material_name = "glass"; p.size = Vector3(r, h, 0); p.color = Color(0.85, 0.92, 1.0)
 	p.hollow = 0.12; p.position = Vector3(x, TOP + h * 0.5 + 0.002, z)
+	p.vis_model = "res://props/pint_glass/pint_glass.glb"; p.vis_fit = true     # an open, tapered glass (10-26, CC0)
 	var lq := Node3D.new(); lq.set_script(load("res://scripts/liquid.gd"))
 	lq.radius = ir; lq.height = ih; lq.position = Vector3(0, (h - ih) * 0.5, 0)    # the inside sits on the glass bottom
 	lq.volume = lq.capacity() * fill if fill > 0.0 else 0.0

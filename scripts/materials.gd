@@ -26,6 +26,11 @@ static func _load() -> void:
 	if f == null: push_error("materials.json missing"); _db = {"materials": {}, "aliases": {}, "finishes": {}}; return
 	var d = JSON.parse_string(f.get_as_text())
 	_db = d if d is Dictionary else {"materials": {}, "aliases": {}, "finishes": {}}
+	var fx := FileAccess.open("res://data/materials_extra.json", FileAccess.READ)   # game additions (foods …), same fields
+	if fx:
+		var x = JSON.parse_string(fx.get_as_text())
+		if x is Dictionary and x.get("materials") is Dictionary:
+			for k in x.materials: _db.materials[k] = x.materials[k]
 
 ## the canonical id for a name (an id, or a legacy/alias name); "" when unknown
 static func resolve(id: String) -> String:

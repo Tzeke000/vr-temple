@@ -595,12 +595,28 @@ func _build_playground() -> void:
 		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
 		p.prop_id = "p%d" % n[0]; n[0] += 1
 		p.parts = mug_parts(col); p.color = col
+		p.vis_model = "res://props/mug/mug.glb"; p.vis_xform = Transform3D(Basis(), Vector3(0, -0.05, 0)); p.vis_tint = true   # a real mug (10-26)
 		p.grips = [{"at": Vector3(0.066, 0, 0), "curl": Vector2(0.9, 0.85), "reach": 0.09}]   # fingers through the handle
 		p.position = at; p.rotation.y = yaw
 		add_child(p); Props.register(p)
 	mug.call(Color(0.92, 0.9, 0.86), t + Vector3(-0.5, 0.05, -0.15), 0.4)
 	mug.call(Color(0.55, 0.7, 0.9), t + Vector3(-0.38, 0.05, -0.15), 2.2)
 	add.call("cylinder", "glass", Vector3(0.035, 0.26, 0), Color(0.4, 0.75, 0.5), t + Vector3(-0.2, 0.13, 0.1), 0.2)
+	var bottle = get_child(get_child_count() - 1)
+	bottle.vis_model = "res://props/wine_bottle/wine_bottle.glb"; bottle.vis_fit = true      # a real bottle shape (10-26)
+	# (10-26, Zeke: "cups, mugs, glasses, beakers, plates, fruits …") REAL things on the table — CC0 models (props/ASSET_SOURCES.md),
+	# real empty masses, materials from materials.json (+ materials_extra.json for food: an apple FLOATS, density 840)
+	var real := func(id: String, glb: String, mat: String, kg: float, at: Vector3, collider := ""):
+		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
+		p.prop_id = id; p.model_path = glb; p.material_name = mat; p.mass_kg = kg; p.model_collider = collider
+		p.position = at
+		add_child(p); Props.register(p)
+	real.call("t_plate", "res://props/dinner_plate/dinner_plate.glb", "porcelain", 0.55, t + Vector3(0.36, 0.002, -0.17))
+	real.call("t_apple", "res://props/apple/apple.glb", "apple_fruit", 0.18, t + Vector3(0.32, 0.03, -0.17), "sphere")
+	real.call("t_orange", "res://props/orange/orange.glb", "orange_fruit", 0.14, t + Vector3(0.42, 0.03, -0.14), "sphere")
+	real.call("t_bowl", "res://props/bowl/bowl.glb", "wood_oak", 0.25, t + Vector3(0.04, 0.002, 0.14))
+	real.call("t_banana", "res://props/banana/banana.glb", "banana_fruit", 0.12, t + Vector3(0.14, 0.002, -0.02))
+	real.call("t_beaker", "res://props/beaker/beaker.glb", "glass_borosilicate", 0.09, t + Vector3(-0.5, 0.002, 0.12))
 	add.call("box", "metal", Vector3(0.3, 0.03, 0.03), Color(0.7, 0.72, 0.75), t + Vector3(0.05, 0.016, -0.2))
 	for i in 4:
 		add.call("box", "wood", Vector3(0.08, 0.08, 0.08), Color.from_hsv(0.08 * i, 0.5, 0.8), t + Vector3(0.3 + i * 0.1, 0.04, 0.15))

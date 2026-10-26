@@ -44,6 +44,13 @@ var model_part := ""                     # MODEL PARTS (10-24, Zeke's Meshy prop
 var mass_kg := 0.0                       # > 0: the real-world mass (a model's hull-volume estimate is only a guess)
 var com_local := Vector3.INF             # finite: a custom centre of mass (a sword balances just in front of its guard)
 var docked := false                      # seated in a SOCKET (socket.gd): frozen in place on every peer until someone grabs it
+var vis_model := "":                     ## (10-26) a MODEL drawn in place of the primitive/part meshes (physics unchanged)
+	set(v):
+		vis_model = v
+		if is_inside_tree() and v != "": _apply_vis.call_deferred()   # (set after it was added: still applies)
+var vis_xform := Transform3D()            ## where that model sits in my frame
+var vis_fit := false                      ## scale the model to my primitive's size (a cylinder: Ø = 2·size.x, height size.y)
+var vis_tint := false                     ## paint the model my colour (+ my material's look)
 var model_collider := ""                 # a model drawn as-is but colliding as a PRIMITIVE: "sphere" (a beach ball) | "box" (a die:
                                          # Jolt's convex radius = its bevel) — also gives it the primitive's air drag / Magnus / rolling
 var bounce := -1.0                       # ≥ 0: restitution override (a shield 0, a beach ball 0.8)
@@ -57,6 +64,7 @@ var _has_net_target := false
 
 func _ready() -> void:
 	super._ready()
+	if vis_model != "": _apply_vis.call_deferred()       # (after whichever builder below made the meshes)
 	second_hand_grab = SecondHandGrab.SECOND          # two-handed grabs
 	release_mode = ReleaseMode.UNFROZEN
 	collision_layer = Layers.PROPS
@@ -719,3 +727,30 @@ func _physics_process(delta: float) -> void:
 		if not follow_moved: follow_moved = true; if not _watched: _watched = true; Impacts.wake(self)
 	else:
 		set_physics_process(false)
+
+
+## (10-26, field test "a mug is a cylinder + boxes; beakers look closed") a real MODEL as the look — the colliders, mass and
+## liquid volume stay exactly as built; only the meshes swap (props/<name>/<name>.glb, CC0 — props/ASSET_SOURCES.md)
+func _apply_vis() -> void:
+	if vis_model == "" or not ResourceLoader.exists(vis_model) or get_node_or_null("Look"): return
+	for c in get_children():
+		if c is MeshInstance3D: (c as MeshInstance3D).visible = false
+	var inst: Node3D = (load(vis_model) as PackedScene).instantiate()
+	inst.name = "Look"
+	if vis_fit and shape_kind == "cylinder":
+		var box := AABB(); var first := true
+		for mi in inst.find_children("*", "MeshInstance3D", true, false):
+			var bb: AABB = (mi as Node3D).transform * (mi as MeshInstance3D).get_aabb()
+			box = bb if first else box.merge(bb); first = false
+		if not first and box.size.y > 1e-4:
+			var sxz: float = 2.0 * size.x / maxf(box.size.x, box.size.z)
+			inst.scale = Vector3(sxz, size.y / box.size.y, sxz)
+			inst.position = Vector3(0, -size.y * 0.5 - box.position.y * inst.scale.y, 0)
+	else:
+		inst.transform = vis_xform
+	if vis_tint:
+		var m: StandardMaterial3D = (Materials.visual(material_name, finish, color) if Materials.has(material_name) else StandardMaterial3D.new()).duplicate()
+		m.albedo_color = color
+		for mi in inst.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = m
+	for mi in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)
+	add_child(inst)
