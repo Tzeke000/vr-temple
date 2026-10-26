@@ -283,6 +283,14 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 		var pl = _holder()
 		var hands := 2 if _hold_hands >= 2 else 1
 		cap = min(cap, sqrt(2.0 * Strength.max_force(pl, hands) * THROW_STROKE_M / max(mass, 0.02)) if pl else MAX_THROW)
+		# (field test 10-26 P1 "a wrist flick flings heavy things implausibly far"): the release velocity came from the
+		# CONTROLLER's motion — but under the physical hold a heavy thing can't follow a fast flick (force/torque limited by
+		# your strength), so it leaves with what IT was actually doing. Light things (≪ your strength) follow the hand
+		# closely, so they keep the crisp hand estimate. The engine's own result decides, by mass.
+		var capk: float = Strength.capacity(pl, hands) if pl else 20.0
+		var k := clampf(1.0 - mass / maxf(0.5 * capk, 0.1), 0.0, 1.0)         # 1 = trust the hand, 0 = trust the object
+		p_linear_velocity = linear_velocity.lerp(p_linear_velocity, k)
+		p_angular_velocity = angular_velocity.lerp(p_angular_velocity, k)
 	super.let_go(by, p_linear_velocity.limit_length(cap), p_angular_velocity.limit_length(30.0))
 	if by is XRToolsFunctionPickup:                             # a grace window so a released thing doesn't burst out of the palm
 		var hand: Node = by.get_parent()
