@@ -45,16 +45,16 @@ def tstamp(lines, tag):
 
 
 R = {}
-wp, wl = client("Watcher", "webwatch", {"WATCH_S": "75"})
+wp, wl = client("Watcher", "webwatch", {"WATCH_S": "90", "GLUE_DEBUG": "1"})
 time.sleep(3)
-bp, bl = client("Webby", "webglue_mp")
+bp, bl = client("Webby", "webglue_mp", {"GLUE_DEBUG": "1"})
 marks = {}
-for tag in ["READY", "FIRED", "STUCK", "RELEASED", "HOIST", "BALLS_DONE", "CAR_CHECK", "CLAIM", "DONE"]:
+for tag in ["READY", "FIRED", "STUCK", "RELEASED", "TIED", "UNTIED", "HOIST", "BALLS_DONE", "CAR_CHECK", "CLAIM", "DONE"]:
     l = wait_for(bl, '[webtest] ' + tag, 60)
     marks[tag] = time.time() if l else None
     print("Webby:", l, flush=True)
     if tag == "BALLS_DONE" and l:
-        lp, ll = client("Late", "webwatch", {"WATCH_S": "6"})
+        lp, ll = client("Late", "webwatch", {"WATCH_S": "8", "GLUE_DEBUG": "1"})
 for p in (bp,):
     try: p.wait(timeout=30)
     except subprocess.TimeoutExpired: p.kill()
@@ -70,10 +70,12 @@ def rows(lines):
         if l.startswith('[watch] ') and ' fly ' in l:
             f = l.split()
             out.append({"t": float(f[1]), "fly": int(f[3]), "on": int(f[5]), "fade": int(f[7]), "balls": int(f[9]), "blobs": int(f[11]),
-                        "bonded": int(f[13]), "car": [float(f[15]), float(f[16]), float(f[17])], "owner": int(f[19])})
+                        "bonded": int(f[13]), "car": [float(f[15]), float(f[16]), float(f[17])], "owner": int(f[19]),
+                        "loose": int(f[21]) if len(f) > 21 else 0, "built": int(f[23]) if len(f) > 23 else 0})
     return out
 
 
+print("gluedbg watcher:", [l for l in wl if 'fire_down' in l][:3], "late:", [l for l in (ll if 'll' in dir() else []) if 'gluedbg' in l][:3], [l for l in (ll if 'll' in dir() else []) if 'SCRIPT' in l or 'webby' in l][:3])
 print("watcher head:", [l for l in wl if l.startswith('[watch] webby') or 'SCRIPT ERROR' in l][:3])
 print("webby errors:", [l for l in bl if 'SCRIPT ERROR' in l or 'ERROR' in l][:5])
 W = rows(wl)
@@ -87,8 +89,11 @@ R["G1 the server grants Webby the web power"] = any('PASS N1' in l for l in bl)
 fly = [r for r in between("FIRED", "STUCK") if r["fly"]]
 on = [r for r in between("STUCK", "RELEASED") if r["on"]]
 after = [r for r in W if marks.get("RELEASED") and marks["RELEASED"] <= r["t"] <= marks["RELEASED"] + 1.5]
-print("strand: flying rows %d, stuck rows %d, after release: on %s fade %s" % (len(fly), len(on), [r["on"] for r in after][:6], [r["fade"] for r in after][:8]))
-R["G2 Watcher sees Webby's strand FLY out, then STUCK, then DISSOLVING after he lets go"] = len(fly) >= 1 and len(on) >= 10 and after and any(r["fade"] > 0 for r in after) and after[-1]["on"] == 0
+print("strand: flying rows %d, stuck rows %d, after release: on %s loose %s" % (len(fly), len(on), [r["on"] for r in after][:6], [r["loose"] for r in after][:8]))
+R["G2 Watcher sees Webby's strand FLY out, then STUCK; after he lets go it's off his hand and HANGING loose (10 s)"] = len(fly) >= 1 and len(on) >= 10 and bool(after) and after[-1]["on"] == 0 and any(r["loose"] >= 1 for r in after)
+tied = between("TIED", "UNTIED"); untied = [r for r in W if marks.get("UNTIED") and marks["UNTIED"] <= r["t"] <= marks["UNTIED"] + 1.0]
+print("tied strand: watcher built %s → after dissolve %s" % ([r["built"] for r in tied][:6], [r["built"] for r in untied][:4]))
+R["G8 a strand Webby ties off (server builds it) is seen by Watcher; dissolving it removes it for everyone"] = any(r["built"] >= 1 for r in tied) and bool(untied) and untied[-1]["built"] == 0
 bw = between("HOIST", "CAR_CHECK")
 mb = max([r["balls"] for r in bw] or [0]); mbl = max([r["bonded"] for r in bw] or [0])
 print("balls seen in flight at once: %d, bonded blobs: %d" % (mb, mbl))
@@ -103,7 +108,8 @@ R["G4 the glued car STAYS UP on the wall after the hoist lets go (≥ 2.2 m up f
 R["G4b …and both clients see it at the same place (≤ 5 cm)"] = bool(wat) and abs(wat[0]["car"][1] - wy) < 0.05
 R["G5 the server refuses a client's claim on the glued car"] = any('PASS N3' in l for l in bl)
 L = rows(ll) if 'll' in dir() else []
-print("late joiner rows %d, blobs %s" % (len(L), [r["bonded"] for r in L][:5]))
+print("late joiner rows %d, blobs %s bonded %s" % (len(L), [r["blobs"] for r in L][:5], [r["bonded"] for r in L][:5]))
+print("late bond dbg:", [l for l in (ll if 'll' in dir() else []) if 'blob_bond' in l][:3])
 R["G6 a late joiner gets every blob that's on"] = bool(L) and max(r["bonded"] for r in L) >= 12
 dn = [r for r in W if marks.get("DONE") and r["t"] >= marks["DONE"] - 0.3]
 print("after RESET:", dn[:1])

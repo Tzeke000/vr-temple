@@ -118,7 +118,7 @@ def main():
     for ext in (".web", ".web.cmd"):                              # never let the game replay an old run's commands
         try: os.remove(os.path.join(os.path.dirname(os.path.abspath(__file__)), "run", "probe_touch.jsonl" + ext))
         except OSError: pass
-    xr = XR(ctrl="touch", no_palm=True, secs=420)
+    xr = XR(ctrl="touch", no_palm=True, secs=1000)
     R = xr.r
     W = Web(xr)
     with R.edit():
@@ -231,19 +231,53 @@ def main():
     n = W.mark()
     trig(1, 0.0)
     de = W.wait_ev(n, "detach", 1, 1.0)
+    lo = W.wait_ev(n, "loose", 1, 1.0)
+    s = W.fresh(0.3)
+    loose = s["strands"]["loose"]
+    check("W4 trigger up = the hand lets go; the strand stays HANGING from its anchor (10 s)", de is not None and lo is not None and not s["hands"][1]["on"]
+          and len(loose) == 1 and 9.0 < list(loose.values())[0]["t_left"] <= 10.0, str(loose))
+    lid = lo["id"] if lo else ""
+    # walk up to it and grab it at ~9 s: the clock pauses; let go: a fresh 10 s
+    time.sleep(max(0.0, 8.0 - (W.fresh(0.0)["t"] - lo["t"]))) if lo else None
     s = W.fresh(0.1)
-    check("W4 trigger up = let go; the strand dissolves (fades, then gone)", de is not None and not s["hands"][1]["on"] and s["fades"] >= 1,
-          "fading strands %d" % s["fades"])
-    s = W.fresh(1.2)
-    check("W4b …and it's gone", s["fades"] == 0 and not s["hands"][1]["on"])
+    L = s["strands"]["loose"].get(lid, {})
+    end = L.get("end", bridge); anc = bridge
+    tgt = [anc[0] + (end[0] - anc[0]) * 0.95, 1.3, anc[2] + (end[2] - anc[2]) * 0.95]      # (low on the strand — it hangs straight down)
+    tgt[1] = s["body"]["pos"][1] + 1.3
+    off = sub(s["hands"][1]["palm"], s["body"]["pos"])
+    W.cmd(cmd="body", pos=[tgt[0] - off[0], s["body"]["pos"][1] + 0.05, tgt[2] - off[2]], yaw=s["yaw"])
+    time.sleep(0.6)
+    s = W.fresh(0.1)
+    print("at the hanging strand: palm %s strand %s → %s, t_left %s" % (s["hands"][1]["palm"], anc, s["strands"]["loose"].get(lid, {}).get("end"), s["strands"]["loose"].get(lid, {}).get("t_left")), flush=True)
+    n = W.mark()
+    grip(1, 1.0)
+    ge = W.wait_ev(n, "strand_grab", 1, 1.0)
+    s = W.fresh(0.2)
+    t_at_grab = s["strands"]["loose"].get(lid, {}).get("t_left", -1)
+    time.sleep(3.0)
+    s = W.fresh(0.1)
+    L2 = s["strands"]["loose"].get(lid)
+    check("W4b grabbed at ~9 s (grip): it's mine again (swing on it) and its clock PAUSES", ge is not None and s["hands"][1]["on"] and L2 is not None and L2["held"] >= 1
+          and abs(L2["t_left"] - t_at_grab) < 0.05, "grab %s, t_left at grab %.2f → 3 s later %s" % (bool(ge), t_at_grab, L2 and L2["t_left"]))
+    n = W.mark()
+    grip(1, 0.0)
+    W.wait_ev(n, "loose_release", 1, 1.0)
+    s = W.fresh(0.2)
+    L3 = s["strands"]["loose"].get(lid)
+    check("W4c let go again: a FRESH 10 s", L3 is not None and L3["t_left"] > 9.5, str(L3))
+    time.sleep(10.6)
+    s = W.fresh(0.1)
+    check("W4d …then it dissolves", lid not in s["strands"]["loose"], str(s["strands"]["loose"]))
     body(city(0, 0.05, 40))
+    with R.edit():
+        R.ctrl[1].pos = [0.25, 1.45, -0.35]
     aim(1, world_target=bridge)
     n = W.mark()
     trig(1, 1.0); time.sleep(0.05); trig(1, 0.0)
     time.sleep(1.0)
     s = W.fresh(0.2)
-    check("W5 let go before it lands = it never sticks", bool(W.since(n, "fire", 1)) and not W.since(n, "attach", 1) and not s["hands"][1]["on"],
-          "events %s" % [e["ev"] for e in W.since(n)])
+    check("W5 let go before it lands = not in my hand — it hangs loose from where it landed", bool(W.since(n, "fire", 1)) and not W.since(n, "attach", 1)
+          and not s["hands"][1]["on"] and any(e.get("landed") for e in W.since(n, "loose", 1)), "events %s" % [e["ev"] for e in W.since(n)])
 
     # ================================================================ W6 PULL-BACK SPEED → LAUNCH SPEED
     table = []
@@ -304,9 +338,7 @@ def main():
     s = W.fresh(0.2)
     hand = s["hands"][1]["hand"]
     # a ball flies 26 m/s + 1.5 up, falls: aim a touch low so it lands on the seam (solve the drop)
-    d = sub(seam, hand); flat = math.sqrt(d[0] ** 2 + d[2] ** 2); tfl = flat / 26.0
-    aim_pt = add(seam, [0, 0.5 * 9.81 * tfl * tfl - 1.5 * tfl, 0])
-    aim(1, world_target=aim_pt)
+    aim(1, world_target=seam)                                     # (balls fly straight: no drop to allow for)
     n = W.mark()
     grip(1, 1.0); W.fresh(0.1); grip(1, 0.0); W.fresh(0.1); grip(1, 1.0); W.fresh(0.1); grip(1, 0.0)
     be = W.wait_ev(n, "ball", 1, 1.0)
@@ -322,8 +354,7 @@ def main():
     time.sleep(1.5)
     seam2 = add(ca, add([0, 0.1, 0], mul(fwd, -0.11)))
     s = W.fresh(0.2)
-    d = sub(seam2, s["hands"][1]["hand"]); flat = math.sqrt(d[0] ** 2 + d[2] ** 2); tfl = flat / 26.0
-    aim(1, world_target=add(seam2, [0, 0.5 * 9.81 * tfl * tfl - 1.5 * tfl, 0]))
+    aim(1, world_target=seam2)
     n = W.mark()
     grip(1, 1.0); W.fresh(0.1); grip(1, 0.0); W.fresh(0.1); grip(1, 1.0); W.fresh(0.1); grip(1, 0.0)
     time.sleep(1.2)
@@ -382,6 +413,253 @@ def main():
     check("W8d let go = off the wall (I drop)", not s["climbing"] and s["head"][1] < y3 - 0.3, "head y %.2f" % s["head"][1])
     with R.edit():
         R.ctrl[0].pos = [-0.21, 1.12, -0.30]; R.ctrl[1].pos = [0.23, 1.13, -0.29]
+
+    # ================================================================ W10 ANALOG REEL (spec §4: 20 % gentle, 100 % fast, down pays out)
+    def stick(i, y):
+        with R.edit():
+            R.ctrl[i].stick = [0.0, y]; R.ctrl[i].b["thumbstick_touch"] = abs(y) > 0.01
+    def click(i):
+        with R.edit():
+            R.ctrl[i].b["thumbstick_click"] = True
+        W.fresh(0.15)
+        with R.edit():
+            R.ctrl[i].b["thumbstick_click"] = False
+        W.fresh(0.15)
+    def hang_under_bridge(height=8.0):
+        trig(1, 0.0); W.fresh(0.2)
+        with R.edit():
+            R.ctrl[1].pos = [0.2, 1.75, -0.25]
+        body(city(0, height, 28))
+        aim(1, world_target=bridge)
+        n = W.mark()
+        trig(1, 1.0)
+        ok = W.wait_ev(n, "attach", 1, 1.5) is not None
+        t0 = time.time()
+        while ok and time.time() - t0 < 6.0:
+            s = W.fresh(0.1)
+            if math.sqrt(dot(s["body"]["vel"], s["body"]["vel"])) < 0.06: break
+        return ok
+    ok = hang_under_bridge()
+    s = W.fresh(0.3); L0 = s["hands"][1]["len"]; h0 = s["head"][1]
+    stick(1, 0.2); time.sleep(2.0); s = W.fresh(0.0); L1 = s["hands"][1]["len"]
+    stick(1, 1.0); time.sleep(1.0); s = W.fresh(0.0); L2 = s["hands"][1]["len"]; v_up = s["body"]["vel"][1]
+    stick(1, -0.6); time.sleep(1.0); s = W.fresh(0.0); L3 = s["hands"][1]["len"]
+    stick(1, 0.0); time.sleep(1.0); s = W.fresh(0.0); L4 = s["hands"][1]["len"]
+    r20 = (L0 - L1) / 2.0; r100 = (L1 - L2) / 1.0
+    print("REEL: rope %.2f → (20%% 2 s) %.2f → (100%% 1 s) %.2f → (-60%% 1 s) %.2f → (centred 1 s) %.2f m; rising %.1f m/s at full" % (L0, L1, L2, L3, L4, v_up), flush=True)
+    check("W10 thumbstick 20 % reels in GENTLY (0.05–0.6 m/s)", ok and 0.05 < r20 < 0.6, "%.2f m/s" % r20)
+    check("W10b thumbstick 100 % reels in FAST (≥ 6 m/s)", ok and r100 >= 6.0, "%.2f m/s" % r100)
+    check("W10c thumbstick down pays out (I go down); centred holds the length (near-fixed)", ok and L3 > L2 + 1.0 and abs(L4 - L3) < 0.2, "out +%.2f m, centred drift %.3f m" % (L3 - L2, L4 - L3))
+    stick(1, 1.0); time.sleep(0.6); s = W.fresh(0.0); vb = s["body"]["vel"]
+    n = W.mark(); trig(1, 0.0); s = W.fresh(0.05); va = s["body"]["vel"]
+    stick(1, 0.0)
+    check("W10d letting go keeps the velocity I had", dot(va, va) >= dot(vb, vb) * 0.9, "before %s after %s" % (vb, va))
+    time.sleep(2.0)
+
+    # ================================================================ W11 TIE-OFF (thumbstick click) + climb a tied strand + click dissolves it
+    # stand at the tower wall, web the wall high above, then tie the strand to the wall right where my hand is
+    trig(1, 0.0)
+    wall_x = 7.369
+    body([wall_x - 0.45, 0.05, -180.0], yaw=-math.pi / 2)
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.3, -0.26]                       # 15 cm off the wall (a hand INSIDE the wall would shoot out of it)
+    s = W.fresh(0.6)
+    aim(1, world_target=[wall_x + 0.05, 20.0, s["hands"][1]["hand"][2]])
+    n = W.mark(); trig(1, 1.0); W.wait_ev(n, "attach", 1, 1.5)
+    stick(1, -1.0); time.sleep(0.5); stick(1, 0.0)               # a little slack (so I stand, not hang)
+    with R.edit():
+        R.ctrl[1].rot = (0.0, 0.0, 0.0, 1.0)
+    s = W.fresh(0.8)
+    tie_hand = s["hands"][1]["palm"]
+    n = W.mark(); click(1)
+    te = W.wait_ev(n, "tie", 1, 1.0)
+    s = W.fresh(0.3)
+    built = s["strands"]["built"]
+    check("W11 thumbstick click ties the held strand to the wall at my hand (+ confirm buzz); my hand is free", te is not None and len(built) == 1 and not s["hands"][1]["on"]
+          and any(e["kind"] == "tie" for e in W.since(n, "buzz", 1)), "%s %s (palm %s)" % (te, built, tie_hand))
+    trig(1, 0.0)
+    grip(1, 0.0)
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.45, -0.26]                      # a little higher up the tied strand
+    s = W.fresh(0.6); h0 = s["head"][1]
+    n = W.mark(); grip(1, 1.0)
+    bg = W.wait_ev(n, "built_grab", 1, 1.0)
+    s = W.fresh(0.3); h1 = s["head"][1]
+    p0 = list(R.ctrl[1].pos)
+    for k in range(48):
+        with R.edit():
+            R.ctrl[1].pos = add(p0, [0, -0.4 * (k + 1) / 48.0, 0])
+        time.sleep(1 / 120.0)
+    s = W.fresh(0.5); h2 = s["head"][1]
+    check("W11b grip a tied strand = hold it; pull down = climb it", bg is not None and s["hands"][1]["state"] == "GRIPPING_WEB" and abs((h2 - h1) - 0.4) < 0.1,
+          "grab %s, head %.2f → %.2f → %.2f" % (bool(bg), h0, h1, h2))
+    n = W.mark(); click(1)
+    de = W.wait_ev(n, "dissolve", 1, 1.0)
+    s = W.fresh(0.4)
+    check("W11c gripping it + thumbstick click dissolves just that strand", de is not None and len(s["strands"]["built"]) == 0 and s["hands"][1]["state"] == "FREE", str(s["strands"]["built"]))
+    grip(1, 0.0); time.sleep(1.5)
+
+    # ================================================================ W12 TIE TO MY OWN TORSO (hands-free) + untie
+    with R.edit():
+        R.ctrl[1].pos = [0.2, 1.75, -0.25]
+    body(city(0, 0.05, 28.6))
+    aim(1, world_target=bridge)
+    n = W.mark(); trig(1, 1.0); W.wait_ev(n, "attach", 1, 1.5)
+    with R.edit():
+        R.ctrl[1].pos = [0.06, 1.18, -0.12]                       # the hand at my chest
+    W.fresh(0.4)
+    n = W.mark(); click(1); trig(1, 0.0)
+    s = W.fresh(0.5)
+    check("W12 click with the hand at my chest ties the strand to my TORSO — the trigger can let go, I'm still on it",
+          any(e.get("to") == "torso" for e in W.since(n, "tie", 1)) and s["torso"] and not s["hands"][1]["on"] and s["hands"][1]["state"] == "FREE", "torso %s" % s["torso"])
+    with R.edit():
+        R.ctrl[0].pos = [-0.06, 1.18, -0.12]
+    W.fresh(0.3)
+    n = W.mark(); click(0)
+    s = W.fresh(0.4)
+    check("W12b an empty hand at my chest + click unties it (it hangs loose)", bool(W.since(n, "untie", 0)) and not s["torso"] and len(s["strands"]["loose"]) >= 1,
+          str(s["strands"]["loose"]))
+    with R.edit():
+        R.ctrl[0].pos = [-0.21, 1.12, -0.30]; R.ctrl[1].pos = [0.23, 1.13, -0.29]
+
+    # ================================================================ W13 BALL SIZE: double grip + HOLD cycles (1/2/3 pulses), release only SELECTS
+    body(city(-3, 0.05, 66))
+    with R.edit():
+        R.ctrl[1].pos = [0.25, 1.3, -0.35]; R.ctrl[1].rot = (0.0, 0.0, 0.0, 1.0)
+    W.fresh(0.5)
+    n = W.mark()
+    grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0)
+    time.sleep(1.45)                                              # two steps: large, then extra-large
+    grip(1, 0.0)
+    s = W.fresh(0.5)
+    sz = W.since(n, "size", 1); pul = [e for e in W.since(n, "buzz", 1) if e["kind"] == "size"]
+    check("W13 double grip + hold cycles normal → large → XL with 1/2/3 pulses; letting go SELECTS (no ball)",
+          [e["size"] for e in sz] == ["large", "extra-large"] and len(pul) == 5 and bool(W.since(n, "size_selected", 1)) and not W.since(n, "ball", 1) and s["hands"][1]["size"] == 2,
+          "sizes %s, pulses %d, balls %d" % ([e["size"] for e in sz], len(pul), len(W.since(n, "ball", 1))))
+    n = W.mark()
+    grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0); W.fresh(0.08); grip(1, 0.0)
+    be = W.wait_ev(n, "ball", 1, 1.0)
+    check("W13b a quick double click then fires a ball of the SELECTED size", be is not None and be["size"] == "extra-large", str(be))
+    time.sleep(1.0)
+
+    # ================================================================ W14 MATERIAL: B twice = sticky ↔ elastic for that hand
+    def press_b():
+        with R.edit():
+            R.ctrl[1].b["b_click"] = True
+        time.sleep(0.07)
+        with R.edit():
+            R.ctrl[1].b["b_click"] = False
+        time.sleep(0.07)
+    n = W.mark(); press_b(); press_b()
+    s = W.fresh(0.3)
+    me = W.since(n, "material", 1)
+    check("W14 right B twice: that hand's balls become ELASTIC (+ its own buzz)", bool(me) and me[0]["mat"] == "elastic" and s["hands"][1]["mat"] == "elastic"
+          and s["hands"][0]["mat"] == "sticky" and any(e["kind"] == "elastic" for e in W.since(n, "buzz", 1)), str(me))
+    n = W.mark(); press_b(); press_b(); s = W.fresh(0.3)
+    check("W14b …twice again: back to STICKY", s["hands"][1]["mat"] == "sticky")
+    n = W.mark(); press_b(); time.sleep(0.6); s = W.fresh(0.1)
+    check("W14c a single B is NOT a material change (it keeps its old meaning)", not W.since(n, "material") and s["hands"][1]["mat"] == "sticky")
+
+    # ================================================================ W15 THE LASER PISTOL: its trigger fires IT; the other hand still webs
+    s = W.fresh(0.2)
+    if s.get("gun"):
+        with R.edit():
+            R.ctrl[1].pos = [0.23, 1.0, -0.35]
+        s = W.fresh(0.4)
+        off = sub(s["hands"][1]["palm"], s["body"]["pos"]); g = s["gun"]["at"]
+        W.cmd(cmd="body", pos=[g[0] - off[0], g[1] - off[1] - 0.0, g[2] - off[2]], yaw=s["yaw"])   # (the pistol sits in its socket: go to it)
+        time.sleep(0.8)
+        s = W.fresh(0.2)
+        print("at the pistol: palm %s gun %s" % (s["hands"][1]["palm"], s["gun"]["at"]), flush=True)
+        n = W.mark(); grip(1, 1.0)
+        s = W.fresh(0.6)
+        held = s["gun"]["held"] and s["hands"][1]["held"] == "train_laser"
+        shots0 = s["gun"]["shots"]
+        n = W.mark(); trig(1, 1.0); W.fresh(0.3); trig(1, 0.0); s = W.fresh(0.4)
+        check("W15 holding the laser pistol: its trigger FIRES THE PISTOL, never a web", held and s["gun"]["shots"] == shots0 + 1 and not W.since(n, "fire", 1),
+              "held %s, shots %d → %d, web fires %d" % (held, shots0, s["gun"]["shots"], len(W.since(n, "fire", 1))))
+        with R.edit():
+            R.ctrl[0].pos = [-0.25, 1.45, -0.35]
+        aim(0, world_dir=[0.0, 0.3, -1.0])                        # anything over there (the temple)
+        n = W.mark(); trig(0, 1.0); fe0 = W.wait_ev(n, "fire", 0, 1.0); trig(0, 0.0)
+        check("W15b …the EMPTY other hand still shoots a web", fe0 is not None)
+        n = W.mark(); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0); s = W.fresh(0.5)
+        check("W15c grip double-tap while handling the pistol never shoots a ball (it re-grabs the gun)", not W.since(n, "ball") and s["hands"][1]["held"] == "train_laser",
+              "events %s" % [e["ev"] for e in W.since(n)][:8])
+        grip(1, 0.0); W.fresh(0.3)
+    else:
+        check("W15 the laser pistol prop exists", False, "no train_laser")
+    with R.edit():
+        R.ctrl[0].pos = [-0.21, 1.12, -0.30]; R.ctrl[1].pos = [0.23, 1.13, -0.29]
+
+    # ================================================================ W16 WITHOUT the power: a hand sticks in sticky web (peel it); power on frees it; can still swing
+    xr.cmd(cmd="set", section="powers", key="power", value="")
+    body([wall_x - 0.42, 0.05, -180.0], yaw=-math.pi / 2)
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.35, -0.25]; R.ctrl[1].rot = (0.0, 0.0, 0.0, 1.0)
+    s = W.fresh(0.8)
+    blob_pt = [wall_x, s["hands"][1]["palm"][1], s["hands"][1]["palm"][2]]
+    n = W.mark()
+    W.cmd(cmd="blob_at", at=blob_pt, n=[-1, 0, 0], mat="sticky")
+    time.sleep(0.3)
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.35, -0.40]                      # touch it
+    se = W.wait_ev(n, "stuck", 1, 3.0)
+    s = W.fresh(0.3)
+    check("W16 unpowered: a hand that touches sticky web STICKS (+ buzz)", se is not None and s["hands"][1]["state"] == "STUCK", str(se))
+    grip(1, 1.0); W.fresh(0.2); grip(1, 0.0); s = W.fresh(0.4)
+    check("W16b opening the hand doesn't free it (glue doesn't care)", s["hands"][1]["state"] == "STUCK")
+    n = W.mark()
+    p0 = list(R.ctrl[1].pos)
+    for k in range(20):                                          # yank it back (~2.5 m/s)
+        with R.edit():
+            R.ctrl[1].pos = add(p0, [0, 0, 0.45 * (k + 1) / 20.0])
+        time.sleep(1 / 120.0)
+    pe = W.wait_ev(n, "unstuck", 1, 3.0)
+    check("W16c pulling the hand away hard PEELS it free", pe is not None and pe.get("why") == "peel", str(pe))
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.35, -0.25]
+    n = W.mark()
+    time.sleep(0.8)
+    body([wall_x - 0.42, 0.05, -180.0], yaw=-math.pi / 2)        # back where I was, the hand on the blob again
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.35, -0.25]
+    rs = W.wait_ev(n, "stuck", 1, 3.0)
+    print("re-stuck:", rs, flush=True)
+    n = W.mark()
+    xr.cmd(cmd="set", section="powers", key="power", value="web")
+    pe2 = W.wait_ev(n, "unstuck", 1, 1.5)
+    check("W16d turning the power ON while stuck frees the hand", pe2 is not None and pe2.get("why") == "power", str(pe2))
+    with R.edit():
+        R.ctrl[1].pos = [0.23, 1.13, -0.29]
+    # unpowered players can still swing: make a hanging strand, power off, grab it
+    trig(1, 0.0)
+    with R.edit():
+        R.ctrl[1].pos = [0.2, 1.75, -0.25]
+    body(city(0, 0.05, 28.6))
+    aim(1, world_target=bridge)
+    n = W.mark(); trig(1, 1.0); W.wait_ev(n, "attach", 1, 1.5); trig(1, 0.0)
+    lo = W.wait_ev(n, "loose", 1, 1.0)
+    xr.cmd(cmd="set", section="powers", key="power", value="")
+    time.sleep(3.0)
+    s = W.fresh(0.1)
+    L = s["strands"]["loose"].get(lo["id"] if lo else "", {})
+    off = sub(s["hands"][1]["palm"], s["body"]["pos"])
+    with R.edit():
+        R.ctrl[1].pos = [0.2, 1.3, -0.25]
+    s = W.fresh(0.3); off = sub(s["hands"][1]["palm"], s["body"]["pos"])
+    endp = L.get("end", bridge)
+    W.cmd(cmd="body", pos=[endp[0] - off[0], s["body"]["pos"][1] + 0.05, endp[2] - off[2]], yaw=s["yaw"])
+    time.sleep(0.6)
+    n = W.mark(); grip(1, 1.0)
+    ug = W.wait_ev(n, "strand_grab", 1, 1.0)
+    s = W.fresh(0.3)
+    check("W16e WITHOUT the power anyone can still grab a hanging strand (and swing on it)", ug is not None and s["hands"][1]["on"], "power %s, grab %s" % (s["power"], ug))
+    grip(1, 0.0)
+    xr.cmd(cmd="set", section="powers", key="power", value="web")
+    with R.edit():
+        R.ctrl[0].pos = [-0.21, 1.12, -0.30]; R.ctrl[1].pos = [0.23, 1.13, -0.29]
+    time.sleep(0.5)
 
     # ================================================================ W9 FLIGHT
     xr.cmd(cmd="set", section="powers", key="power", value="flight")

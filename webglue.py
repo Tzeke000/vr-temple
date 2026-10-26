@@ -10,7 +10,7 @@ X = '/tmp/web_glue_user'
 shutil.rmtree(X, ignore_errors=True); os.makedirs(X)
 try:
     r = subprocess.run([G, '--headless', '--path', P, '--', '--nettest=webglue'], env=dict(os.environ, XDG_DATA_HOME=X),
-                       capture_output=True, text=True, timeout=285)
+                       capture_output=True, text=True, timeout=400)
     out = r.stdout + r.stderr
 except subprocess.TimeoutExpired as e:
     out = ((e.stdout or b'').decode() if isinstance(e.stdout, bytes) else (e.stdout or '')) + '\n[webtest] FAIL webglue timed out'

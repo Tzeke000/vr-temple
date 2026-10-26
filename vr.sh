@@ -69,7 +69,7 @@ s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
       up) bash $H/xr/xr_up.sh ;;
       down) bash $H/xr/xr_down.sh; echo "xr down" ;;
       ik) summary xr/ik "$(timeout 600 python3 $H/xr/xr_ik.py 2>&1 | tee $H/xr/run/last_ik.txt)" ;;
-      web) summary xr/web "$(timeout 900 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
+      web) summary xr/web "$(timeout 1200 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
       *) summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)" ;;
     esac ;;
   *) sed -n '2,21p' "$0" ;;
