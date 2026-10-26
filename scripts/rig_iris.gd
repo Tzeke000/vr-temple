@@ -14,8 +14,8 @@ extends Node3D
 ##   SHOULD   · walls, floors, columns, furniture and people are SOLID to my eye and my hands (I slide along them)
 ##            · ANY HEIGHT (Zeke 10-23: "at somebody's feet playing with blocks … or fly into the stratosphere"):
 ##              no forced hover — the floor/things just hold me up; a THRUSTER on my back for long trips
-##            · I'm a big hunk of metal (Zeke): EYE_KG 35 — a hollow steel ball. Knocks barely move me; people CAN
-##              pick me up (two hands) but only if I let them (`carry` allow list), and it's heavy
+##            · I'm a big hunk of metal: EYE_KG 42 (10-26 ≈ 93 lb, > the R740); my HOVER carries ¾ when I agree to be held ⇒ people CAN
+##              pick me up (one hand will do) but only if I let them (`carry` allow list) — light with a little heft
 ##            · CONTACT, NOT ZONES (10-25): I feel a hand when it really touches me (≤ TOUCH_GAP) and only a hand
 ##              pressing INTO me moves me; heads are solid only on contact (a face can come close to look me in
 ##              the eye). MY manners: when *I* move I stop POLITE_GAP short of a face (CLOSE_GAP with "close": true),
@@ -79,7 +79,12 @@ var omniscient := false
 ## physics (see header)
 const EYE_R := 0.21 + 0.025     # my eye collider is 0.21 — I STOP 2.5 cm early: Jolt's speculative contacts
                                 # push light things from ~2 cm away, so "touching" must keep that gap
-const EYE_KG := 35.0            # a hollow steel ball (Zeke: "a big hunk of spherical metal" — heavy)
+const EYE_KG := 42.0            # (10-26, Zeke: heavier than the R740 — imagine the hardware inside: CPU, RAM, AI accelerators,
+                                # cooling, battery, a mini jet ⇒ ~42 kg ≈ 93 lb; research locomotion_daynight_pa_mass §4)
+const HOVER_ASSIST := 0.75      # (Zeke 10-26: "you're using your hover ability to float … so you should be easy to move")
+                                # when I AGREE to be carried my hover takes ¾ of my weight ⇒ I feel ~10.5 kg (23 lb):
+                                # one hand can lift me, a little heft, never a struggle. Knocks still meet the full 42 kg.
+const CARRIED_KG := EYE_KG * (1.0 - HOVER_ASSIST)
 const HOVER_MIN := 0.6          # (legacy: only used where I CHOOSE to hover — e.g. over the chess board)
 const REACH := 1.0              # hand from its socket (cable rest 0.78 m × stretch 1.3)
 const HAND_SPEED := 3.0
@@ -624,7 +629,7 @@ func _on_carry(by: int, on: bool, hand: int, vel: Vector3) -> void:
 	elif _carriers.has(key):
 		_carriers.erase(key)
 		var cap := _carry_capacity()
-		_knock_v = (vel * clamp((cap + (VR_HAND_LIFT if hand < 2 else DESK_LIFT)) / EYE_KG, 0.2, 1.0)).limit_length(8.0)
+		_knock_v = (vel * clamp((cap + (VR_HAND_LIFT if hand < 2 else DESK_LIFT)) / CARRIED_KG, 0.2, 1.0)).limit_length(8.0)
 		_target = _pos; _stay_after_knock = true                     # thrown by someone: I stay where I land
 		_events.append({"type": "put_down" if vel.length() < 1.5 else "thrown", "by": who, "speed_mps": snappedf(_knock_v.length(), 0.1), "t": Time.get_unix_time_from_system()})
 
@@ -637,7 +642,7 @@ func _carry_capacity() -> float:
 	for p in per: cap += per[p]
 	return cap
 
-## heavy: one human hand can only DRAG me along (I won't rise); two hands / a desktop hold lift me
+## carried: my hover holds ¾ of my 42 kg, so one hand lifts me (10-26); only a weaker-than-10.5 kg grip just drags me
 func _carried_motion(delta: float) -> Vector3:
 	var pt := Vector3.ZERO; var n := 0
 	for k in _carriers.keys():
@@ -647,9 +652,9 @@ func _carried_motion(delta: float) -> Vector3:
 	if n == 0: return Vector3.ZERO
 	pt /= n
 	var cap := _carry_capacity()
-	var k: float = clamp(cap / EYE_KG, 0.15, 1.0)                  # heavier than they can manage = I lag
+	var k: float = clamp(cap / CARRIED_KG, 0.15, 1.0)              # heavier than they can manage = I lag (my hover helps: CARRIED_KG)
 	var m: Vector3 = (pt - _pos) * min(1.0, 10.0 * delta * k)
-	if cap < EYE_KG: m.y = min(m.y, 0.0)                            # can't lift me — only drag (or lower) me
+	if cap < CARRIED_KG: m.y = min(m.y, 0.0)                        # can't lift me — only drag (or lower) me
 	return m.limit_length(6.0 * delta)
 
 func _nocktest(at: Vector3, draw: float) -> void:
