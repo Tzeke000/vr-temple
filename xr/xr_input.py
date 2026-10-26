@@ -99,8 +99,8 @@ def run(name, cfg):
         for field, key in bools:
             if key == "menu" and side == "right":
                 continue                               # right system button = reserved by the runtime
-            if key == "ax" and side == "right":
-                continue                               # right A = jump (tested in T6, moves the player)
+            if key == "by" and side == "right":
+                continue                               # right B = jump (Zeke 10-26; tested in T6, moves the player)
             n_ev = len(xr.events)
             with R.edit():
                 R.ctrl[i].b[field] = True
@@ -184,18 +184,18 @@ def run(name, cfg):
     s7 = xr.fresh(0.6)
     dy = math.degrees((s7["yaw"] - y0 + math.pi) % (2 * math.pi) - math.pi)
     check(name + " T6 right stick snap-turns", abs(dy + 30.0) < 2.0, "yaw changed %.1f° (expected −30: one right snap)" % dy)
-    # jump: right A (ax_button)
+    # jump: right B (by_button — Zeke 10-26; right A = push-to-talk)
     sy = xr.fresh(0.3)["origin"][1]
     with R.edit():
-        R.ctrl[1].b["a_click"] = True
+        R.ctrl[1].b["b_click"] = True
     time.sleep(0.08)                                 # a TAP (spec 10-25 §8: the jump goes on RELEASE — hold = charge)
     with R.edit():
-        R.ctrl[1].b["a_click"] = False
+        R.ctrl[1].b["b_click"] = False
     peak = sy
     t0 = time.time()
     while time.time() - t0 < 0.8:
         xr.poll(); peak = max(peak, xr.last["origin"][1]); time.sleep(0.03)
-    check(name + " T6 right A jumps", peak - sy > 0.15, "rose %.2f m" % (peak - sy))
+    check(name + " T6 right B jumps", peak - sy > 0.15, "rose %.2f m" % (peak - sy))
     xr.close()
 
 

@@ -665,12 +665,12 @@ def main():
     time.sleep(0.5)
 
     # ================================================================ W20–W23 CHARGED JUMPS + WALL RUNNING (spec §8)
-    def a_press(secs):
+    def a_press(secs):                               # (the JUMP button: right B since Zeke 10-26)
         with R.edit():
-            R.ctrl[1].b["a_click"] = True
+            R.ctrl[1].b["b_click"] = True
         time.sleep(secs)
         with R.edit():
-            R.ctrl[1].b["a_click"] = False
+            R.ctrl[1].b["b_click"] = False
     def peak_rise(window=2.5, y0=None):
         if y0 is None: y0 = W.fresh(0.05)["body"]["pos"][1]
         pk = y0; t0 = time.time()
@@ -741,12 +741,12 @@ def main():
     xr.cmd(cmd="set", section="powers", key="power", value="flight")
     body(city(0, 0.05, 50))
     time.sleep(0.8)
-    def press_a():
+    def press_a():                                   # (the JUMP button: right B since Zeke 10-26)
         with R.edit():
-            R.ctrl[1].b["a_click"] = True
+            R.ctrl[1].b["b_click"] = True
         time.sleep(0.08)
         with R.edit():
-            R.ctrl[1].b["a_click"] = False
+            R.ctrl[1].b["b_click"] = False
     n = W.mark()
     press_a(); time.sleep(0.15); press_a()
     s = W.fresh(0.5)
