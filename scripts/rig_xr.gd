@@ -348,24 +348,30 @@ func _on_button(hand: String, b: String) -> void:
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
-		# Zeke 10-26: with the WEB power, B is the Spider-Man button (B twice = ball material); otherwise TRIPLE-TAP B = mic on/off
+		# Zeke 10-26: TRIPLE-TAP B = mic on/off ALWAYS; with the WEB power B twice = ball material too (both count the taps
+		# and act when they stop, so 3 taps never also flip the balls)
 		var pw = get_node_or_null("PowerWebVR")
-		if Net.powers and Net.powers.mine() == "web" and pw: pw.by_press(1)
-		else: _b_tap()
+		if pw: pw.by_press(1)
+		_b_tap()
 	if b == "trigger_click" and hand == "right" and Build.pen and not menu_panel.visible:
 		Build.pen_down(); Build.pen_move(_pen_tip())
 
-## TRIPLE-TAP right B (within B_TAPS_S) = microphone on/off, with a notice + a buzz (Zeke 10-26; open mic is the default).
-## No push-to-talk HOLD in VR any more (his call). A small red "MIC OFF" stays in view while it's off.
-const B_TAPS_S := 0.9
-var _b_taps: Array[float] = []
+## TRIPLE-TAP right B = microphone on/off, with a notice + a buzz (Zeke 10-26; open mic is the default). Taps ≤ B_GAP_S
+## apart count together; the count is acted on B_GAP_S after the LAST tap (exactly 3 = mic). No VR push-to-talk hold
+## any more (his call). A small red "MIC OFF" stays in view while it's off.
+const B_GAP_S := 0.4
+var _b_n := 0
+var _b_t := 0.0
 var _mic_icon: Label3D
 func _b_tap() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
-	_b_taps.append(now)
-	while not _b_taps.is_empty() and now - _b_taps[0] > B_TAPS_S: _b_taps.pop_front()
-	if _b_taps.size() >= 3:
-		_b_taps.clear()
+	if _b_n > 0 and now - _b_t > B_GAP_S: _b_n = 0
+	_b_n += 1; _b_t = now
+
+func _b_resolve() -> void:
+	if _b_n == 0 or Time.get_ticks_msec() / 1000.0 - _b_t <= B_GAP_S: return
+	var n := _b_n; _b_n = 0
+	if n == 3:
 		var on := not bool(Settings.get_value("audio", "mic_on"))
 		Settings.set_value("audio", "mic_on", on)
 		haptic("R", 0.7 if on else 0.35, 0.08)
@@ -692,6 +698,7 @@ func toggle_sit() -> void:
 	Net.send_sit(true, seat); show_notice("Sitting — B to stand")
 
 func _process(delta: float) -> void:
+	_b_resolve()
 	_palm_watch(delta)
 	if Build.drawing: Build.pen_move(_pen_tip())
 	if own_body and own_body.ready_ok:

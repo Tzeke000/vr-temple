@@ -316,27 +316,32 @@ func physics_pre_movement(delta: float, player_body: XRToolsPlayerBody) -> void:
 		if not powered and _cling[i] == null and state[i] in ["FREE", "SPENT"] and _ptime > float(_peeled_t[i]) + 0.6:
 			var at: Vector3 = Net.powers.glue.sticky_near(_palm(i), 0.04)
 			if at.is_finite(): _stick(i, at)
-	for i in 2:
-		if _by_pending[i] and Time.get_ticks_msec() / 1000.0 - float(_by_t[i]) > float(T.double_tap_s):
-			_by_pending[i] = false
-			if i == 1 and rig.has_method("toggle_sit") and test_input == null: rig.toggle_sit()   # a single B: its old meaning (sit)
 	var hands := [_ctrl(0).global_position, _ctrl(1).global_position, chest]
 	web.step_shots(delta, hands, chest)
 	_web_probe(player_body)
 
 ## B (right) / Y (left): a double tap toggles that hand's ball material; a single right B keeps meaning "sit" (after the
 ## window). Returns true when the press is taken (rig_xr then doesn't sit at once).
+## B / Y taps are COUNTED and resolved once the taps stop (double_tap_s after the last one): exactly 2 = sticky ↔ elastic.
+## (Zeke 10-26: triple-tap right B = mic on/off EVEN with the web power — rig_xr counts the same taps; waiting for the
+##  taps to end is what keeps a triple tap from also flipping the balls.)
+var _by_n := [0, 0]
 func by_press(i: int) -> bool:
 	if not _powered(): return false
 	var now := Time.get_ticks_msec() / 1000.0
-	if _by_pending[i] and now - float(_by_t[i]) < float(T.double_tap_s):
-		_by_pending[i] = false
-		ball_mat[i] = "elastic" if ball_mat[i] == "sticky" else "sticky"
-		_log("material", i, {"mat": ball_mat[i]}); _buzz(i, ball_mat[i])
-		if ball_mat[i] == "sticky": _later_buzz(i, "sticky", 0.09)
-		return true
-	_by_pending[i] = true; _by_t[i] = now
+	if _by_n[i] > 0 and now - float(_by_t[i]) > float(T.double_tap_s): _by_n[i] = 0
+	_by_n[i] += 1; _by_t[i] = now
 	return true
+
+func _by_resolve() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	for i in 2:
+		if _by_n[i] == 0 or now - float(_by_t[i]) <= float(T.double_tap_s): continue
+		var n: int = _by_n[i]; _by_n[i] = 0
+		if n == 2 and _powered():
+			ball_mat[i] = "elastic" if ball_mat[i] == "sticky" else "sticky"
+			_log("material", i, {"mat": ball_mat[i]}); _buzz(i, ball_mat[i])
+			if ball_mat[i] == "sticky": _later_buzz(i, "sticky", 0.09)
 
 func _later_buzz(i: int, kind: String, after: float) -> void:
 	await get_tree().create_timer(after).timeout
@@ -579,6 +584,7 @@ func _track_hand(i: int) -> Vector3:
 # ---------------------------------------------------------------- movement
 func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: bool):
 	if web == null or rig == null: return false
+	_by_resolve()
 	var power: String = Net.powers.mine()
 	_xr_jump_enabled(false)                                       # A is ALWAYS mine (Zeke 10-26): tap = jump, hold = a bigger jump
 	if power == "flight":                                         # … and with flight, A again IN THE AIR = fly
