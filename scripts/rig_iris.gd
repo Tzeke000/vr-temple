@@ -218,6 +218,7 @@ func _hand_xf(side: String, head: Transform3D) -> Transform3D:
 	return Transform3D(Basis(x, z.cross(x), z), p)
 
 func _physics_process(delta: float) -> void:
+	if _gt == null and Net.online(): _gteach()             # (gesture teaching: always watching once I'm in a world)
 	_tick_mood(delta)
 	_tick_gaze(delta)
 	var space := get_world_3d().direct_space_state
@@ -1213,6 +1214,12 @@ func _handle(r: Dictionary) -> Dictionary:
 			var pm = c.get("physics_material_override")
 			return {"ok": true, "hit": true, "y": h.position.y, "class": c.get_class(), "name": str(c.name), "path": str(c.get_path()),
 				"surface": Surfaces.name_of(c), "bounce": pm.bounce if pm else null, "absorbent": pm.absorbent if pm else null, "friction": pm.friction if pm else null}
+		"gesture_learn":                      # TEACH-BY-SHOWING (Zeke 10-26): {who, name, action, secs?, delay?} — watch them do it
+			return _gteach().learn(str(r.get("who", "")), str(r.get("name", "")), str(r.get("action", "")), float(r.get("secs", 2.5)), float(r.get("delay", 1.5)))
+		"gesture_list":
+			return {"ok": true, "templates": _gteach().list()}
+		"gesture_forget":
+			return _gteach().forget(str(r.get("name", "")))
 		"heldpair":                           # OFFLINE TESTS ONLY: two props held by two real pickups, driven into each other
 			if Net.online(): return {"ok": false}
 			_heldpair(str(r.get("a", "pp_crate_0")), str(r.get("b", "pp_crate_1")))
@@ -1790,3 +1797,11 @@ func _process(_delta: float) -> void:
 		var ra = Net._remotes[id]
 		if ra.display_name == _track.name:
 			_track.s.append([Time.get_unix_time_from_system(), ra._head.global_position, Net.powers.webs_of(id).size()])
+
+
+var _gt: Node
+func _gteach() -> Node:
+	if _gt == null:
+		_gt = Node.new(); _gt.set_script(load("res://scripts/gesture_teach.gd")); _gt.name = "GestureTeach"; _gt.rig = self
+		add_child(_gt)
+	return _gt
