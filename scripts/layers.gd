@@ -18,7 +18,9 @@ const PLAYER_BODY := 1 << 19
 const CLIMBABLE := 1 << 18      ## L19 XR Tools climbable holds (pickup grab mask includes it)
 const UI := 1 << 22             ## L23 pointable menus (XR Tools pointer default mask includes it)
 const CLOTH := 1 << 23          ## L24 soft-body cloth (cloth.gd): it scans solids, NOTHING scans it — pushed, never pushes
-const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND     # XR Tools default (L1-5 + L19) + self + remote hands
+const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND | HELD | MY_HANDS   # XR Tools default (L1-5 + L19) + self + remote hands
+## + HELD + MY_HANDS (10-26 field test P0): my hands touch things held by my OTHER hand, and each other (prop.gd excepts
+## the hand that holds a thing from that thing)
 ## props bump into: the world, each other, my hands, other people's hands, my body segments.
 ## NOT my locomotion capsule (PLAYER_BODY): Jolt's one-way rule (a body that doesn't scan the other gets zero inverse
 ## mass in that contact) means the kinematic capsule no longer PLOWS props with infinite mass — walking into a prop

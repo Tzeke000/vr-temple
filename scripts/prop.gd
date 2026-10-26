@@ -263,9 +263,25 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 		var hands := 2 if _hold_hands >= 2 else 1
 		cap = min(cap, sqrt(2.0 * Strength.max_force(pl, hands) * THROW_STROKE_M / max(mass, 0.02)) if pl else MAX_THROW)
 	super.let_go(by, p_linear_velocity.limit_length(cap), p_angular_velocity.limit_length(30.0))
+	if by is XRToolsFunctionPickup:                             # a grace window so a released thing doesn't burst out of the palm
+		var hand: Node = by.get_parent()
+		get_tree().create_timer(0.2).timeout.connect(func(): if is_instance_valid(self) and not _held_by_hand(hand): _except_hand(hand, false))
 	Impacts.forget(prop_id)                                         # the throw's velocity change isn't a hit (sweep 5 #1)
 	if not is_picked_up() and phys_hold:
 		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
+
+func _except_hand(hand, on: bool) -> void:
+	if not (hand is PhysicsBody3D) or not is_instance_valid(hand): return
+	if on and not _except_hands.has(hand):
+		add_collision_exception_with(hand); _except_hands.append(hand)
+	elif not on and _except_hands.has(hand):
+		remove_collision_exception_with(hand); _except_hands.erase(hand)
+
+func _held_by_hand(hand) -> bool:
+	if not is_picked_up() or _grab_driver == null: return false
+	for g in [_grab_driver.primary, _grab_driver.secondary]:
+		if g and is_instance_valid(g) and g.by and g.by.get_parent() == hand: return true
+	return false
 
 ## ── PHYSICS HOLD (Zeke 10-23 "work on the physics engine"; research vr_game_best_practices §2.3) ──────────────
 ## XR Tools holds things KINEMATICALLY: its grab driver teleports the body onto the hand every tick, so a held
@@ -279,7 +295,10 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 ##   · can't be thrown faster than your arms could push that mass
 ##   · slip out of your grip if dragged far from your hand (stuck behind a wall)
 ## Off-switch: Comfort ▸ Physical holding (falls back to XR Tools' rigid hold).
-const HOLD_MASK := Layers.WORLD | Layers.PROPS | Layers.REMOTE_HAND
+## + HELD + MY_HANDS (field test P0 10-26: "two held objects phase through each other; hands phase through held objects"):
+## a held thing now meets other held things and my OTHER hand; only the hand(s) holding it are excepted (_hand_exceptions)
+const HOLD_MASK := Layers.WORLD | Layers.PROPS | Layers.REMOTE_HAND | Layers.HELD | Layers.MY_HANDS
+var _except_hands: Array = []        ## collision hands I ignore while they hold me (+ 0.2 s after letting go)
 const FOLLOW := 30.0              # 1/s grip catch-up while not force-limited (~33 ms)
 const FOLLOW_ROT := 24.0
 const WRIST_M := 0.12             # torque limit = force limit × this lever (wrist + forearm)
@@ -314,8 +333,10 @@ func pick_up(by: Node3D) -> void:
 			and (bool(Settings.get_value("comfort", "physics_hold")) or jointed):    # a hinged thing is ALWAYS physical (#4)
 		phys_hold = true
 		freeze = false; collision_mask = HOLD_MASK; can_sleep = false
+		continuous_cd = true                                    # (10-26) a swung/pressed held thing must not tunnel
 		_grab_driver.remote_path = NodePath()                  # the driver computes the target; we move the body
 	if phys_hold and by is XRToolsFunctionPickup:
+		_except_hand(by.get_parent(), true)                    # the hand holding me never fights me
 		# XR Tools copies the held thing's colliders onto the hand so the hand+object stop at walls as one rigid
 		# lump. The real body does that now — the copies would block the hand at the controller pose instead
 		_strip_copies.call_deferred(by)

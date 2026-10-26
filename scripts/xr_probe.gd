@@ -47,7 +47,7 @@ func _physics_process(delta: float) -> void:
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
-		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt()}
+		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug()}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -135,6 +135,8 @@ func _read_cmds() -> void:
 				_line({"ev": "ack", "cmd": "fbt"})
 			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
+			"watch": _watch = c.get("props", [])
+			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
@@ -271,3 +273,53 @@ func _under(c: Dictionary) -> void:
 	p.angular_velocity = Vector3(sp[0], sp[1], sp[2])
 	rig.global_position += Vector3(0, 2.0 * r + 0.03, 0)
 	_line({"ev": "mark", "name": "under", "r": snappedf(r, 0.001), "mass": p.mass, "prop": str(c.prop)})
+
+## where my COLLISION hands are (they stop at things; the tracked palm doesn't) + what each hand holds
+func _chand() -> Array:
+	var out := []
+	for c in [rig.left, rig.right]:
+		var ch = c.get_node_or_null("CollisionHand")
+		out.append(_v(ch.global_position) if ch else null)
+	return out
+
+func _held_ids() -> Array:
+	var out := []
+	for c in [rig.left, rig.right]:
+		var pk = c.find_child("FunctionPickup", true, false)
+		var o = pk.picked_up_object if pk else null
+		out.append(str(o.get("prop_id")) if o and is_instance_valid(o) else ("" if pk else "NOPICKUP"))
+	return out
+
+func grab_debug() -> Array:
+	var out := []
+	for c in [rig.left, rig.right]:
+		var pk = c.find_child("FunctionPickup", true, false)
+		if pk == null: out.append("none"); continue
+		var near := []
+		for o in pk._object_in_grab_area: near.append(str(o.get("prop_id")))
+		var ga = pk.get("_grab_area")
+		out.append({"near": near, "grip": c.get_float("grip"), "enabled": pk.enabled, "mask": ga.collision_mask if ga else -1,
+			"area_at": _v(ga.global_position) if ga else null, "mon": ga.monitoring if ga else null})
+	return out
+
+func _place(c: Dictionary) -> void:
+	var p = Props._props.get(str(c.get("prop", "")))
+	if p == null: _line({"ev": "mark", "name": "place", "error": "no prop"}); return
+	var ctl: XRController3D = rig.left if str(c.get("side", "right")) == "left" else rig.right
+	p.freeze = false; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
+	var gs: float = p.gravity_scale
+	p.gravity_scale = 0.0                              # it floats in the palm a moment (a frozen body never enters grab areas)
+	get_tree().create_timer(2.5).timeout.connect(func(): if is_instance_valid(p): p.gravity_scale = gs)
+	var pk = ctl.find_child("FunctionPickup", true, false)
+	var at: Vector3 = (pk.get("_grab_area").global_position if pk and pk.get("_grab_area") else ctl.global_position)
+	var palm_side := 1.0 if ctl == rig.left else -1.0                         # in front of the PALM (left palm faces +x), clear
+	p.global_position = at + ctl.global_basis * Vector3(palm_side * 0.065, 0, 0)   # of the 3 cm palm box, inside the grab sphere
+	_line({"ev": "mark", "name": "place", "prop": str(c.prop)})
+
+var _watch: Array = []
+func _watched() -> Dictionary:
+	var out := {}
+	for id in _watch:
+		var p = Props._props.get(str(id))
+		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze]
+	return out

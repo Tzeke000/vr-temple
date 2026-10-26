@@ -730,6 +730,43 @@ func _holdtest(pid: String, path: Array, throw_v: Vector3, two_hands := false, g
 		_events.append({"type": "holdtest_throw", "asked": throw_v.length(), "got": snappedf(p.linear_velocity.length(), 0.01), "phys_after": p.get("phys_hold")})
 	org.queue_free()
 
+## HELD vs HELD (field test P0 10-26 "two held objects phase through each other"): two real XR Tools pickups each hold a
+## prop (physical hold), 0.6 m apart; both hands then move to the SAME point over 1 s. Reports the closest the two props'
+## centres got and whether both are still held. Phasing ⇒ ~0; colliding ⇒ ≥ the props' half-sizes summed.
+func _heldpair(ida: String, idb: String) -> void:
+	var pa = Props._props.get(ida); var pb = Props._props.get(idb)
+	var org := XROrigin3D.new(); get_parent().add_child(org)
+	var mid: Vector3 = _pos + Vector3(0, 0.6, -1.2)
+	var ctls := []
+	for k in 2:
+		var ctl := XRController3D.new(); ctl.tracker = "left_hand" if k == 0 else "right_hand"; org.add_child(ctl)
+		var pk = load("res://addons/godot-xr-tools/functions/function_pickup.tscn").instantiate()
+		pk.ranged_enable = false; ctl.add_child(pk)
+		var p = pa if k == 0 else pb
+		var at: Vector3 = mid + Vector3(-0.3 if k == 0 else 0.3, 0, 0)
+		p.freeze = false; p.global_position = at; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
+		ctl.global_position = at + Vector3(0, 0.04, 0)
+		await get_tree().physics_frame
+		pk._pick_up_object(p)
+		ctls.append([ctl, pk, at + Vector3(0, 0.04, 0)])
+	for k in 20: await get_tree().physics_frame
+	var closest := 9.0
+	var n := 90
+	for k in n:
+		await get_tree().physics_frame
+		var f := float(k + 1) / n
+		for j in 2: (ctls[j][0] as Node3D).global_position = (ctls[j][2] as Vector3).lerp(mid + Vector3(0, 0.04, 0), f)
+		closest = min(closest, pa.global_position.distance_to(pb.global_position))
+	for k in 30:
+		await get_tree().physics_frame
+		closest = min(closest, pa.global_position.distance_to(pb.global_position))
+	_events.append({"type": "heldpair", "closest": snappedf(closest, 0.001), "held_a": pa.is_picked_up(), "held_b": pb.is_picked_up(),
+		"phys": [pa.get("phys_hold"), pb.get("phys_hold")]})
+	for j in 2:
+		var p = pa if j == 0 else pb
+		if p.is_picked_up(): p.let_go(ctls[j][1], Vector3.ZERO, Vector3.ZERO); ctls[j][1].picked_up_object = null
+	org.queue_free()
+
 ## something I hold is being deleted (a build piece removed, a prop reset): let go of it in every hand
 func release_prop(p) -> void:
 	for side in SIDES:
@@ -1166,6 +1203,10 @@ func _handle(r: Dictionary) -> Dictionary:
 		"pushtest":                           # OFFLINE TESTS ONLY: walk a player capsule into a prop
 			if Net.online() or not Props._props.has(str(r.get("prop", ""))): return {"ok": false}
 			_pushtest(str(r.get("prop")), float(r.get("speed", 1.4)), float(r.get("secs", 1.5)))
+			return {"ok": true, "started": true}
+		"heldpair":                           # OFFLINE TESTS ONLY: two props held by two real pickups, driven into each other
+			if Net.online(): return {"ok": false}
+			_heldpair(str(r.get("a", "pp_crate_0")), str(r.get("b", "pp_crate_1")))
 			return {"ok": true, "started": true}
 		"bowtest":                            # OFFLINE TESTS ONLY: draw a bench bow 1.3 s and loose it at a point (the player path)
 			if Net.online(): return {"ok": false}

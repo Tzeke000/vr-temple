@@ -172,6 +172,14 @@ func _controller(tracker: String) -> XRController3D:
 	ch.collision_mask = Layers.HAND_MASK
 	c.add_child(ch)
 	ch.owner = self
+	# a REAL-SIZED palm (field test P0 10-26 "hands penetrate mugs … pass through each other"): XR Tools' collision palm is a
+	# 2 × 6 × 5 cm box — a sliver — so the hand you SEE sank 2–3 cm into everything before the physics hand touched it.
+	# An adult palm is ~3 cm thick, ~8.5 cm across, ~9 cm long (research §6: keep hand shapes ≥ 3 cm thick for CCD).
+	var palm_cs: CollisionShape3D = null
+	for n in ch.get_children(true): if n is CollisionShape3D and n.name == "Palm": palm_cs = n
+	if palm_cs:
+		var bx := BoxShape3D.new(); bx.size = Vector3(0.03, 0.085, 0.09)
+		palm_cs.shape = bx
 	ch.add_child(m)
 	Solid.decor(m)
 	_hand_boxes.append(m)
