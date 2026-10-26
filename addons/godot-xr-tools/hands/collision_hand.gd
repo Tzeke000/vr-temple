@@ -256,6 +256,7 @@ static func find_right(node : Node) -> XRToolsCollisionHand:
 
 
 # This function moves the collision hand to the target node.
+var _vel_hist: Array = []
 func _move_to_target(delta):
 	# Handle DISABLED or no target
 	if mode == CollisionHandMode.DISABLED or not _target:
@@ -272,6 +273,15 @@ func _move_to_target(delta):
 
 		global_transform = _target.global_transform
 		return
+
+	# (IRIS TEMPLE PATCH 10-26) the controller's own speed, for mass-aware pushes (force_body.hand_velocity)
+	# over a ~45 ms window, not one tick (pose updates can arrive in bursts — one tick then sees a jump as a huge speed)
+	var tp: Vector3 = _target.global_position
+	var now := Time.get_ticks_usec() / 1e6
+	_vel_hist.append([now, tp])
+	while _vel_hist.size() > 2 and now - float(_vel_hist[0][0]) > 0.045: _vel_hist.pop_front()
+	var t0: float = _vel_hist[0][0]
+	hand_velocity = (((tp - (_vel_hist[0][1] as Vector3)) / (now - t0)) if now - t0 > 0.004 else Vector3.ZERO).limit_length(15.0)
 
 	# Orient the hand
 	rotate_and_collide(_target.global_basis)

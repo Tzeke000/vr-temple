@@ -33,6 +33,10 @@ class ForceBodyCollision:
 ## Maximum slides
 @export var max_slides : int = 4
 
+## (IRIS TEMPLE PATCH 10-26) the effective mass of a hand + forearm pushing (kg) and the most force it delivers (N)
+@export var HAND_KG : float = 2.5
+@export var max_push_force : float = 400.0
+
 
 ## Add support for is_xr_class on XRTools classes
 func is_xr_class(xr_name:  String) -> bool:
@@ -41,9 +45,14 @@ func is_xr_class(xr_name:  String) -> bool:
 
 ## This function moves and slides along the [param move] vector. It returns
 ## information about the last collision, or null if no collision
+var hand_velocity := Vector3.INF          ## set by the owner each tick (collision_hand: its controller's velocity)
+var _pushed_tick := {}
+var _pushed_frame := -1
 func move_and_slide(move : Vector3) -> ForceBodyCollision:
 	# Make sure this is off or weird shit happens...
 	sync_to_physics = false
+	if _pushed_frame != Engine.get_physics_frames():
+		_pushed_frame = Engine.get_physics_frames(); _pushed_tick.clear()
 
 	# Loop performing the movement steps
 	var step_move := move
@@ -74,19 +83,29 @@ func move_and_slide(move : Vector3) -> ForceBodyCollision:
 		var next_move := collision.get_remainder().slide(normal)
 
 		# Handle pushing bodies
+		# (IRIS TEMPLE PATCH 10-26, field test P0 "a slap moves the 139 kg boulder; a tiny flick sends the punching bag
+		# horizontal"): XR Tools pushed with impulse = moved DISTANCE × stiffness, capped — mass-blind, and applied at the
+		# hand's origin, not the contact. Now a real momentum transfer from an effective HAND mass (hand + forearm + the arm
+		# behind it, ~2.5 kg) at the hand's speed into the contact normal: Δv = (1+e)·m_h/(m_h+m)·(v_hand − v_body)·n, never
+		# more per tick than your arm's strength can deliver. A can flies at ~hand speed, the 25 kg bag gets ~0.4 m/s from a
+		# 5 m/s slap, the boulder barely notices.
 		if push_bodies:
 			var body := collider as RigidBody3D
-			if body:
-				# Calculate the momentum lost by the collision
-				var lost_momentum := step_move - next_move
-
-				# TODO: We should consider the velocity of the body such that
-				# we never push it away faster than our own velocity.
-
-				# Apply the lost momentum as an impulse to the body we hit
-				body.apply_impulse(
-					(lost_momentum * stiffness).limit_length(maximum_force),
-					position - body.global_position)
+			if body and not body.freeze and not _pushed_tick.has(body.get_instance_id()):
+				_pushed_tick[body.get_instance_id()] = true           # ONE push per body per tick (the slides of one move
+				                                                      # don't see its velocity change — 3× impulses, measured)
+				var dt := get_physics_process_delta_time()
+				# the hand's REAL speed (the tracked controller's), not move/dt — a hand that lagged behind (held back by a table)
+				# and catches up would otherwise count its catch-up as speed (measured 15 m/s from a 5 m/s slap)
+				var v_hand: Vector3 = hand_velocity if hand_velocity != Vector3.INF else move / maxf(dt, 1e-4)
+				var nn := -normal                                        # into the body
+				var v_rel: float = (v_hand - body.linear_velocity).dot(nn)
+				if v_rel > 0.0:
+					var e := 0.2                                         # a hand is soft
+					var dv: float = (1.0 + e) * HAND_KG / (HAND_KG + body.mass) * v_rel
+					var j: float = minf(body.mass * dv, max_push_force * dt)
+					body.apply_impulse(nn * j, postion - body.global_position)
+					if OS.get_environment("IRIS_PUSH_DEBUG") != "": print("[push] f=%d m=%.2f v_hand=%.2f v_body_n=%.2f v_rel=%.2f dv=%.2f j=%.3f n=%s" % [Engine.get_physics_frames(), body.mass, v_hand.length(), body.linear_velocity.dot(nn), v_rel, dv, j, nn])
 
 		# Update the remaining movement
 		step_move = next_move

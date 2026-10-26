@@ -27,4 +27,4 @@ const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND | HELD | MY_HANDS   # XR Too
 ## pushes it through Strength.push_props (mass-aware, strength-capped) instead (physics pass 5, 10-24).
 ## + HELD (bug sweep 3 #1): a thing someone holds is a REAL body now (physical holding) — loose props must scan it, or
 ## (Jolt one-way rule) they become immovable walls to it and a held stick can't knock anything over.
-const PROP_MASK := WORLD | PROPS | MY_HANDS | REMOTE_HAND | SELF_BODY | OWN_ARMS | HELD
+const PROP_MASK := WORLD | PROPS | MY_HANDS | REMOTE_HAND | SELF_BODY | HELD   # (10-26: NOT OWN_ARMS — my arm capsules are kinematic = infinite mass: a slap with the forearm sent the 25 kg bag at 3.4 m/s; the mass-aware collision HAND does the pushing now)

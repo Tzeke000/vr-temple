@@ -191,6 +191,7 @@ func _controller(tracker: String) -> XRController3D:
 	ch.name = "CollisionHand"
 	ch.collision_layer = Layers.MY_HANDS
 	ch.collision_mask = Layers.HAND_MASK
+	ch.set("max_push_force", Strength.max_force(self, 1))   # (10-26 force_body patch: pushes limited by MY arm strength)
 	c.add_child(ch)
 	ch.owner = self
 	# a REAL-SIZED palm (field test P0 10-26 "hands penetrate mugs … pass through each other"): XR Tools' collision palm is a
@@ -480,6 +481,16 @@ func fbt_targets() -> Dictionary:
 func _palm_pose(i: int) -> Transform3D:
 	var pp: XRController3D = palm_l if i == 0 else palm_r
 	if _hand_on_obj[i] is Transform3D: return _hand_on_obj[i]
+	# (10-26, field test P0 "hands penetrate mugs before a delayed response"): the hand you SEE stops where the physics hand
+	# stopped (a table, a mug, a wall) instead of sinking in — offset by how far the collision hand was held back from its
+	# controller (BONELAB). Big gaps (> 30 cm: stuck behind a wall) show the real hand again.
+	var c: XRController3D = left if i == 0 else right
+	var ch = c.get_node_or_null("CollisionHand") if c else null
+	if ch:
+		var gap: Vector3 = (ch as Node3D).global_position - c.global_position
+		if gap.length() > 0.004 and gap.length() < 0.3:
+			var t := pp.global_transform
+			return Transform3D(t.basis, t.origin + gap)
 	return pp.global_transform          # (in fallback mode _palm_follow_grip has already put it on the palm)
 
 ## PALM FALLBACK (10-25, Zeke's first headset run over Air Link → SteamVR): the avatar's hands sat frozen while the
