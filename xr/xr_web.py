@@ -568,6 +568,20 @@ def main():
     check("W14d web power: triple-tap B toggles the MIC and never the ball material", mic0 is True and mic1 is False and mic2 is True
           and mat1 == "sticky" and not W.since(n, "material"), "mic %s→%s→%s, mat %s, flips %d" % (mic0, mic1, mic2, mat1, len(W.since(n, "material"))))
 
+    # W14e (Zeke 10-26, option 2) a single B tap SHOOTS a web ball from the right hand, a single Y from the left — after the
+    # tap window (so a double/triple never throws one); the double/triple taps above threw none
+    def press_y():
+        with R.edit():
+            R.ctrl[0].b["b_click"] = True
+        time.sleep(0.07)
+        with R.edit():
+            R.ctrl[0].b["b_click"] = False
+    n = W.mark(); press_b(); W.fresh(0.8); br = W.since(n, "ball", 1)
+    n2 = W.mark(); press_y(); W.fresh(0.8); bl = W.since(n2, "ball", 0)
+    check("W14e single B = a web ball from the RIGHT hand, single Y = from the LEFT (one each)", len(br) == 1 and len(bl) == 1,
+          "right %d, left %d" % (len(br), len(bl)))
+    time.sleep(1.0)
+
     # ================================================================ W15 THE LASER PISTOL: its trigger fires IT; the other hand still webs
     s = W.fresh(0.2)
     if s.get("gun"):
