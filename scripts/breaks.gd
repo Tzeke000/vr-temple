@@ -150,32 +150,23 @@ func _set_whole(p, whole: bool) -> void:
 		p.enabled = false                                          # can't be grabbed while it's shards
 	p.set_meta("broken", not whole)
 
-## cosmetic shards (local only, seeded so everyone sees the same burst): thin pieces that fall, skitter and fade
+## REAL FRAGMENTS (field test 10-26 P0): the object's own volume + mass split into rigid convex pieces you can pick up, that
+## knock things, float or sink by density — shards.gd. Local to each client, seeded so everyone sees the same burst.
+const Shards = preload("res://scripts/shards.gd")
+const Materials = preload("res://scripts/materials.gd")
 func _shards(p, at: Vector3, v: Vector3, seed: int) -> void:
 	if DisplayServer.get_name() == "headless": return
-	var rng := RandomNumberGenerator.new(); rng.seed = seed
 	var col: Color = p.color
-	var mat := StandardMaterial3D.new(); mat.albedo_color = Color(col.r, col.g, col.b, 0.55 if _fam(p) == "glass" else 1.0)
-	mat.roughness = 0.1; mat.metallic_specular = 0.9
-	if _fam(p) == "glass": mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var root: Node = Net.world if Net.world else get_tree().current_scene
-	for k in SHARDS:
-		var b := RigidBody3D.new()
-		var sz := Vector3(rng.randf_range(0.015, 0.05), rng.randf_range(0.004, 0.008), rng.randf_range(0.015, 0.045))
-		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = sz; mi.mesh = bm; mi.material_override = mat
-		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = sz; bs.margin = 0.001; cs.shape = bs
-		b.add_child(mi); b.add_child(cs)
-		b.collision_layer = 0; b.collision_mask = Layers.WORLD | Layers.PROPS
-		b.mass = 0.01; b.continuous_cd = true
-		root.add_child(b)
-		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.2, 1.0), rng.randf_range(-1, 1)).normalized()
-		b.global_transform = Transform3D(Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)), at + dir * 0.03)
-		b.linear_velocity = v * 0.3 + dir * rng.randf_range(0.8, 2.2)
-		b.angular_velocity = Vector3(rng.randf_range(-15, 15), rng.randf_range(-15, 15), rng.randf_range(-15, 15))
-		var tw := b.create_tween()
-		tw.tween_interval(SHARD_LIFE - 1.0)
-		tw.tween_property(mi, "scale", Vector3.ONE * 0.01, 1.0)
-		tw.tween_callback(b.queue_free)
+	var mat: StandardMaterial3D
+	if Materials.has(str(p.material_name)): mat = Materials.visual(str(p.material_name), str(p.get("finish") if p.get("finish") else "smooth"), col).duplicate()
+	else: mat = StandardMaterial3D.new(); mat.albedo_color = col
+	if _fam(p) == "glass":
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = minf(mat.albedo_color.a, 0.55)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED                 # (a shard's hull seen from any side)
+	var made: Array = Shards.spawn(p, at, v * 0.6, seed, _fam(p), mat)   # (part of the speed went into the hit)
+	last_shards = made.size()
+
+var last_shards := 0
 
 func _physics_process(_delta: float) -> void:
 	if broken.is_empty() or (Net.online() and not Net.is_server): return

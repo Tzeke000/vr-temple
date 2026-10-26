@@ -48,7 +48,7 @@ func _physics_process(delta: float) -> void:
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
-		"kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+		"shards": _shards_info(), "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -335,7 +335,7 @@ func _watched() -> Dictionary:
 	var out := {}
 	for id in _watch:
 		var p = Props._props.get(str(id))
-		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze]
+		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze, snappedf(p.mass, 0.0001)]
 	return out
 
 func _run() -> Dictionary:
@@ -364,3 +364,12 @@ func _btn(_c: Dictionary) -> void:
 			_line({"ev": "mark", "name": "btn_fired", "tip_above_top": snappedf(tip.y - top.y, 0.001)}))
 	var top: Vector3 = best.to_global(Vector3(0, best.REST_Y + best.CAP_H * 0.5, 0))
 	_line({"ev": "mark", "name": "btn", "top": _v(top), "dist": snappedf(bd, 0.01)})
+
+func _shards_info() -> Dictionary:
+	var n := 0; var kg := 0.0; var vmax := 0.0; var of := ""; var held := 0; var lowest := INF
+	for b in get_tree().root.find_children("*", "RigidBody3D", true, false):
+		if not b.has_meta("shard_of"): continue
+		n += 1; kg += b.mass; vmax = maxf(vmax, b.linear_velocity.length()); of = str(b.get_meta("shard_of"))
+		lowest = minf(lowest, b.global_position.y)
+		if b.has_method("is_picked_up") and b.is_picked_up(): held += 1
+	return {"n": n, "kg": snappedf(kg, 0.0001), "vmax": snappedf(vmax, 0.01), "of": of, "held": held, "lowest": snappedf(lowest, 0.01) if n else null}
