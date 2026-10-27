@@ -55,4 +55,16 @@ R["M5 dropped 2.2 m onto CARPET: survives"]= "p0" not in b1
 reset("p0",W(-5.2, 2.2, 1.5)); time.sleep(2.0); b2=c({"cmd":"impacts"})["broken"]
 print("M6 stone drop broken:", b2, c({"cmd":"impacts","n":3})["judged"][-2:])
 R["M6 dropped 2.2 m onto STONE: breaks"]= "p0" in b2
+# ---- M7 (bug pass 1, 10-27): a mug knocked onto its SIDE comes to rest (it used to chatter ~7 Hz on its handle forever,
+# so a claimed cup was never handed back — mp/claim C2). Handle-down-ish drops were the ones that rocked.
+heal(); rocked=[]
+for a,yaw in [(-132,125),(-146,-170),(-98,160),(-171,15),(-102,-28),(122,20)]:
+    c({"cmd":"place","prop":"p1","at":[-6.7,0.82,7.35],"rot":[a,yaw,90],"w":[1.0,0,-1.0]}); t0=time.time(); still=False; run=0
+    while time.time()-t0<7.0:                     # still = 1 s of consecutive quiet samples (a rock passes through ω≈0 at each turn)
+        q=at("p1"); time.sleep(0.08)
+        run = run+1 if (math.sqrt(sum(x*x for x in q["w"]))<0.1 and q["v"]<0.05) else 0
+        if run>=12: still=True; break
+    if not still: rocked.append((a,yaw))
+print("M7 side-drops still rocking after 7 s:", rocked)
+R["M7 a mug dropped on its side settles (6 drops, quiet for 1 s within 7 s)"]= not rocked
 print("RESULTS"); [print("PASS" if v else "FAIL", k) for k,v in R.items()]
