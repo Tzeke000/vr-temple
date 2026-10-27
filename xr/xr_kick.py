@@ -29,7 +29,9 @@ def run():
         st = xr.fresh(0.3)
         hd = st["head"]; yaw = st["yaw"]
         fwd = [-math.sin(yaw), 0.0, -math.cos(yaw)]
-        at = [hd[0] + fwd[0] * 0.62, 0.3, hd[2] + fwd[2] * 0.62]
+        # (10-26 real-shape colliders: the football is an OVAL — dropped from 0.3 m it bounced and was still rolling 0.6 m/s
+        # when the kick came, so the foot swept empty floor. Set it down at its own half-height and let it come to rest first.)
+        at = [hd[0] + fwd[0] * 0.62, 0.11, hd[2] + fwd[2] * 0.62]
         xr.cmd(cmd="drop", prop=pid, at=at, v=[0, 0, 0]); time.sleep(1.0)
         xr.cmd(cmd="watch", props=[pid])
         p0 = xr.fresh(0.3)["watch"][pid][0]

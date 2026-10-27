@@ -39,11 +39,12 @@ mpkill() { for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | g
 
 case "$1" in
   cc) bash $H/cc.sh ;;
+  parse) (cd $H/../project && timeout 300 ~/.local/bin/godot --headless --path . res://tools/parse_all.tscn 2>&1 | grep -E "PARSE FAIL|parse_all\]|Parse Error") ;;   # every script compiles (10-26: --quit misses unbooted scripts)
   up) bash $H/run.sh ${2:-600} && echo "bot up on :7795" ;;
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded"
     for n in $names; do
       if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
@@ -74,7 +75,7 @@ s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
       ik) summary xr/ik "$(timeout 600 python3 $H/xr/xr_ik.py 2>&1 | tee $H/xr/run/last_ik.txt)" ;;
       web) summary xr/web "$(timeout 1200 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
       touch) summary xr/touch "$(XRTOUCH_STRICT=1 XRTOUCH_TAG=${XRTOUCH_TAG:-run} timeout 900 python3 $H/xr/xr_iris_touch.py 2>&1 | tee $H/xr/run/last_touch.txt)" ;;
-      *) summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)" ;;
+      *) if [ -f $H/xr/xr_$2.py ]; then summary xr/$2 "$(timeout 900 python3 $H/xr/xr_$2.py 2>&1 | tee $H/xr/run/last_$2.txt)"; else summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)"; fi ;;
     esac ;;
   *) sed -n '2,21p' "$0" ;;
 esac

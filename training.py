@@ -43,7 +43,7 @@ T["M2 picked up with BOTH hands (two-handed grab)"] = bool(ev) and ev[0].get("tw
 # SHIELD
 sh = t0["shield"]
 print("shield", sh, "peg", t0["socket_peg"])
-T["S1 shield: 5.5 kg, ONE thin hull, ZERO bounce, a back grip"] = abs(sh["kg"] - 5.5) < 0.01 and sh["shapes"] == 1 and sh["bounce"] == 0.0 and sh["grips"] == 1
+T["S1 shield: 5.5 kg, real-shape hulls (collider = the shape, 10-26), ZERO bounce, a back grip"] = abs(sh["kg"] - 5.5) < 0.01 and 1 <= sh["shapes"] <= 32 and sh["bounce"] == 0.0 and sh["grips"] == 1
 T["S2 it starts hanging on its wall peg (docked)"] = sh["docked"] and t0["socket_peg"]["seated"] == "train_shield"
 # take it off the peg (real XR Tools hand on its grip), hold it out in front, a mace-sized hit on its face (24 N·s), keep holding
 sa = at("train_shield"); fwd = [sa["side"][1] * sa["up"][2] - sa["side"][2] * sa["up"][1], sa["side"][2] * sa["up"][0] - sa["side"][0] * sa["up"][2], sa["side"][0] * sa["up"][1] - sa["side"][1] * sa["up"][0]]

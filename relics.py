@@ -97,13 +97,14 @@ T["C4 the grab pulls it OUT of the altar (undocked, power drops even with the le
     and not r3["powered"] and math.dist(r3["cell"]["at"], seat) > 0.5
 # and back in: stand it up where it fell (a player would turn it upright in their hands), carry it over the socket, let go 4 cm above
 time.sleep(1.5)
+# (10-26: with the REAL-shape collider the cell's rounded foot lets it topple once set down, so it's grabbed upright straight away)
 c({"cmd": "place", "prop": "relic_cell", "at": add(r3["cell"]["at"], [0, 0.25, 0]), "rot": [0, 10, 0]})
-time.sleep(1.5)
+time.sleep(0.15)
 ca = at("relic_cell"); g1 = add(ca["at"], [0, 0.1, 0])
 hover = add(seat, [0, 0.275 + 0.04 + 0.1, 0])
 c({"cmd": "holdtest", "prop": "relic_cell", "grip": g1, "path": [add(g1, [0, 0.45, 0]) + [0.6], add(hover, [0, 0.4, 0]) + [0.7], hover + [0.6]], "throw": [0, 0, 0]})
 time.sleep(4.5)
-r4 = R(); print("cell put back:", r4["socket_altar"], "powered", r4["powered"])
+r4 = R(); print("cell put back:", r4["socket_altar"], "powered", r4["powered"], "cell", r4["cell"], "holdtest", [e for e in events() if str(e.get("type", "")).startswith("holdtest")][:3])
 T["C5 carried back over the altar and let go → it snaps in again (powered again)"] = r4["socket_altar"]["seated"] == "relic_cell" and r4["socket_altar"]["snaps"] >= 2 and r4["powered"]
 swing(60, 10); rl = R(); print("lever pushed back:", rl["lever"], "powered", rl["powered"])
 T["P5 lever pushed back OFF → the altar powers down (reversible)"] = not rl["lever"]["on"] and rl["lever"]["throw_deg"] < 3 and not rl["powered"]
