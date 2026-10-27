@@ -58,4 +58,20 @@ ev = me.ev(); print("X pulled away:", [(x["type"], x.get("why")) for x in ev], "
 R["X1 pulled out of my reach → I let go (hand_released, slipped)"] = any(x["type"] == "hand_released" and "reach" in x.get("why", "") for x in ev)
 R["X2 …and my eye wasn't dragged along (< 5 cm)"] = D(me.st()["me"], e1) < 0.05
 t.c({"cmd": "hold_iris_hand", "on": False, "hand": 1, "side": "R"})
+# B (10-27, spec §1 "four plug-like hands … cannot be grabbed"): Tester takes my BOTTOM plug (hanging free) and pulls it
+t.c({"cmd": "move", "to": [2.0, 1.1, 6.65], "close": True}); t.c({"cmd": "hand", "side": "R", "rest": True}); W(3.5); me.ev()   # low + close: my plug hangs ~0.7 m under my eye
+st = me.st()["body"]; d0 = st["tips"]["D"]; print("B my bottom plug hangs at", d0, "(state:", st["hands"]["D"], ")")
+t.c({"cmd": "hand", "side": "R", "to": d0}); W(1.8)
+th = t.st()["body"]["hands"]["R"]; print("   tester R hand", th, "gap to my plug", round(D(th, me.st()["body"]["tips"]["D"]), 3))
+t.c({"cmd": "hold_iris_hand", "on": True, "hand": 1, "side": "D"}); W(0.8)
+ev = me.ev(); print("   grabbed:", [(x["type"], x.get("by"), x.get("hand")) for x in ev], me.st()["body"]["hand_held_by"])
+R["B1 Tester takes my BOTTOM plug → I feel it (hand_grabbed: bottom hand by Tester)"] = any(x["type"] == "hand_grabbed" and x.get("hand") == "bottom hand" and x.get("by") == "Tester" for x in ev)
+pulled = [th[0] + 0.15, th[1] + 0.05, th[2]]
+t.c({"cmd": "hand", "side": "R", "to": pulled}); W(1.5)
+dh = me.st()["body"]["hands"]["D"]; th2 = t.st()["body"]["hands"]["R"]
+print("   pulled to", pulled, "-> my bottom hand", dh, "tester hand", th2)
+R["B2 …it goes with Tester's hand (my bottom plug ≤ 6 cm from where it pulled it, it was hanging before)"] = isinstance(dh, list) and D(dh, th2) <= 0.06 and st["hands"]["D"] == "hanging"
+t.c({"cmd": "hold_iris_hand", "on": False, "hand": 1, "side": "D"}); W(1.5)
+ev = me.ev(); print("   released:", [(x["type"], x.get("hand"), x.get("why")) for x in ev], "state", me.st()["body"]["hands"]["D"])
+R["B3 let go → hand_released (bottom hand) and it hangs free again"] = any(x["type"] == "hand_released" and x.get("hand") == "bottom hand" for x in ev) and me.st()["body"]["hands"]["D"] == "hanging"
 print("\nRESULTS"); [print(("PASS " if v else "FAIL ") + k) for k, v in R.items()]

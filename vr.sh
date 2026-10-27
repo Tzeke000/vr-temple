@@ -22,6 +22,9 @@
 #   vr.sh xr body                 MY BODY + AVATARS (10-27, spec §1/§2): tap vs slap on my eye, thruster only on my own power,
 #                                 eye lettering/sides/glass, crouch knees+hips, own head shadow, contextual laser, mirror back +
 #                                 per-player quality (~3 min; in regress)
+#   vr.sh xr mech                 GRAB + MECHANISMS (10-27, spec §3/§6): punch ≠ grab, Moon gravity on the player's jump, ice
+#                                 walking friction, seesaw single axis, flag strike + grab, slime look stills (~5 min; in regress)
+#   vr.sh test mech               the DOOR: a slam keeps its speed to the jamb stop, hinge friction glide (in test all)
 #   vr.sh unit                    GDScript unit suites (harness/unit/*.gd: touch grades, avatar head-shadow + eye point)
 #   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
@@ -48,7 +51,7 @@ case "$1" in
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech"
     for n in $names; do
       if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
@@ -56,7 +59,7 @@ case "$1" in
     shift; names="$*"
     [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
-  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body ;;
+  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body; "$0" xr mech ;;
   unit)
     for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
   deploy) bash $H/deploy_all.sh ;;

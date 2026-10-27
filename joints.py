@@ -7,7 +7,7 @@ R={}
 j0=J(); print("rest:", json.dumps(j0))
 R["J0 all at rest after boot"]= all(j0[k]["w"]<0.05 for k in ["jg_door","jg_seesaw","jg_swing"])
 # DOOR: spin it hard about vertical
-d0=at("jg_door"); c({"cmd":"place","prop":"jg_door","at":d0["at"],"w":[0,6,0]}); time.sleep(2.5)
+d0=at("jg_door"); c({"cmd":"place","prop":"jg_door","at":d0["at"],"w":[0,-6,0]}); time.sleep(2.5)   # (10-27: the door opens ONE way, about −Y; +Y is into its jamb stop)
 j=J(); d1=at("jg_door"); print("door:", j["jg_door"], "origin moved", round(math.dist(d0["at"],d1["at"]),3))
 R["J1 door swings about its hinge (origin stays put)"]= math.dist(d0["at"],d1["at"])<0.03 and abs(j["jg_door"]["rot_deg"][1]-j0["jg_door"]["rot_deg"][1])>20
 R["J2 door stays within its 100° limit"]= abs(((j["jg_door"]["rot_deg"][1]-j0["jg_door"]["rot_deg"][1]+180)%360)-180) <= 106
