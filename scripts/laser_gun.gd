@@ -245,9 +245,63 @@ class BeamFx extends Node3D:
 		if flash: flash.light_energy = 2.2 * f
 		if t >= BEAM_LIFE: queue_free()
 
+## ═══ SOUND (10-27, Zeke+Vale spec §7 P2 "the laser gun lacks laser sound"; "spatial fire/impact SFX appropriate to target
+## range") ═══ A real pulse laser is near-silent in flight — what you hear is the GUN (its capacitor bank dumping: a sharp
+## falling chirp, the classic "pew") and the TARGET (laser ablation: the surface flash-vaporises with a sharp crack —
+## photoacoustic snap, louder the more energy arrives). So: a falling chirp AT THE MUZZLE (3D, carries ~40 m), and a
+## crack AT THE HIT whose level follows the energy that got there, E(d)·min(1,(r/w)²) — a near hit cracks loud, a 60 m hit
+## is a tick, past MAX_RANGE nothing. Both synthesized once (no asset), spatial, on the SFX bus.
+static var _pew: AudioStreamWAV
+static var _crack: AudioStreamWAV
+static func _pew_stream() -> AudioStreamWAV:
+	if _pew: return _pew
+	var rate := 22050; var n := int(rate * 0.2)
+	var data := PackedByteArray(); data.resize(n * 2)
+	var ph := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var f := 2400.0 * exp(-t * 12.0) + 380.0                      # a fast falling sweep 2.8 kHz → 0.4 kHz
+		ph += TAU * f / rate
+		var env := minf(t / 0.004, 1.0) * exp(-t * 16.0)
+		var y := sin(ph) * 0.7 + sin(ph * 2.01) * 0.2                  # (a little second harmonic: electronic, not a sine)
+		data.encode_s16(i * 2, int(clampf(y * env, -1.0, 1.0) * 32000.0))
+	_pew = AudioStreamWAV.new(); _pew.format = AudioStreamWAV.FORMAT_16_BITS; _pew.mix_rate = rate; _pew.data = data
+	return _pew
+static func _crack_stream() -> AudioStreamWAV:
+	if _crack: return _crack
+	var rate := 22050; var n := int(rate * 0.12)
+	var data := PackedByteArray(); data.resize(n * 2)
+	var rng := RandomNumberGenerator.new(); rng.seed = 11; var prev := 0.0
+	for i in n:
+		var t := float(i) / rate
+		var x := rng.randf_range(-1.0, 1.0); var y := x - prev * 0.85; prev = x       # bright (high-passed) noise
+		data.encode_s16(i * 2, int(clampf(y * exp(-t * 45.0) * 0.8, -1.0, 1.0) * 32000.0))
+	_crack = AudioStreamWAV.new(); _crack.format = AudioStreamWAV.FORMAT_16_BITS; _crack.mix_rate = rate; _crack.data = data
+	return _crack
+
+## the shot's two sounds (works headless too: tests read them). Returns [muzzle player, hit player or null].
+static func shot_sfx(parent: Node, from: Vector3, to: Vector3, hit: bool) -> Array:
+	if parent == null or not parent.is_inside_tree(): return []
+	var out := []
+	var pew := AudioStreamPlayer3D.new(); pew.name = "LaserPew"; pew.stream = _pew_stream(); pew.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	pew.unit_size = 3.0; pew.max_distance = 40.0; pew.volume_db = -4.0; pew.pitch_scale = randf_range(0.96, 1.04)
+	pew.top_level = true; parent.add_child(pew); pew.global_position = from; pew.play(); out.append(pew)
+	parent.get_tree().create_timer(0.4).timeout.connect(pew.queue_free)
+	var hp: AudioStreamPlayer3D = null
+	var L := from.distance_to(to)
+	var e: float = delivered(L) if hit else 0.0
+	if hit and e > 0.0:
+		hp = AudioStreamPlayer3D.new(); hp.name = "LaserCrack"; hp.stream = _crack_stream(); hp.bus = pew.bus
+		hp.unit_size = 2.0; hp.max_distance = 30.0; hp.volume_db = linear_to_db(e) - 2.0     # the energy that arrived sets the crack
+		hp.top_level = true; parent.add_child(hp); hp.global_position = to; hp.play()
+		parent.get_tree().create_timer(0.4).timeout.connect(hp.queue_free)
+	out.append(hp)
+	return out
+
 ## draw one shot: from the muzzle to where it ended (`hit`: it struck something there — a spark burst + a flash)
 static func beam_fx(parent: Node, from: Vector3, to: Vector3, hit: bool, col := BEAM_COLOR) -> void:
-	if DisplayServer.get_name() == "headless" or parent == null: return
+	if DisplayServer.get_name() == "headless" or parent == null: return             # (servers + bots: nobody listens)
+	shot_sfx(parent, from, to, hit)
 	var L := from.distance_to(to)
 	if L < 0.01: return
 	if _beam_shader == null:

@@ -9,6 +9,14 @@ const Acoustics = preload("res://scripts/acoustics.gd")
 const WARM_M := 1.5
 const LIVE_M := 0.3
 const OFF_M := 0.5
+## (10-27, Zeke+Vale spec §7 P1 "no audible PA monitoring"; "when removed the microphone turns on and routes spatial audio
+## to the speaker for nearby players INCLUDING the speaker user; docked = off"): (1) a DOCKED mic is off — nobody is picked
+## up while it sits in its clip; (2) the talker hears THEMSELVES from the speaker too: my own outgoing voice packets are
+## decoded a second time at the speaker on my machine (voice.gd → feed_self) with a short buffer (a live PA's monitor
+## delay is the acoustic path, ~3 ms/m — a long jitter buffer on your own voice is disorienting), so the room sounds the
+## same to me as to everyone else.
+const SELF_LAG := 0.08
+var _self_tap = null       ## my own voice at the speaker (Dictionary like a _taps entry, "self": true)
 var mic: RigidBody3D
 var stand: RigidBody3D
 var mic_seat: Node3D
@@ -79,7 +87,7 @@ static func mouth(ra) -> Vector3:
 func feed(ra, packet: PackedByteArray) -> void:
 	var k: int = ra.get_instance_id()
 	if not _taps.has(k):
-		if mouth(ra).distance_to(_mic_head()) > WARM_M: return
+		if mic.docked or mouth(ra).distance_to(_mic_head()) > WARM_M: return
 		_taps[k] = _new_tap(ra)
 		# joining mid-sentence: a synthesized mid-speech header lets the second decoder start right here
 		var is_json: bool = packet.size() > 2 and packet[0] == 123 and packet[packet.size() - 1] == 125
@@ -87,6 +95,27 @@ func feed(ra, packet: PackedByteArray) -> void:
 			var h: Dictionary = ra.last_header.duplicate(); h["opusframecount"] = max(ra.last_frame_i - 1, 1)
 			_taps[k].spk.receive_audio_packet(JSON.stringify(h).to_ascii_buffer())
 	_taps[k].spk.receive_audio_packet(packet)
+
+## MY voice (voice.gd hands me every packet my mic sends): the same second decode at the speaker, on my machine only
+func feed_self(packet: PackedByteArray, src_mic = null) -> void:
+	var me_m = my_mouth()
+	if me_m == null: return
+	if _self_tap == null:
+		if mic.docked or (me_m as Vector3).distance_to(_mic_head()) > WARM_M: return
+		_self_tap = _new_tap(null); _self_tap["self"] = true
+		_self_tap.spk.audio_buffer_lag_time_target = SELF_LAG; _self_tap.spk.audio_buffer_lag_time_target_tolerance = 0.06
+		var is_json: bool = packet.size() > 2 and packet[0] == 123 and packet[packet.size() - 1] == 125
+		if not is_json and src_mic and src_mic.has_method("request_audio_json_packet_mid_header"):
+			var h = src_mic.request_audio_json_packet_mid_header()          # joining mid-sentence
+			if h is Dictionary: h = JSON.stringify(h).to_ascii_buffer()
+			if h is PackedByteArray: _self_tap.spk.receive_audio_packet(h)
+	_self_tap.spk.receive_audio_packet(packet)
+	_self_tap["n"] = int(_self_tap.get("n", 0)) + 1
+
+func my_mouth():
+	var me = Net.world.player if Net.world else null
+	if me == null or not me.has_method("get_pose"): return null
+	return (me.get_pose()["head"] as Transform3D) * Vector3(0, -0.07, -0.08)
 
 func _new_tap(ra) -> Dictionary:
 	var p := AudioStreamPlayer3D.new(); p.bus = "Voice"; p.panning_strength = 1.2
@@ -105,21 +134,44 @@ func _process(delta: float) -> void:
 		var t: Dictionary = _taps[k]
 		if not is_instance_valid(t.ra): t.player.queue_free(); _taps.erase(k); continue
 		var d: float = mouth(t.ra).distance_to(_mic_head())
-		# the mic's pickup (on the grille → full; fades by OFF_M) + the speaker's real level at MY ears, masked by any music
-		var mic_db := 0.0 if d < LIVE_M else (-80.0 if d > OFF_M else lerpf(0.0, -36.0, (d - LIVE_M) / (OFF_M - LIVE_M)))
-		var l := Acoustics.spl_at(float(speaker.get_meta("spl_1m")), speaker.global_position.distance_to(ear))
-		t.spl = l; t.noise = noise
-		var want := maxf(mic_db + Acoustics.game_db(l) + Acoustics.speech_mask_db(l, noise), -80.0)
-		t.player.volume_db = lerpf(t.player.volume_db, want, clamp(delta * 12.0, 0.0, 1.0))
-		if d < LIVE_M: live = max(live, t.ra.voice_level())
+		_level_tap(t, d, ear, noise, delta)
+		if d < LIVE_M and not mic.docked: live = max(live, t.ra.voice_level())
 		t.far_t = (t.far_t + delta) if d > WARM_M * 2.0 else 0.0
 		if t.far_t > 5.0: t.player.queue_free(); _taps.erase(k)
+	if _self_tap != null:
+		var mm = my_mouth()
+		var d: float = (mm as Vector3).distance_to(_mic_head()) if mm != null else INF
+		_level_tap(_self_tap, d, ear, noise, delta)
+		if d < LIVE_M and not mic.docked: live = max(live, _tap_level(_self_tap))
+		_self_tap.far_t = (_self_tap.far_t + delta) if (d > WARM_M * 2.0 or mic.docked) else 0.0
+		if _self_tap.far_t > 5.0: _self_tap.player.queue_free(); _self_tap = null
 	_led.light_energy = lerpf(_led.light_energy, 0.4 + live * 6.0 if _any_live() else 0.0, 0.3)
 	_led_mat.emission_energy_multiplier = 0.5 + live * 8.0
 
+## one tap's level at the speaker: the mic's pickup (on the grille → full, fades by OFF_M; a DOCKED mic is off) + the
+## speaker's real level at MY ears (acoustics.gd), masked by any music
+func _level_tap(t: Dictionary, d: float, ear: Vector3, noise: float, delta: float) -> void:
+	var mic_db := 0.0 if d < LIVE_M else (-80.0 if d > OFF_M else lerpf(0.0, -36.0, (d - LIVE_M) / (OFF_M - LIVE_M)))
+	if mic.docked: mic_db = -80.0
+	var l := Acoustics.spl_at(float(speaker.get_meta("spl_1m")), speaker.global_position.distance_to(ear))
+	t.spl = l; t.noise = noise
+	var want := maxf(mic_db + Acoustics.game_db(l) + Acoustics.speech_mask_db(l, noise), -80.0)
+	if mic.docked: want = -80.0                                    # docked = OFF (not merely quiet)
+	t.player.volume_db = lerpf(t.player.volume_db, want, clamp(delta * 12.0, 0.0, 1.0))
+
+static func _tap_level(t: Dictionary) -> float:
+	var pb = t.spk.get("audio_stream_playback_opus") if t.spk else null
+	return pb.get_chunk_max() if pb else 0.0
+
 func _any_live() -> bool:
+	if mic.docked: return false
 	for k in _taps: if is_instance_valid(_taps[k].ra) and mouth(_taps[k].ra).distance_to(_mic_head()) < LIVE_M: return true
+	if _self_tap != null and my_mouth() != null and (my_mouth() as Vector3).distance_to(_mic_head()) < LIVE_M: return true
 	return false
+
+## tests: the mic on its stand — seated? how far its plug sits from the clip's seat (m), frozen
+func dock_state() -> Dictionary:
+	return mic_seat.state() if mic_seat else {}
 
 ## tests + me: who's on the mic right now
 func status() -> Dictionary:
@@ -128,7 +180,13 @@ func status() -> Dictionary:
 		var t: Dictionary = _taps[k]
 		if is_instance_valid(t.ra): on.append({"who": str(t.ra.display_name), "mic_m": snappedf(mouth(t.ra).distance_to(_mic_head()), 0.01), "pa_db": snappedf(t.player.volume_db, 0.1),
 			"spl_at_ear": snappedf(t.spl, 0.1), "noise": snappedf(t.noise, 0.1)})
-	return {"taps": on}
+	var me := {}
+	if _self_tap != null:
+		var mm = my_mouth()
+		me = {"mic_m": snappedf((mm as Vector3).distance_to(_mic_head()), 0.01) if mm != null else -1.0, "pa_db": snappedf(_self_tap.player.volume_db, 0.1),
+			"lag_target_s": _self_tap.spk.audio_buffer_lag_time_target, "level": snappedf(_tap_level(_self_tap), 0.001), "packets": int(_self_tap.get("n", 0))}
+	var hd := _mic_head()
+	return {"taps": on, "self": me, "mic_docked": mic.docked, "mic_head": [snappedf(hd.x, 0.001), snappedf(hd.y, 0.001), snappedf(hd.z, 0.001)]}
 
 ## tests + me: what the speaker's physics gives at listener distances `dists` (m), each class's range, and masking by a stage
 ## stack `stage_m` away from the listener (music playing) when I'm `mask_at` m from the speaker

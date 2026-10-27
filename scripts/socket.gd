@@ -30,6 +30,13 @@ var _rel := Transform3D()         ## the seated prop's pose relative to me — a
 var _rel_ok := false              ##   you drag, a gun mount on a drone) carries what's seated in it along
 var _cands: Array = []
 var _scan_t := 0.0
+## (10-27, Zeke+Vale spec §7 P1 "when the stand is moved the mic LAGS"): the seated prop was re-placed from my
+## _physics_process — which runs BEFORE the physics step moves my parent, so it trailed one tick behind; and on every other
+## peer it only moved when its owner's (the server's) network state arrived — a round trip + 150 ms of playback behind the
+## player dragging the stand. Now a docked prop is RIGIDLY ATTACHED: a RemoteTransform3D on the seat pushes my exact pose
+## onto it the instant my transform changes (Godot syncs a body's node transform right after the physics step), on EVERY
+## peer, and the prop ignores network playback while it's carried (prop.dock_carrier).
+var _carry: RemoteTransform3D
 
 func _mine(p) -> bool:
 	return not Net.online() or p.owner_peer == Props.my_id()
@@ -90,6 +97,7 @@ func _physics_process(delta: float) -> void:
 func _dock(p, simulate: bool) -> void:
 	seated = p
 	p.docked = true
+	if not simulate: _attach(p)                                    # someone else's snap reached me: carry it from here on
 	if simulate:
 		p.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		p.freeze = true
@@ -99,6 +107,7 @@ func _dock(p, simulate: bool) -> void:
 	docked.emit(p)
 
 func _undock(p, rearm: bool) -> void:
+	_detach()
 	seated = null; _glide = -1.0; _rel_ok = false
 	if is_instance_valid(p):
 		p.docked = false
@@ -110,10 +119,13 @@ func _hold_seated(delta: float) -> void:
 	var p = seated
 	if not is_instance_valid(p) or p.get_meta("broken", false): _undock(p, false); return
 	if _held(p): _undock(p, true); return                         # grabbed: it comes out
+	if not p.docked: _undock(p, true); return                      # moved out by a reset / teleport: let it go (don't drag it back)
 	if not _mine(p):
 		_glide = -1.0
-		var pb := plug_of(p)
-		if pb[1] == null or pb[0] > 0.04: _undock(p, false)           # its simulator pulled it out
+		# a PLAYER owns it now (owners change only on a grab / a throw — at rest the server keeps it): they took it out.
+		# (The old test — it no longer sits on the seat — can't fire while I carry it rigidly.)
+		if p.owner_peer != 1 and p.owner_peer != Props.my_id(): _undock(p, false); return
+		if _carry == null or not is_instance_valid(_carry): _attach(p)
 		return
 	if _glide >= 0.0:                                               # snapping in: glide onto the seat
 		_glide += delta
@@ -122,10 +134,10 @@ func _hold_seated(delta: float) -> void:
 		p.global_transform = _from.interpolate_with(_to, k)
 		if _glide >= glide_s:
 			_glide = -1.0; p.global_transform = _to
-			_rel = global_transform.affine_inverse() * _to; _rel_ok = true
+			_attach(p)
 			Props.snap(p)                                          # followers land exactly on the seat
 		return
-	if not _rel_ok: _rel = global_transform.affine_inverse() * p.global_transform; _rel_ok = true
+	if _carry == null or not is_instance_valid(_carry): _attach(p)    # (a socket that started with it seated, or re-owned)
 	var want: Transform3D = global_transform * _rel
 	if not want.origin.is_equal_approx(p.global_position) or not want.basis.is_equal_approx(p.global_basis):
 		p.global_transform = want; _to = want                      # I moved (my parent did): carry the seated prop along
@@ -134,6 +146,18 @@ func _hold_seated(delta: float) -> void:
 		if pb[1] != null: _to = seat_pose(p, pb[1])
 		p.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC; p.freeze = true
 		p.global_transform = _to
+
+func _attach(p) -> void:
+	_detach()
+	_rel = global_transform.affine_inverse() * p.global_transform; _rel_ok = true
+	_carry = RemoteTransform3D.new(); _carry.name = "Carry"; _carry.update_scale = false
+	add_child(_carry); _carry.transform = _rel; _carry.remote_path = _carry.get_path_to(p)
+	p.dock_carrier = self
+
+func _detach() -> void:
+	if _carry and is_instance_valid(_carry): _carry.queue_free()
+	_carry = null
+	if seated != null and is_instance_valid(seated) and seated.get("dock_carrier") == self: seated.dock_carrier = null
 
 func state() -> Dictionary:
 	var out := {"tag": tag, "seated": seated.prop_id if seated != null and is_instance_valid(seated) else "", "snaps": snaps,

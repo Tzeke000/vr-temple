@@ -43,6 +43,10 @@ var model_part := ""                     # MODEL PARTS (10-24, Zeke's Meshy prop
                                          # COL_<part>_* pieces) — e.g. one ring of the gyroscope, the chest's lid
 var mass_kg := 0.0                       # > 0: the real-world mass (a model's hull-volume estimate is only a guess)
 var com_local := Vector3.INF             # finite: a custom centre of mass (a sword balances just in front of its guard)
+var mass_model: Array = []               # (10-27) the REAL mass distribution of a composite thing, in my frame — rods
+                                         # {"from", "to", "kg", "taper" (tip density share lost, 0..1), "w" (half-width)}
+                                         # and points {"at", "kg", "w"}: sets mass, centre of mass AND inertia (a steel blade
+                                         # far from the hand + an iron pommel), instead of uniform density over the hulls
 var docked := false                      # seated in a SOCKET (socket.gd): frozen in place on every peer until someone grabs it
 var vis_model := "":                     ## (10-26) a MODEL drawn in place of the primitive/part meshes (physics unchanged)
 	set(v):
@@ -59,6 +63,7 @@ var axis_damp := Vector3.ZERO            # per-LOCAL-axis angular damping, 1/s (
 # sync state (Props)
 var owner_peer := 1
 var desktop_held := false
+var dock_carrier: Node = null            ## (socket.gd, 10-27) docked + carried rigidly by a moving socket: ignore network playback
 var _net_target: Transform3D
 var _has_net_target := false
 
@@ -78,7 +83,9 @@ func _ready() -> void:
 	if model_path != "":
 		_build_model(); return
 	if not parts.is_empty():
-		_build_parts(); return
+		_build_parts()
+		if not mass_model.is_empty(): _apply_mass_model()      # (a steel axe head on a wooden handle: not one density)
+		return
 	var mi := MeshInstance3D.new()
 	var cs := CollisionShape3D.new()
 	var vol := 0.0
@@ -260,6 +267,141 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 	st.linear_velocity = base + v * k
 	st.angular_velocity = w_roll * k + w_spin
 
+## PRECISE GRABS (10-27, Zeke+Vale spec §4 P2 "chess pieces have inaccurate collider/grab precision"): XR Tools picks, among
+## everything within the hand's 12 cm grab sphere, the object whose ORIGIN is nearest — a chess piece's origin is its base,
+## so a hand at a tall piece's head could take the short neighbour, and a hand 10 cm off the board took whatever piece was
+## nearest. Now (1) the nearest SURFACE wins (my real colliders: box / sphere / cylinder / capsule exact, hulls by their box),
+## and (2) a SMALL thing (under SMALL_M across) has to be within SMALL_GRAB_R of your hand to be taken at all — you close
+## your fingers ON a chess piece, not near it. Bigger things keep XR Tools' reach.
+const SMALL_M := 0.12
+const SMALL_GRAB_R := 0.045
+var _ext_cache := Vector3.ZERO
+func can_pick_up(by: Node3D) -> bool:
+	if not super.can_pick_up(by): return false
+	if is_picked_up() or not (by is XRToolsFunctionPickup): return true            # (second hands: XR Tools' rules)
+	var area = by.get("_object_in_grab_area")
+	if not (area is Array and (area as Array).has(self)): return true                # a RANGED grab (pointing from afar): unchanged
+	var at: Vector3 = by.global_position
+	var mine := float(_area_dists(by).get(self, grab_dist(at)))
+	if _ext_cache == Vector3.ZERO: _ext_cache = _extent_sizes()
+	if _ext_cache.z < SMALL_M and mine > SMALL_GRAB_R: return false
+	if area.size() > 1:
+		var dd := _area_dists(by)
+		for o in dd:
+			if o == self or not is_instance_valid(o) or o.get("enabled") == false or o.is_picked_up(): continue
+			if float(dd[o]) < mine - 0.004: return false                          # someone's surface is clearly nearer the hand
+	return true
+
+## every grab-area object's surface distance, ONCE per physics frame per hand (XR Tools asks can_pick_up of each object every
+## frame — comparing each against all the others would be n² shape tests a frame on a chess board)
+static var _gd_frame := -1
+static var _gd_by: Object = null
+static var _gd := {}
+static func _area_dists(by: Node3D) -> Dictionary:
+	var fr := Engine.get_physics_frames()
+	if fr != _gd_frame or _gd_by != by:
+		_gd_frame = fr; _gd_by = by; _gd = {}
+		var at := by.global_position
+		for o in by.get("_object_in_grab_area"):
+			if is_instance_valid(o) and o.has_method("grab_dist"): _gd[o] = o.grab_dist(at)
+	return _gd
+
+## distance from a world point to my nearest collider surface (≤ 0 inside)
+var _shape_bb := {}
+func grab_dist(p: Vector3) -> float:
+	var best := INF
+	for cs in get_children():
+		if not (cs is CollisionShape3D) or cs.disabled or cs.shape == null: continue
+		var l: Vector3 = (cs as CollisionShape3D).global_transform.affine_inverse() * p
+		var sh: Shape3D = cs.shape; var d := INF
+		if sh is SphereShape3D: d = l.length() - (sh as SphereShape3D).radius
+		elif sh is CylinderShape3D:
+			var cy := sh as CylinderShape3D
+			var rr: float = Vector2(l.x, l.z).length() - cy.radius; var yy: float = absf(l.y) - cy.height * 0.5
+			d = Vector2(maxf(rr, 0.0), maxf(yy, 0.0)).length() + minf(maxf(rr, yy), 0.0)
+		elif sh is CapsuleShape3D:
+			var cp := sh as CapsuleShape3D; var hl: float = maxf(cp.height * 0.5 - cp.radius, 0.0)
+			d = Vector3(l.x, l.y - clampf(l.y, -hl, hl), l.z).length() - cp.radius
+		else:
+			if not _shape_bb.has(sh): _shape_bb[sh] = sh.get_debug_mesh().get_aabb() if not (sh is BoxShape3D) else AABB(-(sh as BoxShape3D).size * 0.5, (sh as BoxShape3D).size)
+			var bb: AABB = _shape_bb[sh]
+			var q := Vector3(maxf(bb.position.x - l.x, l.x - bb.end.x), maxf(bb.position.y - l.y, l.y - bb.end.y), maxf(bb.position.z - l.z, l.z - bb.end.z))
+			d = Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length() + minf(maxf(q.x, maxf(q.y, q.z)), 0.0)
+		best = minf(best, d)
+	return best
+
+## MASS MODEL (10-27, Zeke+Vale spec §3/§7 P1 "the sword is too light"): Jolt gives a model prop the inertia of UNIFORM density
+## over its collision hulls — the sword's fat crossguard hull took mass it hasn't got and the thin blade too little, so it
+## swung like a stick light at the tip. A real sword is a steel blade (most of the mass, out past the hand) balanced by
+## a pommel: authored parts give the true centre of mass and inertia tensor (principal moments along my local axes).
+static func mass_props(model: Array) -> Dictionary:
+	var pts := []                                                   # [pos, kg, w] point masses (rods sliced into 24)
+	for e in model:
+		if e.has("from"):
+			var a: Vector3 = e.from; var b: Vector3 = e.to; var tp: float = float(e.get("taper", 0.0))
+			var wsum := 0.0; var sl := []
+			for i in 24:
+				var f := (i + 0.5) / 24.0
+				var dens: float = 1.0 - tp * f
+				sl.append([a.lerp(b, f), dens]); wsum += dens
+			for q in sl: pts.append([q[0], float(e.kg) * q[1] / wsum, float(e.get("w", 0.0))])
+		else:
+			pts.append([e.at, float(e.kg), float(e.get("w", 0.0))])
+	var m := 0.0; var c := Vector3.ZERO
+	for q in pts: m += q[1]; c += (q[0] as Vector3) * q[1]
+	c /= maxf(m, 1e-6)
+	var I := Vector3.ZERO
+	for q in pts:
+		var r: Vector3 = (q[0] as Vector3) - c; var k: float = q[1]; var w: float = q[2]
+		var own: float = k * w * w / 3.0                             # a slice's own width (blade/guard/pommel breadth)
+		I += Vector3(k * (r.y * r.y + r.z * r.z) + own, k * (r.x * r.x + r.z * r.z) + own, k * (r.x * r.x + r.y * r.y) + own)
+	return {"kg": m, "com": c, "inertia": I}
+
+func _apply_mass_model() -> void:
+	var mp := mass_props(mass_model)
+	mass = float(mp.kg)
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; center_of_mass = mp.com; com_local = mp.com
+	inertia = mp.inertia
+
+## HANDLE GRIPS (10-27, spec §7 P1 "sword poorly aligned in grip; the dagger should default to its hilt"): a grip with
+## "axis" (the handle's direction in my frame, pointing OUT OF THE THUMB SIDE — toward a blade) and optionally "edge" (the
+## direction the true edge faces) turns me so the handle lies IN the fist: along the OpenXR GRIP pose's −Z ("the ray through
+## the tube formed by your non-thumb fingers, little finger → thumb", OpenXR 1.0 §6.3.2), the edge toward the knuckles
+## (grip ±Y: the palm normal is grip X). Forward or reverse grip / edge sign = whichever is nearer how you took it. "len"
+## lets the hand sit anywhere along the handle (B&S Handle length). Without a tracked grip pose (bots, tests, desktop)
+## it falls back to the old rule: slide onto the grip, keep the wrist angle.
+static func axis_grip_basis(obj: Basis, axis_l: Vector3, fist_w: Vector3, edge_l := Vector3.ZERO, knuckle_w := Vector3.ZERO) -> Basis:
+	var b := obj.orthonormalized()
+	var a_now: Vector3 = (b * axis_l).normalized(); var f := fist_w.normalized()
+	var target := f if a_now.dot(f) >= 0.0 else -f
+	if a_now.dot(target) < 0.99999:
+		var ax := a_now.cross(target)
+		b = (Basis(ax.normalized(), a_now.angle_to(target)) if ax.length() > 1e-6 else Basis(_perp(a_now), PI)) * b
+	if edge_l != Vector3.ZERO and knuckle_w != Vector3.ZERO:          # roll about the handle: the edge to the knuckles
+		var e_now: Vector3 = (b * edge_l).normalized()
+		var k := (knuckle_w - target * knuckle_w.dot(target)).normalized()
+		if e_now.dot(k) < 0.0: k = -k
+		var e_p := (e_now - target * e_now.dot(target)).normalized()
+		var roll := e_p.signed_angle_to(k, target)
+		b = Basis(target, roll) * b
+	return b
+
+static func _perp(v: Vector3) -> Vector3:
+	return v.cross(Vector3.UP).normalized() if absf(v.dot(Vector3.UP)) < 0.9 else v.cross(Vector3.RIGHT).normalized()
+
+## the grabbing hand's GRIP pose (XRController3D pose "grip" on the rig), or null when it isn't tracked
+static func grip_pose_of(grabber: Node) -> Node3D:
+	var n: Node = grabber
+	var ctl: XRController3D = null
+	while n != null:
+		if n is XRController3D and ctl == null: ctl = n
+		if n is XROrigin3D: break
+		n = n.get_parent()
+	if n == null or ctl == null: return null
+	var g = n.get("grip_l" if ctl.tracker == "left_hand" else "grip_r")
+	if g is XRController3D and is_instance_valid(g) and (g as XRController3D).get_has_tracking_data(): return g
+	return null
+
 ## the same throw-speed cap for VR as desktop (crossplay fairness): no 40 m/s flicks
 const MAX_THROW := 16.0
 const THROW_STROKE_M := 0.7       # how far an arm pushes a throw: v ≤ √(2·F·stroke/m) — heavy things can't be flicked
@@ -286,9 +428,32 @@ func _get_grab_point(grabber: Node3D, current: XRToolsGrabPoint) -> XRToolsGrabP
 	if pt == null or not is_instance_valid(pt):
 		pt = XRToolsGrabPoint.new(); pt.name = "Grip_%d" % _dyn_points.size(); add_child(pt); _dyn_points[grabber] = pt
 	var rel := global_transform.affine_inverse() * grabber.global_transform
-	pt.transform = Transform3D(rel.basis, best.at)          # slide onto the grip, keep the wrist angle
+	var at_l: Vector3 = best.at
+	if best.has("axis") and float(best.get("len", 0.0)) > 0.0:           # anywhere along the handle
+		var ax_l: Vector3 = (best.axis as Vector3).normalized(); var hl: float = float(best.len) * 0.5
+		at_l = at_l + ax_l * clampf((rel.origin - at_l).dot(ax_l), -hl, hl)
+	pt.transform = Transform3D(rel.basis, at_l)             # slide onto the grip, keep the wrist angle
+	var gp: Node3D = grip_pose_of(grabber) if best.has("axis") else null
+	if gp:                                                  # the handle goes IN the fist (see HANDLE GRIPS)
+		var gb: Basis = gp.global_basis.orthonormalized()
+		var want := axis_grip_basis(global_basis, best.axis, -gb.z, best.get("edge", Vector3.ZERO), gb.y)
+		# …and the handle runs through the FIST (the grip pose's origin), not the grabber (it rides the aim pose, ahead of it)
+		pt.transform = Transform3D(want.inverse() * grabber.global_basis.orthonormalized(), at_l + want.inverse() * (grabber.global_position - gp.global_position))
 	_held_grip[grabber] = best
 	return pt
+
+## (tests, 10-27) where a hand closing at world point `at` would hold me: a grip point? how far from that grip's centre?
+func grip_probe(atv) -> Dictionary:
+	var at := atv as Vector3 if atv is Vector3 else Vector3(float(atv[0]), float(atv[1]), float(atv[2]))
+	var fake := Node3D.new(); get_tree().root.add_child(fake); fake.global_position = at
+	var pt = _get_grab_point(fake, null)
+	var out := {"point": pt != null}
+	if pt:
+		var g: Dictionary = _held_grip.get(fake, {})
+		out["at_grip_m"] = snappedf((global_transform * (pt.transform.origin as Vector3)).distance_to(global_transform * (g.get("at", Vector3.ZERO) as Vector3)), 0.001)
+		out["hand_to_point_m"] = snappedf(at.distance_to(global_transform * (pt.transform.origin as Vector3)), 0.001)
+	_held_grip.erase(fake); fake.queue_free()
+	return out
 
 ## finger curl (grip fingers, index) for a hand holding this
 func hand_curl(by) -> Vector2:
@@ -635,6 +800,7 @@ func _build_model() -> void:
 	if mass_kg > 0.0: mass = mass_kg
 	if com_local.is_finite():
 		center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM; center_of_mass = com_local
+	if not mass_model.is_empty(): _apply_mass_model()
 	if model_collider == "sphere": _hollow_inertia()
 	if model_collider != "" or air_cd > 0.0: _aero()          # (other models keep no drag: an AABB is a poor drag area for a blade)
 	var pm := _phys_mat()
@@ -703,6 +869,8 @@ func _physics_process(delta: float) -> void:
 	if phys_hold:
 		if is_picked_up(): _hold_step(delta); return
 		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
+	if docked and dock_carrier != null and is_instance_valid(dock_carrier) and not is_picked_up():
+		_pb.clear(); _play_t = -1.0; return                   # a seat carries me (socket.gd): the network pose would trail it
 	if not (_has_net_target and owner_peer != Props.me and not is_picked_up()):
 		_play_t = -1.0
 		if not is_picked_up(): set_physics_process(false)        # nothing to do until a state arrives / it's grabbed (perf, #6)

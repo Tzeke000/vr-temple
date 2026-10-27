@@ -19,6 +19,14 @@ const DUMMY_AT := Vector3(6.4, 0, -0.6)
 var balls := {}
 var cans: Array = []
 var _can_home: Array = []
+var throw_balls: Array = []
+var _ball_home: Array = []
+const CAN_ROWS := 4                    ## 4-3-2-1 = 10 cans
+const CAN_R := 0.0515                  ## #2½ can: 103 mm across …
+const CAN_H := 0.119                   ## … 119 mm tall
+const CAN_PITCH := 0.108               ## a 5 mm gap between neighbours
+const CAN_HOLLOW := 0.012              ## the tinplate's share of the solid cylinder ⇒ ≈ 0.09 kg of steel
+const THROW_BALLS := 6
 
 func _ready() -> void:
 	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.77, 0.74))
@@ -49,23 +57,28 @@ func _ready() -> void:
 		var at := Vector3(0.6 + (i % 3) * 0.48, 0.21 + (i / 3) * 0.425, 0.4)
 		_prop("pp_crate_%d" % i, "box", "wood", Vector3(0.42, 0.42, 0.42), Color(0.55, 0.4, 0.25), at, 0.3)
 	# --- throwing range: tin cans on a stone shelf, throwables at the line ---
+	# (10-27, Zeke+Vale spec §7 P2 "can pyramid too small/sparse for throwing practice; the cans reset but the balls can't"):
+	# a carnival "tin can alley" pyramid — TEN cans 4-3-2-1 (the classic count) of a real #2½ food can, 401×411 =
+	# 103 mm × 119 mm (Can Manufacturers Institute dimension code: inches + sixteenths), empty tinplate ≈ 0.09 kg
+	# (0.055 m² of 0.22 mm steel) — was 6 soda-sized 70 mm cans. RESET puts the cans AND the six throwing balls back.
 	_block(Vector3(2.6, 1.0, 0.6), RANGE_SHELF - Vector3(0, 0.5, 0), stone)
 	var k := 0
-	for row in 3:
-		for j in 3 - row:
-			var at := RANGE_SHELF + Vector3(-0.16 * (2 - row) + j * 0.32 - 0.0, 0.065 + row * 0.13, 0)
-			var c := _prop("pp_can_%d" % k, "cylinder", "metal", Vector3(0.035, 0.12, 0), Color(0.8, 0.3 + 0.2 * (k % 2), 0.2), at, 0.04)
+	for row in CAN_ROWS:
+		for j in CAN_ROWS - row:
+			var at := RANGE_SHELF + Vector3((j - (CAN_ROWS - row - 1) * 0.5) * CAN_PITCH, CAN_H * 0.5 + 0.001 + row * (CAN_H + 0.002), 0)
+			var c := _prop("pp_can_%d" % k, "cylinder", "metal", Vector3(CAN_R, CAN_H, 0), Color(0.8, 0.3 + 0.2 * (k % 2), 0.2), at, CAN_HOLLOW)
 			cans.append(c); _can_home.append(at); k += 1
 	var line := MeshInstance3D.new(); var lb := BoxMesh.new(); lb.size = Vector3(2.4, 0.01, 0.06)
 	line.mesh = lb; line.position = THROW_LINE + Vector3(0, 0.005, 0)
 	var lm := StandardMaterial3D.new(); lm.albedo_color = Color(0.95, 0.9, 0.3); lm.emission_enabled = true; lm.emission = Color(0.9, 0.8, 0.2)
 	line.material_override = lm; add_child(line); Solid.decor(line)
 	_block(Vector3(0.6, 0.7, 0.4), THROW_LINE + Vector3(0, 0.35, 0.6), wood)
-	for i in 4:
-		_prop("pp_throw_%d" % i, "sphere", "rubber", Vector3(0.037, 0, 0), Color(0.95, 0.95, 0.9), THROW_LINE + Vector3(-0.15 + i * 0.1, 0.75, 0.6), 0.0)
-	_button("RESET CANS", "reset_cans", THROW_LINE + Vector3(1.4, 0, 0.5))
+	for i in THROW_BALLS:                      # baseball-sized (73–75 mm, MLB Rule 3.01), rubber
+		var at := THROW_LINE + Vector3(-0.25 + i * 0.1, 0.75, 0.6)
+		throw_balls.append(_prop("pp_throw_%d" % i, "sphere", "rubber", Vector3(0.037, 0, 0), Color(0.95, 0.95, 0.9), at, 0.0)); _ball_home.append(at)
+	_button("RESET CANS\n+ BALLS", "reset_cans", THROW_LINE + Vector3(1.4, 0, 0.5))
 	# --- strength + weight: a scale to stand on (or load), and a boulder too heavy to lift ---
-	var sc := Node3D.new(); sc.set_script(load("res://scripts/weigh_scale.gd")); sc.position = Vector3(2.7, 0, 2.3)
+	var sc := Node3D.new(); sc.set_script(load("res://scripts/weigh_scale.gd")); sc.position = Vector3(2.7, 0, 2.3); sc.name = "Scale"
 	add_child(sc)
 	var boulder := _prop("pp_boulder", "sphere", "stone", Vector3(0.24, 0, 0), Color(0.5, 0.48, 0.45), Vector3(2.7, 0.25, 0.9), 0.0)
 	var bl := Label3D.new(); bl.font_size = 30; bl.pixel_size = 0.0022; bl.outline_size = 8
@@ -188,3 +201,20 @@ func reset_cans() -> void:
 		c.global_transform = Transform3D(Basis(), to_global(_can_home[i]))
 		c.linear_velocity = Vector3.ZERO; c.angular_velocity = Vector3.ZERO; c.sleeping = false
 		Props.snap(c)
+	for i in throw_balls.size():                                   # the balls come back to the throwing table too (spec §7)
+		var b = throw_balls[i]
+		if b.is_picked_up() or b.get("desktop_held") == true: continue     # (not out of someone's hand)
+		Props.take_back(b)
+		b.global_transform = Transform3D(Basis(), to_global(_ball_home[i]))
+		b.linear_velocity = Vector3.ZERO; b.angular_velocity = Vector3.ZERO; b.sleeping = false
+		Props.snap(b)
+
+## (tests) the pyramid: how many cans stand at home, their size/mass, and where the balls are
+func range_state() -> Dictionary:
+	var home := 0
+	for i in cans.size(): if cans[i].global_position.distance_to(to_global(_can_home[i])) < 0.02: home += 1
+	var bh := 0
+	for i in throw_balls.size(): if throw_balls[i].global_position.distance_to(to_global(_ball_home[i])) < 0.03: bh += 1
+	return {"cans": cans.size(), "cans_home": home, "can_kg": snappedf(cans[0].mass, 0.001) if cans.size() else 0.0, "can_r": CAN_R, "can_h": CAN_H,
+		"balls": throw_balls.size(), "balls_home": bh, "pyramid_w": snappedf((CAN_ROWS - 1) * CAN_PITCH + 2.0 * CAN_R, 0.001),
+		"pyramid_h": snappedf(CAN_ROWS * (CAN_H + 0.002), 0.001)}

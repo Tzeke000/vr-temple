@@ -126,6 +126,8 @@ func set_ptt(down: bool) -> void:
 	if not _vox.button_pressed: _ptt.button_pressed = down
 
 func _on_packet(packet: PackedByteArray) -> void:
+	var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
+	if pa: pa.feed_self(packet, mic)              # (10-27 spec §7) the PA plays MY voice back to me too, when I'm on its mic
 	if not Net.online() or Net.is_server:
 		_unsent += 1; return
 	_pkts += 1

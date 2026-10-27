@@ -251,3 +251,18 @@ func _refresh_labels() -> void:
 	var last := moves.back() as String if not moves.is_empty() else ""
 	var white_moved := last != "" and GLYPH.values().slice(0, 6).has(last.substr(0, 1))
 	_turn.text = "" if last == "" else ("Black to move" if white_moved else "White to move")
+
+## (tests, 10-27 spec §4 "precise small-piece grab"): which piece a REAL XR Tools pickup at `at` would take — its own
+## closest-grab choice over the pieces in its 12 cm grab sphere (prop.gd can_pick_up decides who's eligible)
+func pick_probe(atv) -> String:
+	var at := Vector3(float(atv[0]), float(atv[1]), float(atv[2])) if not (atv is Vector3) else atv as Vector3
+	var pk = load("res://addons/godot-xr-tools/functions/function_pickup.tscn").instantiate()
+	pk.ranged_enable = false; add_child(pk); pk.global_position = at
+	pk._object_in_grab_area.clear()
+	for id in _by_id:
+		var p = _by_id[id]
+		if p.grab_dist(at) < pk.grab_distance: pk._object_in_grab_area.append(p)
+	var o = pk._get_closest_grab()
+	var out: String = o.prop_id if o else ""
+	pk.queue_free()
+	return out

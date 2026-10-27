@@ -51,6 +51,8 @@ var infinite := false                # a fountain/tap: never runs dry
 var sealed := false                  # stoppered (a corked potion flask): sloshes but never pours — it spills only if it BREAKS
 var displaces := false               # (a boat) the prop's colliders don't cover my inside: the pool adds my envelope to its
                                      # displacement (water_tub._submerged) — the hull floats on its air until it floods
+var look := ""                      # (10-27, spec §7 P1 "potion liquid looks offset, flat") "ellipsoid": DRAW the liquid as the
+var look_radii := Vector3.ZERO       #   round bulb it fills (inner radii) — the volume maths stays the equal-volume cylinder
 var id := ""
 var prop: RigidBody3D
 var _liq: MeshInstance3D
@@ -146,7 +148,10 @@ func _ready() -> void:
 	var headless := DisplayServer.get_name() == "headless"
 	if headless: return
 	_liq = MeshInstance3D.new()
-	if shape == "box":
+	if look == "ellipsoid" and look_radii != Vector3.ZERO:
+		var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 28; sm.rings = 14
+		_liq.mesh = sm; _liq.scale = look_radii * 0.98                     # (the level shader works in world space: any shape)
+	elif shape == "box":
 		var bm := BoxMesh.new(); bm.size = Vector3(half.x * 2.0 * 0.97, height * 0.99, half.y * 2.0 * 0.97); _liq.mesh = bm
 	else:
 		var cm := CylinderMesh.new()

@@ -7,8 +7,8 @@ extends Node3D
 ##               float: terminal speed ≈ 3 m/s, a slapped ball drifts and curves.
 ##   FOOTBALL    0.28 m, 0.41 kg, ONE convex hull (true prolate shape: it bounces unpredictably), bounce 0.5, low nose-first drag
 ##               (Cd 0.2). Spin about the LONG axis keeps going (a spiral holds), wobble about the short axes is damped out.
-##   DICE        3 × 30 mm, 32 g plastic, BOX colliders with a 3 mm convex radius (= the bevel), uniform density: they tumble,
-##               roll and settle on a face.
+##   DICE        3 × 30 mm, 32 g ACRYLIC (PMMA, materials.json — 10-27), BOX colliders with a 3 mm convex radius (= the bevel),
+##               uniform density: they tumble, roll and settle on a face.
 const P := "res://props/"
 const BAG_AT := Vector3(0, 0, -0.6)
 const HOOK_H := 2.0
@@ -65,8 +65,14 @@ func _ready() -> void:
 	fb.grips = []
 	_add("football", fb)
 	for i in 3:
-		var d := _prop("play_die_%d" % (i + 1), "dice/die.glb", Transform3D(Basis.from_euler(Vector3(0, 0.6 * i, 0)), t + Vector3(0.15 + i * 0.07, 0.75 + 0.0155, 0.1 - i * 0.05)), "plastic", 0.032)
-		d.model_collider = "box"; d.bounce = 0.35
+		# (10-27, Zeke+Vale spec §7 P2 "dice slide more than tumble"): they were generic ABS (μ 0.45) with a hand-set bounce.
+		# Dice are cast ACRYLIC (PMMA) or cellulose acetate — and 32 g for a 30 mm cube IS acrylic's 1.18 g/cm³ — so they're
+		# PMMA from the materials database now: μ 0.65 self-mated (0.55 against the wooden table, the slicker partner wins),
+		# restitution 0.70 (Materials: bounce = e − 0.34). More grip at an edge strike = more tripping over (Kapitaniak et
+		# al. 2012, "The three-dimensional dynamics of the die throw", Chaos 22: the throw's outcome is decided by edge/corner
+		# impacts and friction there). Measured: face changes per throw 6.2 → 7+ (stations.py DICE).
+		var d := _prop("play_die_%d" % (i + 1), "dice/die.glb", Transform3D(Basis.from_euler(Vector3(0, 0.6 * i, 0)), t + Vector3(0.15 + i * 0.07, 0.75 + 0.0155, 0.1 - i * 0.05)), "pmma", 0.032)
+		d.model_collider = "box"
 		_add("die%d" % (i + 1), d)
 
 ## which face is up on a die: 1..6 by the model's pips (the local axis pointing up; "settled" = within 5°)
@@ -93,3 +99,12 @@ func state() -> Dictionary:
 		if k.begins_with("die"): e["face"] = die_face_up(p)
 		out[k] = e
 	return out
+
+## (tests) A/B a die's contact: bevel (convex radius, m), friction, bounce — on all three dice
+func tune_dice(bevel: float, fric: float, bnc: float) -> Dictionary:
+	for k in ["die1", "die2", "die3"]:
+		var p = props[k]
+		for cs in p.get_children():
+			if cs is CollisionShape3D and cs.shape is BoxShape3D: (cs.shape as BoxShape3D).margin = bevel
+		var pm: PhysicsMaterial = p.physics_material_override.duplicate(); pm.friction = fric; pm.bounce = bnc; p.physics_material_override = pm
+	return {"ok": true}

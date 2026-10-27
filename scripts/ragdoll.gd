@@ -9,6 +9,17 @@ extends Node3D
 ## their hands and thrown things (both are real colliders there), arrows stick in it, the laser knocks it.
 ## It STANDS on a post (pelvis welded to it — a ragdoll has no muscles: unsupported it's a heap). Hit it hard enough
 ## (any part past BREAK_V) and the weld snaps: it goes down as a real ragdoll. STAND UP (button) re-mounts it.
+## (10-27, Zeke+Vale spec §7 P1 "the humanoid dummy LAGS on punches"): the server simulated it and the puncher's hand only
+## reached the server's copy — a round trip + the 20 Hz stream + a glide later it moved. Now the dummy is CLAIMED like a
+## prop (props.gd collision ownership): a player whose hand comes near it simulates it HERE (optimistically, before the
+## fist lands) and streams the poses up; the server relays them and takes it back once it's been still a moment.
+## (spec §7 P1 "arms flail too freely; legs oscillate much longer than arms"): passive JOINT DAMPING — a relative angular
+## velocity torque at every joint, scaled by the child limb's inertia about the joint so every limb rings down on the same
+## time constant (a relaxed human limb is near critically damped, Winters "Biomechanics and Motor Control" ch.10 passive
+## joint viscosity; B&S ragdoll parts likewise carry per-part drag). Arms and legs now settle together in about a second.
+## (spec §7 P1 "arms/hands/face/neck cannot be grabbed"): grab(key, part, at) / move_handle / release — a hand pulls the
+## part at the grabbed point through a force-limited spring (your arm's strength, Strength.gd), so you can lead it by the
+## wrist or the head and the rest of the body follows through its joints (B&S HandleRagdoll: a limited joint on the part).
 
 const PARTS := {   # name: [shape, size (box x,y,z | capsule r,len | sphere r), local rest position, kg]
 	"pelvis": ["box", Vector3(0.30, 0.18, 0.18), Vector3(0, 0.98, 0), 10.0],
@@ -33,7 +44,22 @@ const JOINTS := [   # [a, b, kind, anchor (local), swing°, twist°]   cone = ba
 	["pelvis", "thigh_r", "cone", Vector3(0.1, 0.91, 0), 60.0, 20.0],
 	["thigh_l", "shin_l", "hinge", Vector3(-0.1, 0.49, 0), 0.0, 130.0],
 	["thigh_r", "shin_r", "hinge", Vector3(0.1, 0.49, 0), 0.0, 130.0]]
-const SEND_HZ := 20.0
+const SEND_HZ := 30.0
+const DAMP_TAU := 0.20      ## s: every joint's passive damping time constant (relative ω decays ~e^(−t/τ))
+const DAMP_STEP := 0.5      ## stability cap: one tick of damping may remove at most this share of a part's own spin
+const CLAIM_R := 0.35       ## m: my hand this close to a part's surface ⇒ I simulate the dummy (before the punch lands)
+const KEEP_R := 0.7         ## …and keep it until my hands are this far away and it's been still STILL_S
+const STILL_S := 1.0
+const GRAB_R := 0.07        ## m: palm this close to a part's surface grabs it
+const GRAB_HZ := 5.0        ## the hand-spring's natural frequency (≈ how quickly a led limb catches up)
+const GRAB_FMAX := 200.0    ## N cap when no player strength is known (≈ Strength one hand at 80 kg)
+var sim_peer := 1           ## who simulates it: 1 = the server (or offline me); a player id while they're at it
+var _claim_t := -10.0       ## when I last asked for it (no re-asking for CLAIM_RETRY s)
+const CLAIM_RETRY := 1.0
+var _still_t := 0.0
+var handles := {}           ## key -> {"part": name, "local": Vector3 (in the part), "target": Vector3, "fmax": N}
+var _damp_c := {}           ## joint index -> damping coefficient (N·m·s/rad)
+var claims := 0             ## (tests) how many times I took it over
 const BREAK_J := 11.0       ## N·s of a single hit ⇒ knocked off its post (a hard punch ≈ 2 kg of arm at 6 m/s)
 var mounted := true
 var _post: StaticBody3D
@@ -90,8 +116,12 @@ func _ready() -> void:
 	var base := MeshInstance3D.new(); var bbm := BoxMesh.new(); bbm.size = Vector3(0.5, 0.04, 0.5); base.mesh = bbm
 	base.material_override = post_m; base.position = Vector3(0, 0.02, -0.1); add_child(base); Solid.box(base)
 	_mount()
-	_sim = not Net.online() or Net.is_server
+	_sim = _i_sim()
 	_set_sim(_sim)
+
+func _i_sim() -> bool:
+	if not Net.online(): return true
+	return sim_peer == multiplayer.get_unique_id()
 
 func _mount() -> void:
 	if _weld and is_instance_valid(_weld): _weld.queue_free()
@@ -133,7 +163,12 @@ func _join(j: Array) -> void:
 		h.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), at)          # axis (local Z) along X: bends forward/back
 		add_child(h); h.node_a = h.get_path_to(a); h.node_b = h.get_path_to(b)
 		h.set_flag(HingeJoint3D.FLAG_USE_LIMIT, true)
-		h.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(-float(j[5]))); h.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(2.0))
+		# knees fold BACK, elbows fold FORWARD (10-27: both used the knee's range, so the forearm bent backwards — measured:
+		# a forward lift of the forearm stalled 8 cm short, a backward one reached; the knee bent back as it should)
+		if str(j[1]).begins_with("fore"):
+			h.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(-2.0)); h.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(float(j[5])))
+		else:
+			h.set_param(HingeJoint3D.PARAM_LIMIT_LOWER, deg_to_rad(-float(j[5]))); h.set_param(HingeJoint3D.PARAM_LIMIT_UPPER, deg_to_rad(2.0))
 	else:
 		var c := ConeTwistJoint3D.new()
 		c.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5), at)    # twist axis (local X) along the limb (−Y)
@@ -149,11 +184,14 @@ func _set_sim(on: bool) -> void:
 
 ## back on its feet (server / offline; everyone else follows the stream)
 func stand_up() -> void:
+	if Net.online() and Net.is_server and sim_peer != 1:
+		sim_peer = 1; _sim = true; _set_sim(true); _owner_down.rpc(1, _pack(), mounted)   # whoever had it: the server resets it
+	handles.clear()
 	for n in bodies:
 		var b: RigidBody3D = bodies[n]
 		b.transform = _rest[n]; b.linear_velocity = Vector3.ZERO; b.angular_velocity = Vector3.ZERO; b.sleeping = false
 	_mount.call_deferred()
-	if Net.online() and Net.is_server: _poses_down.rpc(_pack(), true)
+	if Net.online() and Net.is_server: _poses_down.rpc(_pack(), true, true)
 
 func _pack() -> Array:
 	var out := []
@@ -161,9 +199,14 @@ func _pack() -> Array:
 	return out
 
 func _physics_process(delta: float) -> void:
-	var sim_now: bool = not Net.online() or Net.is_server
+	if Net.online() and Net.is_server and sim_peer != 1 and not Net.names.has(sim_peer):
+		sim_peer = 1; _owner_down.rpc(1, _pack(), mounted)                # the player who had it left: it's mine again
+	var sim_now: bool = _i_sim()
 	if sim_now != _sim: _sim = sim_now; _set_sim(_sim)
+	if Net.online() and not Net.is_server: _claim_check(delta)
 	if _sim:
+		if damping: _joint_damping()
+		_handles_step(delta)
 		if not Net.online(): return
 		_send_t += delta
 		if _send_t < 1.0 / SEND_HZ: return
@@ -172,31 +215,274 @@ func _physics_process(delta: float) -> void:
 		for n in bodies: if not bodies[n].sleeping: awake = true; break
 		if awake or _tail > 0:
 			_tail = 3 if awake else _tail - 1
-			_poses_down.rpc(_pack(), false)
+			if Net.is_server: _poses_down.rpc(_pack(), false, mounted)
+			else: _poses_up.rpc_id(1, _pack(), mounted)
 		return
 	# follower: glide to the latest poses
 	if _targets.is_empty(): return
-	var k := 1.0 - exp(-14.0 * delta)
+	var k := 1.0 - exp(-20.0 * delta)
 	for n in _targets:
 		var b: RigidBody3D = bodies[n]
 		b.global_transform = b.global_transform.interpolate_with(_targets[n], k)
 var _tail := 0
 
 @rpc("authority", "unreliable_ordered")
-func _poses_down(poses: Array, snap: bool) -> void:
+func _poses_down(poses: Array, snap: bool, mnt := true) -> void:
 	if _sim or poses.size() != bodies.size(): return
+	_take_poses(poses, snap, mnt)
+
+func _take_poses(poses: Array, snap: bool, mnt: bool) -> void:
 	var i := 0
 	for n in bodies:
 		var xf = poses[i]; i += 1
-		if not (xf is Transform3D): return
+		if not (xf is Transform3D) or not Net._xf_ok(xf): return
 		_targets[n] = xf
 		if snap: bodies[n].global_transform = xf
+	if mnt != mounted:
+		if mnt: _mount()
+		else: _knock_off()
+
+## the player simulating it streams its poses up; the server's copy follows them and passes them on
+@rpc("any_peer", "unreliable_ordered")
+func _poses_up(poses: Array, mnt: bool) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if who != sim_peer or poses.size() != bodies.size() or not Net._rate_ok(who, "ragdoll"): return
+	_take_poses(poses, false, mnt)
+	for other in Net.names.keys(): if other != who: _poses_down.rpc_id(other, poses, false, mnt)
+
+## CLAIM (client): my hand is near it and someone else simulates it ⇒ simulate it HERE now (optimistic, like props.gd
+## claim_now) and ask the server; it confirms, or tells me who has it and I go back to following.
+func _claim_check(delta: float) -> void:
+	var me := multiplayer.get_unique_id()
+	var hands := _my_hands()
+	var near := INF
+	var pel: Vector3 = bodies.pelvis.global_position
+	for h in hands: if (h as Vector3).distance_squared_to(pel) < 9.0: near = minf(near, _dist_to_body(h))   # (3 m cull: cheap when far)
+	if sim_peer == me:
+		_still_t = _still_t + delta if (near > KEEP_R and handles.is_empty() and _all_still()) else 0.0
+		if _still_t > STILL_S:                                       # done with it: back to the server, exactly as it lies
+			_still_t = 0.0; sim_peer = 1; _give_up.rpc_id(1, _pack(), mounted)
+		return
+	if near > CLAIM_R or Time.get_ticks_msec() / 1000.0 - _claim_t < CLAIM_RETRY: return
+	if sim_peer != 1: return                                          # another player is at it: theirs (no stealing)
+	_claim_t = Time.get_ticks_msec() / 1000.0
+	sim_peer = me; claims += 1; _still_t = 0.0
+	for n in _targets: bodies[n].global_transform = _targets[n]       # start from the newest pose, not mid-glide
+	_claim_up.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _claim_up() -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if not Net.names.has(who) or not Net._rate_ok(who, "claim"): _owner_down.rpc_id(who, sim_peer, _pack(), mounted); return
+	if sim_peer == 1 or sim_peer == who or not Net.names.has(sim_peer):
+		sim_peer = who
+		_owner_down.rpc(who, _pack(), mounted)
+	else:
+		_owner_down.rpc_id(who, sim_peer, _pack(), mounted)          # refused: someone else has it — follow from here
+
+@rpc("any_peer", "reliable")
+func _give_up(poses: Array, mnt: bool) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if who != sim_peer or poses.size() != bodies.size(): return
+	_take_poses(poses, true, mnt)
+	sim_peer = 1
+	for n in bodies: bodies[n].linear_velocity = Vector3.ZERO; bodies[n].angular_velocity = Vector3.ZERO
+	_owner_down.rpc(1, poses, mnt)
+
+@rpc("authority", "reliable")
+func _owner_down(peer: int, poses: Array, mnt: bool) -> void:
+	var me := multiplayer.get_unique_id()
+	if peer == me and sim_peer == me: return                         # confirmed: I already simulate it from here
+	sim_peer = peer
+	if poses.size() == bodies.size(): _take_poses(poses, peer != me, mnt)
+
+func _my_hands() -> Array:
+	var out := []
+	var pl = Net.world.player if Net.world else null
+	if pl and pl.has_method("get_pose"):
+		var ps: Dictionary = pl.get_pose()
+		for k in ["left", "right"]: if ps.get(k) is Transform3D: out.append((ps[k] as Transform3D).origin)
+	return out
+
+func _all_still() -> bool:
+	for n in bodies:
+		var b: RigidBody3D = bodies[n]
+		if b.linear_velocity.length() > 0.05 or b.angular_velocity.length() > 0.15: return false
+	return true
+
+## distance from a world point to the dummy's nearest surface (any part)
+func _dist_to_body(p: Vector3) -> float:
+	var best := INF
+	for n in bodies: best = minf(best, part_dist(n, p))
+	return best
+
+## distance from a world point to one part's surface (its real collider: box / sphere / capsule)
+func part_dist(n: String, p: Vector3) -> float:
+	var d: Array = PARTS[n]
+	var l: Vector3 = (bodies[n] as Node3D).global_transform.affine_inverse() * p
+	match d[0]:
+		"box":
+			var h: Vector3 = (d[1] as Vector3) * 0.5
+			var q := Vector3(absf(l.x) - h.x, absf(l.y) - h.y, absf(l.z) - h.z)
+			return Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length() + minf(maxf(q.x, maxf(q.y, q.z)), 0.0)
+		"sphere":
+			return l.length() - d[1].x
+		_:
+			var hl: float = maxf(d[1].y * 0.5 - d[1].x, 0.0)
+			return Vector3(l.x, l.y - clampf(l.y, -hl, hl), l.z).length() - d[1].x
+
+## the part a hand at `p` closes on ("" = none within `r` of its surface)
+func part_near(pv, r := GRAB_R) -> String:
+	var p := _vec(pv)
+	var best := ""; var bd := r
+	for n in bodies:
+		var dd := part_dist(n, p)
+		if dd < bd: bd = dd; best = n
+	return best
+
+# ---------- grabbing a limb (hands: rig_xr / rig_iris; key = "vr:0" …) ----------
+func grab(key: String, part: String, atv, fmax := GRAB_FMAX) -> bool:
+	if not bodies.has(part): return false
+	var at := _vec(atv)
+	var b: RigidBody3D = bodies[part]
+	var l: Vector3 = b.global_transform.affine_inverse() * at
+	if part_dist(part, at) > 0.0: l = b.global_transform.affine_inverse() * _surface_point(part, at)   # hold its SKIN, not the air
+	handles[key] = {"part": part, "local": l, "target": at, "fmax": fmax}
+	_still_t = 0.0
+	return true
+
+func move_handle(key: String, to) -> void:
+	if handles.has(key): handles[key].target = _vec(to)
+
+## (the control socket hands me JSON arrays)
+static func _vec(v) -> Vector3:
+	return v if v is Vector3 else Vector3(float(v[0]), float(v[1]), float(v[2]))
+
+func release(key: String) -> void:
+	handles.erase(key)
+
+func _surface_point(n: String, p: Vector3) -> Vector3:
+	var c: Vector3 = (bodies[n] as Node3D).global_position
+	var dd := part_dist(n, p)
+	return p + (c - p).normalized() * maxf(dd, 0.0)
+
+## a hand holds a part at a point: a critically-damped spring toward the hand, capped at the arm's force (on the simulator)
+func _handles_step(_delta: float) -> void:
+	var w := TAU * GRAB_HZ
+	for key in handles:
+		var h: Dictionary = handles[key]
+		var b: RigidBody3D = bodies[h.part]
+		var at: Vector3 = b.global_transform * (h.local as Vector3)
+		var st := PhysicsServer3D.body_get_direct_state(b.get_rid())
+		if st == null: continue
+		var v_pt: Vector3 = b.linear_velocity + b.angular_velocity.cross(at - (b.global_position + st.center_of_mass))
+		var m_eff: float = maxf(b.mass, 1.0) * 2.0                       # the limb drags its neighbours: ~2× its own mass
+		var f: Vector3 = (((h.target as Vector3) - at) * w * w - v_pt * 2.0 * w) * m_eff
+		b.sleeping = false
+		b.apply_force(f.limit_length(float(h.fmax)), at - b.global_position)
+
+## PASSIVE JOINT DAMPING: τ = −c·(ω_child − ω_parent), c = I(everything beyond the joint, about the joint) / DAMP_TAU —
+## the WHOLE distal chain (a hip carries thigh + shin), so a long heavy leg is damped as hard, relative to its inertia,
+## as a light arm (with the child part alone the leg still rang ~4 s)
+func _joint_damping() -> void:
+	var dt := 1.0 / float(Engine.physics_ticks_per_second)
+	for ji in JOINTS.size():
+		var j: Array = JOINTS[ji]
+		var a: RigidBody3D = bodies[j[0]]; var b: RigidBody3D = bodies[j[1]]
+		if a.sleeping and b.sleeping: continue
+		if not _damp_c.has(ji): _damp_c[ji] = _chain_inertia(ji) / DAMP_TAU
+		var rel: Vector3 = b.angular_velocity - a.angular_velocity
+		if rel.length_squared() < 1e-6: continue
+		var c: float = _damp_c[ji]
+		# A limb SWINGS about its joint: damp that as a force on the child's centre against its swing speed (+ the
+		# reaction on the parent at the joint). A pure torque spins a light upper arm about its own centre first and
+		# had to be clamped so hard (explicit integration overshoot) that the legs still rang ~4 s.
+		var anchor: Vector3 = b.global_transform * (_anchor_b(ji))
+		var r: Vector3 = b.global_position - anchor
+		var r2: float = maxf(r.length_squared(), 1e-4)
+		var m_lim: float = b.mass if (mounted and a == bodies.pelvis) else minf(a.mass, b.mass)
+		var c_lin: float = minf(c / r2, DAMP_STEP * m_lim / dt)
+		var f: Vector3 = -rel.cross(r) * c_lin
+		b.apply_central_force(f); a.apply_force(-f, anchor - a.global_position)
+		# twist about the limb's own axis: a small torque (its inertia about that axis is tiny — clamp it)
+		var ax: Vector3 = r / sqrt(r2)
+		var tw: float = rel.dot(ax)
+		var st := PhysicsServer3D.body_get_direct_state(b.get_rid())
+		if st and absf(tw) > 1e-3:
+			var inv_i: float = ax.dot(st.inverse_inertia_tensor * ax)
+			var c_tw: float = minf(c, DAMP_STEP / maxf(inv_i * dt, 1e-6))
+			b.apply_torque(-ax * tw * c_tw); a.apply_torque(ax * tw * c_tw)
+
+## joint `ji`'s anchor in the child body's frame (from the rest pose)
+var _anchors := {}
+func _anchor_b(ji: int) -> Vector3:
+	if not _anchors.has(ji): _anchors[ji] = (_rest[JOINTS[ji][1]] as Transform3D).affine_inverse() * (JOINTS[ji][3] as Vector3)
+	return _anchors[ji]
+
+## the moment of inertia, about joint `ji`'s anchor, of every part on the far side of it from the pelvis (rest pose)
+func _chain_inertia(ji: int) -> float:
+	var j: Array = JOINTS[ji]
+	var depth := {"pelvis": 0}; var frontier := ["pelvis"]
+	while not frontier.is_empty():
+		var n: String = frontier.pop_front()
+		for jj in JOINTS:
+			for k in 2:
+				var o: String = jj[1 - k]
+				if jj[k] == n and not depth.has(o): depth[o] = depth[n] + 1; frontier.append(o)
+	var child: String = j[0] if int(depth.get(j[0], 0)) > int(depth.get(j[1], 0)) else j[1]
+	var parent: String = j[1] if child == j[0] else j[0]
+	var seen := {parent: true, child: true}; var stack := [child]; var total := 0.0
+	while not stack.is_empty():
+		var n: String = stack.pop_back()
+		total += _limb_inertia(n, j[3])
+		for jj in JOINTS:
+			for k in 2:
+				var o: String = jj[1 - k]
+				if jj[k] == n and not seen.has(o): seen[o] = true; stack.append(o)
+	return total
+
+## one part's moment of inertia about a point (its own tensor's largest axis + m·d² — parallel axes)
+func _limb_inertia(n: String, anchor: Vector3) -> float:
+	var d: Array = PARTS[n]
+	var m: float = d[3]
+	var own := 0.0
+	match d[0]:
+		"box":
+			var sz: Vector3 = d[1]
+			own = m * (sz.y * sz.y + maxf(sz.x, sz.z) * maxf(sz.x, sz.z)) / 12.0
+		"sphere": own = 0.4 * m * d[1].x * d[1].x
+		_: own = m * (3.0 * d[1].x * d[1].x + d[1].y * d[1].y) / 12.0
+	var r: float = (d[2] as Vector3).distance_to(anchor)
+	return own + m * r * r
+
+## (tests) every part's world position
+func parts_at() -> Dictionary:
+	var out := {}
+	for n in bodies:
+		var g: Vector3 = bodies[n].global_position
+		out[n] = [snappedf(g.x, 0.001), snappedf(g.y, 0.001), snappedf(g.z, 0.001)]
+	return out
+
+## (tests) A/B the joint damping
+var damping := true
+func set_damping(on: bool) -> bool:
+	damping = on; return damping
+
+## (tests) how much each limb is still moving: part -> |ω| (rad/s)
+func motion() -> Dictionary:
+	var out := {}
+	for n in bodies: out[n] = snappedf(bodies[n].angular_velocity.length(), 0.001)
+	return out
 
 ## a late joiner: where it is right now
 func send_to(peer: int) -> void:
-	_poses_down.rpc_id(peer, _pack(), true)
+	_owner_down.rpc_id(peer, sim_peer, _pack(), mounted)
 
 func state() -> Dictionary:
 	var h: Vector3 = bodies.head.global_position; var p: Vector3 = bodies.pelvis.global_position
-	return {"mounted": mounted, "head_y": snappedf(h.y, 0.01), "pelvis": [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)],
-		"standing": h.y > global_position.y + 1.4, "awake": bodies.values().filter(func(b): return not b.sleeping).size()}
+	return {"damp_c": _damp_c.values().map(func(x): return snappedf(x, 0.01)), "mounted": mounted, "head_y": snappedf(h.y, 0.01), "pelvis": [snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)],
+		"standing": h.y > global_position.y + 1.4, "awake": bodies.values().filter(func(b): return not b.sleeping).size(),
+		"sim_peer": sim_peer, "sim_here": _sim, "claims": claims, "handles": handles.keys(), "parts": parts_at(), "me": multiplayer.get_unique_id() if Net.online() else 1}

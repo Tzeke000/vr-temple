@@ -109,8 +109,19 @@ func _table(stone: Material) -> void:
 	# SWORD lying flat: blade along +X, the flat facing up (model: blade −Y, guard ±X, flat ±Z). Origin = balance point.
 	var flat := Basis(Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)).rotated(Vector3.UP, 0.12)
 	var sw := _prop("relic_sword", "sword/sword.glb", Transform3D(flat, TABLE_AT + Vector3(-0.05, TABLE_H + 0.045, -0.08)), "metal", 1.2)
-	sw.com_local = Vector3.ZERO                                         # the model's origin IS the balance point (12 cm before the guard)
-	sw.grips = [{"at": Vector3(0, 0.22, 0), "curl": Vector2(0.95, 0.85)}]               # the leather grip
+	# (10-27, Zeke+Vale spec §7 P1 "sword too light and poorly aligned in grip"): its REAL mass distribution, not uniform
+	# density over the hulls (Jolt gave I_com 0.053 kg·m² — the fat crossguard hull carried mass the thin blade should):
+	# steel blade 0.70 kg tapering to the point (distal + profile taper: the tip end ~40 % of the base's mass per cm), cross
+	# 0.17, leather grip 0.08, pommel 0.25 = 1.20 kg; point of balance 12.6 cm before the cross. One-handed arming swords
+	# (Oakeshott type XII; reproduction makers such as Albion publish 1.1–1.4 kg, balance 10–15 cm before the cross);
+	# I_com 0.088 kg·m² ≈ a uniform 0.95 m rod's m·L²/12 = 0.090 (the pommel counterweights the tapered blade), I about the
+	# hand 0.154 — it swings with real momentum now. (Model frame: blade −Y, cross along ±X, the flat faces ±Z.)
+	sw.mass_model = [{"from": Vector3(0, 0.108, 0), "to": Vector3(0, -0.576, 0), "kg": 0.70, "taper": 0.6, "w": 0.020},
+		{"at": Vector3(0, 0.123, 0), "kg": 0.17, "w": 0.118}, {"from": Vector3(0, 0.138, 0), "to": Vector3(0, 0.324, 0), "kg": 0.08, "w": 0.015},
+		{"at": Vector3(0, 0.349, 0), "kg": 0.25, "w": 0.03}]
+	# the leather grip: the handle goes IN the fist (blade out of the thumb side, true edge to the knuckles), anywhere along
+	# its 16 cm; a hand closing on the cross or pommel slides onto it too (prop.gd HANDLE GRIPS)
+	sw.grips = [{"at": Vector3(0, 0.231, 0), "curl": Vector2(0.95, 0.85), "axis": Vector3(0, -1, 0), "edge": Vector3(1, 0, 0), "len": 0.16, "reach": 0.17}]
 	# SHARP (pierce.gd): the point (thrust) goes in up to the guard; both edges cut 2 cm max and drag (B&S SwordPierce/Slash)
 	var PC = load("res://scripts/pierce.gd")
 	PC.add(sw, {"mode": "point", "tip_local": Vector3(0, -0.578, 0), "axis_local": Vector3(0, -1, 0), "max_depth": 0.70, "short_depth": 0.10,
@@ -124,8 +135,16 @@ func _table(stone: Material) -> void:
 	fl.color = Color(0.75, 0.06, 0.1)                                    # (shard colour when it breaks)
 	fl.grips = [{"at": Vector3(0, 0.16, 0), "curl": Vector2(0.85, 0.8)}]                   # the neck
 	var lq := Node3D.new(); lq.set_script(load("res://scripts/liquid.gd")); lq.name = "Liquid"
-	lq.radius = 0.04; lq.height = 0.08; lq.position = Vector3(0, 0.068, 0)              # a cylinder that fits inside the bulb
-	lq.volume = 0.00026; lq.color = Color(0.85, 0.05, 0.18, 0.75); lq.shell_kg = 0.3; lq.sealed = true
+	# (10-27, Zeke+Vale spec §7 P1 "potion liquid looks offset, flat/see-through"): it was an 8 × 8 cm CYLINDER on the flask's
+	# origin — but the bulb is a 11.6 × 13.2 × 10.1 cm round body centred 1 cm off that axis (COL_flask_0, measured on the
+	# model), so a flat-topped can of liquid floated off-centre in a round glass. Now the liquid IS the bulb's inside
+	# (inner radii = the hull's half-extents less a 3 mm wall), centred on it, drawn as that ellipsoid cut by the level
+	# plane; the volume maths uses the equal-volume cylinder of the same height (697 ml ⇒ r 4.19 cm). Filled to 450 ml
+	# (a 500 ml round flask, ~⅔), a deeper, less see-through red (α 0.9). Broken, it spills as a red puddle (breaks.gd).
+	lq.position = Vector3(-0.0096, 0.0657, -0.0065)
+	lq.look = "ellipsoid"; lq.look_radii = Vector3(0.0548, 0.0628, 0.0476)
+	lq.height = 2.0 * 0.0628; lq.radius = sqrt(4.0 / 3.0 * 0.0548 * 0.0628 * 0.0476 / lq.height)
+	lq.volume = 0.00045; lq.color = Color(0.78, 0.04, 0.14, 0.9); lq.shell_kg = 0.3; lq.sealed = true
 	fl.add_child(lq)
 	_add(fl); props["flask"] = fl
 
@@ -268,6 +287,9 @@ func state() -> Dictionary:
 			"flicker": snappedf(f.flicker_max - f.flicker_min, 0.01) if f.flicker_max > -INF else 0.0, "shadow": f.light.shadow_enabled}
 		var lq = p.get_node_or_null("Liquid")
 		if lq: e["liquid_l"] = snappedf(lq.volume * 1000.0, 0.001)
+		if lq and lq.get("look") == "ellipsoid":                   # (10-27) is the liquid where the bulb is, and its shape?
+			e["liquid_look"] = lq.look; e["liquid_at_local"] = [snappedf(lq.position.x, 0.0001), snappedf(lq.position.y, 0.0001), snappedf(lq.position.z, 0.0001)]
+			e["liquid_cap_l"] = snappedf(lq.capacity() * 1000.0, 0.1)
 		out[k] = e
 	return out
 

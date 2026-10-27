@@ -311,6 +311,42 @@ func _try_cloth(i: int) -> bool:
 			_clothing[i] = cl; haptic("L" if i == 0 else "R", 0.2, 0.05); return true
 	return false
 
+## the CRASH-TEST DUMMY's limbs (10-27, spec §7 P1 "arms/hands/face/neck cannot be grabbed"): grip with the palm on
+## any part (wrist, forearm, head, neck …) and that part follows your hand through a strength-limited spring
+## (ragdoll.gd grab) — lead it by the wrist, pull its head; the rest of the body follows through its joints.
+## My collision hand stops colliding with that part while I hold it (it would fight the hold).
+var _dummying := [null, null]               ## per hand: [ragdoll node, part name]
+func _try_dummy(i: int) -> bool:
+	var pk = _pickup(i)
+	if pk and pk.picked_up_object: return false
+	var c := _palm_pose(i).origin
+	for rd in get_tree().get_nodes_in_group("ragdoll"):
+		var part: String = rd.part_near(c)
+		if part == "": continue
+		if not rd.grab("vr:%d" % i, part, c, Strength.max_force(self, 1)): continue
+		_dummying[i] = [rd, part]
+		var ch = (left if i == 0 else right).get_node_or_null("CollisionHand")
+		if ch: ch.add_collision_exception_with(rd.bodies[part])
+		haptic("L" if i == 0 else "R", 0.3, 0.06); return true
+	return false
+
+func _dummy_follow() -> void:
+	for i in 2:
+		var dh = _dummying[i]
+		if dh == null: continue
+		if not is_instance_valid(dh[0]): _dummying[i] = null; continue
+		dh[0].move_handle("vr:%d" % i, _palm_pose(i).origin)
+
+func _dummy_release(i: int) -> bool:
+	var dh = _dummying[i]
+	if dh == null: return false
+	_dummying[i] = null
+	if is_instance_valid(dh[0]):
+		dh[0].release("vr:%d" % i)
+		var ch = (left if i == 0 else right).get_node_or_null("CollisionHand")
+		if ch and dh[0].bodies.has(dh[1]): ch.remove_collision_exception_with(dh[0].bodies[dh[1]])
+	return true
+
 func _cloth_follow() -> void:
 	for i in 2:
 		var cl = _clothing[i]
@@ -350,6 +386,7 @@ func _carry_release(i: int) -> void:
 		if is_instance_valid(_clothing[i]): _clothing[i].release("vr:%d" % i)
 		_clothing[i] = null
 		return
+	if _dummy_release(i): return
 	if _sliming[i]:
 		_sliming[i] = false
 		for s in get_tree().get_nodes_in_group("slime"): s.release("vr:%d" % i)
@@ -405,6 +442,68 @@ func _try_quiver(i: int) -> bool:
 	haptic("L" if i == 0 else "R", 0.3, 0.04)
 	return true
 
+## QUIVERS YOU CAN SEE (10-27, Zeke+Vale spec §7 P2 "arrows can be pulled over either shoulder but the quivers aren't
+## visually obvious"; B&S: the quiver is a real holder worn on the back — research/bas_bow_arrow_code §6): while you hold
+## a bow (or reach toward a shoulder) a leather quiver hangs across your back at EACH shoulder, its mouth exactly where
+## _try_quiver takes from, fletchings showing while there are arrows to take; a hand entering a mouth gives a soft tick,
+## and the first bow you pick up says where they are. Head-YAW only (it rides your back, not your nod). Visible in mirrors.
+const QUIVER_SPOT := Vector3(0.12, -0.12, 0.2)          ## (× side on x) — the same point _try_quiver measures from
+var _quivers: Array = []
+var _quiver_in := [false, false]
+var _quiver_told := false
+static func quiver_xf(head: Transform3D, side: float) -> Transform3D:
+	var f := -head.basis.z; f.y = 0.0
+	if f.length() < 1e-3: f = head.basis.y; f.y = 0.0
+	var yaw := Basis.looking_at(f.normalized(), Vector3.UP)
+	var mouth: Vector3 = head.origin + yaw * Vector3(side * QUIVER_SPOT.x, QUIVER_SPOT.y, QUIVER_SPOT.z)
+	var down: Vector3 = (yaw * Vector3(-side * 0.35, -1.0, 0.12)).normalized()     # slung across the back toward the other hip
+	var x := down.cross(yaw * Vector3.BACK).normalized(); var y := -down
+	return Transform3D(Basis(x, y, x.cross(y)), mouth)
+
+func _quiver_update() -> void:
+	var bow := false
+	for i in 2:
+		var pk = _pickup(i)
+		if pk and is_instance_valid(pk.picked_up_object) and pk.picked_up_object.is_in_group("bow"): bow = true
+	var head := camera.global_transform
+	var reach := false
+	for i in 2:
+		var palm: XRController3D = palm_l if i == 0 else palm_r
+		var inside: bool = palm.global_position.distance_to(head * Vector3(QUIVER_SPOT.x if i == 1 else -QUIVER_SPOT.x, QUIVER_SPOT.y, QUIVER_SPOT.z)) < 0.25
+		if inside: reach = true
+		var pk = _pickup(i)
+		if inside and not _quiver_in[i] and (bow or reach) and not (pk and is_instance_valid(pk.picked_up_object)): haptic("L" if i == 0 else "R", 0.15, 0.03)
+		_quiver_in[i] = inside
+	var show := bow or reach
+	if show and _quivers.is_empty(): _build_quivers()
+	if bow and not _quiver_told: _quiver_told = true; show_notice("Arrows: reach over either shoulder and grip")
+	var n_free := 0
+	if show: for a in get_tree().get_nodes_in_group("arrow_item"): if a.free_to_take(): n_free += 1
+	for k in _quivers.size():
+		var q: Node3D = _quivers[k]
+		q.visible = show
+		if not show: continue
+		q.global_transform = quiver_xf(head, -1.0 if k == 0 else 1.0)
+		for j in q.get_child_count(): if str(q.get_child(j).name).begins_with("Fletch"): q.get_child(j).visible = int(str(q.get_child(j).name).substr(6)) < mini(n_free, 4)
+
+func _build_quivers() -> void:
+	var leather := StandardMaterial3D.new(); leather.albedo_color = Color(0.36, 0.2, 0.1); leather.roughness = 0.75
+	var trim := StandardMaterial3D.new(); trim.albedo_color = Color(0.2, 0.11, 0.05); trim.roughness = 0.6
+	var feather := StandardMaterial3D.new(); feather.albedo_color = Color(0.9, 0.85, 0.75); feather.roughness = 0.9
+	for k in 2:
+		var q := Node3D.new(); q.top_level = true; q.name = "Quiver%d" % k; add_child(q)
+		var tube := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.045; cm.bottom_radius = 0.035; cm.height = 0.5
+		tube.mesh = cm; tube.material_override = leather; tube.position = Vector3(0, -0.25, 0); q.add_child(tube)       # mouth at the node
+		var rim := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.04; tm.outer_radius = 0.05
+		rim.mesh = tm; rim.material_override = trim; q.add_child(rim)
+		for j in 4:                                     # fletchings above the mouth (one per arrow there is to take, up to 4)
+			var fl := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.004, 0.08, 0.028); fl.mesh = bm
+			fl.material_override = feather; fl.name = "Fletch%d" % j
+			fl.position = Vector3(cos(j * 1.7) * 0.018, 0.05, sin(j * 1.7) * 0.018); fl.rotation.y = j * 0.8
+			q.add_child(fl)
+		for mi in q.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_quivers.append(q)
+
 ## BOW: your free hand's grip on the string of a bow your OTHER hand holds (an arrow already on it) = draw; let go = shoot
 var _drawing := [null, null]
 func _try_draw(i: int) -> bool:
@@ -418,7 +517,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
-		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i) and not _try_cloth(i): _try_carry(i)
+		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i) and not _try_cloth(i) and not _try_dummy(i): _try_carry(i)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
@@ -713,6 +812,8 @@ func _physics_process(delta: float) -> void:
 	_palm_follow_grip()
 	_slime_follow()
 	_cloth_follow()
+	_dummy_follow()
+	_quiver_update()
 	_stand_exceptions()
 	_auto_nock()
 	_hold_visuals(delta)

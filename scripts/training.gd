@@ -61,8 +61,14 @@ func _ready() -> void:
 	mace.grips = [{"at": Vector3(0, 0.12, 0), "curl": Vector2(0.95, 0.85)}, {"at": Vector3(0, 0.55, 0), "curl": Vector2(0.95, 0.85)}]
 	add_child(mace); Props.register(mace); props["mace"] = mace
 	var dg := _prop("train_dagger", "dagger/dagger.glb", Transform3D(flat.rotated(Vector3.UP, 0.2), t + Vector3(0.25, 0.8 + 0.02, 0.15)), "metal", 0.3)
-	dg.com_local = Vector3.ZERO                                          # the model's origin is the guard: a dagger balances there
-	dg.grips = [{"at": Vector3(0, 0.045, 0), "curl": Vector2(0.95, 0.85)}]
+	# (10-27, spec §7 P1 "dagger grab should default to the hilt"): ANY grab on it (blade, guard, pommel — the whole 33 cm)
+	# goes to the hilt, handle in the fist, blade out of the thumb side or reversed (an ice-pick grip if you took it that
+	# way), edges to the knuckles. Real mass distribution (prop.gd mass_model): blade 0.15 kg tapering, cross 0.05,
+	# grip 0.04, pommel 0.06 = 0.30 kg (a 20 cm rondel/dirk-sized blade), balance 1.6 cm before the cross.
+	dg.mass_model = [{"from": Vector3(0, -0.005, 0), "to": Vector3(0, -0.207, 0), "kg": 0.15, "taper": 0.7, "w": 0.012},
+		{"at": Vector3(0, 0.003, 0), "kg": 0.05, "w": 0.045}, {"from": Vector3(0, 0.012, 0), "to": Vector3(0, 0.089, 0), "kg": 0.04, "w": 0.014},
+		{"at": Vector3(0, 0.105, 0), "kg": 0.06, "w": 0.016}]
+	dg.grips = [{"at": Vector3(0, 0.05, 0), "curl": Vector2(0.95, 0.85), "axis": Vector3(0, -1, 0), "edge": Vector3(1, 0, 0), "len": 0.07, "reach": 0.30}]
 	dg.continuous_cd = true
 	# SHARP (pierce.gd): the point goes in up to the guard; both edges cut shallow and drag (B&S DaggerPierce/Slash dampers)
 	var PC = load("res://scripts/pierce.gd")
@@ -72,8 +78,33 @@ func _ready() -> void:
 		PC.add(dg, {"mode": "edge", "tip_local": Vector3(e[1], -0.105, 0), "axis_local": Vector3(0, -1, 0), "edge_out_local": e[2], "edge_len": 0.18,
 			"max_depth": 0.01, "short_depth": 0.1, "s_tip": 2.5, "slide": true, "damp_held": Vector2(10000, 100), "damp_free": 100.0, "lock_s": 0.5}, e[0])
 	add_child(dg); Props.register(dg); props["dagger"] = dg
+	_hatchet(t)
 	_dummy()
 	_laser_mount(stone)
+
+## HATCHET (10-27, Zeke+Vale spec §7 P1 "axe chopping differs"): no axe model exists yet, so a simple built one — a 36 cm
+## (14") oak handle and a forged steel head (eye/poll block + a wedge bit 75 mm tall), ≈ 0.82 kg (a 1¼ lb head on a 14"
+## handle — the common camp-hatchet size; B&S's AxeShortHatchet item is 1.1 kg). ONE edge (the bit), B&S AxeSlash1H shape:
+## it bites up to 8 cm, never slides along its edge (a sword cut drags; a hatchet stays where it bit), bluntness 3,
+## held damper in 0 / out 10000 N·s/m, free 5000, a thrown bite locks 1 s. Handle grip like the weapons (prop.gd HANDLE
+## GRIPS): in the fist, the bit toward the knuckles. Mass model: the head is steel, the handle wood (one density over
+## the hulls would make the handle the heavy end).
+func _hatchet(t: Vector3) -> void:
+	var steel := Color(0.55, 0.56, 0.6); var oak := Color(0.62, 0.45, 0.28)
+	var ax := RigidBody3D.new(); ax.set_script(load("res://scripts/prop.gd")); ax.prop_id = "train_hatchet"
+	ax.parts = [{"k": "cylinder", "s": Vector3(0.016, 0.36, 0), "c": oak, "m": "wood_oak", "o": Transform3D(Basis(), Vector3(0, 0.18, 0))},
+		{"k": "box", "s": Vector3(0.045, 0.055, 0.03), "c": steel, "m": "metal", "o": Transform3D(Basis(), Vector3(0, 0.335, 0)), "h": 0.55},
+		{"k": "box", "s": Vector3(0.085, 0.075, 0.01), "c": steel, "m": "metal", "o": Transform3D(Basis(), Vector3(0.0625, 0.335, 0)), "h": 0.6}]
+	ax.mass_model = [{"from": Vector3(0, 0.0, 0), "to": Vector3(0, 0.36, 0), "kg": 0.20, "w": 0.016},
+		{"at": Vector3(0.0, 0.335, 0), "kg": 0.32, "w": 0.025}, {"from": Vector3(0.02, 0.335, 0), "to": Vector3(0.105, 0.335, 0), "kg": 0.30, "taper": 0.8, "w": 0.035}]
+	ax.grips = [{"at": Vector3(0, 0.10, 0), "curl": Vector2(0.95, 0.85), "axis": Vector3(0, 1, 0), "edge": Vector3(1, 0, 0), "len": 0.20, "reach": 0.30}]
+	ax.continuous_cd = true
+	var flat := Basis(Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0))          # handle (local Y) along +X, the bit toward +Z
+	ax.transform = Transform3D(flat, t + Vector3(-0.15, 0.8 + 0.016, 0.12))
+	var PC = load("res://scripts/pierce.gd")
+	PC.add(ax, {"mode": "edge", "tip_local": Vector3(0.105, 0.335, 0), "axis_local": Vector3(0, 1, 0), "edge_out_local": Vector3(1, 0, 0), "edge_len": 0.075,
+		"max_depth": 0.08, "short_depth": 0.12, "s_tip": 3.0, "slide": false, "damp_held": Vector2(0, 10000), "damp_free": 5000.0, "lock_s": 1.0}, "EdgeBit")
+	add_child(ax); Props.register(ax); props["hatchet"] = ax
 
 ## round 3: Zeke's Meshy LASER GUN on a mount post (socket.gd tag "mount" — the gun's rail is the plug); pull it off, fire it
 func _laser_mount(stone: Material) -> void:

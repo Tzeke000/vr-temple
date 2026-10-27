@@ -207,6 +207,44 @@ func _claim_contacts(delta: float, me: int) -> void:
 			if _claim_n >= CLAIM_PER_S: return
 			claim_now(b)
 
+## HAND CLAIMS (10-27, Zeke+Vale spec §7 P1 "the second punching bag and the dummy LAG on punches"): a bare-hand punch
+## never claimed anything (only props I simulate did) — the bag on my machine was a frozen copy, my fist met it as a wall
+## and the server's answer came back a round trip + the 150 ms playback later. Now a hand of mine moving TOWARD a
+## server-owned prop within HAND_CLAIM_R (or resting right on it) claims it BEFORE contact, so the punch lands on a live
+## body here, with no lag; it hands itself back after SETTLE_S like any claim. (Normcore/Fiedler "authority follows
+## interaction": the nearest interacting player simulates.)
+const HAND_CLAIM_R := 0.25
+const HAND_CLAIM_V := 0.3      ## m/s toward it (a hand hovering by a shelf doesn't keep claiming)
+const HAND_TOUCH_R := 0.05
+var _hand_prev := []
+var _hand_q: PhysicsShapeQueryParameters3D
+var hand_claims := 0           ## (tests)
+func _claim_hands(delta: float) -> void:
+	var pl = Net.world.player if Net.world else null
+	if pl == null or not pl.has_method("get_pose") or delta <= 0.0: return
+	var ps: Dictionary = pl.get_pose()
+	var hands := []
+	for k in ["left", "right"]: if ps.get(k) is Transform3D: hands.append((ps[k] as Transform3D).origin)
+	if _hand_prev.size() != hands.size(): _hand_prev = hands.duplicate(); return
+	if _hand_q == null:
+		_hand_q = PhysicsShapeQueryParameters3D.new(); var sp := SphereShape3D.new(); sp.radius = HAND_CLAIM_R
+		_hand_q.shape = sp; _hand_q.collision_mask = Layers.PROPS
+	var space: PhysicsDirectSpaceState3D = pl.get_world_3d().direct_space_state
+	for hi in hands.size():
+		var h: Vector3 = hands[hi]; var v: Vector3 = (h - (_hand_prev[hi] as Vector3)) / delta
+		_hand_prev[hi] = h
+		if v.length() > 20.0: continue                                  # a teleport, not a hand
+		_hand_q.transform = Transform3D(Basis(), h)
+		for hit in space.intersect_shape(_hand_q, 8):
+			var b = hit.collider
+			if b == null or not ("prop_id" in b) or b.owner_peer != 1: continue
+			var to: Vector3 = b.global_position - h
+			var close := to.length() < HAND_TOUCH_R + 0.05
+			if close or v.dot(to.normalized()) > HAND_CLAIM_V:
+				var before: int = b.owner_peer
+				claim_now(b)
+				if b.owner_peer != before: hand_claims += 1
+
 ## claim one server-owned prop I'm touching (my held/thrown prop hit it, or I walked into it)
 func claim_now(b) -> void:
 	if not _online() or Net.is_server or _claim_n >= CLAIM_PER_S: return
@@ -244,7 +282,7 @@ func _physics_process_body(delta: float) -> void:
 	_out_of_bounds(delta)
 	if not _online(): return
 	var me := my_id()
-	if not Net.is_server: _claim_contacts(delta, me)
+	if not Net.is_server: _claim_contacts(delta, me); _claim_hands(delta)
 	# hand settled props back to the server
 	if not Net.is_server:
 		for id in _still.keys():

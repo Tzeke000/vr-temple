@@ -341,8 +341,8 @@ func _slide(from: Vector3, motion: Vector3, shape: SphereShape3D, space: Physics
 		var col = instance_from_id(info["collider_id"])
 		if push and col is Node and ((col as Node).has_meta("iris_eye") or (col as Node).has_meta("iris_hand")):
 			excl.append(info["rid"]); continue                         # an eye / clamp like mine gives way by itself (it feels the press)
-		if col is RigidBody3D and "prop_id" in col and push and col.mass <= PUSH_KG:
-			excl.append(info["rid"]); continue                         # light + on purpose: it gives way
+		if col is RigidBody3D and ("prop_id" in col or (col as Node).has_meta("ragdoll")) and push and col.mass <= PUSH_KG:
+			excl.append(info["rid"]); continue                         # light + on purpose: it gives way (a dummy limb too, 10-27)
 		var n: Vector3 = info["normal"]
 		_note_block(part, col)
 		rem *= (1.0 - res[0])

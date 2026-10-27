@@ -542,24 +542,42 @@ const TRAINING_POS := Vector3(-17.5, 0, -7.5)  # training corner (dagger, mace, 
 const RELICS_POS := Vector3(-11.0, 0, -12.0)  # Zeke's Meshy props: gyroscope, chest, sword, flask, torches, energy cell (10-24)
 const FIELDS_POS := Vector3(18.0, 0, -12.0)   # moon zone / fan / magnet (physics pass 7)    # hinges & levers (physics pass 6), beside the physics playground
 ## An easel with a blank canvas: switch the pen on (Build tab) and paint on it.
+## (10-27, Zeke+Vale spec §4 P2 "easel upside down; easel and canvas fused" — research: a studio A-frame easel, e.g. the
+## common beech "lyre"/A-frame: two front legs that CONVERGE toward the top and lean back ~6–8°, a single back leg from
+## the top to the floor ~0.6 m behind, a canvas ledge at ~0.8 m, overall ~1.75 m): it was two parallel legs and a back
+## leg whose top leaned AWAY — a V, i.e. upside down. Now a real A-frame, and the canvas is its own PROP (a 90 × 70 cm
+## stretched canvas, 2.5 cm pine stretcher bars ≈ 1.3 kg) resting on the ledge against the legs: pick it up, carry it,
+## put it back. (Pen strokes stay where they were drawn — they don't ride a canvas you carry away.)
+const EASEL_LEAN := 0.2           ## m the front legs' tops sit behind their feet (≈ 6.5° back over 1.75 m)
 func _build_easel() -> void:
 	var at := TABLE_POS + Vector3(-2.3, 0, -1.9)
 	var wood := PBR.mat("wood", 1.0)
-	for lx in [-0.32, 0.32]:
-		var leg := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(0.045, 1.75, 0.045)
-		leg.mesh = lm; leg.material_override = wood; leg.position = at + Vector3(lx, 0.86, 0.06); leg.rotation.x = -0.12
-		add_child(leg); Solid.box(leg)
-	var back := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.04, 1.6, 0.04)
-	back.mesh = bm; back.material_override = wood; back.position = at + Vector3(0, 0.78, 0.42); back.rotation.x = 0.35
-	add_child(back); Solid.box(back)
-	var shelf := MeshInstance3D.new(); var sm := BoxMesh.new(); sm.size = Vector3(0.9, 0.035, 0.08)
-	shelf.mesh = sm; shelf.material_override = wood; shelf.position = at + Vector3(0, 0.78, 0.0)
-	add_child(shelf); Solid.box(shelf)
-	var canvas := MeshInstance3D.new(); var cm := BoxMesh.new(); cm.size = Vector3(0.9, 0.7, 0.025)
-	var cmat := StandardMaterial3D.new(); cmat.albedo_color = Color(0.96, 0.95, 0.91); cmat.roughness = 0.95
-	canvas.mesh = cm; canvas.material_override = cmat; canvas.name = "Canvas"
-	canvas.position = at + Vector3(0, 1.16, -0.03); canvas.rotation.x = -0.12
-	add_child(canvas); Solid.box(canvas)
+	var H := 1.75
+	var leg := func(a: Vector3, b: Vector3, t: float) -> void:     # a square-section bar from a to b (local to `at`)
+		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(t, a.distance_to(b), t); mi.mesh = bm
+		var y := (b - a).normalized(); var x := y.cross(Vector3.FORWARD).normalized() if absf(y.dot(Vector3.FORWARD)) < 0.99 else Vector3.RIGHT
+		mi.transform = Transform3D(Basis(x, y, x.cross(y)), at + (a + b) * 0.5)
+		mi.material_override = wood; add_child(mi); Solid.box(mi)
+	var fz := func(h: float) -> float: return -0.15 + EASEL_LEAN * h / H          # the front legs' plane: z at height h
+	for sx in [-1.0, 1.0]:                                                         # front legs: feet 0.70 apart → 0.16 at the top
+		leg.call(Vector3(sx * 0.35, 0.0, fz.call(0.0)), Vector3(sx * 0.08, H, fz.call(H)), 0.045)
+	leg.call(Vector3(0, H - 0.05, fz.call(H) + 0.03), Vector3(0, 0.0, 0.62), 0.04)  # the back leg: from the top to the floor behind
+	leg.call(Vector3(-0.27, 0.40, fz.call(0.40) + 0.02), Vector3(0.27, 0.40, fz.call(0.40) + 0.02), 0.03)   # a spreader bar
+	var ledge := MeshInstance3D.new(); var lm := BoxMesh.new(); lm.size = Vector3(0.9, 0.035, 0.08)    # the canvas ledge
+	ledge.mesh = lm; ledge.material_override = wood; ledge.position = at + Vector3(0, 0.78, fz.call(0.78) - 0.035)
+	add_child(ledge); Solid.box(ledge)
+	# THE CANVAS: its bottom edge on the ledge, its back against the front legs (leaning back with them)
+	var lean := atan2(EASEL_LEAN, H)
+	var cv := RigidBody3D.new(); cv.set_script(load("res://scripts/prop.gd")); cv.prop_id = "easel_canvas"
+	cv.shape_kind = "box"; cv.size = Vector3(0.9, 0.7, 0.025); cv.material_name = "wood_pine"; cv.hollow = 0.2   # bars + cloth: ≈ 1.3 kg
+	cv.color = Color(0.96, 0.95, 0.91)
+	var bottom := 0.78 + 0.0175 + 0.004
+	var up := Vector3(0, cos(lean), sin(lean)); var back := Vector3(0, -sin(lean), cos(lean))
+	var c0 := Vector3(0, bottom, 0) + up * 0.35
+	c0.z = fz.call(c0.y) - 0.0125 - 0.006                               # its back face just in front of the legs' plane
+	cv.transform = Transform3D(Basis(Vector3.RIGHT, lean), at + c0)
+	cv.name = "Canvas"
+	add_child(cv); Props.register(cv)
 
 func _perfstats() -> void:
 	while true:

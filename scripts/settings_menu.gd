@@ -31,6 +31,7 @@ func _ready() -> void:
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
 	_slider(p, "Strength", "profile", "strength", 0.5, 1.5, 0.05)
+	_option(p, "Units (scale)", "profile", "units", ["lb", "kg"])     # 10-27 spec §7: the scale reads lb by default
 	_option(p, "Avatar", "profile", "avatar", Array(AvatarBodyList.ids()) + Array(AvatarBodyList.private_ids()))
 	_option(p, "Others see me as", "profile", "avatar_public", Array(AvatarBodyList.ids()))
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
