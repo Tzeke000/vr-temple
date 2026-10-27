@@ -222,6 +222,9 @@ func _air(st: PhysicsDirectBodyState3D) -> void:
 ## normal. Contact friction then carries the slower spin into slower travel, and a stopped thing truly stops + sleeps.
 var _roll_mu := -1.0
 var _roll_r := 0.05
+var _roll_prev := Vector3.ZERO ## last tick's rolling spin (a reversal = rocking, not rolling)
+var _rock_t := 0.0
+const ROCK_HOLD := 0.3
 const SPIN_PATCH := 0.012
 
 func _resist(st: PhysicsDirectBodyState3D) -> void:
@@ -245,6 +248,17 @@ func _resist(st: PhysicsDirectBodyState3D) -> void:
 	v -= base; sp = v.length()
 	var w_spin := n * w.dot(n)
 	var w_roll := w - w_spin
+	# ROLLING, NOT ROCKING (bug pass 1, 10-27 — mp/claim C2): a mug knocked onto its side CHATTERED forever (~7 Hz,
+	# |ω| up to 2.4 rad/s for 9 s+, 7 of 12 random drops; 0 of 12 with this brake off). It rocks between its body and its
+	# HANDLE; each tick this brake cut 10–30 % of the velocity (the low-speed floor below), Jolt's WARM-STARTED contact
+	# impulses — sized for the uncut velocity — then overshot, the rock reversed, the brake cut again: a limit cycle.
+	# A rocking mug never counted as still, so a claimed cup was never handed back. Rolling resistance is a property of
+	# sustained ROLLING (Bullet applies it as solver rows at a rolling contact; Jolt/PhysX have none and leave rocking to
+	# the contacts + restitution); a body whose roll REVERSED in the last ROCK_HOLD s is rocking — leave it to Jolt.
+	if w_roll.dot(_roll_prev) < 0.0: _rock_t = ROCK_HOLD
+	_roll_prev = w_roll
+	if _rock_t > 0.0:
+		_rock_t -= dt; return
 	# ROLLING: shrink travel AND roll-spin by the SAME factor (decel ≈ μr·g·5/7). Taking spin out alone made the ball
 	# slip on Jolt's cached contact, whose friction put the energy right back (a steel ball held 0.09 m/s forever —
 	# measured with torques, spin writes, angular AND linear damping); a consistent rolling state has no slip to fight.
