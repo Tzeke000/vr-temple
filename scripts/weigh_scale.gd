@@ -53,6 +53,10 @@ func _circle_on_plate(p: Vector3, r: float, max_h := 0.12) -> bool:
 ## a prop rests on the plate: its collider footprint overlaps the plate and its bottom is at the plate (or it sits within
 ## the column above it — a box on a box on the scale)
 func _prop_on_plate(b) -> bool:
+	# (cheap first: only things near the plate get the footprint test — the AABB of every collider of every prop in the world
+	# every 0.2 s was a frame hitch the VR punch-vs-grab timing tripped over, xr/mech P1/P2, 10-27)
+	var c0: Vector3 = b.global_position - global_position
+	if Vector2(c0.x, c0.z).length_squared() > 1.0 or c0.y < -0.5 or c0.y > 2.2: return false
 	var bb := _world_aabb(b)
 	var l0 := to_local(bb.position); var l1 := to_local(bb.end)
 	var lo := Vector3(minf(l0.x, l1.x), minf(l0.y, l1.y), minf(l0.z, l1.z)); var hi := Vector3(maxf(l0.x, l1.x), maxf(l0.y, l1.y), maxf(l0.z, l1.z))
@@ -61,11 +65,13 @@ func _prop_on_plate(b) -> bool:
 	var c := to_local(b.global_position)                                   # resting on it (bottom at the plate) …
 	if lo.y < PLATE_H + 0.03: return true
 	return absf(c.x) <= SIZE.x * 0.5 and absf(c.z) <= SIZE.y * 0.5        # … or stacked over it
+static var _shape_bb := {}
 static func _world_aabb(b) -> AABB:
 	var out := AABB(b.global_position, Vector3.ZERO); var first := true
 	for cs in b.get_children():
 		if cs is CollisionShape3D and cs.shape and not cs.disabled:
-			var a: AABB = cs.global_transform * cs.shape.get_debug_mesh().get_aabb()
+			if not _shape_bb.has(cs.shape): _shape_bb[cs.shape] = cs.shape.get_debug_mesh().get_aabb()
+			var a: AABB = cs.global_transform * (_shape_bb[cs.shape] as AABB)
 			out = a if first else out.merge(a); first = false
 	return out
 

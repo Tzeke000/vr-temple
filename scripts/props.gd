@@ -215,7 +215,6 @@ func _claim_contacts(delta: float, me: int) -> void:
 ## interaction": the nearest interacting player simulates.)
 const HAND_CLAIM_R := 0.25
 const HAND_CLAIM_V := 0.3      ## m/s toward it (a hand hovering by a shelf doesn't keep claiming)
-const HAND_TOUCH_R := 0.05
 var _hand_prev := []
 var _hand_q: PhysicsShapeQueryParameters3D
 var hand_claims := 0           ## (tests)
@@ -239,8 +238,9 @@ func _claim_hands(delta: float) -> void:
 			var b = hit.collider
 			if b == null or not ("prop_id" in b) or b.owner_peer != 1: continue
 			var to: Vector3 = b.global_position - h
-			var close := to.length() < HAND_TOUCH_R + 0.05
-			if close or v.dot(to.normalized()) > HAND_CLAIM_V:
+			# only a hand APPROACHING it claims (a hand resting beside it, or moving away after a release, re-took a handed-back
+			# cup every second — mp/claim C2, 10-27)
+			if v.dot(to.normalized()) > HAND_CLAIM_V:
 				var before: int = b.owner_peer
 				claim_now(b)
 				if b.owner_peer != before: hand_claims += 1
