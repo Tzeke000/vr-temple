@@ -110,6 +110,7 @@ func _physics_process(delta: float) -> void:
 ## pinned-point attachments — the engine moves them; the sheet's constraints drag the rest), let go = unpinned, it falls
 ## back under gravity + wind. LOCAL like the rest of the cloth: your copy is the one you're holding.
 const HAND_R := 0.05
+const TELEPORT_HOP := 0.3                ## a hand that moved more than this in one physics tick was placed, not swung
 var _prev := PackedVector3Array()
 var _hand_prev := {}
 var handles := {}                        ## handle id -> {"node": Node3D, "idx": PackedInt32Array}
@@ -142,24 +143,52 @@ func _hands_push(delta: float) -> void:
 		for i in _n: _prev[i] = get_point_transform(i)
 	var seen := {}
 	var mp: float = total_mass / float(max(1, _n))
+	var frame := Engine.get_physics_frames()
 	for h in hands:
 		var key: String = h[0]; var c: Vector3 = h[1]
 		seen[key] = true
-		var vh: Vector3 = (c - (_hand_prev[key] as Vector3)) / delta if _hand_prev.has(key) else Vector3.ZERO
-		_hand_prev[key] = c
+		# SWEPT CONTACT (bug pass 1, 10-27 — xr/mech F1): the hand pose only changes when a FRAME renders (every 2–4 physics
+		# ticks in VR), so the old per-tick speed read 0, 0, 3×, 0, 0, 3× — and a hand that jumped 8–9 cm in one tick ended
+		# up PAST the points it struck, whose depenetration (along point − hand) then shoved them BACK toward the side the
+		# hand came from: a strike tunnelled through the sheet (centre moved 0.5–2 cm; 2 of 11 runs ≥ 3 cm). Now (PhysX
+		# cloth's eSWEPT_CONTACT / Obi's continuous collision): speed = the move over the time since the hand LAST moved,
+		# the hand is a capsule from where it was to where it is, a point the capsule passed through is pushed ALONG the
+		# motion (it stays in front of the hand, like fabric that can't let a hand through), and a > 30 cm hop is a
+		# teleport (recentre, tracking glitch, test placement): no impulse at all (it used to smack points at 36 m/s).
+		var c0: Vector3 = c; var vh := Vector3.ZERO; var moved := false; var stamp := true
+		if _hand_prev.has(key):
+			var hp: Array = _hand_prev[key]
+			c0 = hp[0]
+			var hop: float = c.distance_to(c0)
+			if hop > TELEPORT_HOP: c0 = c
+			elif hop > 1e-5:                                       # over the ticks since it last moved, at most one rendered frame
+				var per_frame: float = ceilf(1.0 / (maxf(Engine.get_frames_per_second(), 1.0) * delta))
+				vh = (c - c0) / (clampf(float(frame - int(hp[1])), 1.0, clampf(per_frame, 1.0, 9.0)) * delta); moved = true
+			else: stamp = false                                    # no new pose this tick (no frame rendered): keep the stamp
+		if stamp: _hand_prev[key] = [c, frame]
 		var held_by_this := handles.has(key)
 		# a hand that passes through the MIDDLE of a cell touches its face, not a vertex: the corners within (hand radius +
 		# half the cell's diagonal) share the hit, weighted by how close they are (the face's own barycentric-ish share)
 		var reach: float = HAND_R + 0.5 * Vector2(cloth_size.x / cells.x, cloth_size.y / cells.y).length()
+		var seg: Vector3 = c - c0; var seg2: float = seg.length_squared()
+		var vdir: Vector3 = vh.normalized() if moved else Vector3.ZERO
 		for i in _free:
+			if held_by_this: break
 			var p := get_point_transform(i)
-			var d := p - c
+			var u: float = clampf((p - c0).dot(seg) / seg2, 0.0, 1.0) if seg2 > 1e-10 else 1.0
+			var d: Vector3 = p - (c0 + seg * u)
 			var dl := d.length()
-			if dl >= reach or dl < 1e-5 or held_by_this: continue
-			var nrm := d / dl
-			var vp := (p - _prev[i]) / delta
+			if dl >= reach: continue
 			var share: float = 1.0 if dl <= HAND_R else 1.0 - (dl - HAND_R) / (reach - HAND_R)
-			var dv: float = max(0.0, (vh - vp).dot(nrm)) * share + max(0.0, HAND_R - dl) / delta * 0.5
+			var vp := (p - _prev[i]) / delta
+			var dv := 0.0; var nrm: Vector3
+			if moved and u < 1.0 and (p - c).dot(vdir) < 0.0:
+				nrm = vdir                                           # swept through: carried along in front of the hand
+				dv = max(0.0, (vh - vp).dot(nrm)) * share
+			else:
+				if dl < 1e-5: continue
+				nrm = d / dl
+				dv = max(0.0, (vh - vp).dot(nrm)) * share + max(0.0, HAND_R - dl) / delta * 0.5
 			if dv <= 0.0: continue
 			apply_impulse(i, nrm * dv * mp)
 			touched += 1
