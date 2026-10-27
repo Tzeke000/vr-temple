@@ -27,7 +27,7 @@ print("sword:", sw["kg"], "kg, com→guard", round(math.dist(sw["com_world"], gu
 T["S1 sword weighs 1.1-1.4 kg"] = 1.1 <= sw["kg"] <= 1.4
 T["S2 sword balances 8-16 cm in front of the guard (toward the tip)"] = 0.08 <= math.dist(sw["com_world"], guard) <= 0.16 and dot(off, sa["up"]) < 0
 gt = c({"cmd": "griptest", "prop": "relic_sword"}); print("sword griptest:", gt)
-T["S3 a hand near the hilt slides onto the grip; far away = free grab"] = gt.get("near_point") and gt.get("slid_to_grip_m", 1) < 0.01 and not gt.get("far_point")
+T["S3 a hand near the hilt slides onto the grip (anywhere along its 16 cm, 10-27); far away = free grab"] = gt.get("near_point") and gt.get("slid_to_grip_m", 1) < 0.085 and not gt.get("far_point")
 T["S4 sword collides as a compound of convex pieces (not one hull)"] = sw["shapes"] >= 4
 
 # ---------------- TORCHES (start in their brackets)

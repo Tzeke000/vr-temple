@@ -28,6 +28,11 @@
 #   vr.sh test water              WATER (10-27, spec §5): beaker fills by immersion (mouth-up floods, mouth-down traps air), weir
 #                                 pour rate, stream into another vessel, puddles (film, edge run-off, 10 s idle → shrink), dye
 #                                 mixing (Beer–Lambert), toy boat floats/rights/floods, yellow foam ball no springboard (~4 min)
+#   vr.sh test stations           STATIONS (10-27, spec §7/§4): scale footprint + lb, 10-can pyramid + ball reset, acrylic dice,
+#                                 sword/dagger mass model + hilt grab, HATCHET bite, mic rigid in its clip + docked=off + PA
+#                                 self-monitor, precise chess grabs, easel canvas prop, potion in its bulb, lantern weight (~3 min)
+#   vr.sh mp stationsmp           the dummy + heavy bag claimed by a nearby hand (no punch lag), the mic carried with its stand
+#                                 on every peer (in mp all)
 #   vr.sh unit                    GDScript unit suites (harness/unit/*.gd: touch grades, avatar head-shadow + eye point)
 #   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
@@ -54,13 +59,13 @@ case "$1" in
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations"
     for n in $names; do
       if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
     shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach"
+    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
   regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body; "$0" xr mech ;;
   unit)

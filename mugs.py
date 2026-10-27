@@ -23,7 +23,7 @@ def roll(pid, h, lx):
     time.sleep(4.0); a=at(pid)
     d=_m.dist(a["at"][::2],[p0[0],p0[2]])
     return d, a
-md,ma=roll("p0",0.043,0.3); cd,ca=roll("pp_can_0",0.036,1.3)
+md,ma=roll("p0",0.043,0.3); cd,ca=roll("pp_can_0",0.0515,1.3)   # (10-27: the cans are #2½ size now, r 51.5 mm)
 print("M1 at 1 m/s on its side: mug rolled", round(md,2), "m, still moving", ma["v"], "| can rolled", round(cd,2), "m, moving", ca["v"])
 R["M1 a mug knocked on its side stops short (the handle) - a handle-less can rolls much further"]= md < 0.6 and ma["v"] < 0.05 and cd > md*2
 # ---- collisions on the stone floor

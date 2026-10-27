@@ -19,7 +19,7 @@ print("boot:", json.dumps({k: t0[k] for k in t0 if k not in ("socket_peg",)})[:9
 d = t0["dagger"]
 T["D1 dagger: 0.3 kg, CCD on, a hilt grip, compound colliders"] = abs(d["kg"] - 0.3) < 0.01 and d["ccd"] and d["grips"] == 1 and d["shapes"] >= 4
 g = c({"cmd": "griptest", "prop": "train_dagger"}); print("dagger griptest", g)
-T["D2 a hand near the hilt slides onto the grip"] = g.get("near_point") and g.get("slid_to_grip_m", 1) < 0.01
+T["D2 a hand near the hilt slides onto the grip (anywhere along its 7 cm, 10-27)"] = g.get("near_point") and g.get("slid_to_grip_m", 1) < 0.04
 # CCD: stab it point-first at 25 m/s into the weapon board from 0.6 m away
 c({"cmd": "place", "prop": "train_dagger", "at": L(0.3, 1.2, -0.5), "rot": [0, 0, 0], "v": [-Z[i] * 25 for i in range(3)]})
 time.sleep(1.2)
