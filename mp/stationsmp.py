@@ -69,6 +69,10 @@ def pnear(b, pid):
     for p in b.st()["props_near"]:
         if p["id"] == pid: return p["at"]
     return None
+def pboth(b):   # stand + mic from ONE state snapshot (10-27: two separate st() calls straddled a physics tick while the
+               # stand moved, so the "gap" included the stand's travel between the two reads, not the mic leaving its clip)
+    ps = {p["id"]: p["at"] for p in b.st()["props_near"]}
+    return ps.get("pa_mic_stand"), ps.get("pa_mic")
 sa = me.c({"cmd": "propat", "prop": "pa_mic_stand"})["at"]
 go(t, [sa[0] + 0.55, sa[1] + 1.15, sa[2] + 0.35]); go(me, [sa[0] - 1.2, sa[1] + 1.4, sa[2] + 1.2]); W(2)
 t.c({"cmd": "hand", "side": "R", "to": [sa[0], sa[1] + 0.85, sa[2]]}); W(1.5)          # hand ON the pole (it stops at its surface)
@@ -78,14 +82,14 @@ for _ in range(30):
     if got: break
     W(0.25)
 print("Tester grabs the stand:", g.get("ok"), got[:1]); W(1.0)
-s0 = pnear(t, "pa_mic_stand"); m0 = pnear(t, "pa_mic"); rest = D(s0, m0) if s0 and m0 else None
+s0, m0 = pboth(t); rest = D(s0, m0) if s0 and m0 else None
 hand = t.st()["body"]["hands"]["R"]
 t.c({"cmd": "hand", "side": "R", "to": [hand[0] + 0.45, hand[1], hand[2] - 0.3]})
 worst = 0.0; worst_me = 0.0; t0 = time.time()
 while time.time() - t0 < 2.0:
-    a = pnear(t, "pa_mic_stand"); b = pnear(t, "pa_mic")
+    a, b = pboth(t)
     if a and b and rest: worst = max(worst, abs(D(a, b) - rest))
-    a2 = pnear(me, "pa_mic_stand"); b2 = pnear(me, "pa_mic")
+    a2, b2 = pboth(me)
     if a2 and b2 and rest: worst_me = max(worst_me, abs(D(a2, b2) - rest))
     W(0.02)
 s1 = pnear(t, "pa_mic_stand"); print("stand moved %.2f m; mic↔stand distance change: Tester (dragging) %.4f m, me (watching) %.4f m" % (D(s0, s1) if s0 and s1 else -1, worst, worst_me))

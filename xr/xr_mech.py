@@ -40,7 +40,15 @@ def main():
     xr = XR(ctrl="touch", no_palm=True, secs=900)
     R = xr.r
     W = Web(xr)
-    if not check("X0 game up in VR", xr.wait(lambda s: s["left"]["aim"] and s["t"] > 4.0, 60) is not None):
+    # (10-27) "up" = the palms are where the controllers are and the boot hitch is over. The game's first seconds run at
+    # 1-9 fps and the SteamVR-like runtime has no palm pose: until the grip fallback engages (2 s of GAME time) both palms
+    # read the XR origin at the player's feet. P used to start inside that window — punch() spawned the crate under that
+    # phantom palm (at the body, not under the hand) and the "35 cm above" approach started ~12 cm over the crate, right
+    # on the 12 cm grab-sphere edge, so P1/P2 passed or failed on whether the crate flickered into the grab area.
+    def ready(s):
+        return s["left"]["aim"] and s["t"] > 4.0 and s["fps"] >= 15 and all(
+            D(s[h]["palm_pos"], s[h]["aim_pos"]) < 0.3 for h in ("left", "right"))
+    if not check("X0 game up in VR (palms on the controllers, past the boot hitch)", xr.wait(ready, 90) is not None):
         xr.close(); return
 
     def mark(mk, timeout=5.0, **kw):
