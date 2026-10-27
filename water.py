@@ -189,6 +189,17 @@ print("2 L poured onto the bar (surface y %s):" % pa7.get("y"), pb)
 tbl = [p for p in pb if p["at"][1] > 0.5]; flr = [p for p in pb if p["at"][1] < 0.2]
 R["U7 more than the table can hold stops at its EDGE and runs off onto the floor below (volume conserved ± 5 %)"] = \
     bool(tbl) and bool(flr) and max(p["edge"] for p in tbl) > 0.1 and abs(sum(p["litres"] for p in pb) - 2.0) < 0.1
+# U8 (bug pass 1 #8) water on a SLOPE runs down it: 0.2 L on the dais ramp (an 11° stone cone) flows to its foot and pools
+# on the floor there, volume kept (it used to sit where it landed)
+c({"cmd": "puddles_clear"})
+c({"cmd": "puddle_add", "at": [3.3, 1.5, 0.0], "litres": 0.2}); time.sleep(0.4)
+u8a = c({"cmd": "puddles"})["puddles"]; time.sleep(1.6)
+u8b = c({"cmd": "puddles"})["puddles"]; time.sleep(5.0)
+u8c = c({"cmd": "puddles"})["puddles"]
+print("U8 ramp puddle:", u8a, "→", u8b, "→", u8c)
+R["U8 a puddle on a slope runs DOWN it (≥ 30 cm in 1.6 s, downhill) and pools at the foot (on the floor, ≥ 95 % of its volume)"] = \
+    len(u8a) == 1 and len(u8b) == 1 and u8b[0]["at"][0] - u8a[0]["at"][0] >= 0.3 and u8b[0]["at"][1] < u8a[0]["at"][1] \
+    and len(u8c) == 1 and u8c[0]["at"][1] < 0.03 and u8c[0]["litres"] >= 0.19
 c({"cmd": "puddles_clear"})
 c({"cmd": "release", "side": "R"}); time.sleep(0.3)
 
