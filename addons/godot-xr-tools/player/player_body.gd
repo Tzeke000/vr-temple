@@ -162,6 +162,9 @@ var _player_height_override_lerp : float = 0.0
 # Previous ground node
 var _previous_ground_node : Node3D = null
 
+# (IRIS TEMPLE PATCH 10-27) the sideways part of this tick's stop-on-slope press (removed again after the move)
+var _slope_press := Vector3.ZERO
+
 # Previous ground local position
 var _previous_ground_local : Vector3 = Vector3.ZERO
 
@@ -348,9 +351,11 @@ func _physics_process(delta: float):
 	# If no controller has performed an exclusive-update then apply gravity and
 	# perform any ground-control
 	if !exclusive:
+		_slope_press = Vector3.ZERO
 		if on_ground and ground_physics.stop_on_slope and ground_angle < ground_physics.move_max_slope:
 			# Apply gravity towards slope to prevent sliding
 			velocity += -ground_vector * gravity.length() * delta
+			_slope_press = (-ground_vector * gravity.length() * delta).slide(up_gravity)
 		else:
 			# Apply gravity
 			velocity += gravity * delta
@@ -855,6 +860,13 @@ func _apply_velocity_and_control(delta: float):
 
 	# Move the player body with the desired velocity
 	velocity = move_player(local_velocity + ground_velocity)
+	# (IRIS TEMPLE PATCH 10-27, bug pass 1 #6 "the player drifts UPHILL on the 16° seesaw, ~0.3 m/s"): the stop-on-slope
+	# press above pushes along −(ground normal) — down AND UPHILL. On the floor, CharacterBody3D removes only the UP part of
+	# the velocity, so the uphill part stayed in it every tick and settled where it balances the ground drag:
+	# g·sinθ·cosθ / drag = 0.52 m/s on 16° (measured 0.50) — on EVERY slope, not just the seesaw. The press is only there
+	# to keep the feet on the slope: take its sideways part back out of the velocity after the move.
+	if on_ground and _slope_press != Vector3.ZERO:
+		velocity -= _slope_press
 
 	# Apply ground-friction after the move
 	if _can_apply_ground_control() and ground_control_velocity.length() < 0.1:

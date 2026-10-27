@@ -44,7 +44,7 @@ func _physics_process(delta: float) -> void:
 		"origin": _v(rig.global_position), "yaw": snappedf(rig.global_rotation.y, 0.0001),
 		"head": _v(rig.camera.global_position), "head_fwd": _v(-rig.camera.global_basis.z),
 		"body": {"pos": _v(rig.body.global_position), "on_ground": rig.body.on_ground, "enabled": rig.body.enabled,
-			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
+			"vel": _v(rig.body.velocity), "gvel": _v(rig.body.ground_velocity), "gnode": str(rig.body.ground_node.name) if rig.body.ground_node else "", "gangle": snappedf(rig.body.ground_angle, 0.1), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
 		"grav": snappedf(rig.body.gravity.length(), 0.001), "ground": Surfaces.name_of(rig.body.ground_node) if rig.body.on_ground else "",
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
