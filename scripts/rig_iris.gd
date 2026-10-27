@@ -1397,6 +1397,12 @@ func _handle(r: Dictionary) -> Dictionary:
 			_look_at = at; _look_set = true
 			var res: Dictionary = rg.laser_shot(_pos + Vector3(0, EYE_R + 0.04, 0), at, _self_rids)
 			res["ok"] = true; return res
+		"arrowshot":                          # OFFLINE TESTS ONLY: an arrow from an exact point with an exact velocity (bowphys.py)
+			if Net.online(): return {"ok": false}
+			var rg2 = Net.world.get_node_or_null("ShootingRange") if Net.world else null
+			if rg2 == null: return {"ok": false}
+			rg2.fire_arrow(_vec(r.get("from")), _vec(r.get("v")), _self_rids)
+			return {"ok": true}
 		"arrow":                              # loose an arrow from my eye toward a point (speed ≤ 45 m/s) — tests + fun
 			var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
 			if rg == null: return {"ok": false}

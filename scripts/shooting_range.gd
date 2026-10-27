@@ -222,6 +222,15 @@ func _bow_down(bow_id: String, on: bool, draw: float) -> void:
 	var b = Props._props.get(bow_id)
 	if b and b.has_method("show_remote") and b.owner_peer != Props.my_id(): b.show_remote(on, draw)
 
+## OFFLINE TESTS: the newest arrow's state + flight path (bowphys.py checks drop/time/speed against real archery data)
+func last_arrow() -> Dictionary:
+	var a = load("res://scripts/arrow.gd").newest
+	if a == null or not is_instance_valid(a): return {}
+	var tr := []
+	for q in a.track: tr.append([snappedf(q.x, 0.001), snappedf(q.y, 0.001), snappedf(q.z, 0.001)])
+	return {"at": [a.global_position.x, a.global_position.y, a.global_position.z], "v": a.vel.length(), "stuck": a._stuck, "hit": a.last_hit,
+		"track": tr, "dt": 1.0 / Engine.physics_ticks_per_second}
+
 func _trim_arrows() -> void:
 	var arrows := find_children("*", "Node3D", true, false).filter(func(n): return n.get_script() and str(n.get_script().resource_path).ends_with("arrow.gd"))
 	while arrows.size() > 40: arrows.pop_front().queue_free()

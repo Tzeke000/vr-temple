@@ -6,7 +6,11 @@ extends Node3D
 
 const G := Vector3(0, -9.80665, 0)   # standard gravity (Earth)
 const MASS := 0.03
-const K_DRAG := 5e-5            # ½·ρ·Cd·A for a slim arrow (research §4)
+const K_DRAG := 6.0e-5          # ½·ρ·Cd·A — FREE-FLIGHT measured drag (Meyer arXiv 1511.02250: Cd ≈ 1.94; chronographs lose
+                                # ~5 fps per 10 yd). Wind-tunnel 5e-5 read low. research/bow_real_physics_2026-10-26.md §5
+const S_TIP := 0.6              # a field point vs the dagger point (research: field point 0.6 in flesh, bodkin 0.5)
+const MAX_IN := 0.40            # never deeper than about half the shaft
+const Pierce = preload("res://scripts/pierce.gd")
 const LEN := 0.72
 const STICK_MIN := 8.0
 const LIFE_S := 25.0
@@ -16,9 +20,14 @@ var judge := false              # true on the shooter's copy
 var exclude: Array[RID] = []
 var _stuck := false
 var _age := 0.0
+var last_hit := {}              ## (tests) what it struck + how deep
+var track := PackedVector3Array()   ## (tests, judge copy only) its flight path, one point per tick, capped
+
+static var newest: Node3D = null        ## (tests) the last arrow loosed — a stuck one rides its target, so it can't be found by parent
 
 static func make(parent: Node, from: Vector3, v: Vector3, judge_hits: bool, ex: Array[RID] = []) -> Node3D:
 	var a := Node3D.new(); a.set_script(load("res://scripts/arrow.gd"))
+	if judge_hits: newest = a
 	a.vel = v; a.judge = judge_hits; a.exclude = ex
 	parent.add_child(a); a.global_position = from
 	a._face()
@@ -44,6 +53,7 @@ func _physics_process(delta: float) -> void:
 	if _age > LIFE_S: queue_free(); return
 	if _stuck: return
 	var from := global_position
+	if judge and track.size() < 600: track.append(from)
 	vel += G * delta - (K_DRAG / MASS) * vel.length() * vel * delta
 	var to := from + vel * delta
 	var q := PhysicsRayQueryParameters3D.create(from, to, Layers.WORLD | Layers.PROPS | Layers.REMOTE_HAND)
@@ -67,10 +77,16 @@ func _physics_process(delta: float) -> void:
 		if rd and rd.has_method("hit"): rd.hit(MASS * spd, h.position)
 	var n: Vector3 = h.normal
 	var head_on: float = -vel.normalized().dot(n)
-	var hard: bool = col is RigidBody3D and "material_name" in col and (col.family() if col.has_method("family") else col.material_name) in ["stone", "metal", "glass", "ceramic"]
-	if spd > STICK_MIN and head_on > 0.5 and not hard:
+	# STICK by the same energy model as the blades (pierce.gd): E = ½·m·v² against the material's break-in energy E0 and
+	# resistance R, scaled by the point's bluntness; stone / glass / ceramic / ice never take it (10-27, replaces a fixed
+	# 8 m/s threshold + made-up depth). A 52 m/s arrow (40 J) ≈ 6 cm into pine, ~15 cm into a soft bag; bounces off stone.
+	var row: Array = Pierce.row(Pierce.mat_of(col))
+	var E: float = 0.5 * MASS * spd * spd
+	var bites: bool = head_on > 0.5 and float(row[0]) >= 0.0 and E > float(row[0]) * S_TIP
+	if bites:
 		_stuck = true
-		var depth: float = clamp((spd - STICK_MIN) * 0.003, 0.01, 0.12)
+		var depth: float = clampf((E - float(row[0]) * S_TIP) / (float(row[1]) * S_TIP), 0.005, MAX_IN)
+		last_hit = {"mat": Pierce.mat_of(col), "E": snappedf(E, 0.1), "depth": snappedf(depth, 0.001)}
 		global_position += vel.normalized() * depth
 		if col is Node3D: reparent(col, true)                     # rides along (a target falling over carries it)
 	else:

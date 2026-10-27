@@ -10,7 +10,10 @@ extends "res://scripts/prop.gd"
 ##  · Desktop: hold the bow (E), hold LEFT CLICK to draw (full in ~1.2 s), release to shoot where you look.
 ## Bow local frame: grip at the origin, limbs along ±Y, arrows fly along −Z, the string sits on +Z.
 
-const V_MAX := 55.0
+const V_MAX := 55.0                    # (old cap — speed now comes from the bow's stored energy below)
+const BOW_E_FULL := 51.5               # J stored at full draw: 40 lb recurve @ 28", 0.95 ft·lb per lb (ATARN / Kooi)
+const BOW_H := 0.95                    # hysteresis: energy the limbs give back (Meyer: compound 0.96; recurve ~0.95)
+const BOW_VMASS := 0.006               # kg Klopsteg virtual mass of limbs + string (modern recurve fit, research §2)
 const DRAW_MAX := 0.55
 const MIN_DRAW := 0.08
 const SNAP_M := 0.08
@@ -197,7 +200,11 @@ func vr_release() -> void:
 	Haptics.pulse("R", 0.3, 0.02)
 
 static func speed_for(d: float) -> float:
-	return V_MAX * pow(clamp(d / DRAW_MAX, 0.0, 1.0), 0.8)
+	# REAL BOW (research/bow_real_physics_2026-10-26.md; Meyer arXiv 1511.02250, Klopsteg virtual mass): a 40 lb recurve
+	# stores E(x) = 51.5 J·x^1.6 at draw fraction x; v = √(2·h·E / (m + m̃)), h 0.95 returned, m̃ 6 g of limb+string
+	# ⇒ ~52 m/s for our 30 g arrow at full draw, ~30 m/s at half (the ×0.8 power falls out of the physics)
+	var x: float = clamp(d / DRAW_MAX, 0.0, 1.0)
+	return sqrt(2.0 * BOW_H * BOW_E_FULL * pow(x, 1.6) / (preload("res://scripts/arrow.gd").MASS + BOW_VMASS))
 
 var _pose_bow := Transform3D()
 var _prev_up := Vector3.UP
