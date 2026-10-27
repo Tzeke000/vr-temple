@@ -261,6 +261,10 @@ func set_target(h: Transform3D, l: Transform3D, r: Transform3D) -> void:
 ## DELAY seconds in the past, blending the two snapshots around that moment ⇒ steady, true-speed motion
 ## instead of the old "chase the latest packet" rubber-band. A lost packet just widens one gap.
 const DELAY := 0.1
+const TELEPORT_M := 1.0        ## a head hop this big between two snapshots …
+const TELEPORT_MPS := 25.0     ## … faster than any locomotion (flight, web flings) is a teleport: snap, no glide
+const BODY_SNAP_M := 0.5       ## the capsule hops farther than this in one frame ⇒ it moves as a ghost (see _process)
+var _hop_frame := -10           ## physics frame of the last ghost hop (solid again only after the step that moved it)
 var _no_interp := Net.arg("nointerp") != ""
 var _log_samples := Net.arg("nettest") == "watchmove"
 var samples := []
@@ -301,6 +305,10 @@ func _playback() -> bool:
 	var span: float = max(b[0] - a[0], 0.001)
 	var f: float = clamp((rt - a[0]) / span, 0.0, 1.0)
 	if rt > b[0] and _buf.size() == 2: f = clamp((rt - a[0]) / span, 0.0, 2.0)   # a short extrapolation, then hold
+	# a TELEPORT between two snapshots is never drawn as a glide (Source's no-interpolation bit, Unity Netcode / Photon
+	# Fusion NetworkTransform.Teleport): a 2.5 m hop played back over 33 ms swept them through whoever stood between
+	var hop: float = (b[1] as Transform3D).origin.distance_to((a[1] as Transform3D).origin)
+	if hop > TELEPORT_M and hop / span > TELEPORT_MPS: f = 1.0 if f > 0.0 else 0.0
 	for i in 3:
 		var A: Transform3D = a[i + 1]; var B: Transform3D = b[i + 1]
 		var x: Transform3D
@@ -386,13 +394,24 @@ func _process(delta: float) -> void:
 	var floor_y := hp.y - 1.7 if hp.y > 1.9 else 0.0
 	var h: float = clamp(hp.y - floor_y + 0.15, 0.6, 2.3)
 	if abs(_body_shape.height - h) > 0.05: _body_shape.height = h
-	_body.global_position = Vector3(hp.x, floor_y + h * 0.5, hp.z)
+	# (bug pass 1, 10-27 — mp/beemp W4/G3) the capsule is an AnimatableBody moved IN the physics step (sync_to_physics),
+	# i.e. Jolt SWEEPS it from where it was to where it's put. A teleport (VR teleport locomotion, a gate, a respawn) — or
+	# any big per-frame hop at low fps — swept it straight through whoever stood in the way: Bee was carried 1–2.8 m in
+	# ONE frame in 6 of 8 loaded runs. (Snapping it with sync off doesn't work: re-enabling sync puts the node back on its
+	# last physics transform; and the check below looked at the HEAD, which had already arrived, so it re-solidified at
+	# once.) Now a hop > BODY_SNAP_M makes it a GHOST for the move (nothing collides with layer 0), and the spawn
+	# protection makes it solid again only once the CAPSULE has arrived and I'm clear of it.
+	var cap_to := Vector3(hp.x, floor_y + h * 0.5, hp.z)
+	if _seat == null and not iris and _body.global_position.distance_to(cap_to) > BODY_SNAP_M:
+		_body.collision_layer = 0; _hop_frame = Engine.get_physics_frames()
+	_body.global_position = cap_to
 	# Spawn protection: two solid people spawned in the same spot shove each other skyward forever.
 	# Stay a ghost until the local player is clear of us, then become solid for good.
-	if _body.collision_layer == 0 and _seat == null:
+	if _body.collision_layer == 0 and _seat == null and not iris:
 		var me = Net.world.player if Net.world else null
 		var mp: Vector3 = me.get_pose()["head"].origin if me else Vector3(9999, 0, 9999)
-		if Vector2(mp.x - hp.x, mp.z - hp.z).length() > 0.75: _body.collision_layer = Layers.WORLD
+		var bp: Vector3 = _body.global_position
+		if Engine.get_physics_frames() > _hop_frame + 1 and bp.distance_to(cap_to) < 0.05 and Vector2(mp.x - bp.x, mp.z - bp.z).length() > 0.75: _body.collision_layer = Layers.WORLD
 
 func _mat(c: Color, emit := Color.BLACK, e := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.5
