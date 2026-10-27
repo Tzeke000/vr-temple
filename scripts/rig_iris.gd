@@ -1492,8 +1492,40 @@ func _handle(r: Dictionary) -> Dictionary:
 		"liquids":                            # what's in every container
 			var out := []
 			for c in get_tree().get_nodes_in_group("liquid"):
-				out.append({"id": c.id, "litres": snappedf(c.volume * 1000.0, 0.001), "holds_now": snappedf(c.max_hold() * 1000.0, 0.001), "pouring_lps": snappedf(c.pouring * 1000.0, 0.01), "into": c.poured_into, "lands": _v3(c.lands), "color": "#" + c.color.to_html(false)})
+				out.append({"id": c.id, "litres": snappedf(c.volume * 1000.0, 0.001), "holds_now": snappedf(c.max_hold() * 1000.0, 0.001), "pouring_lps": snappedf(c.pouring * 1000.0, 0.01), "into": c.poured_into, "lands": _v3(c.lands), "color": "#" + c.color.to_html(false),
+					"cap": snappedf(c.capacity() * 1000.0, 0.001), "conc": snappedf(c.conc, 0.0001), "dye": "#" + c.dye.to_html(false), "rgb": [snappedf(c.color.r, 0.001), snappedf(c.color.g, 0.001), snappedf(c.color.b, 0.001)],
+					"immersed": c.immersed, "land": c.land_kind, "lip_r_mm": snappedf(c.lip_r * 1000.0, 0.01)})
 			return {"ok": true, "liquids": out}
+		"puddles":                            # (10-27) puddles on tables/floors (puddles.gd)
+			return {"ok": true, "puddles": Water.puddles.state()}
+		"liquid_set":                         # OFFLINE TESTS ONLY: {id, litres, color?: "#rrggbb[aa]"} — a pure liquid in a container
+			if Net.online(): return {"ok": false}
+			for c in get_tree().get_nodes_in_group("liquid"):
+				if c.id == str(r.get("id", "")):
+					c.volume = float(r.get("litres", 0.0)) / 1000.0
+					if r.has("color"): c.color = Color.html(str(r.color))
+					return {"ok": true}
+			return {"ok": false, "error": "no such container"}
+		"liquid_transfer":                    # OFFLINE TESTS ONLY: {src, dst, litres} — Water.transfer straight (the mixing maths)
+			if Net.online(): return {"ok": false}
+			var s2 = null; var d2 = null
+			for c in get_tree().get_nodes_in_group("liquid"):
+				if c.id == str(r.get("src", "")): s2 = c
+				if c.id == str(r.get("dst", "")): d2 = c
+			if s2 == null or d2 == null: return {"ok": false}
+			Water.transfer(s2, d2, float(r.get("litres", 0.0)) / 1000.0)
+			return {"ok": true}
+		"puddle_add":                         # OFFLINE TESTS ONLY: {at, litres} — liquid landing on whatever is under `at`
+			if Net.online(): return {"ok": false}
+			var pa := _vec(r.get("at"))
+			var qp := PhysicsRayQueryParameters3D.create(pa + Vector3(0, 0.05, 0), pa + Vector3(0, -3, 0), Layers.WORLD)
+			var hp := get_world_3d().direct_space_state.intersect_ray(qp)
+			if hp.is_empty(): return {"ok": false, "error": "nothing under it"}
+			Water.puddles.add(hp.position, hp.normal, float(r.get("litres", 0.1)) / 1000.0, Color(0.55, 0.78, 0.95, 0.5), 0.0)
+			return {"ok": true, "y": hp.position.y}
+		"puddles_clear":                      # OFFLINE TESTS ONLY
+			if Net.online(): return {"ok": false}
+			Water.puddles.clear(); return {"ok": true}
 		"pat":                                # a head pat (Zeke 10-23: "can definitely give head pats")
 			var who := str(r.get("name", ""))
 			for id in Net._remotes:

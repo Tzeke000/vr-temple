@@ -11,6 +11,14 @@ const INNER := Vector3(1.1, 0.42, 0.65)      # inner size (x, depth, z); the flo
 const LEVEL := 0.32                          # water surface height above the floor
 var _water: MeshInstance3D
 var _water_mat: StandardMaterial3D
+var _madd := {}                              # instance id -> last tick's added mass (the slamming term needs its rate)
+
+## (10-27) a POOL other systems can find (Water.surface_at): vessels fill from it, streams join it, puddles don't form in it
+func _enter_tree() -> void:
+	add_to_group("water_body")
+
+func surface_y() -> float:
+	return global_position.y + LEVEL
 
 func _ready() -> void:
 	var tile := StandardMaterial3D.new(); tile.albedo_color = Color(0.85, 0.9, 0.92); tile.roughness = 0.35
@@ -48,7 +56,7 @@ func _physics_process(delta: float) -> void:
 		var sub := _submerged(p, surf_y)                       # [volume m³, centre]
 		var was_in: bool = _wet.get(p.get_instance_id(), false)
 		_wet[p.get_instance_id()] = sub[0] > 0.0
-		if sub[0] <= 0.0: continue
+		if sub[0] <= 0.0: _madd.erase(p.get_instance_id()); continue
 		if not was_in and p.linear_velocity.y < -0.6:          # it just hit the water: splash + ripple
 			splash(Vector3(p.global_position.x, surf_y, p.global_position.z), -p.linear_velocity.y, pow(_outer_volume(p), 1.0 / 3.0))
 		_water_force(p, sub, delta)
@@ -59,6 +67,14 @@ func _physics_process(delta: float) -> void:
 ## (the water around a moving thing must move too: C_a·ρ·V_sub). Measured before: a 50 g beach ball let go under water
 ## launched 0.8 m above the surface (linear drag ⇒ ~24 m/s terminal); real: ~2 m/s, a small pop.
 ## Drag never reverses motion in one tick; nothing rises faster than ~g/C_a or sinks faster than g.
+## (10-27, spec §5 P1 "yellow low-bounce ball launches out of water"; acceptance "water is not a springboard; an air ball
+## floats with physically bounded rebound") ENTRY = SLAMMING: the water a body sets moving as it goes in takes MOMENTUM from
+## it — F = −v·dm_a/dt (von Kármán 1929, "The impact on seaplane floats during landing"; Wagner 1932) — the inelastic
+## part of hitting water, applied only while the wetted added mass GROWS (exit returns almost none of it: it leaves as a
+## wake + waves). Measured before: a 0.22 kg foam ball (Ø24 cm) thrown down at 6 m/s plunged 32 cm to the tub FLOOR —
+## the added mass sat in the denominator but nothing took its momentum, and the never-reverse clamp divided by m alone, so
+## water could slow it at most ~6 % of its speed per tick — then the stored buoyancy (70 N fully under) fired it back up:
+## the springboard. Light things now stop near the surface (penetration ∝ m / ρA, real) and just bob.
 func _water_force(p, sub: Array, delta: float) -> void:
 	var vol_o := maxf(_outer_volume(p), 1e-6)
 	var vsub: float = sub[0]
@@ -71,14 +87,28 @@ func _water_force(p, sub: Array, delta: float) -> void:
 		"cylinder": cd = 0.9; ca = 0.8
 	var area := 1.2 * pow(vol_o, 2.0 / 3.0) * pow(frac, 2.0 / 3.0)    # projected area of the wet part
 	var m: float = maxf(p.mass, 0.005)
+	var m_add := ca * RHO * vsub
+	var M := m + m_add
+	var iid: int = p.get_instance_id()
+	var dmdt := maxf((m_add - float(_madd.get(iid, 0.0))) / maxf(delta, 1e-4), 0.0)
+	_madd[iid] = m_add
 	var f_drag := -0.5 * RHO * cd * area * v_rel.length() * v_rel - v_rel * (1.2 * frac * m)   # + a small linear settle term
-	var dv := f_drag / m * delta
+	f_drag += -v_rel * dmdt                                   # slamming (above)
+	var dv := f_drag / M * delta
 	if dv.length() > v_rel.length() and dv.length() > 1e-6: f_drag *= v_rel.length() / dv.length()   # never reverse
 	var f_b := Vector3(0, RHO * G * vsub, 0)
 	var g := Vector3(0, -G, 0)
-	var m_add := ca * RHO * vsub
-	var a := (f_b + f_drag + m * g) / (m + m_add)            # the water's inertia slows every change of speed
+	var a := (f_b + f_drag + m * g) / M                      # the water's inertia slows every change of speed
 	p.apply_force(m * a - m * g, r_c)                         # (the engine still applies m·g itself)
+	# (10-27) the water INSIDE an open vessel weighs where it sits (liquid.water_centroid), not at the prop's centre of mass
+	# (prop.mass carries it there): the difference is a torque — an inverted glass stays mouth-down on its air, a heeled
+	# hull's flood water pulls toward the low side
+	for lq in _vessels(p):
+		var mw: float = RHO * float(lq.volume)
+		if mw < 1e-4: continue
+		var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+		var com: Vector3 = p.global_position + (st.center_of_mass if st else Vector3.ZERO)
+		p.apply_torque((lq.water_centroid() - com).cross(Vector3(0, -mw * G, 0)))
 	var w: Vector3 = p.angular_velocity
 	var l := pow(vol_o, 1.0 / 3.0)
 	var tau := -0.08 * RHO * pow(l, 5.0) * w.length() * w * frac
@@ -89,8 +119,14 @@ func _water_force(p, sub: Array, delta: float) -> void:
 static func _outer_volume(p) -> float:
 	if p.get("open_shell") == true:                        # an open shell (a helmet) floods: only its metal displaces water
 		return p.mass / p.dens_of(p.material_name)
+	# (10-27) an OPEN VESSEL's envelope = its inside + its material. Its stand-in cylinder is chunkier than the glass it is
+	# (0.54 L outside vs 0.38 L in + 65 mL of glass): that phantom 0.1 L kept a FULL glass neutrally buoyant — real ones sink
+	if p.parts.is_empty():
+		for lq in _vessels(p):
+			return lq.capacity() + float(p.get_meta("shell_kg", p.mass)) / p.dens_of(p.material_name)
 	if not p.parts.is_empty():
 		var v := 0.0
+		for lq in _cavities(p): v += lq.capacity()
 		for pt in p.parts:
 			var s: Vector3 = pt.s
 			match str(pt.k):
@@ -116,11 +152,56 @@ func _submerged(p, surf_y: float) -> Array:
 			var s3: Vector3 = pt.s; var k := str(pt.k)
 			var e := Vector3(s3.x, s3.x, s3.x) if k == "ball" else (Vector3(s3.x, s3.y * 0.5, s3.x) if k == "cylinder" else s3 * 0.5)
 			var pv: float = 4.0 / 3.0 * PI * pow(s3.x, 3) if k == "ball" else (PI * s3.x * s3.x * s3.y if k == "cylinder" else s3.x * s3.y * s3.z)
-			var r := _sample(p.global_transform * (pt.o as Transform3D), e, pv, surf_y, 3)
+			var xf: Transform3D = p.global_transform * (pt.o as Transform3D)
+			var r := _sample_box(xf, e, pv, surf_y, 3) if k == "box" else _sample(xf, e, pv, surf_y, 3)
 			vtot += r[0]; ctot += (r[1] as Vector3) * r[0]
+		for lq in _cavities(p):                              # a hull's AIR: it displaces until it floods (its water is mass)
+			var rc := _sample_box(lq.global_transform, Vector3(lq.half.x, lq.height * 0.5, lq.half.y), lq.capacity(), surf_y, 4)
+			vtot += rc[0]; ctot += (rc[1] as Vector3) * rc[0]
 		return [vtot, ctot / vtot if vtot > 0.0 else Vector3.ZERO]
-	var half: Vector3 = (Vector3(p.size.x, p.size.y * 0.5, p.size.x) if p.shape_kind == "cylinder" else p.size * 0.5)
+	if p.shape_kind == "box": return _sample_box(p.global_transform, p.size * 0.5, _outer_volume(p), surf_y, 4)
+	var half: Vector3 = Vector3(p.size.x, p.size.y * 0.5, p.size.x)
 	return _sample(p.global_transform, half, _outer_volume(p), surf_y, 4)
+
+static func _vessels(p) -> Array:
+	var out := []
+	for c in p.get_children(): if c.is_in_group("liquid"): out.append(c)
+	return out
+
+## a hull's open inside (liquid.gd with `displaces`): the colliders are only its planks
+static func _cavities(p) -> Array:
+	var out := []
+	for c in p.get_children():
+		if c.get("displaces") == true and c.get("shape") == "box": out.append(c)
+	return out
+
+## a box's part under the surface, SMOOTHLY (10-27, for the boat): n×n columns across the box's two most horizontal axes,
+## each column's wet length exact along the third. The 3×3×3 point grid quantised draft into thirds — a floating hull
+## jumped between them (jitter, and no steady righting moment).
+func _sample_box(xf: Transform3D, half: Vector3, vol: float, surf_y: float, n := 4) -> Array:
+	var axes := [xf.basis.x.normalized(), xf.basis.y.normalized(), xf.basis.z.normalized()]
+	var hs := [half.x, half.y, half.z]
+	var k := 0; var best := -1.0
+	for i in 3:
+		var ay := absf((axes[i] as Vector3).y)
+		if ay > best: best = ay; k = i
+	var i1 := (k + 1) % 3; var i2 := (k + 2) % 3
+	var a1: Vector3 = axes[i1]; var a2: Vector3 = axes[i2]; var ak: Vector3 = axes[k]; var hk: float = hs[k]
+	var wet := 0.0; var c := Vector3.ZERO
+	for i in n:
+		for j in n:
+			var col: Vector3 = xf.origin + a1 * (((i + 0.5) / n * 2.0 - 1.0) * float(hs[i1])) + a2 * (((j + 0.5) / n * 2.0 - 1.0) * float(hs[i2]))
+			if not _inside_xz(to_local(col), 0.0): continue
+			var lo := -hk; var hi := hk
+			if absf(ak.y) < 1e-4:
+				if col.y >= surf_y: continue
+			elif ak.y > 0.0: hi = minf(hk, (surf_y - col.y) / ak.y)
+			else: lo = maxf(-hk, (surf_y - col.y) / ak.y)
+			if hi <= lo: continue
+			var fr := (hi - lo) / (2.0 * hk)
+			wet += fr; c += (col + ak * ((lo + hi) * 0.5)) * fr
+	if wet <= 0.0: return [0.0, Vector3.ZERO]
+	return [vol * wet / float(n * n), c / wet]
 
 ## the fraction of a box (half-extents `half` in frame `xf`) under the surface, as volume + centre
 func _sample(xf: Transform3D, half: Vector3, vol: float, surf_y: float, n: int) -> Array:

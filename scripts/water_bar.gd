@@ -44,19 +44,47 @@ func _cup(id: String, r: float, h: float, ir: float, ih: float, fill: float, col
 	cups.append([p, lq, fill, col])
 
 func _float_kit() -> void:
-	var wood := Color(0.62, 0.42, 0.25)
-	var boat := RigidBody3D.new(); boat.set_script(load("res://scripts/prop.gd")); boat.prop_id = "float_boat"
-	boat.parts = [
-		{"k": "box", "s": Vector3(0.24, 0.03, 0.1), "c": wood, "m": "wood", "o": Transform3D()},
-		{"k": "box", "s": Vector3(0.24, 0.05, 0.012), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(0, 0.035, 0.044))},
-		{"k": "box", "s": Vector3(0.24, 0.05, 0.012), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(0, 0.035, -0.044))},
-		{"k": "box", "s": Vector3(0.07, 0.05, 0.06), "c": Color(0.9, 0.9, 0.85), "m": "wood", "o": Transform3D(Basis(), Vector3(-0.03, 0.05, 0))},
-		{"k": "cylinder", "s": Vector3(0.006, 0.16, 0), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(0.04, 0.1, 0))},
-		{"k": "box", "s": Vector3(0.002, 0.09, 0.07), "c": Color(0.95, 0.3, 0.3), "m": "plastic", "o": Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(0.075, 0.12, 0))}]
-	boat.position = Vector3(0.45, TOP + 0.02, -0.22); add_child(boat); Props.register(boat)
+	_boat()
 	_simple("float_steel_ball", "sphere", "metal", Vector3(0.035, 0, 0), Color(0.7, 0.72, 0.75), Vector3(0.2, TOP + 0.036, -0.25), 0.0)
 	_simple("float_shell_ball", "sphere", "metal", Vector3(0.05, 0, 0), Color(0.85, 0.75, 0.3), Vector3(0.05, TOP + 0.051, -0.25), 0.07)
 	_simple("float_wood_block", "box", "wood", Vector3(0.08, 0.08, 0.08), Color(0.7, 0.5, 0.3), Vector3(-0.1, TOP + 0.041, -0.25), 0.0)
+
+## THE TOY BOAT (spec §5 P1, 10-27: "a toy wooden boat ~10–12 in looks like a U/C channel sled with a flag and a wooden
+## cube; floating orientation/stability and flooding unconvincing" — research: hull shape, centre of mass vs centre of
+## buoyancy, righting moment, water ingress, displaced volume). Now a small open dinghy, 28 cm (11 in):
+##  · a real HULL: flat bottom + keel strip, flared sides (10°), a POINTED BOW (two planks meeting at the stem), a transom
+##    at the stern, a thwart (seat) across — the cube "cabin" is gone; the mast + flag stay (the flag was the one thing
+##    that read as a boat)
+##  · it floats on its AIR: the planks alone (0.65 L of pine) would float it nearly awash; the open hull's inside
+##    (0.88 L, a liquid.gd box cavity with `displaces`) is part of what it displaces until water gets in — so it rides
+##    high (~4 cm freeboard), and wide + low-weighted it has a positive metacentric height (BM = I_wp/V ≈ 4 cm ≫ KG − KB
+##    ≈ 1.5 cm): heel it and the centre of buoyancy moves to the low side, the righting moment stands it back up
+##  · FLOODING is the vessel physics (liquid.gd immersion): push the gunwale under and water pours in over it (and you can
+##    pour a glass into it, or tip it to empty it); the water inside is MASS. Flooded, it still floats — pine is lighter
+##    than water (spec: "solid buoyant wood can float even when flooded") — just awash
+func _boat() -> void:
+	var wood := Color(0.62, 0.42, 0.25); var dark := Color(0.45, 0.3, 0.18)
+	var sfl := deg_to_rad(10.0); var bow := atan2(0.05, 0.085)
+	var boat := RigidBody3D.new(); boat.set_script(load("res://scripts/prop.gd")); boat.prop_id = "float_boat"
+	boat.parts = [
+		{"k": "box", "s": Vector3(0.20, 0.010, 0.09), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(-0.02, 0.005, 0)), "tex": "wood"},     # bottom
+		{"k": "box", "s": Vector3(0.07, 0.010, 0.05), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(0.11, 0.005, 0)), "tex": "wood"},      # bow floor
+		{"k": "box", "s": Vector3(0.22, 0.008, 0.012), "c": dark, "m": "wood", "o": Transform3D(Basis(), Vector3(0.0, -0.004, 0))},                  # keel
+		{"k": "box", "s": Vector3(0.20, 0.055, 0.010), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.RIGHT, sfl), Vector3(-0.02, 0.0325, 0.05)), "tex": "wood"},
+		{"k": "box", "s": Vector3(0.20, 0.055, 0.010), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.RIGHT, -sfl), Vector3(-0.02, 0.0325, -0.05)), "tex": "wood"},
+		{"k": "box", "s": Vector3(0.10, 0.055, 0.010), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.UP, bow), Vector3(0.1225, 0.0325, 0.025)), "tex": "wood"},
+		{"k": "box", "s": Vector3(0.10, 0.055, 0.010), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.UP, -bow), Vector3(0.1225, 0.0325, -0.025)), "tex": "wood"},
+		{"k": "box", "s": Vector3(0.010, 0.055, 0.105), "c": dark, "m": "wood", "o": Transform3D(Basis(), Vector3(-0.12, 0.0325, 0))},                # transom
+		{"k": "box", "s": Vector3(0.03, 0.006, 0.09), "c": dark, "m": "wood", "o": Transform3D(Basis(), Vector3(-0.005, 0.045, 0))},                 # thwart
+		{"k": "cylinder", "s": Vector3(0.005, 0.18, 0), "c": dark, "m": "wood", "o": Transform3D(Basis(), Vector3(0.04, 0.10, 0))},                  # mast
+		{"k": "box", "s": Vector3(0.07, 0.045, 0.002), "c": Color(0.95, 0.3, 0.3), "m": "plastic", "o": Transform3D(Basis(), Vector3(0.004, 0.165, 0))}]   # flag
+	var lq := Node3D.new(); lq.set_script(load("res://scripts/liquid.gd")); lq.name = "Hull"
+	lq.shape = "box"; lq.half = Vector2(0.105, 0.042); lq.height = 0.05; lq.position = Vector3(-0.01, 0.035, 0)   # floor 0.01 → gunwale 0.06
+	lq.displaces = true
+	boat.add_child(lq)
+	boat.position = Vector3(0.45, TOP + 0.012, -0.22); add_child(boat); Props.register(boat)
+	lq.shell_kg = boat.mass
+	cups.append([boat, lq, 0.0, WATER])                  # REFILL empties it again
 
 func _simple(id: String, kind: String, mat: String, size: Vector3, col: Color, at: Vector3, hollow: float) -> void:
 	var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))

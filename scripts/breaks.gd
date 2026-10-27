@@ -138,7 +138,9 @@ func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false) 
 	if pl and pl.has_method("release_prop"): pl.release_prop(p)
 	# a glass spills what it held (the simulator moves the volume; everyone else gets it through Water)
 	for lq in p.get_children():
-		if lq.has_meta("home_v") and lq.volume > 0.0 and lq.is_mine(): Water.transfer(lq, null, lq.volume)
+		if lq.has_meta("home_v") and lq.volume > 0.0:
+			Water.puddles.spill(at, lq.volume, lq.dye, lq.conc)        # (10-27) it lands as a puddle (every peer draws its own)
+			if lq.is_mine(): Water.transfer(lq, null, lq.volume)
 	_set_whole(p, false)
 	if silent: return                                              # a late joiner: it's just already broken
 	_shards(p, at, v, seed)
