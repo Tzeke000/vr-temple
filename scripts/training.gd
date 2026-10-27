@@ -64,6 +64,13 @@ func _ready() -> void:
 	dg.com_local = Vector3.ZERO                                          # the model's origin is the guard: a dagger balances there
 	dg.grips = [{"at": Vector3(0, 0.045, 0), "curl": Vector2(0.95, 0.85)}]
 	dg.continuous_cd = true
+	# SHARP (pierce.gd): the point goes in up to the guard; both edges cut shallow and drag (B&S DaggerPierce/Slash dampers)
+	var PC = load("res://scripts/pierce.gd")
+	PC.add(dg, {"mode": "point", "tip_local": Vector3(-0.005, -0.207, 0), "axis_local": Vector3(0, -1, 0), "max_depth": 0.205, "short_depth": 0.03,
+		"s_tip": 1.0, "damp_held": Vector2(500, 250), "damp_free": 500.0, "lock_s": 1.0}, "Pierce")
+	for e in [["EdgeL", -0.0115, Vector3.LEFT], ["EdgeR", 0.0101, Vector3.RIGHT]]:   # (edges measured on the model)
+		PC.add(dg, {"mode": "edge", "tip_local": Vector3(e[1], -0.105, 0), "axis_local": Vector3(0, -1, 0), "edge_out_local": e[2], "edge_len": 0.18,
+			"max_depth": 0.01, "short_depth": 0.1, "s_tip": 2.5, "slide": true, "damp_held": Vector2(10000, 100), "damp_free": 100.0, "lock_s": 0.5}, e[0])
 	add_child(dg); Props.register(dg); props["dagger"] = dg
 	_dummy()
 	_laser_mount(stone)

@@ -1,0 +1,275 @@
+extends Node
+const Materials = preload("res://scripts/materials.gd")
+## SHARP THINGS GO IN — POINT and EDGE (Zeke 10-26: "a knife could go in deep, but it doesn't go past the hilt … a dagger could go
+## through wood with enough force, a sword easier because it's heavier, a spear even more — check the math" · "the point of a
+## dagger is different from its slicing edge"). One of these per sharp part of a blade prop (child of the RigidBody3D, prop.gd).
+## Sources: research/blade_penetration_2026-10-26.md (real numbers: Horsfall stab energies, NIJ 0115/HOSDB, Williams on plate)
+## + research/bas_damager_code_2026-10-26.md (how Blade & Sorcery's Damager does it — the shape is theirs, the numbers are real).
+##
+## ENTRY (each physics tick, BEFORE the solver can bounce it — a ray from the tip/edge along its own velocity):
+##   POINT  the blade travels within 35° of its own line (guard→tip) and meets the surface ≤ 60° off square
+##   EDGE   it moves OUT of the edge within 35° sideways (any amount ALONG the edge is fine — a drawing cut), ≤ 60° off square
+##   both:  E = ½·m_eff·v_n² (v_n = the part of the speed that drives it in), m_eff = blade + 2.5 kg of ARM per hand holding it
+##          (a held thrust carries the arm: that's where a real stab's ~67 J comes from; a 0.3 kg dagger alone at 6 m/s is 5 J).
+##          In if E > E0·s; first depth d0 = (E − E0·s)/(R·s), never past max_depth (POINT: the guard; EDGE: how deep that edge
+##          can bite — a sword edge 3 mm in flesh, an axe 8 cm). Otherwise it GLANCES like any blunt thing.
+## STUCK  (B&S's joint shape) a Generic6DOFJoint3D at the entry: slides only along the drive axis between "back at the surface"
+##        and max_depth; EDGE may also slide along its own length (a sword cut drags; an axe doesn't) and comes out off the end.
+##        Wobbles up to 30° while shallow, rigid once deeper than short_depth; never rolls.
+##        Resistance is a DAMPER (force ∝ speed, B&S): every steady push drives it deeper, every steady pull draws it out —
+##        the material sets how fast. Held/unheld and in/out differ (a held blade comes out easier than it went in).
+##        A THROWN blade locks hard for lock_s after it bites (it doesn't wobble out on its own).
+## OUT    back at the surface moving out · slid off the end of the edge · target gone · grabbed/placed elsewhere.
+## Never: stone, glass, ceramic, ice, tile. Plate metal only to a real blow. People/avatars are never pierced (props + world only).
+
+## material → [E0 break-in J, R resistance N (both for a dagger point, s = 1), damper ×, edge max depth m (−1 = blade's own)]
+const MATS := {
+	"flesh": [1.0, 150.0, 1.5, 0.003], "skin": [1.0, 150.0, 1.5, 0.003], "gel": [1.0, 150.0, 1.5, 0.003],
+	"fabric": [2.0, 200.0, 1.5, 0.003], "cloth": [2.0, 200.0, 1.5, 0.003], "foam": [1.0, 120.0, 1.0, -1.0],
+	"carpet": [2.0, 250.0, 1.5, 0.003], "grass": [0.5, 100.0, 1.0, -1.0], "sand": [0.5, 600.0, 1.0, -1.0],
+	"leather": [12.0, 400.0, 2.5, 0.003], "rubber": [6.0, 500.0, 2.5, 0.003],
+	"wood": [3.0, 1000.0, 2.0, -1.0], "wood_pine": [3.0, 1000.0, 2.0, -1.0], "wood_oak": [5.0, 1500.0, 2.0, -1.0],
+	"plastic": [8.0, 1200.0, 2.0, 0.005],
+	"metal": [175.0, 20000.0, 6.0, 0.0],          # ~2 mm mild-steel plate (Williams): only a real blow punches it, never deep
+	"stone": [-1.0, 0.0, 0.0, 0.0], "marble": [-1.0, 0.0, 0.0, 0.0], "glass": [-1.0, 0.0, 0.0, 0.0],
+	"ceramic": [-1.0, 0.0, 0.0, 0.0], "ice": [-1.0, 0.0, 0.0, 0.0], "tile": [-1.0, 0.0, 0.0, 0.0]}
+const ARM_KG := 2.5
+const MAX_TRAVEL_DEG := 35.0
+const MAX_NORMAL_DEG := 60.0
+const WOBBLE_DEG := 0.0
+const OUT_EPS := 0.002
+
+@export var mode := "point"                        ## "point" | "edge"
+@export var tip_local := Vector3(0, -0.2, 0)      ## POINT: the tip · EDGE: the middle of the edge
+@export var axis_local := Vector3(0, -1, 0)       ## POINT: guard → tip · EDGE: along the edge (blade direction)
+@export var edge_out_local := Vector3(1, 0, 0)    ## EDGE: the way the edge faces (out of the blade)
+@export var edge_len := 0.2                       ## EDGE: its length (it comes out when the cut slides off either end)
+@export var max_depth := 0.19                     ## POINT: tip → guard · EDGE: deepest bite (axe 0.08, sword 0.02)
+@export var short_depth := 0.03                   ## wobbles until this deep
+@export var s_tip := 1.0                          ## bluntness (dagger point 1, bodkin 0.5, spear 0.7, sword point 1.3, sword edge 2.5, axe 3)
+@export var slide := false                        ## EDGE: may it drag along its own length while in?
+@export var damp_held := Vector2(500, 250)        ## N·s/m going (in, out) while held   (B&S DaggerPierce 500/250, SwordPierce 1000/500)
+@export var damp_free := 500.0                    ## N·s/m not held
+@export var lock_s := 1.0                         ## a thrown bite locks this long
+
+var blade: RigidBody3D
+var joint: Generic6DOFJoint3D
+var target: CollisionObject3D
+var entry_local := Vector3.ZERO                   ## entry point in the target's frame
+var drive_t := Vector3.ZERO                       ## drive direction (into the target) in the target's frame
+var along_t := Vector3.ZERO                       ## the blade/edge direction at entry, target frame
+var origin_t := Vector3.ZERO                      ## the blade's origin at the bite, target frame
+var d_bite := 0.0
+var mat_key := ""
+var depth := 0.0
+var slid := 0.0
+var thrown := false
+var _lock := 0.0
+var _cool := 0.0
+var events: Array = []                            ## {type: pierce|glance|out, …} — read by tests / sound / feel
+
+func _ready() -> void:
+	add_to_group("pierce")
+	blade = get_parent() as RigidBody3D
+	axis_local = axis_local.normalized(); edge_out_local = edge_out_local.normalized()
+
+## put a sharp part on a blade: Pierce.add(blade, {"mode": "point", "tip_local": …, …})
+static func add(b: RigidBody3D, cfg: Dictionary, name := "Pierce") -> Node:
+	var n := Node.new(); n.set_script(load("res://scripts/pierce.gd")); n.name = name
+	for k in cfg: n.set(k, cfg[k])
+	b.add_child(n)
+	return n
+
+static func mat_of(c: Object) -> String:
+	if c == null: return "stone"
+	if c.has_meta("material"): return str(c.get_meta("material"))
+	if c.has_meta("surface"): return str(c.get_meta("surface"))
+	if "material_name" in c:
+		var id := str(c.material_name)
+		if MATS.has(id): return id
+		return str(c.family()) if c.has_method("family") else id
+	return "stone"
+
+static func row(key: String) -> Array:
+	if MATS.has(key): return MATS[key]
+	var fam := Materials.family(key)
+	return MATS.get(fam, [-1.0, 0.0, 0.0, 0.0])
+
+func _hands() -> int:
+	var h := int(blade.get_meta("test_hands", 0))           # (offline tests: a stand-in arm behind a placed thrust)
+	if "_held_grip" in blade: h = maxi(h, (blade._held_grip as Dictionary).size())
+	if "desktop_held" in blade and blade.desktop_held: h = maxi(h, 1)
+	return mini(h, 2)
+
+func _authority() -> bool:
+	if not Net.online(): return true
+	return "owner_peer" in blade and blade.owner_peer == Props.my_id()
+
+func stuck() -> bool: return joint != null
+
+var _prev_tip = null                              ## last tick's tip/edge point + its velocity: a blade can reach the target AND be
+var _prev_v := Vector3.ZERO                       ## bounced by the solver inside ONE step (a 30 m/s thrust from 0.3 m) — then the
+                                                  ## swept segment last-tip → tip is checked with the pre-bounce velocity (B&S uses
+                                                  ## last-frame velocity too)
+
+func _physics_process(dt: float) -> void:
+	if blade == null: return
+	if joint: _while_stuck(dt); return
+	if blade.freeze: _prev_tip = null; return
+	var B := blade.global_transform
+	var a: Vector3 = (B.basis * axis_local).normalized()
+	var p: Vector3 = B * tip_local
+	var v: Vector3 = blade.linear_velocity + blade.angular_velocity.cross(p - (B * blade.center_of_mass))
+	var prev = _prev_tip; var pv := _prev_v
+	_prev_tip = p; _prev_v = v
+	_cool -= dt
+	if _cool > 0.0 or not _authority(): return
+	var space := blade.get_world_3d().direct_space_state
+	var drive: Vector3 = a if mode == "point" else (B.basis * edge_out_local).normalized()
+	# 1) did last step's sweep hit something (and get bounced before I could look)?
+	if prev != null and (prev as Vector3).distance_to(p) <= pv.length() * dt * 2.0 + 0.02 and pv.dot(drive) >= 0.8:
+		var q0 := PhysicsRayQueryParameters3D.create(prev, (prev as Vector3) + pv * dt * 1.2 + drive * 0.004, Layers.WORLD | Layers.PROPS)
+		q0.exclude = [blade.get_rid()]
+		var h0 := space.intersect_ray(q0)
+		if not h0.is_empty() and _try(h0, a, drive, pv): return
+	# 2) will this step's sweep hit something?
+	if v.dot(drive) < 0.8: return
+	var q := PhysicsRayQueryParameters3D.create(p - drive * 0.02, p + v * dt * 1.5 + drive * 0.004, Layers.WORLD | Layers.PROPS)
+	q.exclude = [blade.get_rid()]
+	var h := space.intersect_ray(q)
+	if not h.is_empty(): _try(h, a, drive, v)
+
+## one candidate contact: the angle tests (B&S CheckAngles, in the blade's own frame), the energy gate, then bite or glance
+func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3) -> bool:
+	var col: Object = h.collider
+	if col == null or not (col is CollisionObject3D) or col.has_meta("no_pierce") or col.has_meta("avatar") or col.has_meta("ragdoll"): return false
+	var vn := v.dot(drive)
+	var travel: float
+	if mode == "point": travel = rad_to_deg(a.angle_to(v))
+	else:
+		var vh := v - a * v.dot(a)                     # ignore motion ALONG the edge (a drawing cut is fine)
+		travel = rad_to_deg(drive.angle_to(vh)) if vh.length() > 0.05 else 90.0
+	var square := rad_to_deg(drive.angle_to(-(h.normal as Vector3)))
+	var key := mat_of(col)
+	var m := row(key)
+	var hands := _hands()
+	var E := 0.5 * (blade.mass + ARM_KG * hands) * vn * vn
+	var cap := max_depth
+	if mode == "edge" and float(m[3]) >= 0.0: cap = minf(cap, float(m[3]))
+	if travel > MAX_TRAVEL_DEG or square > MAX_NORMAL_DEG or float(m[0]) < 0.0 or E <= float(m[0]) * s_tip or cap <= 0.0005:
+		events.append({"type": "glance", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "travel": snappedf(travel, 1), "square": snappedf(square, 1)})
+		_cool = 0.1
+		return false
+	var d0: float = minf((E - float(m[0]) * s_tip) / (float(m[1]) * s_tip), cap)
+	_embed(col as CollisionObject3D, h.position, drive, a, d0, cap, key, E, hands == 0)
+	return true
+
+func _embed(col: CollisionObject3D, at: Vector3, drive: Vector3, a: Vector3, d0: float, cap: float, key: String, E: float, was_thrown: bool) -> void:
+	target = col; mat_key = key; thrown = was_thrown; _lock = lock_s if was_thrown else 0.0
+	var B := blade.global_transform
+	blade.global_position += (at + drive * d0) - (B * tip_local)   # the bite: d0 past the surface, energy spent
+	var tv := (col as RigidBody3D).linear_velocity if col is RigidBody3D else Vector3.ZERO
+	blade.linear_velocity = tv; blade.angular_velocity = Vector3.ZERO
+	var T := col.global_transform
+	entry_local = T.affine_inverse() * at
+	drive_t = (T.basis.inverse() * drive).normalized()
+	along_t = (T.basis.inverse() * a).normalized()
+	depth = d0; d_bite = d0; slid = 0.0
+	origin_t = T.affine_inverse() * blade.global_position
+	# joint frame: origin at the entry, Z = drive (into the target), Y = along the edge/blade
+	var z := drive
+	var y := a - z * a.dot(z)
+	y = y.normalized() if y.length() > 0.1 else z.cross(Vector3.UP if absf(z.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT).normalized()
+	var x := y.cross(z).normalized()
+	joint = Generic6DOFJoint3D.new(); joint.name = "PierceJoint_" + mode
+	blade.get_parent().add_child(joint)
+	joint.global_transform = Transform3D(Basis(x, y, z), at)
+	joint.exclude_nodes_from_collision = true
+	joint.node_a = joint.get_path_to(col); joint.node_b = joint.get_path_to(blade)
+	var free_slide := mode == "edge" and slide
+	for ax in ["x", "y", "z"]:
+		joint.call("set_flag_" + ax, Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_LIMIT, true)
+		joint.call("set_flag_" + ax, Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+		joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT, 0.0)
+		joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT, 0.0)
+		joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, 0.0)
+		joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, 0.0)
+	if free_slide:
+		joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT, -edge_len)
+		joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT, edge_len)
+		joint.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_MOTOR, true)
+		joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_MOTOR_TARGET_VELOCITY, 0.0)
+	_set_z_limits(d0, cap)
+	joint.set_flag_z(Generic6DOFJoint3D.FLAG_ENABLE_LINEAR_MOTOR, true)
+	joint.set_param_z(Generic6DOFJoint3D.PARAM_LINEAR_MOTOR_TARGET_VELOCITY, 0.0)
+	_wobble(d0)
+	_drag(0.0, 0.0)
+	set_meta("cap", cap)
+	events.append({"type": "pierce", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "depth": snappedf(d0, 0.001), "cap": snappedf(cap, 0.001),
+		"target": str(col.name), "thrown": was_thrown})
+	if blade.has_method("_on_pierce"): blade.call("_on_pierce", key, d0)
+
+## which way +Z of the joint moves B (the blade) relative to A — the test ladder measures it; flip if it reads backwards
+static var Z_SIGN := 1.0
+func _set_z_limits(d_now: float, cap: float) -> void:
+	var lo := -d_now; var hi := cap - d_now
+	if Z_SIGN < 0.0:
+		var t := lo; lo = -hi; hi = -t
+	joint.set_param_z(Generic6DOFJoint3D.PARAM_LINEAR_LOWER_LIMIT, lo)
+	joint.set_param_z(Generic6DOFJoint3D.PARAM_LINEAR_UPPER_LIMIT, hi)
+
+## while shallow it can tilt (B&S: lerp(30°, 0, depth/shortDepth)); never rolls about the drive axis
+func _wobble(d: float) -> void:
+	var w := deg_to_rad(lerpf(WOBBLE_DEG, 0.0, clampf(d / maxf(short_depth, 0.001), 0.0, 1.0)))
+	for ax in ["x", "y"]:
+		joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, -w)
+		joint.call("set_param_" + ax, Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, w)
+
+## the damper: Jolt ignores joint damping, so the Z motor (target speed 0) is the brake, its force limit = c·|v| (viscous),
+## never below what holds the blade's own weight (a stuck dagger doesn't creep out under gravity)
+func _drag(v_in: float, v_slide: float) -> void:
+	var m := row(mat_key)
+	var mult := float(m[2])
+	var c: float
+	if _lock > 0.0: c = 1e5                                           # a thrown bite: locked for a moment (B&S OnThrow temp damper)
+	elif _hands() > 0: c = (damp_held.x if v_in >= 0.0 else damp_held.y)
+	else: c = damp_free
+	c *= mult
+	var f := maxf(c * absf(v_in), blade.mass * 9.81 * 1.5 + 1.0)
+	if _lock > 0.0: f = 1e4
+	joint.set_param_z(Generic6DOFJoint3D.PARAM_LINEAR_MOTOR_FORCE_LIMIT, f)
+	if mode == "edge" and slide: joint.set_param_y(Generic6DOFJoint3D.PARAM_LINEAR_MOTOR_FORCE_LIMIT, maxf(100.0 * absf(v_slide), 1.0))
+
+func _while_stuck(dt: float) -> void:
+	if not is_instance_valid(target) or not target.is_inside_tree():
+		release("target_gone"); return
+	_lock = maxf(_lock - dt, 0.0)
+	var T := target.global_transform
+	var at: Vector3 = T * entry_local
+	var dv: Vector3 = (T.basis * drive_t).normalized()
+	var B := blade.global_transform
+	var p: Vector3 = B * tip_local
+	var moved: Vector3 = blade.global_position - T * origin_t
+	# depth along the blade's CURRENT drive line (a shallow blade tilting about the entry point is not going deeper)
+	var dnow: Vector3 = ((B.basis * axis_local) if mode == "point" else (B.basis * edge_out_local)).normalized()
+	depth = (p - at).dot(dnow)
+	var tv := (target as RigidBody3D).linear_velocity if target is RigidBody3D else Vector3.ZERO
+	var rel := blade.linear_velocity - tv
+	var ev: Vector3 = (T.basis * along_t).normalized()
+	slid = moved.dot(ev)
+	_wobble(depth)
+	_drag(rel.dot(dv), rel.dot(ev))
+	if depth < OUT_EPS and rel.dot(dv) <= 0.0: release("pull_out"); return
+	if mode == "edge" and absf(slid) > edge_len * 0.5: release("slid_off")
+
+func release(why: String) -> void:
+	if joint:
+		joint.free()          # NOW, not queued: a joint that survives one more step yanks a re-placed blade (it flew back spinning)
+	joint = null
+	events.append({"type": "out", "why": why, "mode": mode, "mat": mat_key})
+	target = null; depth = 0.0; slid = 0.0; _lock = 0.0; _prev_tip = null
+	_cool = 0.3 if why in ["pull_out", "slid_off"] else 0.0       # (only a blade just drawn out waits before it can bite again)
+
+func state() -> Dictionary:
+	return {"mode": mode, "stuck": joint != null, "depth": snappedf(depth, 0.001), "mat": mat_key, "target": str(target.name) if target else "",
+		"max_depth": max_depth, "cap": snappedf(float(get_meta("cap", max_depth)), 0.001), "slid": snappedf(slid, 0.001), "events": events.slice(-6)}

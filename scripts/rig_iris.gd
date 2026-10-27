@@ -769,6 +769,15 @@ func _heldpair(ida: String, idb: String) -> void:
 		if p.is_picked_up(): p.let_go(ctls[j][1], Vector3.ZERO, Vector3.ZERO); ctls[j][1].picked_up_object = null
 	org.queue_free()
 
+## a blade's sharp parts (pierce.gd): the point's state at the top level, each edge under its name (tests)
+func _pierce_state(p) -> Dictionary:
+	var out := {}
+	for pn in p.get_children():
+		if not pn.is_in_group("pierce"): continue
+		if str(pn.name) == "Pierce": out.merge(pn.state())
+		else: out[str(pn.name)] = pn.state()
+	return out
+
 ## something I hold is being deleted (a build piece removed, a prop reset): let go of it in every hand
 func release_prop(p) -> void:
 	for side in SIDES:
@@ -1080,7 +1089,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"propat":                             # OFFLINE TESTS ONLY: one prop's position / velocities / sleep
 			var pq = Props._props.get(str(r.get("prop", "")))
 			if pq == null: return {"ok": false}
-			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass, "up": _v3(pq.global_basis.y), "side": _v3(pq.global_basis.x)}
+			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass, "up": _v3(pq.global_basis.y), "side": _v3(pq.global_basis.x), "pierce": _pierce_state(pq), "freeze": pq.freeze, "docked": pq.get("docked")}
 		"netrx":                              # tests: how many network states each prop received (reset=true zeroes them)
 			var out := {}
 			for pid in Props._props:
@@ -1222,6 +1231,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			if Net.online(): return {"ok": false}
 			var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false}
+			for pn in p.get_children(): if pn.is_in_group("pierce") and pn.stuck(): pn.release("placed")
+			p.set_meta("test_hands", int(r.get("hands", 0)))
+			if p.freeze and not p.fixed and r.get("unfreeze", false): p.freeze = false; p.docked = false
 			if r.has("rot"): var e := _vec(r.rot); p.global_basis = Basis.from_euler(Vector3(deg_to_rad(e.x), deg_to_rad(e.y), deg_to_rad(e.z)))
 			p.global_position = _vec(r.get("at")); p.linear_velocity = _vec(r.get("v", [0, 0, 0])); p.angular_velocity = _vec(r.get("w", [0, 0, 0])); p.sleeping = false
 			Impacts.forget(p.prop_id)

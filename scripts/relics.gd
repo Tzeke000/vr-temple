@@ -111,6 +111,13 @@ func _table(stone: Material) -> void:
 	var sw := _prop("relic_sword", "sword/sword.glb", Transform3D(flat, TABLE_AT + Vector3(-0.05, TABLE_H + 0.045, -0.08)), "metal", 1.2)
 	sw.com_local = Vector3.ZERO                                         # the model's origin IS the balance point (12 cm before the guard)
 	sw.grips = [{"at": Vector3(0, 0.22, 0), "curl": Vector2(0.95, 0.85)}]               # the leather grip
+	# SHARP (pierce.gd): the point (thrust) goes in up to the guard; both edges cut 2 cm max and drag (B&S SwordPierce/Slash)
+	var PC = load("res://scripts/pierce.gd")
+	PC.add(sw, {"mode": "point", "tip_local": Vector3(0, -0.578, 0), "axis_local": Vector3(0, -1, 0), "max_depth": 0.70, "short_depth": 0.10,
+		"s_tip": 1.3, "damp_held": Vector2(1000, 500), "damp_free": 1250.0, "lock_s": 0.5}, "Pierce")
+	for e in [["EdgeL", -0.0226, Vector3.LEFT], ["EdgeR", 0.0226, Vector3.RIGHT]]:   # (edges measured on the model: x ±22.6 mm)
+		PC.add(sw, {"mode": "edge", "tip_local": Vector3(e[1], -0.22, 0), "axis_local": Vector3(0, -1, 0), "edge_out_local": e[2], "edge_len": 0.62,
+			"max_depth": 0.02, "short_depth": 0.1, "s_tip": 2.5, "slide": true, "damp_held": Vector2(10000, 100), "damp_free": 100.0, "lock_s": 0.5}, e[0])
 	_add(sw); props["sword"] = sw
 	# FLASK standing at the table's end, red liquid inside, corked (sealed: it sloshes, it doesn't pour)
 	var fl := _prop("relic_flask", "potion_flask/potion_flask.glb", Transform3D(Basis(Vector3.UP, 2.4), TABLE_AT + Vector3(0.5, TABLE_H + 0.002, 0.12)), "glass", 0.55)
