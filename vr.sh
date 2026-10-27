@@ -19,6 +19,10 @@
 #                                 glue, wall cling; flight: fists) with real Touch input against the sim (~4 min)
 #   vr.sh xr touch                MY BODY vs a real VR hand/head (VR client JOINED to a local MP world with my bot): touch onset
 #                                 gap, head approach, hand through my cable, pushing my clamp, holding + shaking my hand (~4 min)
+#   vr.sh xr body                 MY BODY + AVATARS (10-27, spec §1/§2): tap vs slap on my eye, thruster only on my own power,
+#                                 eye lettering/sides/glass, crouch knees+hips, own head shadow, contextual laser, mirror back +
+#                                 per-player quality (~3 min; in regress)
+#   vr.sh unit                    GDScript unit suites (harness/unit/*.gd: touch grades, avatar head-shadow + eye point)
 #   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
@@ -52,7 +56,9 @@ case "$1" in
     shift; names="$*"
     [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
-  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all ;;
+  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body ;;
+  unit)
+    for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
   deploy) bash $H/deploy_all.sh ;;
   probe)
     [ -f "$2" ] || { echo "usage: vr.sh probe file.gd  (extends SceneTree; quit() at the end)"; exit 1; }

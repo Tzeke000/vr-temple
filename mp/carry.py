@@ -20,8 +20,20 @@ hl=t.st()["body"]["hands"]; t.c({"cmd":"hand","side":"R","to":[hl["R"][0],hl["R"
 b=me.st()["me"]; print("two hands: me", a, "->", b)
 R["C3 two hands lift"]= b[1]>a[1]+0.15
 # toss: release both with velocity
-t.c({"cmd":"grip_iris","on":False,"hand":0,"vel":[3,1,0]}); t.c({"cmd":"grip_iris","on":False,"hand":1,"vel":[3,1,0]}); W(3.0)   # (10-26: lighter to carry ⇒ a toss flies ~2 m and glides longer)
+t.c({"cmd":"grip_iris","on":False,"hand":0,"vel":[3,1,0]}); t.c({"cmd":"grip_iris","on":False,"hand":1,"vel":[3,1,0]})   # (10-26: lighter to carry ⇒ a toss flies ~2 m and glides longer)
+# (10-27, spec P1 "thruster fires even when another player carries Iris"): while I'm carried + thrown my thruster stays OFF —
+# my own level, what I sent, and what the Tester sees of me — though I really do fly (the old head-speed rule lit it > 1.8 m/s)
+vmax=0.0; thr=0.0; seen=0.0; t0=time.time()
+while time.time()-t0<3.0:
+    b_=me.st()["body"]; vmax=max(vmax,b_["speed_mps"]); thr=max(thr,b_["thrust_level"],b_["thrust_sent"]); seen=max(seen,t.st().get("iris_thrust_seen",0.0)); W(0.05)
+print("toss: my peak speed %.2f m/s, my thrust %.2f, Tester saw %.2f" % (vmax, thr, seen))
+R["C5 thrown at > 1.8 m/s: my thruster stays off (mine, sent, as the Tester sees it)"]= vmax>1.8 and thr==0.0 and seen==0.0
 c=me.st()["me"]; e=me.ev(); print("tossed: me", b, "->", c, [x for x in e if x["type"] in ("thrown","put_down")])
 W(2); d=me.st()["me"]; print("   later", d)
 R["C4 tossed + stays where it lands"]= D(c,b)>0.2 and D(d,c)<0.05
+# C6 under my OWN power (a long trip = my thruster speed): the Tester sees it lit, and off again when I stop
+me.c({"cmd":"move","to":[d[0]+9.0,d[1],d[2]]}); seen=0.0; t0=time.time()
+while time.time()-t0<2.5: seen=max(seen,t.st().get("iris_thrust_seen",0.0)); W(0.1)
+W(3.5); after=t.st().get("iris_thrust_seen",-1.0); print("own flight: Tester saw %.2f, after stopping %.2f" % (seen, after))
+R["C6 flying myself (long trip): my thruster is lit for everyone, and off once I stop"]= seen>=0.5 and after==0.0
 print("\nRESULTS"); [print(("PASS " if v else "FAIL ")+k) for k,v in R.items()]
