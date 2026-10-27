@@ -48,8 +48,15 @@ def main():
     def ready(s):
         return s["left"]["aim"] and s["t"] > 4.0 and s["fps"] >= 15 and all(
             D(s[h]["palm_pos"], s[h]["aim_pos"]) < 0.3 for h in ("left", "right"))
-    if not check("X0 game up in VR (palms on the controllers, past the boot hitch)", xr.wait(ready, 90) is not None):
+    off = []                                    # (bug pass 1) while booting: a tracked controller's palm must never sit elsewhere
+    def ready_watch(s):
+        if s["left"]["aim"]:
+            off.append(max(D(s[h]["palm_pos"], s[h]["aim_pos"]) for h in ("left", "right")))
+        return ready(s)
+    if not check("X0 game up in VR (palms on the controllers, past the boot hitch)", xr.wait(ready_watch, 90) is not None):
         xr.close(); return
+    check("X1 from the first tracked frame the palms ride the controllers (never left at the feet during the boot hitch)",
+          off and max(off) < 0.3, "worst palm→controller %.2f m over %d boot samples" % (max(off) if off else -1, len(off)))
 
     def mark(mk, timeout=5.0, **kw):
         n = len(xr.marks); xr.cmd(**kw); t0 = time.time()
