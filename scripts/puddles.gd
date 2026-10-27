@@ -43,8 +43,11 @@ func _vol_cap(r: float) -> float:
 	return PI * r * r * FILM
 
 ## liquid landing at `at` on a surface with normal `n`
-func add(at: Vector3, n: Vector3, dv: float, dye: Color, conc: float) -> void:
-	if dv <= 0.0 or n.y < 0.7: return
+func add(at: Vector3, n: Vector3, dv: float, dye: Color, conc: float, _depth := 0) -> void:
+	if dv <= 0.0: return
+	if n.y < 0.7:                                # a steep face holds no puddle: it runs down off it (it used to just vanish)
+		if _depth < 3: _fall(at + n.normalized() * 0.03, dv, dye, conc, _depth + 1)
+		return
 	for p in list:
 		if absf((p.at as Vector3).y - at.y) < 0.03 and Vector2(p.at.x - at.x, p.at.z - at.z).length() < float(p.r) + 0.02:
 			_feed(p, dv, dye, conc); return
@@ -56,6 +59,13 @@ func add(at: Vector3, n: Vector3, dv: float, dye: Color, conc: float) -> void:
 	_feed(p, dv, dye, conc)
 
 ## a broken vessel's contents: straight down from where it broke
+## water leaving a surface at `from`: straight down onto whatever static surface is below (not into open water)
+func _fall(from: Vector3, v: float, dye: Color, conc: float, depth: int) -> void:
+	var q := PhysicsRayQueryParameters3D.create(from, from + Vector3(0, -3.0, 0), Layers.WORLD)
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	if h.is_empty() or not (h.collider is StaticBody3D or h.collider is CSGShape3D) or not is_nan(Water.surface_at(h.position)): return
+	add(h.position, h.normal, v, dye, conc, depth)
+
 func spill(at: Vector3, v: float, dye: Color, conc: float) -> void:
 	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.05, 0), at + Vector3(0, -3.0, 0), Layers.WORLD)
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
@@ -93,6 +103,7 @@ func _physics_process(delta: float) -> void:
 			if not p.fading: p.fading = true; p.vol0 = p.vol
 			p.vol = maxf(float(p.vol) - float(p.vol0) * delta / FADE, 0.0)
 		if p.vol <= 2e-7: dead.append(p); continue
+		if not p.fading and _flow(p, delta, runs): dead.append(p); continue
 		var target := sqrt(float(p.vol) / (PI * FILM))
 		if target > float(p.r_ok) + 0.01 and target < float(p.edge): _probe(p, minf(target, float(p.r_ok) + 0.05))   # outward, 5 cm a tick
 		if target > float(p.edge):                 # it reached the edge: the rest runs off
@@ -105,10 +116,13 @@ func _physics_process(delta: float) -> void:
 		else: p.r = target                          # shrinking follows the volume at once
 		_draw(p)
 	for p in dead: _free(p); list.erase(p)
-	for r in runs: _runoff(r[0], r[1], r[2])        # (after the loop: adding may reshuffle the list)
+	for r in runs:                                  # (after the loop: adding may reshuffle the list)
+		if r.size() > 3: _fall(r[0], r[1], r[2].dye, r[2].conc, 1)    # a puddle that ran off the end of its slope
+		else: _runoff(r[0], r[1], r[2])
 	if slow: _merge()
 
-## rays round the rim at radius r: does the surface carry on? (an edge = a ray that misses, or lands > 2 cm lower). The
+## rays round the rim at radius r: does the surface carry on? (an edge = a ray that misses, or lands > 2 cm below the
+## puddle's plane; a surface that RISES is a wall it laps against — its volume used to vanish there, bug pass 1). The
 ## edge is then the last radius that was all surface
 func _probe(p: Dictionary, r: float) -> void:
 	var space := get_world_3d().direct_space_state
@@ -118,7 +132,9 @@ func _probe(p: Dictionary, r: float) -> void:
 		var o := at + Vector3(cos(a), 0, sin(a)) * r
 		var q := PhysicsRayQueryParameters3D.create(o + Vector3(0, 0.04, 0), o + Vector3(0, -0.04, 0), Layers.WORLD)
 		var h := space.intersect_ray(q)
-		if h.is_empty() or absf((h.position as Vector3).y - at.y) > 0.02:
+		var rise: float = (p.n as Vector3).dot((h.position as Vector3) - at) if not h.is_empty() else -1.0
+		if rise > 0.02: continue                   # the surface RISES there (the foot of a ramp, a wall): it laps against it, not off it
+		if h.is_empty() or rise < -0.02:            # (vs the puddle's own plane: a sloped puddle's downhill side isn't an edge)
 			p.edge = maxf(float(p.r_ok), 0.02)
 			# where it runs off to: just past the edge, straight down
 			var past := at + Vector3(cos(a), 0, sin(a)) * (r + 0.02)      # just past the probe that found no surface
@@ -128,6 +144,33 @@ func _probe(p: Dictionary, r: float) -> void:
 				p["spill"] = h2.position; p["spill_n"] = h2.normal
 			return
 	p.r_ok = r
+
+## FLOW (bug pass 1, 10-27 — spec §5 "poured water should … flow off slopes"): a puddle was a disc wherever it landed, so
+## water poured on the dais ramp or the tilted seesaw just sat there. Physics: a drop/film stays pinned on an incline only
+## while ρ·g·V·sinα < γ·w·(cosθr − cosθa) (Furmidge 1962; contact-angle hysteresis ~0.3 for water on wood/stone ⇒
+## ~0.02 N/m of rim) — for a 3 mm film any slope over ~1° wins, so it RUNS (a rivulet). Games do the same cheap thing
+## (decal/blob puddles that slide along the surface gradient rather than a shallow-water solve): the puddle's centre
+## moves down the slope (gravity projected on the surface) at a rivulet's pace, re-finds the surface under it each tick,
+## and when the surface ends it falls to what's below — where it pools, merges, or flows on. Returns true = it left.
+const SLIP_SIN := 0.035          ## sin 2°: flatter than this it stays (floors/tables are never perfectly level in a mesh)
+const FLOW_K := 1.5              ## m/s per unit sinα — ~0.3 m/s down the 11° dais ramp
+const FLOW_MAX := 0.5
+func _flow(p: Dictionary, delta: float, runs: Array) -> bool:
+	var n: Vector3 = p.n
+	var sa := sqrt(maxf(0.0, 1.0 - n.y * n.y))
+	if sa < SLIP_SIN: return false
+	var down := (Vector3.DOWN - n * n.dot(Vector3.DOWN)).normalized()      # gravity along the surface
+	var at: Vector3 = p.at
+	var to := at + down * minf(FLOW_K * sa, FLOW_MAX) * delta
+	p.idle = 0.0                                                          # still running: not "idle"
+	var q := PhysicsRayQueryParameters3D.create(to + n * 0.04, to - n * 0.04, Layers.WORLD)
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	if h.is_empty() or not is_nan(Water.surface_at(h.position)) or (h.normal as Vector3).y < 0.7:
+		runs.append([to + down * 0.02 + Vector3(0, 0.02, 0), p.vol, p, true])   # off the end of the slope (into water: it joins it)
+		return true
+	p.at = h.position; p.n = (h.normal as Vector3).normalized()
+	p.r_ok = 0.0; p.edge = INF                                            # a new place: find its rim again
+	return false
 
 func _runoff(to: Vector3, v: float, from: Dictionary) -> void:
 	add(to, from.get("spill_n", Vector3.UP), v, from.dye, from.conc)
