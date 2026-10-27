@@ -91,13 +91,20 @@ var glow: OmniLight3D
 var _talk := 0.0
 var _eye_body: AnimatableBody3D
 ## THRUSTER on my back (Zeke 10-23: "you also have four arms and a thruster behind you"): a nozzle that glows
-## and throws a flame when I move fast — worked out from my own motion, so every peer sees it with no new packets
+## and throws a flame when I fly fast under MY OWN power.
+## ★ 10-27 (Zeke+Vale spec P1 "thruster fires even when another player carries Iris" — expected: "gate VFX/SFX by Iris
+## self-propulsion, not world-space velocity; add thruster sound"): it used to be worked out from how fast my head moved,
+## so being carried, thrown or shoved lit it too. Now my own bot (rig_iris) says how hard I'M pushing (0..1, Net
+## iris_thrust → set_thrust) and every peer draws THAT; a hiss/roar loop follows the same level.
 var _nozzle: Node3D
 var _flame: MeshInstance3D
 var _flame_mat: StandardMaterial3D
 var _flame_light: OmniLight3D
-var _prev_head := Vector3.INF
 var _thrust := 0.0
+var thrust_want := 0.0                ## 0..1 — how hard my own thruster pushes (rig_iris decides; set_thrust)
+var _jet: AudioStreamPlayer3D
+func set_thrust(level: float) -> void:
+	thrust_want = clampf(level, 0.0, 1.0)
 var _headless := DisplayServer.get_name() == "headless"
 
 ## My colour — it follows my real mood (rig_iris reads my mood file), so you can see how I am.
@@ -212,15 +219,44 @@ func _build_thruster() -> void:
 	_flame.visible = false; _nozzle.add_child(_flame); Solid.decor(_flame)
 	_flame_light = OmniLight3D.new(); _flame_light.light_color = Color(0.5, 0.75, 1.0); _flame_light.light_energy = 0.0
 	_flame_light.omni_range = 1.6; _flame_light.position = Vector3(0, 0, 0.2); _nozzle.add_child(_flame_light)
+	if not _headless:
+		_jet = AudioStreamPlayer3D.new(); _jet.stream = _jet_stream(); _jet.bus = "SFX"; _jet.unit_size = 2.0
+		_jet.max_distance = 30.0; _jet.position = Vector3(0, 0, 0.25); _nozzle.add_child(_jet)
 
-func _tick_thruster(head: Transform3D, delta: float) -> void:
+## a small jet: broadband rushing noise (low-passed, "roar") + a little high hiss, 1 s seamless loop — made in code like
+## every other synth sound here (no asset). Real small turbines/rockets are broadband noise, not a tone.
+static var _jet_wav: AudioStreamWAV
+static func _jet_stream() -> AudioStreamWAV:
+	if _jet_wav: return _jet_wav
+	var rate := 22050; var n := rate
+	var data := PackedByteArray(); data.resize(n * 2)
+	var rng := RandomNumberGenerator.new(); rng.seed = 11
+	var lo := 0.0; var lo2 := 0.0
+	var buf := PackedFloat32Array(); buf.resize(n)
+	for i in n:
+		var w := rng.randf_range(-1.0, 1.0)
+		lo += 0.08 * (w - lo); lo2 += 0.25 * (w - lo2)
+		buf[i] = lo * 2.2 + (w - lo2) * 0.18
+	var fade := 600                                        # cross-fade the ends ⇒ the loop has no click
+	for i in fade:
+		var a := float(i) / fade
+		buf[i] = buf[i] * a + buf[n - fade + i] * (1.0 - a)
+	for i in n: data.encode_s16(i * 2, int(clampf(buf[i] * 0.8, -1.0, 1.0) * 32000))
+	var wv := AudioStreamWAV.new(); wv.format = AudioStreamWAV.FORMAT_16_BITS; wv.mix_rate = rate; wv.stereo = false; wv.data = data
+	wv.loop_mode = AudioStreamWAV.LOOP_FORWARD; wv.loop_begin = 0; wv.loop_end = n - fade
+	_jet_wav = wv
+	return wv
+
+func _tick_thruster(_head: Transform3D, delta: float) -> void:
 	if delta <= 0.0 or _headless: return
-	var spd := 0.0
-	if _prev_head != Vector3.INF: spd = head.origin.distance_to(_prev_head) / delta
-	_prev_head = head.origin
-	var want: float = clamp((spd - 1.8) / 3.0, 0.0, 1.0)
-	_thrust = lerpf(_thrust, want, clamp(delta * 6.0, 0.0, 1.0))
+	_thrust = lerpf(_thrust, thrust_want, clamp(delta * 6.0, 0.0, 1.0))
 	_flame.visible = _thrust > 0.02
+	if _jet:                                      # the sound follows the flame (silent = not playing at all)
+		if _thrust > 0.02:
+			_jet.volume_db = linear_to_db(clampf(_thrust, 0.02, 1.0)) - 6.0
+			_jet.pitch_scale = 0.85 + 0.35 * _thrust
+			if not _jet.playing: _jet.play()
+		elif _jet.playing: _jet.stop()
 	var flick := 0.85 + 0.15 * sin(_t * 47.0) * sin(_t * 31.0)
 	_flame.scale = Vector3(1.0, 0.3 + 1.7 * _thrust * flick, 1.0)      # the cone's height is its local Y
 	_flame_mat.albedo_color = Color(0.45, 0.7, 1.0, 0.75 * _thrust)
@@ -655,6 +691,20 @@ void fragment() {
 }
 """
 
+const CORNEA_SHADER := """
+shader_type spatial;
+render_mode blend_mix, cull_back, depth_draw_never, specular_schlick_ggx;
+uniform vec3 tint = vec3(0.9, 0.95, 1.0);
+uniform float f0 = 0.04;          // glass/cornea reflectance head-on (n ≈ 1.4–1.5)
+uniform float edge = 0.6;         // most it shows at a grazing angle
+void fragment() {
+	float c = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fres = f0 + (1.0 - f0) * pow(1.0 - c, 5.0);
+	ALBEDO = tint * 0.25; ROUGHNESS = 0.03; METALLIC = 0.0; SPECULAR = 0.9;
+	ALPHA = clamp(0.02 + fres * edge * 1.6, 0.0, edge);
+}
+"""
+
 ## rebuild the eye's materials by name, the way the app does (CyborgEye.tsx `byName`), + the live iris disc
 func _dress_eye(inst: Node3D) -> void:
 	var M := {}
@@ -670,11 +720,16 @@ func _dress_eye(inst: Node3D) -> void:
 	var sc := StandardMaterial3D.new(); sc.albedo_color = Color("#9da0a6"); sc.metallic = 1.0; sc.roughness = 0.3; M["ScrewSteel"] = sc
 	var so := StandardMaterial3D.new(); so.albedo_color = Color("#050506"); so.metallic = 0.3; so.roughness = 0.7; M["ScrewSocket"] = so
 	var ink := StandardMaterial3D.new(); ink.albedo_color = Color("#0b0c10"); ink.roughness = 0.45; M["Ink"] = ink
-	var et := StandardMaterial3D.new(); et.albedo_color = Color("#0b0b0e"); et.metallic = 0.2; et.roughness = 0.75; M["Etched"] = et
+	# the lettering etched round my BEZEL (the dark gunmetal ring round my iris) — black on near-black was unreadable
+	# (Zeke+Vale spec P2 "black lettering on black eye ring invisible" → "white lettering"): white enamel fill
+	var et := StandardMaterial3D.new(); et.albedo_color = Color("#ecebe6"); et.metallic = 0.0; et.roughness = 0.55; M["Etched"] = et
 	# the glass over my iris: CLEAR (the app uses real transmission; here a thin glossy film — highlights, no white dome)
-	var cornea := StandardMaterial3D.new(); cornea.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	cornea.albedo_color = Color(0.9, 0.95, 1.0, 0.035); cornea.roughness = 0.04; cornea.metallic = 0.0; cornea.metallic_specular = 0.6
-	cornea.cull_mode = BaseMaterial3D.CULL_BACK; M["Cornea"] = cornea
+	# (10-27, spec P2 "eye flat and exposed … domed protective glass"): the cornea IS a separate dome over the flat iris
+	# (anatomically right — a real iris is nearly flat, the cornea is the dome), but at 3.5 % alpha it was invisible ⇒
+	# the eye read as a flat, bare disc. Real glass reflects ~4 % head-on and far more at grazing angles (Fresnel), which
+	# is what shows a dome's shape: a Schlick-Fresnel alpha + a sharp specular, still clear straight on.
+	var csh := Shader.new(); csh.code = CORNEA_SHADER
+	var cornea := ShaderMaterial.new(); cornea.shader = csh; M["Cornea"] = cornea
 	_eye_mats = M
 	for mi in inst.find_children("*", "MeshInstance3D", true, false):
 		var mesh: Mesh = (mi as MeshInstance3D).mesh
@@ -682,7 +737,12 @@ func _dress_eye(inst: Node3D) -> void:
 		for si in mesh.get_surface_count():
 			var src: Material = mesh.surface_get_material(si)
 			var nm: String = src.resource_name if src else ""
-			if M.has(nm): (mi as MeshInstance3D).set_surface_override_material(si, M[nm])
+			if M.has(nm):
+				# the GLB marks EVERY material double-sided (three.js DoubleSide in the app); my replacements defaulted to
+				# back-face culling ⇒ open shells (the bezel ring's inner/back faces) vanished from behind/the side
+				# (spec P2 "eye ring back invisible"). Keep the source's sidedness (the cornea stays one-sided glass).
+				if src is BaseMaterial3D and M[nm] is BaseMaterial3D: (M[nm] as BaseMaterial3D).cull_mode = (src as BaseMaterial3D).cull_mode
+				(mi as MeshInstance3D).set_surface_override_material(si, M[nm])
 	# the live iris: a disc a little behind the limbus (model units, front = +Z), with a black backing
 	var back := MeshInstance3D.new(); var bq := QuadMesh.new(); bq.size = Vector2.ONE * IRIS_DISC_R * 2.0; back.mesh = bq
 	var bm := StandardMaterial3D.new(); bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; bm.albedo_color = Color.BLACK

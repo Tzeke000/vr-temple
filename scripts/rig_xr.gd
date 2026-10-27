@@ -30,6 +30,7 @@ var palm_r: XRController3D            ## my own avatar (hidden for now) — its 
 var _contacts := {}            # "hand|remote_id" -> true while touching
 var _prev_pos := {}
 var _hand_vel := {}
+var _speed := {}                    ## hand → TouchGrade.Speed (10-27: a one-tick difference over-read taps as slaps)
 
 func _ready() -> void:
 	camera = XRCamera3D.new()
@@ -127,6 +128,7 @@ func _ready() -> void:
 	add_child(fbt)
 	# the laser only appears while it is ON a pointable/UI target (spec P2: "persistent red laser unwanted")
 	pointer.show_laser = 2        # XRToolsFunctionPointer.LaserShow.COLLIDE (its mask = pointable + UI layers only)
+	pointer.process_priority = -10   # (runs before my _process, so _laser_reach() has the last word each frame)
 	self_body = AnimatableBody3D.new(); self_body.set_script(load("res://scripts/self_body.gd"))
 	self_body.camera = camera
 	add_child(self_body)
@@ -677,7 +679,8 @@ func _physics_process(delta: float) -> void:
 		var ch = h.get_node_or_null("CollisionHand")
 		if not ch: continue
 		var p: Vector3 = ch.global_position
-		if _prev_pos.has(h) and delta > 0.0: _hand_vel[h] = (p - _prev_pos[h]) / delta
+		if not _speed.has(h): _speed[h] = TouchGrade.Speed.new()
+		if delta > 0.0: _hand_vel[h] = (_speed[h] as TouchGrade.Speed).add(delta, p)     # windowed: see TouchGrade.Speed
 		_prev_pos[h] = p
 		# TOUCH GRADES (Zeke 10-26: a tap must not sound like I'm hurting someone): every hand I meet — another player's,
 		# Iris's clamps, Iris's EYE (group touch_target, meta touch_r) — is graded by closing speed, slide, hand part, time
@@ -712,7 +715,7 @@ func _touch_fx(hi: int, grade: String, v: float, at: Vector3, area: String) -> v
 	var fl: Dictionary = TouchGrade.feel(grade, v)
 	haptic("L" if hi == 0 else "R", float(fl.amp), float(fl.dur))       # respects Comfort ▸ Haptics
 	TouchGrade.play_at(get_parent(), at, grade, v)
-	touch_log.append({"grade": grade, "v": snappedf(v, 0.01), "area": area, "hand": hi})
+	touch_log.append({"grade": grade, "v": snappedf(v, 0.01), "area": area, "hand": hi, "sound": str(fl.sound), "db": snappedf(float(fl.db), 0.1), "amp": float(fl.amp)})
 	if touch_log.size() > 20: touch_log.pop_front()
 
 ## My own avatar, fitted into a physical body (BONELAB-style). Not drawn yet (needs first-person head
@@ -789,7 +792,21 @@ func toggle_sit() -> void:
 	if own_body: own_body.seat = seat; own_body.seat_floor = _sit_floor
 	Net.send_sit(true, seat); show_notice("Sitting — B to stand")
 
+## CONTEXTUAL LASER (spec P2 "persistent red laser pointer from finger unwanted" → "only show contextual pointer when hovering/
+## selecting a DISTANT UI target, otherwise hide"): XR Tools (COLLIDE) draws it whenever the ray is on a UI target — even one
+## within reach of the fingertip, where you'd simply poke (menu panel, mirror buttons up close) and a beam out of the finger
+## is just clutter. Within POKE_REACH it stays hidden; pointing/clicking still works.
+const POKE_REACH := 0.35
+func _laser_reach() -> void:
+	var lz = pointer.get_node_or_null("Laser") if pointer else null
+	if lz == null: return
+	var lt = pointer.last_target
+	# (set every frame: XR Tools only re-shows it on ENTERING a target, so one hidden up close would stay hidden at range)
+	var want: bool = lt != null and is_instance_valid(lt) and pointer.enabled and pointer.global_position.distance_to(pointer.last_collided_at) >= POKE_REACH
+	if lz.visible != want: lz.visible = want
+
 func _process(delta: float) -> void:
+	_laser_reach()
 	_b_resolve()
 	_palm_watch(delta)
 	if Build.drawing: Build.pen_move(_pen_tip())

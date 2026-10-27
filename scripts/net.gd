@@ -33,7 +33,7 @@ const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
 const RATES := {"pose": [40.0, 60.0], "voice": [90.0, 140.0], "ctrl": [12.0, 24.0], "action": [4.0, 8.0], "hello": [0.5, 3.0], "kick": [1.0, 3.0], "stroke": [30.0, 60.0], "arms": [15.0, 30.0],
 	"props": [25.0, 50.0], "slime": [80.0, 160.0], "water": [12.0, 24.0], "music": [70.0, 120.0], "grab": [10.0, 20.0],
 	"dmx": [30.0, 60.0], "shots": [10.0, 20.0], "claim": [12.0, 24.0], "bow": [20.0, 40.0], "fx": [8.0, 16.0],
-	"web": [10.0, 20.0], "gun": [8.0, 16.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
+	"web": [10.0, 20.0], "gun": [8.0, 16.0], "thrust": [8.0, 16.0]}     ## props/slime used to share "pose" (30 Hz) ⇒ carrying anything for ~20 s got you KICKED (10-23)
 var _buckets := {}              ## server: peer_id -> {kind: [tokens, last_ts]}
 var _strikes := {}              ## server: peer_id -> flood strikes
 
@@ -633,6 +633,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	for key in tugs: tug_down.rpc_id(id, tugs[key][0], tugs[key][1], tugs[key][2], int(str(key).get_slice(":", 1)), true)
 	powers.send_all_to(id)             # who has which superpower + webs that are on right now (powers.gd)
 	if iris_gun_on: iris_gun_down.rpc_id(id, iris_peer(), true)
+	if iris_thrust > 0.0: iris_thrust_down.rpc_id(id, iris_peer(), iris_thrust)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
 	roster_changed.emit()
@@ -881,6 +882,30 @@ func _show_iris_gun(id: int, on: bool) -> void:       # (bots + the server draw 
 	if not _remotes.has(id): return
 	_remotes[id].set_meta("iris_gun", on)
 	if _remotes[id].iris: _remotes[id].iris.set_gun(on)
+
+## ---------- Iris's THRUSTER (10-27, spec P1: lit by her OWN propulsion only — not by being carried/thrown) ----------
+## Her bot sends a 0..1 level when it changes (on/off at once, ≤ 4/s otherwise); everyone's copy of her draws + plays it.
+var iris_thrust := 0.0
+func send_iris_thrust(level: float) -> void:
+	if _accepted: iris_thrust_up.rpc_id(1, level)
+
+@rpc("any_peer", "reliable")
+func iris_thrust_up(level: float) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if str(names.get(id, "")) != "Iris" or not _rate_ok(id, "thrust") or not is_finite(level): return
+	iris_thrust = clampf(level, 0.0, 1.0)
+	_show_iris_thrust(id, iris_thrust)
+	for other in names.keys(): if other != id: iris_thrust_down.rpc_id(other, id, iris_thrust)
+
+@rpc("authority", "reliable")
+func iris_thrust_down(id: int, level: float) -> void:
+	_show_iris_thrust(id, clampf(level, 0.0, 1.0))
+
+func _show_iris_thrust(id: int, level: float) -> void:      # (bots + the server draw no eye: the level rides the remote as meta)
+	if not _remotes.has(id): return
+	_remotes[id].set_meta("iris_thrust", level)
+	if _remotes[id].iris: _remotes[id].iris.set_thrust(level)
 
 ## the Iris remote nearest a point (clients: to grab her)
 func iris_remote():

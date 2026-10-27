@@ -95,6 +95,13 @@ func _ready() -> void:
 	_apply_quality()
 	_quality = str(Settings.get_value("graphics", "mirror_quality"))
 	_apply_quality()
+	# PER PLAYER (spec P1 "mirror quality Low/Medium/High should be per-player" → "client-local render resolution, identical
+	# geometry/perspective for all"): the mirror is drawn by each player's own machine and nothing here is networked, so a
+	# choice is always yours alone; it is now ALSO your saved setting (the panel writes Settings ▸ Graphics ▸ Mirror quality,
+	# the menu's choice reaches a mirror that's already on) instead of a panel-only state that reset every visit.
+	Settings.changed.connect(func(sec, key, v):
+		if sec == "graphics" and key == "mirror_quality" and str(v) != _quality:
+			_quality = str(v); _apply_quality(); set_mode(mode))
 	set_mode(Mode.OFF)          # like VRChat: mirrors start off — you turn one on
 
 func _on_panel(which: String) -> void:
@@ -102,6 +109,7 @@ func _on_panel(which: String) -> void:
 		set_mode(Mode.OFF)
 	else:
 		_quality = which.to_lower(); _apply_quality(); set_mode(Mode.EVERYTHING)
+		if str(Settings.get_value("graphics", "mirror_quality")) != _quality: Settings.set_value("graphics", "mirror_quality", _quality)
 
 func set_mode(m: int) -> void:
 	mode = m

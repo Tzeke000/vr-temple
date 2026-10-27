@@ -100,6 +100,7 @@ func setup(id: String, height_m: float) -> bool:
 	_hips_rest = skel.get_bone_rest(_bone["Hips"]).origin
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
+	_fit_eye_and_legs()
 	_route_layers()
 	_build_ik()
 	_build_springs()
@@ -112,12 +113,106 @@ func setup(id: String, height_m: float) -> bool:
 	ready_ok = true
 	return true
 
+## ---------- WHERE MY EYES ARE IN THIS BODY + HOW I CROUCH (10-27, spec P1: "crouching puts knees ~6 in too far forward and
+## hips ~6 in back, kicking props" → "head/hand-only IK crouch pose and collision alignment; no full-body tracking") ----------
+## Measured in the sim (harness/xr/xr_body.py C1–C3): (1) the feet stood a fixed 6 cm behind the headset whatever the avatar, while
+## the hips go where the avatar's EYES land on the headset — so the body leaned: anna's hips 11 cm behind her feet standing.
+## Its cause: VRM eye offsets are all over the place (0 on kyle and most others, −6 cm = BEHIND the head on base_male/shino —
+## a VRM0 axis flip — and +15 cm on anna/bee), so the eye point is sanity-checked here (the eye bones when the rig has them).
+## (2) Crouching dropped the hips straight down over feet that stayed put: the only way the legs can fold then is knees out
+## front — 21 cm ahead of the eyes at a 47 cm crouch (into the chess table you're crouched at). A real squat keeps the body's
+## centre of mass over the feet: the trunk leans forward more the deeper you go (squat kinematics review: Schoenfeld 2010,
+## J Strength Cond Res 24(12)), the hips sit back, the knees end up roughly under the eyes. Now: trunk lean ≤ LEAN_MAX with
+## depth, hips placed by that lean, feet under the trunk's centre of mass and moved back only as far as it takes to keep the
+## knees ≤ KNEE_AHEAD in front of the eyes (shin tilt ≤ SHIN_MAX). Standing = feet under the hips. LEAN_MAX / KNEE_AHEAD /
+## SHIN_MAX are MY ESTIMATES of a natural deep squat — to be tuned against Zeke's own crouch in the headset.
+const EYE_FWD_FALLBACK := 0.07          ## m: eyes ahead of the head bone when the rig doesn't say (the old fallback)
+const LEAN_MAX := 45.0                  ## degrees of trunk lean at a full crouch
+const CROUCH_FULL := 0.42               ## a full crouch = the eyes this fraction of standing eye height lower
+const KNEE_AHEAD := 0.05                ## m: knees at most this far ahead of the eyes (a squat's knees sit about under them)
+const SHIN_MAX := 45.0                  ## degrees: shin tilt (ankle dorsiflexion) the feet-back search may use — ~40° is a
+                                        ## heels-down squat's limit, a little more with the heels coming up
+var _eye_fwd := 0.0                     ## rest: eyes ahead of the hips (model units)
+var _hip_drop := 0.08                   ## rest: hip joint (UpperLeg) below the Hips bone (model units)
+var _thigh := 0.42
+var _shin := 0.42
+var _lean_len := 0.4                    ## rest: Spine bone → Head bone height — the part that leans (the head stays level)
+var _lean := 0.0                        ## this frame's trunk lean (rad)
+var crouch := {}                        ## tests: this frame's crouch numbers
+
+func _fit_eye_and_legs() -> void:
+	var sb := skel.global_transform.basis.orthonormalized().inverse()
+	var f: Vector3 = (sb * (global_transform.basis * Vector3.FORWARD)).normalized()       # body forward, skeleton space
+	var u: Vector3 = (sb * Vector3.UP).normalized()
+	var fw: float = EYE_FWD_FALLBACK / max(_scale, 0.01)
+	var le := skel.find_bone("LeftEye"); var re := skel.find_bone("RightEye")
+	if le >= 0 and re >= 0:
+		fw = ((_rest_global(le).origin + _rest_global(re).origin) * 0.5 - _rest_global(_bone["Head"]).origin).dot(f)
+	elif _eye_vec != null and (_eye_vec as Vector3).dot(f) * _scale >= 0.02 and (_eye_vec as Vector3).dot(f) * _scale <= 0.12:
+		fw = (_eye_vec as Vector3).dot(f)                       # a plausible LookOffset: keep it
+	var ev: Vector3 = _eye_vec if _eye_vec != null else u * _eye_up
+	_eye_vec = ev - f * ev.dot(f) + f * fw                     # (only the forward part changes: the height sets the scale)
+	_eye_fwd = (_rest_global(_bone["Head"]).origin + (_eye_vec as Vector3) - _rest_global(_bone["Hips"]).origin).dot(f)
+	var spn := skel.find_bone("Spine")
+	_lean_len = (_rest_global(_bone["Head"]).origin.y - _rest_global(spn).origin.y) if spn >= 0 else 0.75 * (_rest_eye - _rest_hips)
+	var ul := skel.find_bone("LeftUpperLeg")
+	if ul >= 0 and _bone["LeftLowerLeg"] >= 0 and _bone["LeftFoot"] >= 0:
+		_hip_drop = _rest_global(_bone["Hips"]).origin.y - _rest_global(ul).origin.y
+		_thigh = _rest_global(ul).origin.distance_to(_rest_global(_bone["LeftLowerLeg"]).origin)
+		_shin = _rest_global(_bone["LeftLowerLeg"]).origin.distance_to(_rest_global(_bone["LeftFoot"]).origin)
+
+## trunk lean for an eye height: none standing (or bobbing a little), LEAN_MAX at a full crouch
+func _crouch_lean(eye_h: float) -> float:
+	var E := _rest_eye * _scale
+	var u: float = clamp((E - eye_h) / (CROUCH_FULL * E), 0.0, 1.0)
+	return deg_to_rad(LEAN_MAX) * smoothstep(0.08, 1.0, u)
+
+## the knee's forward position (m ahead of the eyes) for hips at (−hb, hh) and the ankle at (−fb, ah): two-bone geometry,
+## bending forward (the knee pole is in front)
+func _knee(hb: float, hh: float, fb: float, ah: float) -> Vector2:
+	var T := _thigh * _scale; var S := _shin * _scale
+	var H := Vector2(-hb, hh - _hip_drop * _scale); var A := Vector2(-fb, ah)
+	var d: float = clamp(H.distance_to(A), 1e-4, T + S - 1e-4)
+	var u := (A - H).normalized()
+	var a := (T * T - S * S + d * d) / (2.0 * d)
+	var h := sqrt(maxf(T * T - a * a, 0.0))
+	var perp := Vector2(-u.y, u.x) if -u.y >= 0.0 else Vector2(u.y, -u.x)      # the side toward the front (+x)
+	return H + u * a + perp * h
+func _knee_x(hb: float, hh: float, fb: float, ah: float) -> float: return _knee(hb, hh, fb, ah).x
+## shin tilt from vertical (degrees) for those feet
+func _shin_deg(hb: float, hh: float, fb: float, ah: float) -> float:
+	var k := _knee(hb, hh, fb, ah)
+	return rad_to_deg(atan2(absf(k.x + fb), maxf(k.y - ah, 1e-4)))
+
+## feet: under the trunk's centre of mass (standing: under the hips), then back until the knees are ≤ KNEE_AHEAD ahead of
+## the eyes — at most 10 cm behind the hips (further would be a kneel, not a crouch)
+func _feet_back(hb: float, hh: float) -> float:
+	var ah := 0.08 * _scale
+	var fb: float = hb - 0.5 * _lean_len * _scale * sin(_lean)
+	if _knee_x(hb, hh, fb, ah) <= KNEE_AHEAD: return fb
+	var lo := fb; var hi := hb + 0.10
+	for i in 14:                                    # back until the knees are in, or the shin can't tilt further
+		var mid := (lo + hi) * 0.5
+		if _knee_x(hb, hh, mid, ah) > KNEE_AHEAD and _shin_deg(hb, hh, mid, ah) < SHIN_MAX: lo = mid
+		else: hi = mid
+	return lo if _shin_deg(hb, hh, hi, ah) > SHIN_MAX else hi
+
+class FootFlat extends SkeletonModifier3D:
+	var feet := []
+	func _process_modification() -> void:
+		var sk := get_skeleton()
+		if sk == null: return
+		for b in feet:
+			if b < 0: continue
+			sk.set_bone_global_pose(b, Transform3D(sk.get_bone_global_rest(b).basis, sk.get_bone_global_pose(b).origin))
+
 ## godot-vrm head hiding (import option BothLayersWithShadow, first-person layer 8 / third-person 16):
 ## each head mesh comes as FULL (16) + "(Headless)" (8) + "(Shadow)" shadow-only (8).
 ## Me:     headless copy → my eyes (layer 8, mirrors skip it) so I see my body but not inside my head;
 ##         full mesh → mirrors only (layer 2), no shadow; the Shadow copy gives my shadow its head.
 ## Others: full mesh → everyone (layer 4); their headless/shadow copies hidden.
 func _route_layers() -> void:
+	var need_shadow: Array = []
 	if not is_self:                                    # performance: other people's avatars fade out past 90 m
 		for mi in model.find_children("*", "MeshInstance3D", true, false):
 			mi.visibility_range_end = 90.0; mi.visibility_range_end_margin = 10.0
@@ -133,6 +228,7 @@ func _route_layers() -> void:
 		if is_self:
 			if third and not first:
 				m.layers = 2; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if m.get_parent() and m.get_parent().get_node_or_null(NodePath(str(m.name) + " (Shadow)")) == null: need_shadow.append(m)
 			elif first and not third:
 				m.layers = 8                                           # keeps its own shadow setting
 			else:
@@ -142,6 +238,15 @@ func _route_layers() -> void:
 				m.visible = false
 			else:
 				m.layers = 4; m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	# MY HEAD'S SHADOW (spec P1 "player avatar head casts no shadow", 10-27): a mesh shown only in mirrors (my head/helmet)
+	# had its shadow switched off and relied on godot-vrm's "(Shadow)" copy — which only .vrm imports have. A private glTF
+	# avatar (Zeke's: R_Avatar + SpartanHelmet, unannotated ⇒ the helmet is mirror-only) had NO head shadow. Give every
+	# mirror-only mesh without one a shadow-only twin on my eyes' layer (same skin + skeleton ⇒ the same pose).
+	for m in need_shadow:
+		var sc: MeshInstance3D = m.duplicate()
+		sc.name = str(m.name) + " (Shadow)"
+		sc.layers = 8; sc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		m.get_parent().add_child(sc); Solid.decor(sc)
 
 ## Bring-your-own avatar: glTF/GLB with Godot-humanoid bone names, imported at runtime.
 ## (godot-vrm registers its extension at editor import only, so private .vrm files load as plain glTF.)
@@ -198,6 +303,9 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 			var ax := v_rest.normalized().cross(v_want.normalized())
 			var ang := v_rest.normalized().angle_to(v_want.normalized())
 			if ax.length() > 1e-5: q_ch = Quaternion(ax.normalized(), minf(ang, deg_to_rad(60.0)))
+	elif _lean > 0.001 and not OLD_IK:
+		# CROUCH (10-27): the trunk leans forward with depth (_crouch_lean) — the head still answers only to the headset
+		q_ch = Quaternion(B.x.normalized(), -_lean)
 	var bend := {"Spine": 1.0, "Chest": 1.0, "UpperChest": 1.0}   # (one tracker = one point: the upper chest must LAND on it)
 	for sb in (SPINE_SHARES if not OLD_IK else []):
 		var bi := skel.find_bone(sb[0])
@@ -208,6 +316,7 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 		skel.set_bone_global_pose(bi, Transform3D(S.inverse() * (Basis(qb) * Basis(Quaternion().slerp(q_tw, acc)) * (S * _rest_global(bi).basis.orthonormalized())), bg.origin))
 	if _bone["Neck"] >= 0:
 		var Qn := Quaternion().slerp(q_sw, NECK_SHARE) * Quaternion().slerp(q_tw, acc + NECK_SHARE * (1.0 - acc))   # (old: acc = 0 ⇒ NECK_SHARE of all)
+		if _lean > 0.001 and not fbt.has("chest") and not OLD_IK: Qn = q_ch * Qn          # (crouch: the neck leans with the trunk)
 		var ng := skel.get_bone_global_pose(_bone["Neck"])
 		var n_world := Basis(Qn) * (S * _rest_global(_bone["Neck"]).basis.orthonormalized())
 		skel.set_bone_global_pose(_bone["Neck"], Transform3D(S.inverse() * n_world, ng.origin))
@@ -246,6 +355,7 @@ func _drive_upper(head: Transform3D, left: Transform3D, right: Transform3D, delt
 
 ## SITTING: hips on the seat, thighs forward, shins down, feet on the floor; head + hands still tracked.
 func _drive_seated(head: Transform3D, left: Transform3D, right: Transform3D, delta: float) -> void:
+	_lean = 0.0; crouch = {}
 	var st: Transform3D = seat
 	var face: Vector3 = -st.basis.z                                   # the way the sitter faces
 	_yaw = atan2(-face.x, -face.z)
@@ -512,6 +622,10 @@ func _build_ik() -> void:
 	var chains := [["LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LFoot", "LKnee"],
 		["RightUpperLeg", "RightLowerLeg", "RightFoot", "RFoot", "RKnee"]]
 	_ik.set_setting_count(chains.size())
+	# FEET FLAT (10-27): TwoBoneIK3D leaves the foot at its rest angle RELATIVE TO THE SHIN, so a crouch (shin tilted) pitched
+	# the soles toe-down off the floor. After the leg IK, each foot gets its standing orientation back (sole on the floor).
+	var ff := FootFlat.new(); ff.name = "FootFlat"; ff.feet = [_bone["LeftFoot"], _bone["RightFoot"]]
+	skel.add_child(ff)
 	# after the IK: copy the controllers' rotation onto the hand bones (TwoBoneIK3D leaves hands at rest)
 	for i in chains.size():
 		var c: Array = chains[i]
@@ -579,11 +693,20 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	elif abs(diff) > deg_to_rad(35.0): _yaw += diff * clamp(delta * 4.0, 0.0, 1.0)
 	_yaw = wrapf(_yaw, -PI, PI)
 	var body := Basis(Vector3.UP, _yaw)
-	global_transform = Transform3D(body, Vector3(head.origin.x, floor_y, head.origin.z) + body * Vector3(0, 0, 0.06))
-	# hips: drop with the head when crouching, never stretch above standing height
+	# hips: drop with the head when crouching (and sit back as the trunk leans), never stretch above standing height;
+	# feet under the body's centre of mass (see _fit_eye_and_legs)
 	var eye_h := head.origin.y - floor_y
-	var hips_h: float = min(_rest_hips * _scale, eye_h - (_rest_eye - _rest_hips) * _scale)
+	_lean = 0.0 if (fbt.has("waist") or fbt.has("chest")) else _crouch_lean(eye_h)
+	# (the lean pivots at the Spine bone and tips the spine + neck; the head stays level, looking where you look)
+	var Lt := (_rest_eye - _rest_hips) * _scale; var ef := _eye_fwd * _scale; var Ll := _lean_len * _scale
+	var hips_back: float = ef + Ll * sin(_lean)
+	var hips_h: float = min(_rest_hips * _scale, eye_h - (Lt - Ll * (1.0 - cos(_lean))))
 	hips_h = max(hips_h, 0.25)
+	var feet_back := _feet_back(hips_back, hips_h)
+	global_transform = Transform3D(body, Vector3(head.origin.x, floor_y, head.origin.z) + body * Vector3(0, 0, feet_back))
+	crouch = {"lean_deg": snappedf(rad_to_deg(_lean), 0.1), "hips_back": snappedf(hips_back, 0.001), "feet_back": snappedf(feet_back, 0.001),
+		"knee_x_pred": snappedf(_knee_x(hips_back, hips_h, feet_back, 0.08 * _scale), 0.001), "hips_h": snappedf(hips_h, 0.001),
+		"shin_deg": snappedf(_shin_deg(hips_back, hips_h, feet_back, 0.08 * _scale), 0.1)}
 	if fbt.has("waist"):
 		# WAIST TRACKER: the body stands where the waist is (lean, step, sit back) and the hips ride its height, scaled by
 		# the tracker's standing height (calibration) so a belt-high tracker puts THIS avatar's hips at their hips
@@ -596,7 +719,10 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, floor_y: fl
 	var hips_world := global_transform * Vector3(0, hips_h, 0)
 	var hp := skel.get_bone_pose_position(_bone["Hips"])
 	var hips_skel := (skel.global_transform.affine_inverse() * hips_world)
-	skel.set_bone_pose_position(_bone["Hips"], Vector3(_hips_rest.x, hips_skel.y, _hips_rest.z))   # x/z from REST: _drive_upper offsets them per frame
+	# x/z from REST (_drive_upper's eyes-on-headset fine-tunes them per frame) + the crouch's sit-back behind the feet
+	var sit: Vector3 = skel.global_transform.affine_inverse() * (hips_world + body * Vector3(0, 0, hips_back - feet_back)) - hips_skel
+	if fbt.has("waist"): sit = Vector3.ZERO
+	skel.set_bone_pose_position(_bone["Hips"], Vector3(_hips_rest.x + sit.x, hips_skel.y, _hips_rest.z + sit.z))
 	_drive_upper(head, left, right, delta, hips_h)
 	_t["LFoot"].global_position = global_transform * Vector3(-0.11 * _scale, 0.08 * _scale, 0.0)
 	_t["RFoot"].global_position = global_transform * Vector3(0.11 * _scale, 0.08 * _scale, 0.0)

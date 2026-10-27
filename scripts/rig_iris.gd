@@ -126,6 +126,21 @@ var _carriers := {}             # "peer:hand" -> {"peer", "hand", "off"}
 const VR_HAND_LIFT := 16.0      # one human hand (Strength.ONE_HAND_KG); a desktop hold counts as both hands
 const DESK_LIFT := 38.0
 var _thrust := false
+## MY THRUSTER, shown to everyone (10-27, spec P1 "thruster fires even when another player carries Iris"): only MY OWN glide
+## lights it — not being carried, thrown, knocked or shoved. Level 0..1 from my self-propelled speed (the old visual curve:
+## nothing at my 1.6 m/s glide, full at 4.8 m/s+), sent when it changes (Net.send_iris_thrust).
+var thrust_level := 0.0
+var _thrust_sent := 0.0
+var _thrust_send_t := 0.0
+func _tick_thrust(own_speed: float, delta: float) -> void:
+	thrust_level = clampf((own_speed - 1.8) / 3.0, 0.0, 1.0)
+	var q := snappedf(thrust_level, 0.1)
+	_thrust_send_t -= delta
+	if is_equal_approx(q, _thrust_sent): return
+	if _thrust_send_t > 0.0 and q > 0.0 and _thrust_sent > 0.0: return     # ≤ 4/s while it only varies; on/off at once
+	_thrust_sent = q; _thrust_send_t = 0.25
+	if body and body.has_method("set_thrust"): body.set_thrust(q)
+	Net.send_iris_thrust(q)
 var _push := false              # the eye may shove light things (this move only)
 var _hand_push := {"L": false, "R": false, "U": false, "D": false}
 var _hand_at := {"L": null, "R": null, "U": null, "D": null}   # where my hands ACTUALLY are (goal → reach → speed → collisions)
@@ -233,6 +248,7 @@ func _physics_process(delta: float) -> void:
 	var step: float = min(to.length(), spd * delta * clamp(to.length() * 2.0, 0.2, 1.0))
 	var motion := to.normalized() * step if to.length() > 0.001 else Vector3.ZERO
 	if _carriers.is_empty(): motion = _polite(_pos, motion)       # MY manners: my own glide stops short of faces
+	_tick_thrust((motion.length() / delta) if delta > 0.0 and _carriers.is_empty() else 0.0, delta)
 	motion += _knock_v * delta
 	_knock_v *= exp(-2.5 * delta)
 	if _stay_after_knock: _target = _pos + _knock_v * 0.4               # being tossed: where I come to rest is mine
@@ -1544,10 +1560,11 @@ func _state() -> Dictionary:
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 20), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
+		"iris_thrust_seen": float(Net.iris_remote().get_meta("iris_thrust", 0.0)) if Net.iris_remote() else -1.0,   # (a test player: Iris's thruster as I see it)
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
 			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},
 			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null, "U": _held["U"].prop_id if _held["U"] else null, "D": _held["D"].prop_id if _held["D"] else null},
-			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust,
+			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust, "thrust_level": snappedf(thrust_level, 0.01), "thrust_sent": _thrust_sent,
 			"hand_held_by": _held_by(),
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
 

@@ -57,7 +57,7 @@ func _ready() -> void:
 				me.set_target(head, Transform3D(Basis(lx, lz.cross(lx), lz), hp + Vector3(-0.3, -0.45, 0.15)), Transform3D(Basis(lx, Vector3(0, 0, -1).cross(lx), Vector3(0, 0, -1)), hp + Vector3(0.38, 0.15, 0.3)))
 				pass
 				cam.global_position = hp + Vector3(0.2, 0.0, 2.4); cam.look_at(hp + Vector3(0, -0.15, 0), Vector3.UP)
-			"iris_eye", "iris_eye_night", "iris_eye_vr", "iris_eye_vr_night", "iris_eye_34", "iris_eye_vr_34":
+			"iris_eye", "iris_eye_night", "iris_eye_vr", "iris_eye_vr_night", "iris_eye_34", "iris_eye_vr_34", "iris_eye_side", "iris_eye_back":
 				# 10-25 "people can actually look you in the eye": me, ~1 m away, facing the camera (…_vr = what a headset
 				# renders: xr_session turns GLOW OFF for foveation; …_night = moonlight + torches; …_34 = a three-quarter view)
 				if w.daynight: w.daynight.set_phase(0.74 if spot.ends_with("night") else 0.2)
@@ -66,7 +66,12 @@ func _ready() -> void:
 				var me2 = Net._ensure_remote(951, "Iris"); me2.set_look("iris_eye:" + OS.get_environment("SHOT_IRIS_COLOR") if OS.get_environment("SHOT_IRIS_COLOR") != "" else "iris_eye", 1.7)
 				var hp2 := Vector3(-3.0, 1.7, 4.0)
 				var camp := hp2 + (Vector3(0.55, 0.05, 0.85) if spot.ends_with("_34") else Vector3(0, 0.02, 1.0))
-				var head2 := Transform3D(Basis.looking_at((camp - hp2).normalized(), Vector3.UP), hp2)
+				var facing := (camp - hp2).normalized()
+				# (10-27 spec P2 "eye ring back invisible"): the eye seen side-on and from behind-left, facing +Z
+				if spot.ends_with("_side") or spot.ends_with("_back"):
+					facing = Vector3(0, 0, 1)
+					camp = hp2 + (Vector3(1.0, 0.05, 0.05) if spot.ends_with("_side") else Vector3(-0.55, 0.1, -0.85))
+				var head2 := Transform3D(Basis.looking_at(facing, Vector3.UP), hp2)
 				me2.set_target(head2, head2 * Transform3D(Basis(), Vector3(-0.32, -0.42, -0.12)), head2 * Transform3D(Basis(), Vector3(0.32, -0.42, -0.12)))
 				cam.global_position = camp; cam.look_at(hp2, Vector3.UP); cam.fov = 32
 			"iris_full", "iris_gun", "iris_gun_hot", "iris_beam":

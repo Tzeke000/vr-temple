@@ -50,6 +50,24 @@ static func feel(grade: String, v: float) -> Dictionary:
 		"hit": return {"amp": 1.0, "dur": 0.12, "sound": "smack", "db": 0.0}
 	return {"amp": 0.0, "dur": 0.0, "sound": "", "db": -80.0}
 
+## HAND SPEED for grading (10-27, spec P1 "light taps on Iris sound like heavy smacks" — the ROOT CAUSE): a hand's pose
+## changes once per RENDERED frame while physics ticks at 90 Hz, so a one-tick difference reads 0, 0, then 2–3× the real
+## speed whenever the frame rate is below the tick rate (72 Hz Quest, a dropped frame). Measured in the sim: a 0.4 m/s tap
+## read 1.2–2.9 m/s ⇒ graded light_slap/slap. The speed over a short window (≥ 60 ms of ticks) is the real one.
+class Speed:
+	var window := 0.06
+	var _t := PackedFloat64Array()
+	var _p := PackedVector3Array()
+	var _now := 0.0
+	## feed one physics tick (its delta + where the hand is now); returns the velocity over the last `window` seconds
+	func add(delta: float, p: Vector3) -> Vector3:
+		_now += delta
+		_t.append(_now); _p.append(p)
+		while _t.size() > 2 and _now - _t[1] >= window:
+			_t.remove_at(0); _p.remove_at(0)
+		var dt: float = _now - _t[0]
+		return (_p[_p.size() - 1] - _p[0]) / dt if dt > 1e-4 else Vector3.ZERO
+
 static var _tap: AudioStreamWAV
 static var _brush: AudioStreamWAV
 

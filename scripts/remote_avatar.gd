@@ -129,6 +129,7 @@ func set_look(avatar: String, height_m: float) -> void:
 		if body: body.queue_free(); body = null
 		if not iris:
 			iris = Node3D.new(); iris.set_script(load("res://scripts/iris_body.gd")); add_child(iris)
+			if has_meta("iris_thrust"): iris.set_thrust(float(get_meta("iris_thrust")))   # (her thruster level arrived first)
 		var col := avatar.trim_prefix("iris_eye").trim_prefix(":")
 		if col != "" and Color.html_is_valid(col): iris.set_glow(Color(col))
 		for p in _prims: p.visible = false

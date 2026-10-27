@@ -49,6 +49,12 @@ func _physics_process(delta: float) -> void:
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
 		"gest": rig.gestures.shown if rig.get("gestures") else [], "mocap": {"rec": rig.mocap.recording, "frames": rig.mocap.frames, "path": ProjectSettings.globalize_path(rig.mocap.path) if rig.mocap.path != "" else ""} if rig.get("mocap") else {}, "gest_rt": _gest_rt(), "shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "mantle": {"active": rig.mantle.active, "last": rig.mantle.last} if rig.get("mantle") else {}, "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+	d["touch"] = rig.touch_log.slice(-8) if "touch_log" in rig else []          # graded touches (touch_grade.gd), newest last
+	if rig.get("pointer"):                                                     # the menu laser: drawn? on what? how far?
+		var lz = rig.pointer.get_node_or_null("Laser")
+		var lt = rig.pointer.last_target
+		d["laser"] = {"visible": lz.visible if lz else null, "target": str(lt.name) if lt else "",
+			"dist": snappedf(rig.pointer.global_position.distance_to(rig.pointer.last_collided_at), 0.001) if lt else -1.0}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -71,7 +77,14 @@ func _physics_process(delta: float) -> void:
 	var ir = Net.iris_remote()
 	if ir and ir.iris:
 		var ib = ir.iris
-		var row := {"eye": _v(ib._eye.global_position), "net_head": _v(ir._head.global_position)}
+		var row := {"eye": _v(ib._eye.global_position), "net_head": _v(ir._head.global_position),
+			"flame": ib._flame.visible if ib._flame else null, "thrust": snappedf(ib._thrust, 0.01),
+			"jet": ib._jet.playing if ib._jet else null}
+		var em: Dictionary = ib._eye_mats
+		if em.has("Etched"):                          # (10-27 spec P2) bezel lettering colour, sidedness, the cornea glass
+			row["mats"] = {"etched_lum": snappedf((em.Etched as StandardMaterial3D).albedo_color.get_luminance(), 0.01),
+				"gunmetal_cull": (em.Gunmetal as BaseMaterial3D).cull_mode, "ceramic_cull": (em.Ceramic as BaseMaterial3D).cull_mode,
+				"cornea_fresnel": em.Cornea is ShaderMaterial and "pow(1.0 - c, 5.0)" in (em.Cornea as ShaderMaterial).shader.code}
 		for k in ["L", "R"]:
 			row[k] = _v((ib._arms[k].tip as Node3D).global_position)
 			var cp: Array = ib._arms[k].get("rp", [])
@@ -101,7 +114,7 @@ func _hook(sk: Skeleton3D) -> void:
 			if ab and ab.has_method("joint_report"): _snap[side + "_joints"] = ab.joint_report(pre)
 		if rig.own_body and rig.own_body.has_method("spine_report"): _snap["spine"] = rig.own_body.spine_report()
 		var legs := {}                                 # FINAL (post-IK) leg bones for the FBT suite
-		for bn in ["Hips", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg", "UpperChest"]:
+		for bn in ["Hips", "LeftFoot", "RightFoot", "LeftLowerLeg", "RightLowerLeg", "UpperChest", "Head", "LeftUpperLeg"]:
 			var bi := sk.find_bone(bn)
 			if bi >= 0: legs[bn] = _v((g * sk.get_bone_global_pose(bi)).origin)
 		_snap["legs"] = legs)
@@ -144,6 +157,12 @@ func _read_cmds() -> void:
 				if c.get("calibrate", false): rig.fbt.calibrate()
 				_line({"ev": "ack", "cmd": "fbt"})
 			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
+			"face_panel": _face_panel(c)                  # {"cmd":"face_panel","dist":1.5} my right controller `dist` in front of the mirror's MEDIUM button
+			"mirror_q":                                   # {"cmd":"mirror_q","press":"LOW"} press a quality on the panel (as a pointer click would)
+				var mq = Net.world.get_node_or_null("Mirror") if Net.world else null
+				if mq and c.has("press"): mq._on_panel(str(c.press))
+				_line({"ev": "mark", "name": "mirror_q", "quality": mq._quality if mq else "", "vp_h": mq._vp.size.y if mq else 0,
+					"setting": Settings.get_value("graphics", "mirror_quality"), "mode": mq.mode if mq else -1, "back": _mirror_back(mq) if mq else {}})
 			"drop":                                       # {"cmd":"drop","prop":id,"at":[x,y,z],"v":[..]} world-space
 				var dp = Props._props.get(str(c.get("prop", "")))
 				if dp:
@@ -165,6 +184,36 @@ func _read_cmds() -> void:
 				if Net.world and Net.world.daynight: Net.world.daynight.set_phase(float(c.value))
 				_line({"ev": "ack", "cmd": "phase"})
 
+## the mirror's MEDIUM button `dist` m straight ahead of my right controller (rig faces the panel; the test sets the
+## controller's height to btn_y); acks a mark with where the button is
+func _face_panel(c: Dictionary) -> void:
+	var m = Net.world.get_node_or_null("Mirror") if Net.world else null
+	if m == null: _line({"ev": "mark", "name": "panel", "error": "no mirror"}); return
+	var n: Vector3 = m.global_transform.basis.z.normalized()
+	var bp: Vector3 = m._buttons[2].global_position
+	var b := Basis(Vector3.UP, atan2(n.x, n.z))                # −Z (my forward) = −n: facing the panel
+	rig.global_rotation.y = atan2(n.x, n.z)
+	var cl: Vector3 = rig.right.position
+	var want: Vector3 = bp + n * float(c.get("dist", 1.5)) - b * Vector3(cl.x, 0, cl.z)
+	rig.global_position = Vector3(want.x, rig.global_position.y, want.z)
+	for k in 6: await get_tree().physics_frame
+	_line({"ev": "mark", "name": "panel", "btn": _v(bp), "btn_y": snappedf(bp.y - rig.global_position.y, 0.001), "origin": _v(rig.global_position)})
+
+## the mirror's back (spec P1 "invisible from rear and pass-through for hands/head/body"): rays on the WORLD layer (what
+## hands, head and the player body collide with) from 0.6 m behind and in front of the glass, at 3 heights
+func _mirror_back(m) -> Dictionary:
+	var g: MeshInstance3D = m._glass
+	var n: Vector3 = m.global_transform.basis.z.normalized(); var up: Vector3 = m.global_transform.basis.y.normalized()
+	var sp: PhysicsDirectSpaceState3D = rig.get_world_3d().direct_space_state
+	var out := {"from_back": [], "from_front": []}
+	for dy in [-0.8, 0.0, 0.8]:
+		var p0: Vector3 = g.global_position + up * dy
+		for side in [["from_back", -1.0], ["from_front", 1.0]]:
+			var q := PhysicsRayQueryParameters3D.create(p0 + n * 0.6 * side[1], p0 - n * 0.1 * side[1], Layers.WORLD)
+			var h: Dictionary = sp.intersect_ray(q)
+			out[side[0]].append(snappedf((h.position - p0).dot(n), 0.001) if not h.is_empty() else null)
+	return out
+
 ## {"cmd":"iris","at":[dx,dy,dz],"face":[dx,dy,dz],"color":"#hex","gun":bool} — put a copy of IRIS (the eye body, as every
 ## peer draws it) at a spot relative to my origin + yaw, looking at `face` — for eye/gun stills through the VR renderer
 func _iris(c: Dictionary) -> void:
@@ -178,6 +227,7 @@ func _iris(c: Dictionary) -> void:
 	ra.set_target(head, head * Transform3D(Basis(), Vector3(-0.32, -0.42, -0.12)), head * Transform3D(Basis(), Vector3(0.32, -0.42, -0.12)))
 	if ra.get("_tag"): ra._tag.visible = false
 	if ra.iris and c.has("gun"): ra.iris.set_gun(bool(c.gun))
+	if ra.iris and c.has("thrust"): ra.iris.set_thrust(float(c.thrust))      # (10-27) what her bot would send
 	_line({"ev": "ack", "cmd": "iris"})
 
 ## {"cmd":"shot","path":"/tmp/x.png","at":[dx,dy,dz],"look":[dx,dy,dz],"size":[w,h]} — an OUTSIDE camera (not the
@@ -188,6 +238,13 @@ func _shot(c: Dictionary) -> void:
 	vp.msaa_3d = Viewport.MSAA_4X
 	add_child(vp)
 	var cam := Camera3D.new(); cam.cull_mask = 0xFFFFF & ~8; cam.fov = float(c.get("fov", 45.0)); vp.add_child(cam)
+	# "fp": see what MY EYES see (the headset's cull mask: no mirror-only body, yes first-person body) — e.g. my own
+	# shadow on the floor; "no_shadow": hide my avatar's shadow-only casters for an A/B (10-27 head shadow)
+	if c.get("fp", false): cam.cull_mask = rig.camera.cull_mask
+	var hidden := []
+	if c.get("no_shadow", false) and rig.own_body and rig.own_body.model:
+		for m in rig.own_body.model.find_children("*", "MeshInstance3D", true, false):
+			if m.visible and m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: m.visible = false; hidden.append(m)
 	var b := Basis(Vector3.UP, rig.global_rotation.y)
 	var at: Array = c.get("at", [0, 1.3, -1.8]); var lk: Array = c.get("look", [0, 1.2, 0])
 	var o: Vector3 = rig.camera.global_position * Vector3(1, 0, 1) + Vector3(0, rig.global_position.y, 0)
@@ -196,6 +253,7 @@ func _shot(c: Dictionary) -> void:
 	for i in 3: await RenderingServer.frame_post_draw
 	vp.get_texture().get_image().save_png(str(c.path))
 	vp.queue_free()
+	for m in hidden: m.visible = true
 	_line({"ev": "mark", "name": "shot", "path": str(c.path)})
 
 ## the quick wrist menu: shown + every button's world position + the panel's facing + the right fingertip
@@ -220,6 +278,7 @@ func _fbt() -> Dictionary:
 		var v = f.targets[k]
 		out.targets[k] = _v(v.origin if v is Transform3D else v)
 	out.merge(_snap.get("legs", {}))                  # post-IK bone positions (skeleton_updated hook)
+	if ob2 and "crouch" in ob2: out["crouch"] = ob2.crouch             # (10-27) the crouch model's own numbers
 	var p: Dictionary = rig.get_pose()
 	var u := PosePack.unpack(PosePack.pack(p.head, p.left, p.right, 1.0, Vector4(0.1, 0.2, 0.3, 0.4), p.fbt))
 	var rt := {"ok": u[0]}
