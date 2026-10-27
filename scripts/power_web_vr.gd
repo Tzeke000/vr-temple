@@ -150,6 +150,11 @@ func _palm(i: int) -> Vector3:
 	var p: XRController3D = rig.palm_l if i == 0 else rig.palm_r
 	return p.global_position if p else _ctrl(i).global_position
 
+## the palm pose is real (rig_xr.palm_valid): during a slow VR boot an untracked hand sits at the rig origin — at the feet —
+## and a trigger grab searched for objects THERE (bug pass 1, 10-27)
+func _palm_ok(i: int) -> bool:
+	return test_palm != null or not rig.has_method("palm_valid") or rig.palm_valid(i)
+
 func _input_of(i: int) -> Dictionary:
 	if test_input != null: return test_input[i]
 	if rig.has_method("input_state"): return rig.input_state(i)
@@ -168,6 +173,7 @@ func _holding_object(i: int) -> bool:
 
 ## something XR Tools could pick up in this hand's reach → that node (else null)
 func _grab_target(i: int):
+	if not _palm_ok(i): return null
 	var pk = _pk(i)
 	if pk:
 		var g = pk._get_closest_grab()
@@ -190,6 +196,7 @@ func _ranged_target(i: int) -> bool:
 
 ## the rig's own grab targets (rig_xr.gd grip chain): a bow in the other hand, the quiver, a slime, an antenna, Iris
 func _rig_target_near(i: int) -> bool:
+	if not _palm_ok(i): return false
 	var palm := _palm(i)
 	var other: XRController3D = rig.right if i == 0 else rig.left
 	for bw in get_tree().get_nodes_in_group("bow"):

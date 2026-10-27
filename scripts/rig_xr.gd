@@ -517,6 +517,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
+		if not palm_valid(i): return                     # an untracked hand is nowhere: nothing to take (bug pass 1)
 		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i) and not _try_cloth(i) and not _try_dummy(i): _try_carry(i)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
@@ -647,16 +648,34 @@ static func grip_to_palm(left_hand: bool, profile: String) -> Transform3D:
 	elif "pico" in profile: a = -40.0
 	return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(a)), Vector3(-GRIP_PALM_OFS if left_hand else GRIP_PALM_OFS, 0, 0))
 
+## (bug pass 1, 10-27) PER-HAND, EVERY FRAME: a palm with no valid pose of its own takes the grip's (rotated onto the palm)
+## even before the permanent switch below — during a slow VR boot the palm nodes sat at the rig origin (the player's FEET)
+## for many seconds, and trigger grabs searched there. OpenXR's rule (XR_SPACE_LOCATION_*_VALID_BIT; Unity XRI
+## isTracked, SteamVR bPoseIsValid): never use a pose the runtime hasn't marked valid.
 func _palm_follow_grip() -> void:
-	if not _palm_from_grip: return
 	for i in 2:
+		var pc: XRController3D = palm_l if i == 0 else palm_r
+		if not _palm_from_grip and pc.get_has_tracking_data(): continue
 		var g: XRController3D = grip_l if i == 0 else grip_r
+		if not g.get_has_tracking_data() and not _palm_from_grip: continue
 		var tr = XRServer.get_tracker(g.tracker)
-		(palm_l if i == 0 else palm_r).transform = g.transform * grip_to_palm(i == 0, str(tr.profile) if tr else "")
+		pc.transform = g.transform * grip_to_palm(i == 0, str(tr.profile) if tr else "")
 
+## a hand whose palm pose can be trusted: its own palm pose, or the grip pose it falls back on, is tracked. A hand with
+## neither is NOWHERE (its nodes sit at the rig origin) — nothing may be grabbed, carried or pulled from there.
+func palm_valid(i: int) -> bool:
+	var pc: XRController3D = palm_l if i == 0 else palm_r
+	var g: XRController3D = grip_l if i == 0 else grip_r
+	if pc == null or g == null: return false
+	return (pc.get_has_tracking_data() and not _palm_from_grip) or g.get_has_tracking_data()
+
+var _aim_since_ms := -1
 func _palm_watch(delta: float) -> void:
 	_xr_age += delta
-	if not _palm_from_grip and _xr_age > 2.0 and left.get_has_tracking_data() and not palm_l.get_has_tracking_data():
+	# the permanent "this runtime has no palm pose" decision waits 2 s of WALL CLOCK after the aim pose first tracks (it was
+	# 2 s of game time: at the 1–6 fps of a VR boot that's many real seconds — bug pass 1)
+	if _aim_since_ms < 0 and left.get_has_tracking_data(): _aim_since_ms = Time.get_ticks_msec()
+	if not _palm_from_grip and _aim_since_ms >= 0 and Time.get_ticks_msec() - _aim_since_ms > 2000 and not palm_l.get_has_tracking_data():
 		_palm_from_grip = true
 		palm_l.pose = "_grip_fallback"; palm_r.pose = "_grip_fallback"      # no such pose ⇒ XR leaves them to me
 		print("[xr] no palm pose from this runtime — avatar hands follow the GRIP pose (rotated onto the palm) instead")
