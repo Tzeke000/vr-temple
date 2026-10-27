@@ -3,8 +3,8 @@
 through held objects and each other").
 
 H1 empty hands pushed together: the collision hands stay apart (≥ 5 cm centre to centre) instead of overlapping
-H2 a can in EACH hand, hands driven into each other: both still held, and the cans' centres stay ≥ 5 cm apart
-   (two 6.6 cm cans that pass through would reach ~0)
+H2 a can in EACH hand, hands driven into each other: both still held, and the cans' colliders overlap ≤ 5 mm
+   (Jolt's contact pairs; two 6.6 cm cans that pass through each other overlap by cm)
 H3 a can in the left hand, the EMPTY right hand driven into it: the right collision hand stops ≥ 3 cm from the can's centre
 """
 import math
@@ -66,11 +66,20 @@ def run():
     hands_to([0.0, 1.20, -0.35], [0.0, 1.20, -0.35], steps=30); s = xr.fresh(0.6)
     n = len(xr.marks)
     xr.cmd(cmd="get", section="powers", key="power")              # (just a tick marker)
-    # where are the cans? ask the game through the hands' held prop positions (state carries collision hands only) — use
-    # the distance between the collision hands as the proxy (each can sits in its palm)
+    # (bug pass 1, 10-27) MEASURE THE CANS, not the hands: this used the distance between the two collision hands as a
+    # proxy (≥ 5 cm) — but each can sits wherever the hand closed on it, rotated, so the hands' gap says nothing about
+    # the cans' (measured: hands 0.043 m with the cans fine; hands 0.102 m with the cans 0.057 m apart). Now: Jolt's own
+    # contact pairs between the two cans' colliders give the overlap depth directly (Props: 1-2 mm contact slop is
+    # normal for touching bodies; two cans that pass through each other overlap by centimetres).
     a, b = s["chand"]
-    check("H2 two held cans don't pass through each other (hands held ≥ 5 cm apart, both still held)",
-          math.dist(a, b) >= 0.05 and s["held"] == ["pp_can_0", "pp_can_1"], "hands %.3f m, held %s" % (math.dist(a, b), s["held"]))
+    wc = s.get("watch", {}); pen = wc.get("pen", -1.0)
+    if __import__("os").environ.get("XRHOLD_DBG"):
+        for _k in range(8):
+            s2 = xr.fresh(0.25); w2 = s2.get("watch", {}); print("  H2 dbg pen", w2.get("pen"), "can0 gap/strain/phys", w2["pp_can_0"][5:], "can1", w2["pp_can_1"][5:], "chand", s2["chand"], flush=True)
+    cc = math.dist(wc["pp_can_0"][0], wc["pp_can_1"][0]) if "pp_can_1" in wc else -1
+    check("H2 two held cans don't pass through each other (their colliders overlap ≤ 5 mm, both still held)",
+          0.0 <= pen <= 0.005 and s["held"] == ["pp_can_0", "pp_can_1"],
+          "overlap %.4f m, can centres %.3f m apart, hands %.3f m, held %s" % (pen, cc, math.dist(a, b), s["held"]))
 
     # H3 empty right hand into the can held by the left
     with R.edit():
