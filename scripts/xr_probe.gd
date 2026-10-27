@@ -436,8 +436,27 @@ func _watched() -> Dictionary:
 	var out := {}
 	for id in _watch:
 		var p = Props._props.get(str(id))
-		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze, snappedf(p.mass, 0.0001)]
+		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze, snappedf(p.mass, 0.0001), _v(p.global_basis.y), snappedf(float(p.get("hold_gap") if p.get("hold_gap") != null else -1.0), 0.0001), snappedf(float(p.get("strain") if p.get("strain") != null else -1.0), 0.01), p.get("phys_hold")]
+	if _watch.size() >= 2 and out.size() >= 2: out["pen"] = _penetration(Props._props.get(str(_watch[0])), Props._props.get(str(_watch[1])))
 	return out
+
+## how deep the first two watched props' COLLIDERS overlap (m; 0 = apart/touching) — Jolt's own contact pairs
+## (xr_hold H2: "two held cans pass through each other" measured on the cans themselves, not on the hands — bug pass 1)
+func _penetration(a, b) -> float:
+	if a == null or b == null: return -1.0
+	var space: PhysicsDirectSpaceState3D = (a as Node3D).get_world_3d().direct_space_state
+	var worst := 0.0
+	for cs in (a as Node).find_children("*", "CollisionShape3D", false, false):
+		if (cs as CollisionShape3D).shape == null or (cs as CollisionShape3D).disabled: continue
+		var q := PhysicsShapeQueryParameters3D.new(); q.shape = (cs as CollisionShape3D).shape
+		q.transform = (cs as Node3D).global_transform; q.collision_mask = (b as CollisionObject3D).collision_layer
+		var ex: Array[RID] = [(a as CollisionObject3D).get_rid()]
+		for hit in space.intersect_shape(q, 16):                  # only B: anything else on its layer (a hand, a held thing) is not B
+			if hit.collider != b: ex.append(hit.rid)
+		q.exclude = ex
+		var pts := space.collide_shape(q, 16)
+		for k in range(0, pts.size() - 1, 2): worst = max(worst, (pts[k] as Vector3).distance_to(pts[k + 1]))
+	return snappedf(worst, 0.0001)
 
 func _run() -> Dictionary:
 	var r = rig.get("run")
