@@ -94,8 +94,8 @@ func _ready() -> void:
 	visible = false
 
 var _got_header := false
-var _hold_w := {"L": 0.0, "R": 0.0}     ## how much my copy of Iris's hand follows MY hand (0..1, eased over 0.15 s)
-var _hold_at := {"L": null, "R": null}
+var _hold_w := {"L": 0.0, "R": 0.0, "U": 0.0, "D": 0.0}     ## how much my copy of Iris's hand follows MY hand (0..1, eased over 0.15 s)
+var _hold_at := {"L": null, "R": null, "U": null, "D": null}
 var _iris_eye_col: AnimatableBody3D = null
 ## Iris's top/bottom arm targets (null = hanging free) + smoothed copies
 var _arm_u = null
@@ -345,6 +345,15 @@ func _process(delta: float) -> void:
 		var lx: Transform3D = _hands[0].global_transform; var rx: Transform3D = _hands[1].global_transform
 		var me = Net.world.player if Net.world else null
 		var lh: Dictionary = me.iris_hand_hold() if me and me.has_method("iris_hand_hold") else {}
+		for k in ["U", "D"]:                       # (10-27) her top/bottom plug in my hand: no network lag either
+			var wu: float = clampf(_hold_w[k] + (delta if lh.has(k) else -delta) / 0.15, 0.0, 1.0); _hold_w[k] = wu
+			if lh.has(k): _hold_at[k] = lh[k]
+			if wu > 0.0 and _hold_at[k] is Vector3:
+				var cur = ut if k == "U" else dt
+				var base: Vector3 = (cur as Transform3D).origin if cur is Transform3D else (_hold_at[k] as Vector3)
+				var xf := Transform3D(Basis(), base.lerp(_hold_at[k], wu))
+				if k == "U": ut = xf
+				else: dt = xf
 		for k in ["L", "R"]:
 			var w: float = _hold_w[k]
 			w = clampf(w + (delta if lh.has(k) else -delta) / 0.15, 0.0, 1.0); _hold_w[k] = w

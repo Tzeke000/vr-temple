@@ -20,7 +20,6 @@ var owner_peer := 1
 var handles := {}                    # handle id -> {"pos": Vector3, "idx": PackedInt32Array, "off": PackedVector3Array}
 var _rot := Quaternion.IDENTITY
 var _awake := 2.0                    # seconds of simulation left (wakes on touch / grab / fall)
-var _mm: MultiMeshInstance3D
 var _net_target := PackedVector3Array()
 var _send_t := 0.0
 var _born := 0                       # how many times I've split (child ids)
@@ -45,16 +44,74 @@ func _reset_rest() -> void:
 	for p in x: q.append(p - c)
 	_rot = Quaternion.IDENTITY
 
+## THE LOOK (10-27, Zeke+Vale spec §6 "green runny slime appears as linked spheres rather than cohesive dripping viscous
+## material"): the particles stay the simulation; what you SEE is one smooth implicit surface over them — a METABALL
+## field, the standard way to skin particle fluids (Blinn 1982 "blobby molecules"; Müller et al. 2003 SPH surfaces).
+## Each particle is a sphere SDF and they're joined with a polynomial SMOOTH MINIMUM (Quílez, "smooth minimum"), so
+## neighbours melt into one glossy body and a stretched blob draws a thinning, necking strand between the pulled parts
+## instead of a row of beads. Rendered by sphere-tracing that field inside a box round the blob (one draw call; the
+## fragment writes DEPTH so it sorts against the world and your hands). VR-correct: the ray starts at EYE_OFFSET, so
+## each eye traces its own ray (Godot multiview: VERTEX is in the centre view's space).
+const MAX_BALLS := 24
+const BALL_R := PR * 1.7                 ## each particle's skin radius (the old sphere size)
+const BLEND := {"runny": 0.035, "putty": 0.022}   ## smooth-union radius: runny melts together more, putty keeps more form
+const SLIME_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_always, cull_front, specular_schlick_ggx;
+uniform vec4 balls[24];
+uniform int count = 0;
+uniform float blend = 0.03;
+uniform vec4 tint : source_color = vec4(0.35, 1.0, 0.45, 0.8);
+float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
+float field(vec3 p) {                                   // world space
+	float d = 1e3;
+	int n = min(count, 24);
+	for (int i = 0; i < n; i++) d = smin(d, length(p - balls[i].xyz) - balls[i].w, blend);
+	return d;
+}
+void fragment() {
+	vec3 rv = VERTEX - EYE_OFFSET;                       // view space: this eye → the box's far face
+	float t_end = length(rv);
+	vec3 ro = (INV_VIEW_MATRIX * vec4(EYE_OFFSET, 1.0)).xyz;
+	vec3 rd = normalize((INV_VIEW_MATRIX * vec4(rv / t_end, 0.0)).xyz);
+	float t = 0.0; bool hit = false;
+	for (int s = 0; s < 64; s++) {
+		float d = field(ro + rd * t);
+		if (d < 0.0004 + 0.0008 * t) { hit = true; break; }
+		t += d;
+		if (t > t_end) break;
+	}
+	if (!hit) discard;
+	vec3 p = ro + rd * t;
+	const vec2 e = vec2(0.0015, -0.0015);
+	vec3 nw = normalize(e.xyy * field(p + e.xyy) + e.yyx * field(p + e.yyx) + e.yxy * field(p + e.yxy) + e.xxx * field(p + e.xxx));
+	vec3 nrm = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
+	NORMAL = nrm;
+	vec4 clip = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(p, 1.0));
+	DEPTH = clip.z / clip.w;
+	vec3 rdv = normalize(rv);
+	float fres = pow(1.0 - clamp(dot(nrm, -rdv), 0.0, 1.0), 3.0);
+	ALBEDO = tint.rgb * (0.75 + 0.25 * fres);
+	ALPHA = clamp(tint.a + 0.25 * fres, 0.0, 1.0);    // thin edges read denser, like a real gel
+	ROUGHNESS = 0.06;
+	SPECULAR = 0.7;
+	RIM = 0.35; RIM_TINT = 0.6;
+	EMISSION = tint.rgb * 0.12;
+}
+"""
+static var _slime_shader: Shader
+var _skin: MeshInstance3D
+var _skin_mat: ShaderMaterial
+
 func _ready() -> void:
 	add_to_group("slime")
 	if DisplayServer.get_name() == "headless": return
-	_mm = MultiMeshInstance3D.new(); var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
-	var sm := SphereMesh.new(); sm.radius = PR * 1.7; sm.height = PR * 3.4; sm.radial_segments = 12; sm.rings = 6
-	mm.mesh = sm; mm.instance_count = 0; _mm.multimesh = mm; _mm.top_level = true
-	var m := StandardMaterial3D.new(); m.albedo_color = color; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.roughness = 0.08; m.metallic_specular = 0.9; m.rim_enabled = true; m.rim = 0.6; m.emission_enabled = true
-	m.emission = color.darkened(0.6); m.emission_energy_multiplier = 0.4
-	_mm.material_override = m; _mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(_mm)
+	if _slime_shader == null: _slime_shader = Shader.new(); _slime_shader.code = SLIME_SHADER
+	_skin = MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3.ONE; _skin.mesh = bm; _skin.top_level = true
+	_skin_mat = ShaderMaterial.new(); _skin_mat.shader = _slime_shader
+	_skin_mat.set_shader_parameter("tint", color); _skin_mat.set_shader_parameter("blend", float(BLEND.get(kind, 0.03)))
+	_skin.material_override = _skin_mat; _skin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_skin.extra_cull_margin = 0.1; add_child(_skin)
 
 func centroid() -> Vector3:
 	return _centroid(x)
@@ -194,7 +251,16 @@ func _maybe_tear() -> void:
 		Slimes.split(self, mask, blob_id + "." + str(_born))
 
 func _draw() -> void:
-	if _mm == null: return
-	var mm := _mm.multimesh
-	if mm.instance_count != x.size(): mm.instance_count = x.size()
-	for i in x.size(): mm.set_instance_transform(i, Transform3D(Basis(), x[i]))
+	if _skin == null: return
+	var n: int = min(x.size(), MAX_BALLS)
+	if n == 0: _skin.visible = false; return
+	_skin.visible = true
+	var lo := x[0]; var hi := x[0]
+	var vb := PackedVector4Array(); vb.resize(MAX_BALLS)
+	for i in n:
+		lo = lo.min(x[i]); hi = hi.max(x[i])
+		vb[i] = Vector4(x[i].x, x[i].y, x[i].z, BALL_R)
+	var pad := Vector3.ONE * (BALL_R + float(BLEND.get(kind, 0.03)) + 0.01)
+	lo -= pad; hi += pad
+	_skin.global_transform = Transform3D(Basis.from_scale(hi - lo), (lo + hi) * 0.5)   # the box the field lives in
+	_skin_mat.set_shader_parameter("balls", vb); _skin_mat.set_shader_parameter("count", n)

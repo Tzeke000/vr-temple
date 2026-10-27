@@ -103,6 +103,28 @@ var _flame_light: OmniLight3D
 var _thrust := 0.0
 var thrust_want := 0.0                ## 0..1 — how hard my own thruster pushes (rig_iris decides; set_thrust)
 var _jet: AudioStreamPlayer3D
+## GRABBING MY PLUGS (10-27, Zeke+Vale spec §1 "four wire/plug-like hands … respond to hits but cannot be grabbed —
+## add precise graspable zones for plug tips; keep collision and grab distinct"). The grab zone is the PLUG ITSELF —
+## the segment from the clamp's back (+5 cm) to the pin tips (−8 cm) along the tip's z, plus its 2.5 cm half-width and
+## the 4 cm a closing palm needs — not a 10 cm ball round the tip's origin. All four (L, R, top, bottom).
+const PLUG_BACK := 0.05
+const PLUG_FRONT := -0.08
+const PLUG_GRAB_R := 0.065
+const PLUG_SIDES := ["L", "R", "U", "D"]
+static func plug_grab_dist(tip: Transform3D, p: Vector3) -> float:
+	var a: Vector3 = tip * Vector3(0, 0, PLUG_BACK); var b: Vector3 = tip * Vector3(0, 0, PLUG_FRONT)
+	var ab := b - a
+	var t: float = clampf((p - a).dot(ab) / max(ab.length_squared(), 1e-9), 0.0, 1.0)
+	return p.distance_to(a + ab * t)
+## the plug nearest a palm within the grab zone: "" or its key
+func plug_at(p: Vector3) -> String:
+	var best := ""; var bd := PLUG_GRAB_R
+	for k in PLUG_SIDES:
+		if not _arms.has(k): continue
+		var d := plug_grab_dist((_arms[k].tip as Node3D).global_transform, p)
+		if d < bd: bd = d; best = k
+	return best
+
 func set_thrust(level: float) -> void:
 	thrust_want = clampf(level, 0.0, 1.0)
 var _headless := DisplayServer.get_name() == "headless"

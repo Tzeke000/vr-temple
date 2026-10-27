@@ -10,6 +10,11 @@ extends Resource
 @export var trig_rearm := 0.5            ## …must come back below this before the next shot
 @export var trig_off := 0.35             ## below = let go
 @export var trig_grab := 0.7             ## a trigger squeeze with something grabbable in reach grabs it
+## (10-27, spec §3 "trigger held while punching auto-grabs any object"): a trigger grab is a SQUEEZE ONTO a thing — the
+## squeeze must start with it already in reach (or reach it within this window: sloppy timing still grabs), and the hand
+## must be slower than a punch. A fist that was ALREADY clenched when it arrived hits, it never grabs.
+@export var tgrab_window_s := 0.25
+@export var tgrab_max_mps := 1.5         ## palm speed (relative to my head) above this = a strike, not a grab (a reach-and-grab is < ~1 m/s)
 @export var grip_on := 0.8
 @export var grip_off := 0.5
 @export var double_tap_s := 0.4          ## the window for grip / B / Y double taps

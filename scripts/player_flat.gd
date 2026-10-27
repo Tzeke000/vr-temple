@@ -320,6 +320,12 @@ func _physics_process(delta: float) -> void:
 	# accelerate / brake instead of instant start-stop (crossplay research #4)
 	var want := Vector3(dir.x * speed, 0, dir.z * speed)
 	var acc: float = (14.0 if want.length() > 0.1 else 18.0) if is_on_floor() else 3.0
+	if is_on_floor():                                  # (10-27 spec §6) on ice the floor can only push your feet μ·g: you slide
+		var fl: Object = null
+		for i in get_slide_collision_count():
+			var sc := get_slide_collision(i)
+			if sc.get_normal().dot(Vector3.UP) > 0.7: fl = sc.get_collider(); break
+		acc = minf(acc, Surfaces.walk_accel_cap(fl, _gravity) if fl else acc)
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, acc * delta)
 	if not is_on_floor() and Vector2(velocity.x, velocity.z).length() > speed + 0.5:   # flung (a web): keep the momentum, steer only
 		hv = Vector3(velocity.x, 0, velocity.z)
@@ -447,7 +453,7 @@ func _iris_hand_looked_at() -> bool:
 	if ir == null: return false
 	var from := _cam.global_position; var fwd := -_cam.global_transform.basis.z
 	var best := ""; var best_d := 0.08; var along_best := 0.0
-	for k in ["L", "R"]:
+	for k in (["L", "R", "U", "D"] if ir.iris else ["L", "R"]):          # (10-27 spec §1: all four of her plugs)
 		var tp: Vector3 = (ir.iris._arms[k].tip as Node3D).global_position if ir.iris else ir._hands[0 if k == "L" else 1].global_position
 		var to: Vector3 = tp - from
 		var along := to.dot(fwd)
@@ -457,7 +463,7 @@ func _iris_hand_looked_at() -> bool:
 	if best == "": return false
 	_iris_hand = {"side": best, "dist": clamp(along_best, 0.35, 0.8)}
 	Net.iris_hand(true, 2, best)
-	show_notice("Holding Iris's %s hand — look up/down to shake it, E to let go" % ("left" if best == "L" else "right"))
+	show_notice("Holding Iris's %s hand — look up/down to shake it, E to let go" % {"L": "left", "R": "right", "U": "top", "D": "bottom"}[best])
 	return true
 
 ## E on IRIS's eye = ask to carry her (she decides). Held 1.1 m ahead like anything you carry.

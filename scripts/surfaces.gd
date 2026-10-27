@@ -22,7 +22,33 @@ const TABLE := {
 	"carpet": {"f": 0.95, "b": 0.4,  "absorb": true,  "roll": 3.5},
 	"grass":  {"f": 0.85, "b": 0.35, "absorb": true,  "roll": 5.0},
 	"sand":   {"f": 0.9,  "b": 0.6,  "absorb": true,  "roll": 15.0},
-	"ice":    {"f": 0.03, "b": 0.34,  "absorb": false, "roll": 0.3}}
+	"ice":    {"f": 0.03, "b": 0.34,  "absorb": false, "roll": 0.3, "walk": 0.08}}
+
+## WALKING FRICTION (10-27, Zeke+Vale spec §6 "player walks identically on ice and stone even though rolling balls behave
+## differently"). A walker's feet need a minimum friction to push off and to stop — the REQUIRED coefficient of friction,
+## Fh/Fv at heel strike / push-off, ≈ 0.20 for level walking (Redfern & DiPasquale; Redfern & Andres 1984; Hanson et al.
+## 1999 — CDC/NIOSH "RCOF during level walking is predictive of slipping"). A floor that offers MORE than that walks
+## normally (XR Tools' comfort acceleration is left alone: stone, wood, grass, carpet, even glass). One that offers LESS
+## is traction-limited: the ground can only push you μ·m·g, so you can't speed up, turn or stop faster than μ·g — you
+## slide. Shoes on ice: hard ice (−12 °C) 0.18–0.24 (Gao, Abeysekera et al. 2003/2004, Lund "slip resistant properties
+## of footwear on ice"), melting/wet ice far lower; the lane is polished wet ice (props use f 0.03), so a shoe gets "walk"
+## 0.08 ⇒ 0.78 m/s²: ~2 s to reach a walk, a ~1.5 m slide to stop. Every surface without "walk" uses its own f.
+const WALK_RCOF := 0.20
+
+static func walk_mu(collider: Object) -> float:
+	if collider == null: return 1.0
+	if collider.has_meta("surface"):
+		var t: Dictionary = TABLE.get(str(collider.get_meta("surface")), TABLE.stone)
+		return float(t.get("walk", t.f))
+	if "material_name" in collider:                          # standing on a prop: its material's surface equivalent
+		var t2: Dictionary = TABLE.get(PROP_AS.get(str(collider.material_name), "stone"), TABLE.stone)
+		return float(t2.get("walk", t2.f))
+	return 1.0
+
+## the most horizontal acceleration (m/s²) the ground under you can give your feet; INF = normal walking (not limited)
+static func walk_accel_cap(collider: Object, g: float) -> float:
+	var mu := walk_mu(collider)
+	return INF if mu >= WALK_RCOF else mu * g
 ## a PROP as the surface (a ball rolling on a crate / the seesaw): its material's equivalent
 const PROP_AS := {"wood": "wood", "stone": "stone", "metal": "metal", "glass": "glass", "ceramic": "tile", "plastic": "tile",
 	"rubber": "rubber", "bouncy": "rubber", "foam": "carpet"}

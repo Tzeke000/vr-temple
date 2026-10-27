@@ -831,7 +831,13 @@ func _apply_velocity_and_control(delta: float):
 		var current_traction := XRToolsGroundPhysicsSettings.get_move_traction(
 				ground_physics, default_physics)
 		var traction_factor: float = clamp(current_traction * delta, 0.0, 1.0)
+		var h_before := horizontal_velocity
 		horizontal_velocity = horizontal_velocity.lerp(control_velocity, traction_factor)
+		# (IRIS TEMPLE PATCH 10-27, spec §6 ice): below the walking RCOF the ground can only push your feet μ·g
+		# (Surfaces.walk_accel_cap) — you can't speed up / turn faster than that on ice
+		if on_ground:
+			var cap := Surfaces.walk_accel_cap(ground_node, gravity.length())
+			if cap < INF: horizontal_velocity = h_before + (horizontal_velocity - h_before).limit_length(cap * delta)
 
 	# Prevent the player from moving up steep slopes
 	if on_ground:
@@ -861,7 +867,12 @@ func _apply_velocity_and_control(delta: float):
 		local_velocity = velocity - ground_velocity
 		horizontal_velocity = local_velocity.slide(up_gravity)
 		vertical_velocity = local_velocity - horizontal_velocity
+		var hd_before := horizontal_velocity
 		horizontal_velocity = horizontal_velocity.lerp(Vector3.ZERO, drag_factor)
+		# (IRIS TEMPLE PATCH 10-27, spec §6 ice): stopping is friction too — on ice you slide to a stop at μ·g
+		if on_ground:
+			var capd := Surfaces.walk_accel_cap(ground_node, gravity.length())
+			if capd < INF: horizontal_velocity = hd_before + (horizontal_velocity - hd_before).limit_length(capd * delta)
 		velocity = horizontal_velocity + vertical_velocity + ground_velocity
 
 	# Perform bounce test if a collision occurred

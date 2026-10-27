@@ -58,6 +58,9 @@ var state := ["FREE", "FREE"]       ## per hand (spec §9)
 var _src := ["", ""]                ## HOLDING_STRAND / HOLDING_OBJECT: "trigger" | "grip"
 var _armed := [true, true]
 var _grip_on := [false, false]
+var _tsq_t := [-100.0, -100.0]      ## when this hand's trigger last crossed trig_grab going UP (the squeeze's start)
+var _tsq_up := [true, true]
+var _tlog_t := [-100.0, -100.0]     ## (one strike_no_grab log line per squeeze)         ## the trigger is below trig_grab (the next crossing is a new squeeze)
 var _grip_t := [-10.0, -10.0]       ## last empty grip press (double-tap window)
 var _dbl := [null, null]            ## the second press of a double grip: {t0, cycled, next}
 var ball_size := [0, 0]
@@ -193,6 +196,8 @@ func _rig_target_near(i: int) -> bool:
 		if bw.has_method("is_picked_up") and bw.is_picked_up() and bw.get_picked_up_by_controller() == other: return true
 	for s in get_tree().get_nodes_in_group("slime"):
 		if s.has_method("near") and s.near(palm, 0.08): return true
+	for cl in get_tree().get_nodes_in_group("cloth"):                # a flag / banner under the palm (10-27): the grip holds it
+		if cl.has_method("near") and cl.near(palm, 0.07): return true
 	for id in Net._remotes:
 		var b = Net._remotes[id].body
 		if b == null or b.get("springs") == null or not b.visible: continue
@@ -200,6 +205,7 @@ func _rig_target_near(i: int) -> bool:
 			if palm.distance_to(gp[1]) < 0.12: return true
 	var ir = Net.iris_remote()
 	if ir != null and palm.distance_to(ir._head.global_position) < 0.36: return true
+	if ir != null and ir.iris and ir.iris.plug_at(palm) != "": return true       # one of Iris's four plugs (10-27): the grip takes it
 	var head: Transform3D = rig.camera.global_transform
 	if palm.distance_to(head * Vector3(0.12 if i == 1 else -0.12, -0.12, 0.2)) < 0.25 and not get_tree().get_nodes_in_group("arrow_item").is_empty(): return true
 	return false
@@ -252,12 +258,19 @@ func physics_pre_movement(delta: float, player_body: XRToolsPlayerBody) -> void:
 		var full: bool = trig >= float(T.trig_fire)             # (NOT the runtime's trigger_click: SteamVR/Monado click Touch at ~0.75)
 		if trig < float(T.trig_rearm): _armed[i] = true
 		var taken := _trigger_taken(i)
+		if trig >= float(T.trig_grab) and _tsq_up[i]: _tsq_t[i] = _ptime; _tsq_up[i] = false
+		elif trig < float(T.trig_grab) - 0.1: _tsq_up[i] = true
+		# a trigger GRAB is a fresh squeeze onto something, at reaching speed — never a fist that was already closed when
+		# it arrived (a punch hits the crate, it doesn't stick to it). Grip grabs are XR Tools' own press-edge already.
+		var squeeze_ok: bool = _ptime - float(_tsq_t[i]) <= float(T.tgrab_window_s) and (_hand_vel[i] as Vector3).length() <= float(T.tgrab_max_mps)
 		# ---------------- TRIGGER
 		match state[i]:
 			"FREE", "CLIMBING", "GRIPPING_WEB":
 				if trig >= float(T.trig_grab) and _armed[i] and not taken:
 					var g = _grab_target(i) if state[i] == "FREE" else null
-					if g != null:                                  # ★ objects first: the trigger grabs it
+					if g != null and not squeeze_ok:               # a closed fist arriving: a strike, no grab — and no web
+						if _tlog_t[i] < float(_tsq_t[i]): _tlog_t[i] = _ptime; _log("strike_no_grab", i, {"what": str(g.get("prop_id")) if g.get("prop_id") != null else str(g.name), "v": snappedf((_hand_vel[i] as Vector3).length(), 0.01)})
+					elif g != null:                                # ★ objects first: the trigger grabs it
 						_armed[i] = false
 						var pk = _pk(i)
 						if pk:

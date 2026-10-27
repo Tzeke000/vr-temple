@@ -43,9 +43,29 @@ static func avatar_kg(remote) -> float:
 ## a boulder barely rolls), capped at what your legs can push (max_force, both hands' worth) this tick, and never
 ## driving it down into the floor. `want` = the velocity you were trying to move at (BEFORE the slide).
 ## Props someone else simulates are claimed first (Props.claim_now) — then pushed for everyone.
+static var _weighed := {}                ## body instance id → the physics frame its weight was last applied
+static var weight_contacts := 0          ## (tests) how many standing contacts shared the last weight
 static func push_props(cb: CharacterBody3D, want: Vector3, delta: float, player = null, skip: Array = []) -> void:
 	if player == null and Net.world: player = Net.world.player
 	var fmax: float = max_force(player, 2) if player else 450.0
+	# YOUR WEIGHT is ONE force, m·g, per physics step (10-27, spec §6 seesaw): it used to go on at FULL weight for every
+	# standing slide contact of every move_and_slide this step (XR Tools moves the body more than once a step; a plank
+	# under a capsule gives several contacts) ⇒ 2–4× the player's weight on the seesaw, which forced its hinge off-axis.
+	# Now: the standing contacts of this step share m·g (split evenly), and only once per body per physics frame.
+	var stand := []
+	for i in cb.get_slide_collision_count():
+		var c0 := cb.get_slide_collision(i)
+		var rb0 := c0.get_collider() as RigidBody3D
+		if rb0 == null or rb0 in skip or not ("prop_id" in rb0) or rb0.get_meta("broken", false) or rb0.freeze: continue
+		if c0.get_normal().dot(Vector3.UP) > 0.7: stand.append([rb0, c0.get_position()])
+	var fr := Engine.get_physics_frames()
+	var cid := cb.get_instance_id()
+	if not stand.is_empty() and int(_weighed.get(cid, -1)) != fr:
+		_weighed[cid] = fr
+		if _weighed.size() > 64: _weighed.clear()
+		var w_each: float = body_kg(player) * G / float(stand.size())
+		weight_contacts = stand.size()
+		for sc in stand: (sc[0] as RigidBody3D).apply_force(Vector3(0, -w_each, 0), (sc[1] as Vector3) - (sc[0] as RigidBody3D).global_position)
 	for i in cb.get_slide_collision_count():
 		var c := cb.get_slide_collision(i)
 		var rb := c.get_collider() as RigidBody3D
@@ -53,8 +73,7 @@ static func push_props(cb: CharacterBody3D, want: Vector3, delta: float, player 
 		if rb.is_picked_up() or rb.get("desktop_held") == true: continue
 		var n := c.get_normal()                                     # from the prop toward me
 		if n.dot(Vector3.UP) > 0.7:                                 # I'm STANDING on it, not pushing it (bug sweep 3 #2):
-			if not rb.freeze: rb.apply_force(Vector3(0, -body_kg(player) * G, 0), c.get_position() - rb.global_position)
-			continue                                                # my weight presses on it (the server does that for its own props)
+			continue                                                # my weight presses on it (above, once per step; the server does that for its own props)
 		if rb.freeze:
 			if Net.online(): Props.claim_now(rb)                     # someone else's copy: make it mine, push next tick
 			continue

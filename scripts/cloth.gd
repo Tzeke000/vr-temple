@@ -59,6 +59,7 @@ func _notification(what: int) -> void:
 	mesh = pm
 
 func _ready() -> void:
+	add_to_group("cloth")
 	if skip():
 		queue_free(); return                                   # cosmetic: the dedicated server doesn't simulate cloth
 	var m := StandardMaterial3D.new()
@@ -95,7 +96,118 @@ func _physics_process(delta: float) -> void:
 	if _n == 0: return
 	var t0 := Time.get_ticks_usec()
 	_wind(delta)
+	_hands_push(delta)
 	_PERF.add("cloth", Time.get_ticks_usec() - t0)
+
+## ---------- HANDS (10-27, Zeke+Vale spec §6 "fan-driven flags move in wind but cannot be grabbed or struck; other flags
+## near the wall likewise lack contact") ----------
+## STRUCK: Jolt collides a soft body by its VERTICES only (no vertex radius in Godot's API), and these sheets have a vertex
+## every ~10 cm — a 3 cm-thick palm slips between them, so a slap went straight through. Same remedy as my own cables
+## (iris_body._push_cable): every hand this peer knows (my two + everyone's hand colliders) is a 5 cm ball; a point inside
+## it gets the hand's approach speed along the contact normal (an inelastic hit: Δv = max(0, (v_hand − v_point)·n),
+## impulse = m_point·Δv) plus a half-step depenetration — a slap throws the sheet, a slow hand parts it.
+## GRABBED: a closed hand pins the points it closes on to an attachment node that follows the hand (SoftBody3D's own
+## pinned-point attachments — the engine moves them; the sheet's constraints drag the rest), let go = unpinned, it falls
+## back under gravity + wind. LOCAL like the rest of the cloth: your copy is the one you're holding.
+const HAND_R := 0.05
+var _prev := PackedVector3Array()
+var _hand_prev := {}
+var handles := {}                        ## handle id -> {"node": Node3D, "idx": PackedInt32Array}
+var touched := 0                         ## points pushed by a hand so far (tests)
+
+func _hand_points() -> Array:            ## [[key, centre]] of every hand near this sheet
+	var out := []
+	var reach: float = max(cloth_size.x, cloth_size.y) + 0.4
+	var me = Net.world.player if Net.world else null
+	if me and me.has_method("get_pose"):
+		var pose: Dictionary = me.get_pose()
+		for sd in ["left", "right"]:
+			if not pose.has(sd): continue
+			var px: Transform3D = pose[sd]
+			var c := px * Vector3(-0.015 if sd == "left" else 0.015, 0, -0.045)
+			if c.distance_to(_anchor) < reach: out.append(["vr:%d" % (0 if sd == "left" else 1), c])   # (= its grab handle id: a hand doesn't shove what it holds)
+	for rh in get_tree().get_nodes_in_group("remote_hand"):
+		if not (rh is CollisionObject3D) or (rh as CollisionObject3D).collision_layer == 0: continue
+		var c2: Vector3 = (rh as Node3D).global_position
+		if c2.distance_to(_anchor) < reach: out.append([str(rh.get_instance_id()), c2])
+	return out
+
+func _hands_push(delta: float) -> void:
+	if delta <= 0.0: return
+	var hands := _hand_points()
+	if hands.is_empty():                                         # nobody's hand near this sheet: nothing to do (cost)
+		_prev.clear(); _hand_prev.clear(); return
+	if _prev.size() != _n:                                       # a hand just arrived: point velocities start from here
+		_prev.resize(_n)
+		for i in _n: _prev[i] = get_point_transform(i)
+	var seen := {}
+	var mp: float = total_mass / float(max(1, _n))
+	for h in hands:
+		var key: String = h[0]; var c: Vector3 = h[1]
+		seen[key] = true
+		var vh: Vector3 = (c - (_hand_prev[key] as Vector3)) / delta if _hand_prev.has(key) else Vector3.ZERO
+		_hand_prev[key] = c
+		var held_by_this := handles.has(key)
+		# a hand that passes through the MIDDLE of a cell touches its face, not a vertex: the corners within (hand radius +
+		# half the cell's diagonal) share the hit, weighted by how close they are (the face's own barycentric-ish share)
+		var reach: float = HAND_R + 0.5 * Vector2(cloth_size.x / cells.x, cloth_size.y / cells.y).length()
+		for i in _free:
+			var p := get_point_transform(i)
+			var d := p - c
+			var dl := d.length()
+			if dl >= reach or dl < 1e-5 or held_by_this: continue
+			var nrm := d / dl
+			var vp := (p - _prev[i]) / delta
+			var share: float = 1.0 if dl <= HAND_R else 1.0 - (dl - HAND_R) / (reach - HAND_R)
+			var dv: float = max(0.0, (vh - vp).dot(nrm)) * share + max(0.0, HAND_R - dl) / delta * 0.5
+			if dv <= 0.0: continue
+			apply_impulse(i, nrm * dv * mp)
+			touched += 1
+	for k in _hand_prev.keys(): if not seen.has(k): _hand_prev.erase(k)
+	for i in _n: _prev[i] = get_point_transform(i)
+
+## a closed hand at `pos`: pin the free points within reach to it (returns how many). hid = who (e.g. "vr:1")
+func grab(hid: String, pos: Vector3, r := 0.07) -> int:
+	release(hid)
+	var idx := PackedInt32Array()
+	var best := -1; var bd := INF
+	for i in _free:
+		var d := get_point_transform(i).distance_to(pos)
+		if d < r: idx.append(i)
+		if d < bd: bd = d; best = i
+	if idx.is_empty() and best >= 0 and bd < r * 1.5: idx.append(best)
+	if idx.is_empty(): return 0
+	# the hand CLOSES on it: the attachment starts at the grabbed patch's centre (each point keeps its offset from there)
+	# and then goes to the palm, so the patch ends up in the hand instead of hovering where it was touched
+	var cen := Vector3.ZERO
+	for i in idx: cen += get_point_transform(i)
+	cen /= float(idx.size())
+	var hn := Node3D.new(); hn.name = "Grip_" + hid.replace(":", "_"); hn.top_level = true
+	add_child(hn); hn.global_position = cen
+	for i in idx: set_point_pinned(i, true, get_path_to(hn))
+	hn.global_position = pos
+	handles[hid] = {"node": hn, "idx": idx}
+	return idx.size()
+
+func move_handle(hid: String, pos: Vector3) -> void:
+	if handles.has(hid): (handles[hid].node as Node3D).global_position = pos
+
+func release(hid: String) -> void:
+	if not handles.has(hid): return
+	var h: Dictionary = handles[hid]; handles.erase(hid)
+	for i in h.idx: set_point_pinned(i, false)
+	(h.node as Node).queue_free()
+
+func held_points() -> int:
+	var n := 0
+	for k in handles: n += (handles[k].idx as PackedInt32Array).size()
+	return n
+
+## anything of this sheet within r of a point (a hand deciding whether a grip is for the cloth)
+func near(pos: Vector3, r := 0.07) -> bool:
+	if _n == 0 or pos.distance_to(_anchor) > max(cloth_size.x, cloth_size.y) + r: return false
+	for i in _free: if get_point_transform(i).distance_to(pos) < r: return true
+	return false
 
 func _wind(delta: float) -> void:
 	_t += delta
@@ -135,4 +247,4 @@ func state() -> Dictionary:
 	var lo := INF; var c := Vector3.ZERO
 	for i in _n:
 		var p := get_point_transform(i); c += p; lo = min(lo, p.y)
-	return {"points": _n, "centre": c / max(1, _n), "lowest": lo}
+	return {"points": _n, "centre": c / max(1, _n), "lowest": lo, "held": held_points(), "touched": touched}

@@ -472,7 +472,7 @@ func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 	for side in SIDES:
 		var s := -1.0 if side == "L" else 1.0
 		var socket: Vector3 = _socket(side, head)
-		if side in ["U", "D"] and not (_hands[side] is Vector3) and _held[side] == null:
+		if side in ["U", "D"] and not (_hands[side] is Vector3) and _held[side] == null and not _hand_holds.has(side):
 			_hand_at[side] = null; continue                                         # hanging free: the cable sways on its own
 		var goal: Vector3 = _hands[side] if _hands[side] is Vector3 else (head * Vector3(s * 0.32, -0.42, -0.12) if side in ["L", "R"] else _hand_pos(side))
 		var held = _held[side]
@@ -536,11 +536,17 @@ func _holder_xf(hold: Dictionary):
 	if ra == null or not is_instance_valid(hold.body): return null
 	return (hold.body as Node3D).global_transform
 
+static func _side_name(side: String) -> String:
+	return {"L": "left hand", "R": "right hand", "U": "top hand", "D": "bottom hand"}.get(side, "hand")
+
 func _on_hand_hold(by: int, on: bool, hand: int, side: String) -> void:
 	var who := str(Net.names.get(by, "someone"))
 	if Net._remotes.has(by): who = str(Net._remotes[by].display_name)
 	var now := Time.get_unix_time_from_system()
-	var mine: String = ("left" if side == "L" else "right") + " hand"
+	var mine: String = _side_name(side)
+	if not side in SIDES: return
+	if side in ["U", "D"] and not (_hand_at[side] is Vector3):       # a free-hanging top/bottom cable: its plug is wherever my
+		_hand_at[side] = (body._arms[side].tip as Node3D).global_position if body and body._arms.has(side) else _hand_pos(side)   # cable sim has it
 	if not on:
 		if _hand_holds.has(side) and int(_hand_holds[side].peer) == by: _hand_release(side, "let go")
 		return
@@ -560,7 +566,7 @@ func _hand_release(side: String, why: String) -> void:
 	if h == null: return
 	_hand_holds.erase(side)
 	_hand_pushed_t[side] = Time.get_unix_time_from_system()
-	_events.append({"type": "hand_released", "by": h.who, "hand": ("left" if side == "L" else "right") + " hand", "why": why,
+	_events.append({"type": "hand_released", "by": h.who, "hand": _side_name(side), "why": why,
 		"held_s": snappedf(Time.get_unix_time_from_system() - float(h.t0), 0.1), "shakes": int(h.rev) / 2, "t": Time.get_unix_time_from_system()})
 
 ## count their hand's up/down reversals (≥ SHAKE_M each); two = one shake ⇒ "handshake" (once per hold)
@@ -577,7 +583,7 @@ func _shake_track(side: String, h: Dictionary, p: Vector3) -> void:
 		elif y - float(h.ext) > SHAKE_M: h.dir = 1; h.ext = y; h.rev = int(h.rev) + 1
 	if not bool(h.shook) and int(h.rev) >= 2:
 		h.shook = true
-		_events.append({"type": "handshake", "by": h.who, "hand": ("left" if side == "L" else "right") + " hand", "t": Time.get_unix_time_from_system()})
+		_events.append({"type": "handshake", "by": h.who, "hand": _side_name(side), "t": Time.get_unix_time_from_system()})
 
 ## FEELING things hit me: anything fast arriving at my eye / hands. The eye gets knocked (momentum).
 func _sense_hits(delta: float) -> void:
@@ -1498,7 +1504,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"hold_iris_hand":                     # (another bot, e.g. a test player) holds one of Iris's hands: {"on", "hand": 0|1, "side": "L"|"R"}
 			var hs := str(r.get("side", "R")); var hh := int(r.get("hand", 1)); var on := bool(r.get("on", true))
 			var ira = Net.iris_remote()
-			if ira:                                       # my own hand mustn't fight her clamp while I hold it
+			if ira and hs in ["L", "R"]:                  # my own hand mustn't fight her clamp while I hold it
 				var tb = ira.hand_bodies[0 if hs == "L" else 1]; var ms := "L" if hh == 0 else "R"
 				_hand_ignore[ms] = _hand_ignore[ms].filter(func(x): return x != tb)
 				if on: _hand_ignore[ms] = _hand_ignore[ms] + [tb]
@@ -1566,6 +1572,7 @@ func _state() -> Dictionary:
 			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null, "U": _held["U"].prop_id if _held["U"] else null, "D": _held["D"].prop_id if _held["D"] else null},
 			"carry_allow": carry_allow, "carried": _carriers.size() > 0, "thrust": _thrust, "thrust_level": snappedf(thrust_level, 0.01), "thrust_sent": _thrust_sent,
 			"hand_held_by": _held_by(),
+			"tips": {"L": _v3(body._arms["L"].tip.global_position), "R": _v3(body._arms["R"].tip.global_position), "U": _v3(body._arms["U"].tip.global_position), "D": _v3(body._arms["D"].tip.global_position)} if body and body._arms.has("D") else {},
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
 
 func _v3(v: Vector3) -> Array:

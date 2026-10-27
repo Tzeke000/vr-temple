@@ -90,6 +90,7 @@ func _ready() -> void:
 
 const LANES := [["STONE", "stone", Color(0.62, 0.6, 0.57)], ["ICE", "ice", Color(0.75, 0.9, 1.0)],
 	["GRASS", "grass", Color(0.25, 0.55, 0.2)], ["CARPET", "carpet", Color(0.55, 0.15, 0.18)]]
+const LANE_TEX := {"stone": ["sandstone", 0.8], "ice": ["ice", 1.2], "grass": ["grass", 0.9], "carpet": ["carpet", 0.6]}   # [texture set, metres per tile]
 const LANE_X0 := -5.2
 const LANE_DX := -0.8
 const LANE_Z0 := -2.0
@@ -99,8 +100,12 @@ func _surface_lanes() -> void:
 	for i in LANES.size():
 		var L: Array = LANES[i]
 		var x := LANE_X0 + i * LANE_DX
-		var m := StandardMaterial3D.new(); m.albedo_color = L[2]; m.roughness = 0.15 if L[1] == "ice" else 0.95
-		if L[1] == "ice": m.metallic_specular = 1.0
+		# (10-27, Zeke+Vale spec §6 P2 "carpet, grass, ice and stone lanes are coloured rectangular prisms without
+		# realistic surface texture"): scanned CC0 surfaces (textures/*/SOURCE.md) — the LOOK only; the physics stays
+		# Surfaces.tag below (the ball distances Zeke saw are preserved: nothing about friction changed here)
+		var m: StandardMaterial3D = PBR.mat(LANE_TEX[L[1]][0], LANE_TEX[L[1]][1])
+		if L[1] == "ice":                                       # wet polished ice: a mirror-ish clear coat over the scan
+			m = m.duplicate(); m.clearcoat_enabled = true; m.clearcoat = 1.0; m.clearcoat_roughness = 0.03; m.metallic_specular = 0.9
 		var slab := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.6, 0.02, LANE_LEN)
 		slab.mesh = bm; slab.material_override = m; slab.position = Vector3(x, 0.01, LANE_Z0 + LANE_LEN * 0.5); add_child(slab)
 		var sb := Solid.box(slab); Surfaces.tag(sb, L[1])

@@ -266,11 +266,13 @@ func _try_iris_hand(i: int) -> bool:
 	var ir = Net.iris_remote()
 	if ir == null: return false
 	var palm: XRController3D = palm_l if i == 0 else palm_r
-	var best := ""; var bd := 0.10
-	for k in ["L", "R"]:
-		var tp: Vector3 = (ir.iris._arms[k].tip as Node3D).global_position if ir.iris else ir._hands[0 if k == "L" else 1].global_position
-		var d := palm.global_position.distance_to(tp)
-		if d < bd: bd = d; best = k
+	var best := ""
+	if ir.iris: best = ir.iris.plug_at(_palm_pose(i) * Vector3(-0.015 if i == 0 else 0.015, 0, -0.045))   # my plug's own grab zone (iris_body, spec §1)
+	else:                                                         # (no drawn body: the old 10 cm ball on her L/R hands)
+		var bd := 0.10
+		for k in ["L", "R"]:
+			var d0 := palm.global_position.distance_to(ir._hands[0 if k == "L" else 1].global_position)
+			if d0 < bd: bd = d0; best = k
 	if best == "": return false
 	_iris_hand[i] = best
 	var tp0: Vector3 = (ir.iris._arms[best].tip as Node3D).global_position if ir.iris else ir._hands[0 if best == "L" else 1].global_position
@@ -295,6 +297,26 @@ func _slime_follow() -> void:
 		if not _sliming[i]: continue
 		var palm: XRController3D = palm_l if i == 0 else palm_r
 		for s in get_tree().get_nodes_in_group("slime"): s.move_handle("vr:%d" % i, palm.global_position)
+
+## CLOTH (10-27, spec §6 "flags cannot be grabbed"): grip with the palm on a flag / banner / curtain pins the bit of
+## cloth under it to this hand (cloth.gd grab — the soft body's own pinned-point attachments); let go = it falls back.
+## An empty hand only (a prop in reach wins: XR Tools took it).
+var _clothing := [null, null]
+func _try_cloth(i: int) -> bool:
+	var pk = _pickup(i)
+	if pk and pk.picked_up_object: return false
+	var c := _palm_pose(i).origin                                               # the palm: what closes on the cloth
+	for cl in get_tree().get_nodes_in_group("cloth"):
+		if cl.has_method("near") and cl.near(c, 0.09) and cl.grab("vr:%d" % i, c, 0.09) > 0:   # (palm + closing fingers ≈ 9 cm)
+			_clothing[i] = cl; haptic("L" if i == 0 else "R", 0.2, 0.05); return true
+	return false
+
+func _cloth_follow() -> void:
+	for i in 2:
+		var cl = _clothing[i]
+		if cl == null: continue
+		if not is_instance_valid(cl): _clothing[i] = null; continue
+		cl.move_handle("vr:%d" % i, _palm_pose(i).origin)
 
 ## someone's ANTENNA / TAIL (avatars with spring chains — the Bee, 10-24): grip within 10 cm of it holds it; it
 ## follows this hand for everyone (Net.tug) and springs back when you let go. An empty hand only (a held prop wins).
@@ -323,6 +345,10 @@ func _carry_release(i: int) -> void:
 		return
 	if _tugging[i] != null:
 		Net.tug(_tugging[i][0], _tugging[i][1], i, false); _tugging[i] = null
+		return
+	if _clothing[i] != null:
+		if is_instance_valid(_clothing[i]): _clothing[i].release("vr:%d" % i)
+		_clothing[i] = null
 		return
 	if _sliming[i]:
 		_sliming[i] = false
@@ -392,7 +418,7 @@ func _try_draw(i: int) -> bool:
 func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
-		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i): _try_carry(i)
+		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i) and not _try_cloth(i): _try_carry(i)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
@@ -659,9 +685,35 @@ func _hold_visuals(delta: float) -> void:
 			_strain_t[i] = 0.12
 			haptic("L" if i == 0 else "R", 0.08 + 0.22 * strain, 0.05, 60.0)
 
+## STANDING ON A PROP (10-27, spec §6 "the seesaw rotates around unexpected axes when walked on"): my own body segments
+## (self_body / the fitted avatar's legs + feet, SELF_BODY) are KINEMATIC and props collide with them — so the feet I
+## stand on a plank with sank into it as it tipped and shoved it with infinite mass, against its hinge: measured in the
+## sim 10-27, the seesaw's pivot was forced 10 cm off the fulcrum and past its 16° stop. What holds me up is the PlayerBody
+## and what presses down is my weight (Strength.push_props, m·g once per step) — the thing under my feet must not ALSO
+## be plowed by my legs. So the prop I'm standing on ignores my body segments until I step off it.
+var _stood_on: RigidBody3D = null
+func _stand_exceptions() -> void:
+	var g = body.ground_node if body and body.on_ground else null
+	var now: RigidBody3D = g as RigidBody3D if g is RigidBody3D and "prop_id" in g else null
+	if now == _stood_on: return
+	for b in _self_solids():
+		if _stood_on and is_instance_valid(_stood_on): b.remove_collision_exception_with(_stood_on)
+		if now: b.add_collision_exception_with(now)
+	_stood_on = now
+
+func _self_solids() -> Array:
+	var out := []
+	if self_body and self_body.collision_layer != 0: out.append(self_body)
+	var ph = own_body.get("physique") if own_body and is_instance_valid(own_body) else null
+	if ph and ph.get("segs"):
+		for n in ph.segs: if (ph.segs[n].body as CollisionObject3D).collision_layer == Layers.SELF_BODY: out.append(ph.segs[n].body)
+	return out
+
 func _physics_process(delta: float) -> void:
 	_palm_follow_grip()
 	_slime_follow()
+	_cloth_follow()
+	_stand_exceptions()
 	_auto_nock()
 	_hold_visuals(delta)
 	# what I'm carrying slows me (Strength)

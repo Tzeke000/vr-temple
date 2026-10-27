@@ -833,14 +833,23 @@ func iris_hand_up(on: bool, hand: int, side: String) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "action"): return
-	if hand < 0 or hand > 2 or not side in ["L", "R"]: return
+	if hand < 0 or hand > 2 or not side in ["L", "R", "U", "D"]: return   # (10-27: her top + bottom plugs too)
 	var ip := iris_peer()
 	if ip == 0 or ip == id: return
 	if on and _remotes.has(id) and _remotes.has(ip):              # only from close by (her clamp ↔ their hand / their eyes)
-		var her: Vector3 = _remotes[ip]._hands[0 if side == "L" else 1].global_position
-		var theirs: Vector3 = _remotes[id]._hands[hand].global_position if hand < 2 else _remotes[id]._head.global_position
-		if her.distance_to(theirs) > (0.4 if hand < 2 else 2.8): return
+		var ra = _remotes[ip]
+		var her: Vector3; var slack := 0.0
+		if side in ["L", "R"]: her = ra._hands[0 if side == "L" else 1].global_position
+		else:                                                    # top/bottom: where she aims it, or (hanging free, each peer's
+			var aim = ra._arm_u if side == "U" else ra._arm_d     # cable sways its own way) anywhere it can hang: ≤ a cable from her eye
+			if aim is Vector3: her = aim
+			else: her = ra._head.global_position; slack = 0.78
+		var theirs: Vector3 = ra_hand(id, hand)
+		if her.distance_to(theirs) > (0.4 if hand < 2 else 2.8) + slack: return
 	iris_hand_down.rpc_id(ip, id, on, hand, side)
+
+func ra_hand(id: int, hand: int) -> Vector3:
+	return _remotes[id]._hands[hand].global_position if hand < 2 else _remotes[id]._head.global_position
 
 @rpc("authority", "reliable")
 func iris_hand_down(by: int, on: bool, hand: int, side: String) -> void:

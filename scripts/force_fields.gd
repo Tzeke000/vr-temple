@@ -63,7 +63,11 @@ func _moon() -> void:
 	var a := Area3D.new(); a.name = "MoonZone"
 	a.gravity_space_override = Area3D.SPACE_OVERRIDE_REPLACE
 	a.gravity = MOON_G; a.gravity_direction = Vector3.DOWN
-	a.collision_layer = 0; a.collision_mask = Layers.PROPS | Layers.HELD
+	# (10-27, Zeke+Vale spec §6 "moon gravity affects thrown objects but not player jump height"): the zone only SCANNED
+	# props, so the VR PlayerBody (L20) never entered it. Jolt gives a CharacterBody3D the area's gravity in its direct
+	# state's total_gravity (bare probe 10-27: 9.81 → 1.62 inside), which is exactly what XR Tools' PlayerBody reads every
+	# step — so the jump (same take-off speed) goes 9.81/1.62 ≈ 6× higher and the boundary is the area's own edge.
+	a.collision_layer = 0; a.collision_mask = Layers.PROPS | Layers.HELD | Layers.PLAYER_BODY
 	var cs := CollisionShape3D.new(); var cy := CylinderShape3D.new(); cy.radius = MOON_R; cy.height = MOON_H
 	cs.shape = cy; a.add_child(cs); a.position = MOON_AT + Vector3(0, MOON_H * 0.5, 0)
 	add_child(a)
@@ -143,7 +147,9 @@ func _flag() -> void:
 	flag.cloth_size = Vector2(0.6, 0.9); flag.cells = Vector2i(8, 12); flag.pin_edge = "top"   # a top-pinned sheet turned 90°: its
 	flag.rotation.z = PI * 0.5                                  # pinned edge runs up the pole (a left-pinned sheet trips Jolt: see cloth.gd)
 	flag.color = Color(0.12, 0.35, 0.75); flag.trim = Color(0.95, 0.95, 0.95); flag.wind = Vector3(0.8, 0, 0.4); flag.gust = 0.7
-	flag.position = FLAG_AT + Vector3(0.45 + 0.03, 2.75, 0)
+	# (10-27 spec §6 "flags cannot be grabbed or struck"): it flew 2.45–3.05 m up — above any hand (a 1.74 m adult reaches
+	# ~2.2 m). Now 1.85–2.45 m: its lower edge is in reach, and it's still inside the fan's jet (~7–8 m/s there, wind_at)
+	flag.position = FLAG_AT + Vector3(0.45 + 0.03, 2.15, 0)
 	flag.extra_wind = wind_at
 	add_child(flag)
 

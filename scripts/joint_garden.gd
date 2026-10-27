@@ -97,8 +97,16 @@ func _door(wood: Material) -> void:
 	door.grips = [{"at": Vector3(w - 0.09, -0.05, 0.075), "curl": Vector2(0.8, 0.7)},     # the handle, from either side
 		{"at": Vector3(w - 0.09, -0.05, -0.075), "curl": Vector2(0.8, 0.7)}]
 	door.mass = 15.0                                        # a hollow-core door (the solid slab would be ~47 kg)
-	door.angular_damp = 1.2                                 # air + hinge friction: it doesn't swing forever
-	_hinge(post, door, DOOR_AT + Vector3(-w * 0.5, h * 0.5 + 0.02, 0), Vector3.UP, -100.0, 100.0)
+	# (10-27, Zeke+Vale spec §6 "the door swings freely but a slam decelerates unnaturally, like slow motion"): it had
+	# angular_damp 1.2/s (+ the project's 0.1) — VISCOUS damping, ω falls 27 %/s in proportion to speed, so a slam bled
+	# its speed away and drifted shut. A real door has almost no viscous loss: its hinges give a small CONSTANT friction
+	# torque and the air a QUADRATIC one, so a slammed door keeps nearly all its speed until it hits the STOP on the
+	# jamb and stops dead (bang). Both torques are in _door_step; the stop is the hinge's lower limit at 0° (closed) —
+	# a real door opens ONE way (door_deg: toward the visitors).
+	door.angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; door.angular_damp = 0.0
+	door.set("_air_area", 0.0)                              # (prop.gd's linear air drag at the COM → the door's own rotational drag)
+	_door_j = _hinge(post, door, DOOR_AT + Vector3(-w * 0.5, h * 0.5 + 0.02, 0), Vector3.UP, 0.0, 100.0)
+	_door_rb = door; _door_w = w; _door_h = h
 
 func _lever(stone: Material) -> void:
 	var base := _block(Vector3(0.3, 0.5, 0.3), LEVER_AT + Vector3(0, 0.25, 0), stone)
@@ -169,6 +177,52 @@ func _punching_bag(wood: Material) -> void:
 	_rope = rope
 
 var _rope: Node3D
+
+# ---------- the door's real losses (spec §6 door slam) ----------
+## HINGE FRICTION: three butt hinges carrying a 15 kg door — a small constant (Coulomb) torque. No measured value found;
+## 1.0 N·m is chosen so a gentle 1 rad/s push glides ~2 rad (θ = I·ω²/2τ, I = m·w²/3 = 4.05 kg·m²) — doors glide.
+## AIR: a plate turning about its edge, τ = ⅛·ρ·Cd·h·w⁴·ω² (integrate ½ρCd(ωr)²·h·r dr over the width; Cd ≈ 1.17 for a
+## flat plate broadside, Hoerner "Fluid-Dynamic Drag" 3-16) ≈ 0.23·ω² N·m — a 4 rad/s slam loses < 10 % before the jamb.
+const DOOR_HINGE_TAU := 1.0
+const DOOR_CD := 1.17
+const DOOR_SLAM_W := 0.8                                     # rad/s at the stop or faster = a slam you hear
+var _door_rb: RigidBody3D
+var _door_j: HingeJoint3D
+var _door_w := 0.9
+var _door_h := 2.0
+var _door_prev_w := 0.0
+var _door_prev_a := 0.0
+var door_slams: Array = []                                   # [{"w": rad/s at the stop, "t": …}] (tests + the sound)
+
+## the door's opening angle (deg): 0 = shut against its stop, + = open. The hinge (axis UP) measures + as a turn about
+## −Y in this frame (Jolt's hinge angle sign, measured 10-27: a +Y spin went straight into the 0° stop), so it opens
+## toward the visitors (+Z): pull it from the front, push it from behind.
+func door_deg() -> float:
+	if _door_rb == null: return 0.0
+	var x: Vector3 = (global_transform.basis.inverse() * _door_rb.global_transform.basis).x
+	return -rad_to_deg(atan2(-x.z, x.x))
+
+func _door_step(delta: float) -> void:
+	if _door_rb == null or not is_instance_valid(_door_rb) or delta <= 0.0: return
+	var axis: Vector3 = -global_transform.basis.y.normalized()        # + about this = opening (see door_deg)
+	var w: float = _door_rb.angular_velocity.dot(axis)
+	var a := door_deg()
+	# the stop: it was swinging shut fast and is now at the jamb ⇒ a slam (the joint limit stopped it dead). The swing
+	# speed comes from the ANGLE's change, so every peer hears it — a copy that only follows the owner's transform
+	# (frozen) has no angular velocity of its own.
+	var w_seen: float = deg_to_rad(a - _door_prev_a) / delta
+	if a < 1.5 and _door_prev_a >= 1.5 - 0.01 and minf(_door_prev_w, w_seen) < -DOOR_SLAM_W:
+		door_slams.append({"w": snappedf(-_door_prev_w, 0.01), "t": Time.get_ticks_msec() / 1000.0})
+		if door_slams.size() > 20: door_slams.pop_front()
+		Impacts.play(_door_rb.global_transform * Vector3(_door_w, 0, 0), "wood", -_door_prev_w * _door_w, _door_rb.mass, _door_w)
+	_door_prev_w = w if not _door_rb.freeze else w_seen; _door_prev_a = a
+	if _door_rb.freeze: return                                          # someone else simulates it: their copy brakes it
+	var tau := 0.0
+	var held: bool = _door_rb.is_picked_up() or _door_rb.get("desktop_held") == true
+	if absf(w) > 0.02 or held: tau -= signf(w) * DOOR_HINGE_TAU * (1.0 if absf(w) > 0.02 else absf(w) / 0.02)
+	elif absf(w) > 1e-4: _door_rb.angular_velocity -= axis * w         # static friction holds a loose door that's (almost) still
+	tau -= signf(w) * 0.125 * 1.225 * DOOR_CD * _door_h * pow(_door_w, 4.0) * w * w
+	if absf(tau) > 1e-6: _door_rb.apply_torque(axis * tau)            # (no writes at rest: any write keeps a body awake — it must sleep)
 # ---------- the lamp follows the lever (every peer reads the same synced lever) ----------
 func lever_deg() -> float:
 	if lever == null: return 0.0
@@ -176,6 +230,7 @@ func lever_deg() -> float:
 	return rad_to_deg(atan2(up.z, up.y))                     # + = pulled toward the visitors
 
 func _physics_process(_delta: float) -> void:
+	_door_step(_delta)
 	var a := lever_deg()
 	if not lamp_on and a > 22.0: lamp_on = true; Impacts.play(lever.global_position, "metal", 1.0, 0.3, 0.05)
 	elif lamp_on and a < -22.0: lamp_on = false; Impacts.play(lever.global_position, "metal", 1.0, 0.3, 0.05)
@@ -185,7 +240,8 @@ func _physics_process(_delta: float) -> void:
 	_bulb.albedo_color = Color(1, 0.95, 0.8) if lamp_on else Color(0.3, 0.3, 0.28)
 
 func state() -> Dictionary:
-	var out := {"lever_deg": snappedf(lever_deg(), 0.1), "lamp_on": lamp_on}
+	var out := {"lever_deg": snappedf(lever_deg(), 0.1), "lamp_on": lamp_on, "door_deg": snappedf(door_deg(), 0.1), "door_slams": door_slams,
+		"garden_yaw_deg": snappedf(rad_to_deg(global_rotation.y), 0.01), "door_w": snappedf(-_door_rb.angular_velocity.dot(global_transform.basis.y) if _door_rb else 0.0, 0.001)}
 	if _rope: out["rope"] = Array(_rope.points()).map(func(v): return [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)])
 	for id in ["jg_door", "jg_seesaw", "jg_swing"]:
 		var p = Props._props.get(id)

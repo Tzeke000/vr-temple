@@ -45,6 +45,7 @@ func _physics_process(delta: float) -> void:
 		"head": _v(rig.camera.global_position), "head_fwd": _v(-rig.camera.global_basis.z),
 		"body": {"pos": _v(rig.body.global_position), "on_ground": rig.body.on_ground, "enabled": rig.body.enabled,
 			"vel": _v(rig.body.velocity), "ground_ctl": [rig.body.ground_control_velocity.x, rig.body.ground_control_velocity.y]},
+		"grav": snappedf(rig.body.gravity.length(), 0.001), "ground": Surfaces.name_of(rig.body.ground_node) if rig.body.on_ground else "",
 		"move": rig.move.enabled, "turn": rig.turn.enabled, "teleport": rig.teleport.enabled if rig.teleport else null,
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
@@ -173,6 +174,13 @@ func _read_cmds() -> void:
 			"hold": _hold(c)                              # the climbing hold nearest a point (world): centre + radius
 			"btn": _btn(c)                                # nearest push-button: its cap top + a mark with my fingertip when it fires
 			"under": _under(c)                            # {"cmd":"under","prop":id,"spin":[x,y,z]} a prop under my feet, spinning
+			"node_pt": _node_pt(c)                        # {"cmd":"node_pt","node":"ForceFields","local":[x,y,z]} → world point + basis (10-27)
+			"pose": _pose(c)                              # {"cmd":"pose","prop":id} → a prop's world pose + velocities (10-27)
+			"slime":                                      # {"cmd":"slime"} → every slime blob's centre (10-27)
+				var bl := {}
+				for sl in get_tree().get_nodes_in_group("slime"): bl[str(sl.blob_id)] = _v(sl.centroid())
+				_line({"ev": "mark", "name": "slime", "blobs": bl})
+			"cloth": _cloth(c)                            # {"cmd":"cloth","name":"Flag","near":[x,y,z]} → its centre + nearest point (10-27)
 			"watch": _watch = c.get("props", [])
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
 			"mocap": (rig.mocap.start() if c.get("on", true) else rig.mocap.stop()); _line({"ev": "ack", "cmd": "mocap"})
@@ -354,6 +362,32 @@ func _under(c: Dictionary) -> void:
 	p.angular_velocity = Vector3(sp[0], sp[1], sp[2])
 	rig.global_position += Vector3(0, 2.0 * r + 0.03, 0)
 	_line({"ev": "mark", "name": "under", "r": snappedf(r, 0.001), "mass": p.mass, "prop": str(c.prop)})
+
+func _node_pt(c: Dictionary) -> void:
+	var n: Node3D = Net.world.get_node_or_null(str(c.get("node", ""))) if Net.world else null
+	if n == null: _line({"ev": "mark", "name": "node_pt", "error": "no node"}); return
+	var l: Array = c.get("local", [0, 0, 0])
+	_line({"ev": "mark", "name": "node_pt", "at": _v(n.to_global(Vector3(l[0], l[1], l[2]))), "basis": _b(n.global_basis)})
+
+func _pose(c: Dictionary) -> void:
+	var p = Props._props.get(str(c.get("prop", "")))
+	if p == null: _line({"ev": "mark", "name": "pose", "error": "no prop"}); return
+	_line({"ev": "mark", "name": "pose", "prop": str(c.prop), "at": _v(p.global_position), "basis": _b(p.global_basis),
+		"w": _v(p.angular_velocity), "v": _v(p.linear_velocity), "freeze": p.freeze, "sleep": p.sleeping, "wc": Strength.weight_contacts})
+
+func _cloth(c: Dictionary) -> void:
+	var cl: SoftBody3D = null
+	for n in get_tree().root.find_children(str(c.get("name", "Flag")), "SoftBody3D", true, false): cl = n; break
+	if cl == null: _line({"ev": "mark", "name": "cloth", "error": "no cloth"}); return
+	var st: Dictionary = cl.state()
+	var out := {"ev": "mark", "name": "cloth", "cloth": cl.name, "centre": _v(st.centre), "points": st.points, "held": cl.held_points() if cl.has_method("held_points") else 0, "touched": int(st.get("touched", 0))}
+	if c.has("near"):
+		var q := Vector3(c.near[0], c.near[1], c.near[2]); var bd := INF; var bp := Vector3.ZERO
+		for i in int(st.points):
+			var pp := cl.get_point_transform(i)
+			if pp.distance_to(q) < bd: bd = pp.distance_to(q); bp = pp
+		out["nearest"] = _v(bp); out["nearest_d"] = snappedf(bd, 0.0001)
+	_line(out)
 
 ## where my COLLISION hands are (they stop at things; the tracked palm doesn't) + what each hand holds
 func _chand() -> Array:
