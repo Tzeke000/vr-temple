@@ -219,17 +219,24 @@ def main():
                         time.time() - t0, tilts[-1], math.degrees(math.acos(max(-1.0, min(1.0, abs(dot(ax, gx)))))), D(pp["at"], p0["at"]),
                         pp.get("freeze"), pp.get("wc"), [round(x, 2) for x in s["body"]["pos"]], s["body"]["on_ground"]), flush=True)
         sample(2.5)
+        n1 = len(tr)
         tilt_end = tilts[-1] if tilts else 0.0
         with R.edit(): R.ctrl[0].stick = [0.0, 0.45]; R.ctrl[0].b["thumbstick_touch"] = True
         sample(1.3)
         with R.edit(): R.ctrl[0].stick = [0.0, 0.0]; R.ctrl[0].b["thumbstick_touch"] = False
+        n2 = len(tr)
         sample(2.5)
+        # (bug pass 1 #6) standing still on the tilted plank I stay put: the second half of each standing window
+        def hdrift(a, b): return math.hypot(tr[b - 1][0] - tr[a][0], tr[b - 1][2] - tr[a][2]) if b - 1 > a else 0.0
+        d1 = hdrift(n1 // 2, n1); d2 = hdrift(n2 + (len(tr) - n2) // 2, len(tr))
         print("seesaw: hinge-axis error ≤ %.2f°, pivot drift ≤ %.3f m, tilt on the near end %.1f° → after crossing %.1f° (range %.1f..%.1f), |v_y| ≤ %.2f" % (
             worst_axis, worst_piv, tilt_end, tilts[-1] if tilts else 0, min(tilts or [0]), max(tilts or [0]), vmax), flush=True)
         check("S1 standing on one end tips it (≥ 10°)", abs(tilt_end) >= 10.0, "%.1f°" % tilt_end)
         check("S2 walking across: the plank turns ONLY about its hinge axis (its X stays the garden's X, ≤ 2°)", worst_axis <= 2.0, "%.2f°" % worst_axis)
         check("S3 …its pivot stays on the fulcrum (≤ 2 cm) and it stays within its stops (|tilt| ≤ 17°)",
               worst_piv <= 0.02 and max(abs(t) for t in tilts) <= 17.0, "%.3f m, %.1f°" % (worst_piv, max(abs(t) for t in tilts)))
+        check("S5 standing still on the tilted (16°) plank I don't creep (≤ 3 cm over ~1.2 s, both ends)", max(d1, d2) <= 0.03,
+              "near end %.3f m, far end %.3f m" % (d1, d2))
         check("S4 …it tips the other way once I'm across, and doesn't fling me (|v_y| ≤ 1.5 m/s)",
               tilts and (tilts[-1] * tilt_end < 0) and vmax <= 1.5, "end %.1f° vs start %.1f°, v_y %.2f" % (tilts[-1] if tilts else 0, tilt_end, vmax))
 
