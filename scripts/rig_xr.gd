@@ -1,4 +1,5 @@
 extends XROrigin3D
+const TouchGrade = preload("res://scripts/touch_grade.gd")
 ## VR rig — the headset player. Same "player" interface as player_flat.gd so the world,
 ## multiplayer sync and nameplates never care which rig a person is using:
 ##   rig_kind, display_name, get_pose() -> {head, left, right} (global Transform3D)
@@ -678,18 +679,41 @@ func _physics_process(delta: float) -> void:
 		var p: Vector3 = ch.global_position
 		if _prev_pos.has(h) and delta > 0.0: _hand_vel[h] = (p - _prev_pos[h]) / delta
 		_prev_pos[h] = p
-		for rh in get_tree().get_nodes_in_group("remote_hand"):
-			var key: int = rh.get_instance_id() * 2 + (0 if h == left else 1)
-			var d: float = p.distance_to(rh.global_position)
-			if d < 0.14 and not _contacts.has(key):
-				_contacts[key] = true
-				var rv: Vector3 = rh.get_meta("avatar").hand_vel[rh.get_meta("index")]
-				var speed: float = (_hand_vel.get(h, Vector3.ZERO) - rv).length()
-				var strength: float = clamp(speed / 2.5, 0.0, 1.0)
-				haptic("L" if h == left else "R", 0.3 + 0.7 * strength, 0.05 + 0.1 * strength)        # respects Comfort ▸ Haptics
-				if speed > 0.5: ClapSound.play_at(get_parent(), (p + rh.global_position) * 0.5, strength)
-			elif d > 0.2 and _contacts.has(key):
-				_contacts.erase(key)
+		# TOUCH GRADES (Zeke 10-26: a tap must not sound like I'm hurting someone): every hand I meet — another player's,
+		# Iris's clamps, Iris's EYE (group touch_target, meta touch_r) — is graded by closing speed, slide, hand part, time
+		var hi: int = 0 if h == left else 1
+		for rh in get_tree().get_nodes_in_group("remote_hand") + get_tree().get_nodes_in_group("touch_target"):
+			var key: int = rh.get_instance_id() * 2 + hi
+			var rr: float = float(rh.get_meta("touch_r", 0.0))
+			var d: float = p.distance_to(rh.global_position) - rr
+			var on_d: float = 0.14 if rr == 0.0 else 0.05            # (hand↔hand: centres; hand↔eye: palm centre to the surface)
+			var rv: Vector3 = Vector3.ZERO
+			var av = rh.get_meta("avatar", null)
+			if av and rh.has_meta("index") and "hand_vel" in av: rv = av.hand_vel[int(rh.get_meta("index"))]
+			var vrel: Vector3 = _hand_vel.get(h, Vector3.ZERO) - rv
+			var n: Vector3 = (rh.global_position - p).normalized()
+			var vn: float = vrel.dot(n); var vt: float = (vrel - n * vn).length()
+			var mid: Vector3 = (p + rh.global_position) * 0.5 if rr == 0.0 else rh.global_position - n * rr
+			if d < on_d and not _contacts.has(key):
+				var area: String = TouchGrade.area_of(int(gestures.shown[hi]) if gestures else 0)
+				var gr: String = TouchGrade.arrival(maxf(vn, 0.0), area)
+				_contacts[key] = {"t": 0.0, "next": 0.0}
+				_touch_fx(hi, gr, maxf(vn, 0.0), mid, area)
+			elif _contacts.has(key):
+				if d > on_d + 0.04: _contacts.erase(key)
+				else:
+					var c: Dictionary = _contacts[key]
+					c.t = float(c.t) + delta; c.next = float(c.next) - delta
+					if TouchGrade.is_caress(vt, vn, float(c.t)) and float(c.next) <= 0.0:
+						c.next = 0.35; _touch_fx(hi, "caress", vt, mid, "palm")
+
+var touch_log: Array = []           ## tests + me: the last graded touches {grade, v, area}
+func _touch_fx(hi: int, grade: String, v: float, at: Vector3, area: String) -> void:
+	var fl: Dictionary = TouchGrade.feel(grade, v)
+	haptic("L" if hi == 0 else "R", float(fl.amp), float(fl.dur))       # respects Comfort ▸ Haptics
+	TouchGrade.play_at(get_parent(), at, grade, v)
+	touch_log.append({"grade": grade, "v": snappedf(v, 0.01), "area": area, "hand": hi})
+	if touch_log.size() > 20: touch_log.pop_front()
 
 ## My own avatar, fitted into a physical body (BONELAB-style). Not drawn yet (needs first-person head
 ## hiding / a mirror) — but its segments are real: my hands stop on my own chest and legs, props

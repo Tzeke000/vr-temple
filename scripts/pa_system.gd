@@ -51,7 +51,7 @@ func _ready() -> void:
 	phones = RigidBody3D.new(); phones.set_script(load("res://scripts/headphones.gd")); phones.prop_id = "pa_headphones"
 	phones.model_path = "res://props/headphones/headphones.glb"; phones.material_name = "plastic"; phones.mass_kg = 0.32
 	phones.grips = [{"at": Vector3(0, 0.08, 0), "curl": Vector2(0.85, 0.75), "reach": 0.12}]       # the headband
-	phones.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(-0.2, 0.975 + 0.1, 0.08)); add_child(phones); Props.register(phones)
+	phones.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(-0.2, 0.975 + 0.185, 0.08)); add_child(phones); Props.register(phones)   # (10-26 real-shape collider: the cups reach 0.179 below the origin — spawn clear of the table)
 	speaker = RigidBody3D.new(); speaker.set_script(load("res://scripts/prop.gd")); speaker.prop_id = "pa_speaker"
 	speaker.parts = [{"k": "box", "s": Vector3(0.2, 0.3, 0.16), "c": Color(0.1, 0.1, 0.12), "m": "plastic", "o": Transform3D()}]
 	speaker.position = Vector3(0.22, 1.13, 0.0); add_child(speaker); Props.register(speaker)

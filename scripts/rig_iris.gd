@@ -1,4 +1,5 @@
 extends Node3D
+const TouchGrade = preload("res://scripts/touch_grade.gd")
 ## IRIS joins the temple as a player (run headless: VRIrisServer.x86_64 --headless -- --bot --join=…).
 ## Same player interface as the human rigs (rig_kind, display_name, action_pressed, get_pose()), so the
 ## network treats me like anyone. My runtime drives me over a LOCAL control socket (127.0.0.1:7790,
@@ -998,11 +999,26 @@ func _sense_touch() -> void:
 		for part in parts:
 			var key := "%d|%s" % [rh.get_instance_id(), part]
 			var g: float = float(hand_contact(rh, parts[part], EYE_COL_R if part == "eye" else HAND_COL_R)[0])   # real contact
+			# TOUCH GRADES (Zeke 10-26: "if I just tap your hand it shouldn't seem like I'm hurting you"): HOW it arrived —
+			# closing speed of their hand, which part of it (their shown gesture), and gentle sliding = a caress
+			var who = rh.get_meta("avatar")
+			var hv: Vector3 = who.hand_vel[int(rh.get_meta("index", 0))] if who and "hand_vel" in who else Vector3.ZERO
+			var nrm: Vector3 = (parts[part] - rh.global_position).normalized()
+			var vn: float = hv.dot(nrm); var vt: float = (hv - nrm * vn).length()
 			if g < TOUCH_GAP:
+				var by: String = str(who.display_name) if who and "display_name" in who else "someone"
 				if not _touching.has(key):
-					_touching[key] = true
-					var who = rh.get_meta("avatar")
-					_events.append({"type": "touch", "part": part, "by": str(who.display_name) if who and "display_name" in who else "someone", "gap_m": snappedf(g, 0.001), "t": Time.get_unix_time_from_system()})
+					var gest: Array = who.body.gesture if who and who.get("body") and "gesture" in who.body else [0, 0]
+					var area: String = TouchGrade.area_of(int(gest[mini(int(rh.get_meta("index", 0)), 1)]))
+					var grade: String = TouchGrade.arrival(maxf(vn, 0.0), area)
+					_touching[key] = {"t": 0.0, "next": 0.0}
+					_events.append({"type": "touch", "grade": grade, "speed": snappedf(maxf(vn, 0.0), 0.01), "with": area, "part": part, "by": by, "gap_m": snappedf(g, 0.001), "t": Time.get_unix_time_from_system()})
+				else:
+					var c: Dictionary = _touching[key]
+					c.t = float(c.t) + 1.0 / Engine.physics_ticks_per_second; c.next = float(c.next) - 1.0 / Engine.physics_ticks_per_second
+					if TouchGrade.is_caress(vt, vn, float(c.t)) and float(c.next) <= 0.0:
+						c.next = 1.5                                 # one 'caress' per stroke-ish, not a flood
+						_events.append({"type": "touch", "grade": "caress", "speed": snappedf(vt, 0.01), "with": "palm", "part": part, "by": by, "gap_m": snappedf(g, 0.001), "t": Time.get_unix_time_from_system()})
 			elif _touching.has(key) and g > TOUCH_OFF: _touching.erase(key)   # hysteresis: one touch, not a flicker
 	if _events.size() > 50: _events = _events.slice(-50)
 
@@ -1178,6 +1194,23 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
 			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "judged": Breaks.judged.slice(-int(r.get("n", 8))), "rollers": Impacts.rollers_state()}
+		"embedded":                           # OFFLINE TESTS ONLY: props whose real-shape collider sits INSIDE the world (spawned into a table…)
+			if Net.online(): return {"ok": false}
+			var space := get_world_3d().direct_space_state
+			var out := {}
+			for pid in Props._props:
+				var p = Props._props[pid]
+				var worst := 0.0; var what := ""
+				for cs in p.find_children("*", "CollisionShape3D", false, false):
+					if cs.shape == null or cs.disabled: continue
+					var q := PhysicsShapeQueryParameters3D.new(); q.shape = cs.shape; q.transform = cs.global_transform
+					q.collision_mask = Layers.WORLD; q.margin = 0.0; q.exclude = [p.get_rid()]
+					var pts := space.collide_shape(q, 16)
+					for i in range(0, pts.size() - 1, 2):
+						var d: float = (pts[i] as Vector3).distance_to(pts[i + 1])
+						if d > worst: worst = d; what = str(cs.name)
+				if worst > 0.01: out[pid] = [snappedf(worst, 0.001), what, p.sleeping, p.freeze]
+			return {"ok": true, "embedded": out}
 		"allprops":                           # OFFLINE TESTS ONLY: every prop's height, uprightness, speed, sleep
 			if Net.online(): return {"ok": false}
 			var out := {}
@@ -1220,6 +1253,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "templates": _gteach().list()}
 		"gesture_forget":
 			return _gteach().forget(str(r.get("name", "")))
+		"shape_probe":                        # OFFLINE TESTS ONLY (10-26 'collider = the shape'): rays + surface coverage vs ONE prop
+			if Net.online(): return {"ok": false}
+			return _shape_probe(r)
 		"heldpair":                           # OFFLINE TESTS ONLY: two props held by two real pickups, driven into each other
 			if Net.online(): return {"ok": false}
 			_heldpair(str(r.get("a", "pp_crate_0")), str(r.get("b", "pp_crate_1")))
@@ -1805,3 +1841,68 @@ func _gteach() -> Node:
 		_gt = Node.new(); _gt.set_script(load("res://scripts/gesture_teach.gd")); _gt.name = "GestureTeach"; _gt.rig = self
 		add_child(_gt)
 	return _gt
+
+## COLLIDER = THE SHAPE, measured: the prop alone on a private layer; rays ({"rays": [[from, to], …]} world) report where they
+## first touch it; `samples` points spread over its DRAWN surface (area-weighted) each check for collision within `r` metres
+func _shape_probe(r: Dictionary) -> Dictionary:
+	var p = Props._props.get(str(r.get("prop", "")))
+	if p == null: return {"ok": false, "error": "no prop"}
+	const PROBE_LAYER := 1 << 31
+	var keep_l: int = p.collision_layer; var keep_f: bool = p.freeze
+	p.freeze = true; p.collision_layer = PROBE_LAYER
+	PhysicsServer3D.body_set_state(p.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, p.global_transform)
+	var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
+	var hits := []
+	for ray in r.get("rays", []):
+		var q := PhysicsRayQueryParameters3D.create(Vector3(ray[0][0], ray[0][1], ray[0][2]), Vector3(ray[1][0], ray[1][1], ray[1][2]), PROBE_LAYER)
+		var h := space.intersect_ray(q)
+		hits.append([snappedf(h.position.x, 0.0001), snappedf(h.position.y, 0.0001), snappedf(h.position.z, 0.0001)] if not h.is_empty() else null)
+	# the drawn surface: the vis "Look" if there is one, else every visible mesh under the prop
+	var look: Node = p.get_node_or_null("Look")
+	var mis: Array = (look if look else p).find_children("*", "MeshInstance3D", true, false).filter(func(m): return (m as MeshInstance3D).is_visible_in_tree() and (m as MeshInstance3D).mesh != null)
+	var tris := []; var areas := []; var tot := 0.0
+	for mi in mis:
+		var g: Transform3D = (mi as Node3D).global_transform
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for si in mesh.get_surface_count():
+			var a := mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]; var ix = a[Mesh.ARRAY_INDEX]
+			var n: int = (ix as PackedInt32Array).size() if ix != null else vs.size()
+			for i in range(0, n - 2, 3):
+				var t := [g * vs[ix[i] if ix != null else i], g * vs[ix[i + 1] if ix != null else i + 1], g * vs[ix[i + 2] if ix != null else i + 2]]
+				var ar: float = 0.5 * ((t[1] - t[0]) as Vector3).cross(t[2] - t[0]).length()
+				tris.append(t); tot += ar; areas.append(tot)
+	var ns := int(r.get("samples", 0)); var rad := float(r.get("r", 0.005)); var covered := 0; var worst := []
+	var rng := RandomNumberGenerator.new(); rng.seed = 26
+	var sp := SphereShape3D.new(); sp.radius = rad
+	var sq := PhysicsShapeQueryParameters3D.new(); sq.shape = sp; sq.collision_mask = PROBE_LAYER
+	var sp2 := SphereShape3D.new(); sp2.radius = 0.003
+	var sq2 := PhysicsShapeQueryParameters3D.new(); sq2.shape = sp2; sq2.collision_mask = PROBE_LAYER
+	var fat := 0; var fat_eg := []
+	for k in (ns if tot > 0.0 else 0):
+		var x := rng.randf() * tot
+		var lo := 0; var hi := areas.size() - 1
+		while lo < hi:
+			var mid := (lo + hi) >> 1
+			if areas[mid] < x: lo = mid + 1
+			else: hi = mid
+		var t: Array = tris[lo]
+		var u := rng.randf(); var v := rng.randf()
+		if u + v > 1.0: u = 1.0 - u; v = 1.0 - v
+		var pt: Vector3 = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v
+		sq.transform = Transform3D(Basis(), pt)
+		if not space.intersect_shape(sq, 1).is_empty(): covered += 1
+		elif worst.size() < 5: worst.append([snappedf(pt.x, 0.001), snappedf(pt.y, 0.001), snappedf(pt.z, 0.001)])
+		# FAT check: 8 mm OUT from the surface along the face normal (into a cup's hollow too) nothing may be within 3 mm
+		var nrm: Vector3 = ((t[2] - t[0]) as Vector3).cross(t[1] - t[0]).normalized()   # (Godot winds front faces CLOCKWISE)
+		# BOTH sides: a correct collider leaves the AIR side free (whichever it is — Meshy meshes have flipped faces); fat = neither
+		sq2.transform = Transform3D(Basis(), pt + nrm * float(r.get("out", 0.008)))
+		var side_a := not space.intersect_shape(sq2, 1).is_empty()
+		sq2.transform = Transform3D(Basis(), pt - nrm * float(r.get("out", 0.008)))
+		if side_a and not space.intersect_shape(sq2, 1).is_empty():
+			fat += 1
+			if fat_eg.size() < 3: fat_eg.append([snappedf(pt.x, 0.001), snappedf(pt.y, 0.001), snappedf(pt.z, 0.001)])
+	p.collision_layer = keep_l; p.freeze = keep_f
+	var pieces: int = p.get_children().filter(func(c): return c is CollisionShape3D).size()
+	return {"ok": true, "hits": hits, "pieces": pieces, "samples": ns, "covered": covered, "coverage": (float(covered) / ns) if ns > 0 else -1.0,
+		"uncovered_eg": worst, "fat": (float(fat) / ns) if ns > 0 else -1.0, "fat_eg": fat_eg, "at": [p.global_position.x, p.global_position.y, p.global_position.z]}

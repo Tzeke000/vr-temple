@@ -612,8 +612,8 @@ func _build_playground() -> void:
 		p.position = at
 		add_child(p); Props.register(p)
 	real.call("t_plate", "res://props/dinner_plate/dinner_plate.glb", "porcelain", 0.55, t + Vector3(0.36, 0.002, -0.17))
-	real.call("t_apple", "res://props/apple/apple.glb", "apple_fruit", 0.18, t + Vector3(0.32, 0.03, -0.17), "sphere")
-	real.call("t_orange", "res://props/orange/orange.glb", "orange_fruit", 0.14, t + Vector3(0.42, 0.03, -0.14), "sphere")
+	real.call("t_apple", "res://props/apple/apple.glb", "apple_fruit", 0.18, t + Vector3(0.32, 0.03, -0.17))
+	real.call("t_orange", "res://props/orange/orange.glb", "orange_fruit", 0.14, t + Vector3(0.42, 0.03, -0.14))
 	real.call("t_bowl", "res://props/bowl/bowl.glb", "wood_oak", 0.25, t + Vector3(0.04, 0.002, 0.14))
 	real.call("t_banana", "res://props/banana/banana.glb", "banana_fruit", 0.12, t + Vector3(0.14, 0.002, -0.02))
 	real.call("t_beaker", "res://props/beaker/beaker.glb", "glass_borosilicate", 0.09, t + Vector3(-0.5, 0.002, 0.12))

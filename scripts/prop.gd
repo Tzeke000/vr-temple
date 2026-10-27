@@ -587,6 +587,9 @@ func _build_model() -> void:
 	var box := AABB(); var first := true
 	var all_mi := inst.find_children("*", "MeshInstance3D", true, false)
 	var proxies := all_mi.filter(func(m): return str(m.name).begins_with("COL_"))
+	if has_model_hulls(model_path) and model_collider == "":          # decomposed: the real shape supersedes hand-made proxies
+		for px in proxies: px.get_parent().remove_child(px); px.queue_free()
+		all_mi = all_mi.filter(func(m): return not (m in proxies)); proxies = []
 	for mi in all_mi:
 		Solid.decor(mi)
 		if mi.mesh == null: continue
@@ -594,17 +597,22 @@ func _build_model() -> void:
 			var vb: AABB = (inv * mi.global_transform) * mi.mesh.get_aabb()
 			box = vb if first else box.merge(vb); first = false
 			continue
-		var hull := mi.mesh.create_convex_shape(true, true) as ConvexPolygonShape3D
-		if hull == null: continue
 		var xf: Transform3D = inv * mi.global_transform
-		var pts := hull.points
 		var sc := xf.basis.get_scale()
-		for i in pts.size(): pts[i] = pts[i] * sc
-		hull.points = pts
-		hull.margin = 0.004
-		var cs := CollisionShape3D.new(); cs.shape = hull
-		cs.transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
-		add_child(cs)
+		# COLLIDER = THE SHAPE (Zeke 10-26): the model's offline convex decomposition (tools/decompose_models.gd) when it
+		# exists — a mug's hollow + handle hole, a bowl's dish — else one closed hull per mesh as before
+		var pieces: Array = model_hulls(model_path, str(inst.get_path_to(mi)))
+		if pieces.is_empty():
+			var h1 := mi.mesh.create_convex_shape(true, true) as ConvexPolygonShape3D
+			if h1 == null: continue
+			pieces = [h1.points]
+		for hp in pieces:
+			var pts: PackedVector3Array = (hp as PackedVector3Array).duplicate()
+			for i in pts.size(): pts[i] = pts[i] * sc
+			var hull := ConvexPolygonShape3D.new(); hull.points = pts; hull.margin = 0.002
+			var cs := CollisionShape3D.new(); cs.shape = hull
+			cs.transform = Transform3D(xf.basis.orthonormalized(), xf.origin)
+			add_child(cs)
 		var ab: AABB = mi.mesh.get_aabb()
 		vol += ab.size.x * sc.x * ab.size.y * sc.y * ab.size.z * sc.z * 0.55     # a hull fills ~half its box
 		var bb: AABB = xf * ab                                                    # its box in my frame
@@ -756,3 +764,69 @@ func _apply_vis() -> void:
 		for mi in inst.find_children("*", "MeshInstance3D", true, false): (mi as MeshInstance3D).material_override = m
 	for mi in inst.find_children("*", "MeshInstance3D", true, false): Solid.decor(mi)
 	add_child(inst)
+	# COLLIDER = THE SHAPE (Zeke 10-26: "a cup shouldn't have a cylinder collider"): the drawn model's convex pieces replace
+	# the primitive stand-in (the primitive still sets mass/size/liquid geometry; only what TOUCHES changes)
+	var swapped := false
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		var pieces: Array = model_hulls(vis_model, str(inst.get_path_to(mi)))
+		if pieces.is_empty(): continue
+		if not swapped:
+			for c in get_children(): if c is CollisionShape3D: remove_child(c); c.queue_free()
+			swapped = true
+		var T: Transform3D = inst.transform * _rel(inst, mi)
+		for hp in pieces:
+			var pts := PackedVector3Array()
+			for q in (hp as PackedVector3Array): pts.append(T * q)
+			var hull := ConvexPolygonShape3D.new(); hull.points = pts; hull.margin = 0.002
+			var cs := CollisionShape3D.new(); cs.shape = hull; add_child(cs)
+
+## ---------- COLLIDER = THE SHAPE: offline convex pieces per model (<glb>.hulls.json by tools/decompose_models.gd) ----------
+static var _hull_cache := {}
+## the convex pieces (mesh-local points) of one mesh in a model; [] when the model wasn't decomposed
+static func model_hulls(glb: String, mesh_path: String) -> Array:
+	if glb == "": return []
+	if not _hull_cache.has(glb):
+		var d := {}
+		var f := FileAccess.open(glb + ".hulls.json", FileAccess.READ)
+		if f:
+			var j = JSON.parse_string(f.get_as_text())
+			if j is Dictionary and j.get("meshes") is Dictionary:
+				for k in j.meshes:
+					var arr := []
+					for h in j.meshes[k].get("hulls", []):
+						var pv := PackedVector3Array()
+						for i in range(0, (h as Array).size() - 2, 3): pv.append(Vector3(h[i], h[i + 1], h[i + 2]))
+						if pv.size() >= 4: arr.append(_min_thick(pv))
+					d[k] = arr
+		_hull_cache[glb] = d
+	return _hull_cache[glb].get(mesh_path, [])
+
+## a convex piece thinner than MIN_THICK along an axis is grown to MIN_THICK about its centre on that axis: a 4 mm dagger-blade
+## piece let a 25 m/s stab tunnel the 8 cm board (Jolt's CCD scales with the piece's inner radius). 1 cm is invisible at hand
+## scale and the usual game-physics floor for collider thickness.
+const MIN_THICK := 0.012
+static func _min_thick(pv: PackedVector3Array) -> PackedVector3Array:
+	var lo := pv[0]; var hi := pv[0]
+	for q in pv: lo = lo.min(q); hi = hi.max(q)
+	var ext := hi - lo; var mid := (hi + lo) * 0.5
+	for ax in 3:
+		if ext[ax] >= MIN_THICK: continue
+		var k := MIN_THICK / maxf(ext[ax], 0.0005)
+		for i in pv.size():
+			var q := pv[i]
+			if ext[ax] < 0.0005: q[ax] = mid[ax] + (MIN_THICK * 0.5 if i % 2 == 0 else -MIN_THICK * 0.5)
+			else: q[ax] = mid[ax] + (q[ax] - mid[ax]) * k
+			pv[i] = q
+	return pv
+
+static func has_model_hulls(glb: String) -> bool:
+	model_hulls(glb, "")
+	return not (_hull_cache.get(glb, {}) as Dictionary).is_empty()
+
+## n's transform in a's frame (parent walk — works before the scene is in the tree)
+static func _rel(a: Node, n: Node) -> Transform3D:
+	var t := Transform3D()
+	while n != a and n != null:
+		if n is Node3D: t = (n as Node3D).transform * t
+		n = n.get_parent()
+	return t
