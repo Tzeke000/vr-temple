@@ -32,8 +32,19 @@ const TABLE := {
 ## is traction-limited: the ground can only push you μ·m·g, so you can't speed up, turn or stop faster than μ·g — you
 ## slide. Shoes on ice: hard ice (−12 °C) 0.18–0.24 (Gao, Abeysekera et al. 2003/2004, Lund "slip resistant properties
 ## of footwear on ice"), melting/wet ice far lower; the lane is polished wet ice (props use f 0.03), so a shoe gets "walk"
-## 0.08 ⇒ 0.78 m/s²: ~2 s to reach a walk, a ~1.5 m slide to stop. Every surface without "walk" uses its own f.
+## 0.08 ⇒ 0.78 m/s². Every surface without "walk" uses its own f.
+## (bug pass 3, research/blade_sounds_ice_moon_2026-10-28.md §2) the 0.08 is now MEASURED: 98 winter boots on the ASTM F2913
+## rig averaged 0.08 on WET ice and 0.20 on dry (Hsu et al., Ergonomics 2016); ordinary shoes on wet ice < 0.05 (SATRA).
+## Walking needs 0.17–0.20 (Lockhart; Strandberg 1983's 0.20 limit); stopping/turning 0.3–0.6 (Grönqvist 2001 review).
+## HOW PEOPLE WALK ON IT: shorter steps, slower, flat-footed, stiff (Fong 2005; Cappellini 2010) — because the friction a step
+## needs grows with how far the leg reaches: at a steady cadence the ground force leans by the leg angle, which scales with step
+## length, so a walker shortens the step until it needs no more than the ice offers. Speed ∝ step length ⇒ the most you can
+## WALK at is WALK_V·μ/RCOF (wet ice 0.08 → 0.56 m/s, a shuffle). Faster than that only with momentum you brought (it slides
+## off at μ·g), and every change — speeding up, turning, reversing, stopping — is limited to μ·g (walk_accel_cap).
+## (A model built from those sources, not a measured ice walking speed — the closest measurement, Fossum & Ryeng 2021, is
+## ~15 % slower on real winter sidewalks with mixed ice, where boots get far more than 0.08.)
 const WALK_RCOF := 0.20
+const WALK_V := 1.4               ## comfortable level walking speed (m/s) — what a step that needs WALK_RCOF carries you at
 
 static func walk_mu(collider: Object) -> float:
 	if collider == null: return 1.0
@@ -49,6 +60,11 @@ static func walk_mu(collider: Object) -> float:
 static func walk_accel_cap(collider: Object, g: float) -> float:
 	var mu := walk_mu(collider)
 	return INF if mu >= WALK_RCOF else mu * g
+## the fastest you can WALK on it (m/s): INF = not limited; below the walking RCOF the steps shorten in proportion
+static func walk_speed_cap(collider: Object) -> float:
+	var mu := walk_mu(collider)
+	return INF if mu >= WALK_RCOF else WALK_V * mu / WALK_RCOF
+
 ## a PROP as the surface (a ball rolling on a crate / the seesaw): its material's equivalent
 const PROP_AS := {"wood": "wood", "stone": "stone", "metal": "metal", "glass": "glass", "ceramic": "tile", "plastic": "tile",
 	"rubber": "rubber", "bouncy": "rubber", "foam": "carpet"}

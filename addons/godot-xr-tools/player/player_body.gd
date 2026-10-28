@@ -832,6 +832,12 @@ func _apply_velocity_and_control(delta: float):
 				dir_right * ground_control_velocity.x
 		) * XRServer.world_scale
 
+		# (IRIS TEMPLE PATCH 10-28, bug pass 3 ice): on a floor below the walking RCOF you can only WALK as fast as short
+		# steps carry you (Surfaces.walk_speed_cap: 1.4·μ/0.20 — wet ice 0.56 m/s); more speed only from momentum you brought
+		if on_ground:
+			var vcap := Surfaces.walk_speed_cap(ground_node)
+			if vcap < INF: control_velocity = control_velocity.limit_length(vcap)
+
 		# Apply control velocity to horizontal velocity based on traction
 		var current_traction := XRToolsGroundPhysicsSettings.get_move_traction(
 				ground_physics, default_physics)

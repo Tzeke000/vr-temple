@@ -326,6 +326,7 @@ func _physics_process(delta: float) -> void:
 			var sc := get_slide_collision(i)
 			if sc.get_normal().dot(Vector3.UP) > 0.7: fl = sc.get_collider(); break
 		acc = minf(acc, Surfaces.walk_accel_cap(fl, _gravity) if fl else acc)
+		if fl: want = want.limit_length(Surfaces.walk_speed_cap(fl))      # (bug pass 3) short steps: the most you can WALK on ice
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, acc * delta)
 	if not is_on_floor() and Vector2(velocity.x, velocity.z).length() > speed + 0.5:   # flung (a web): keep the momentum, steer only
 		hv = Vector3(velocity.x, 0, velocity.z)
