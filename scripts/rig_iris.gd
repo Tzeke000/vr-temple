@@ -1134,6 +1134,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			var pq = Props._props.get(str(r.get("prop", "")))
 			if pq == null: return {"ok": false}
 			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass, "up": _v3(pq.global_basis.y), "side": _v3(pq.global_basis.x), "pierce": _pierce_state(pq), "freeze": pq.freeze, "docked": pq.get("docked")}
+		"owner_rx_delay":                     # tests (bug pass 5): handle owner_changed {"s"} seconds late here — a slow downlink (mp/claim C4)
+			Props._rx_delay = maxf(float(r.get("s", 0.0)), 0.0)
+			return {"ok": true, "s": Props._rx_delay}
 		"netrx":                              # tests: how many network states each prop received (reset=true zeroes them)
 			var out := {}
 			for pid in Props._props:
@@ -1531,6 +1534,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "show": sh.state()}
 		"pa":                                 # the mic + speaker: who's on it
 			var pa = Net.world.get_node_or_null("PASystem") if Net.world else null
+			if pa and r.has("gap_watch"): pa.mic_seat.watch_gap(bool(r.gap_watch))   # (tests) frame-time plug gap, socket.gd
 			return {"ok": pa != null, "pa": pa.status() if pa else {}}
 		"slimes":
 			var out := []

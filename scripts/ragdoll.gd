@@ -466,6 +466,18 @@ func parts_at() -> Dictionary:
 		out[n] = [snappedf(g.x, 0.001), snappedf(g.y, 0.001), snappedf(g.z, 0.001)]
 	return out
 
+## (tests, bug pass 5) the hinge bend of a lower limb part ("fore_l", "shin_r", ...) relative to its upper part, in degrees:
+## + = its far end swung toward the dummy's FRONT (an elbow folding the anatomical way), − = toward its back (a knee).
+## Measured from the two bodies' orientations, about the hinge axis (local X; every rest basis is identity).
+func bend(lower: String) -> float:
+	for j in JOINTS:
+		if j[1] == lower and j[2] == "hinge":
+			var a: RigidBody3D = bodies[j[0]]; var b: RigidBody3D = bodies[j[1]]
+			var q := Quaternion((a.global_basis.orthonormalized().inverse() * b.global_basis.orthonormalized()))
+			var tw := 2.0 * atan2(q.x, q.w)                      # twist about a's X: +θ swings −Y (down) toward −Z (the back)
+			return snappedf(-rad_to_deg(wrapf(tw, -PI, PI)), 0.1)
+	return NAN
+
 ## (tests) A/B the joint damping
 var damping := true
 func set_damping(on: bool) -> bool:

@@ -40,7 +40,7 @@ func _physics_process(delta: float) -> void:
 	if _cmd_t > 0.1: _cmd_t = 0.0; _read_cmds()
 	_n += 1
 	if _n % every != 0 or rig == null: return
-	var d := {"ev": "state", "frame": Engine.get_physics_frames(), "fps": Engine.get_frames_per_second(),
+	var d := {"ev": "state", "frame": Engine.get_physics_frames(), "hz": Engine.physics_ticks_per_second, "fps": Engine.get_frames_per_second(),
 		"origin": _v(rig.global_position), "yaw": snappedf(rig.global_rotation.y, 0.0001),
 		"head": _v(rig.camera.global_position), "head_fwd": _v(-rig.camera.global_basis.z),
 		"body": {"pos": _v(rig.body.global_position), "on_ground": rig.body.on_ground, "enabled": rig.body.enabled,

@@ -159,6 +159,20 @@ func _detach() -> void:
 	_carry = null
 	if seated != null and is_instance_valid(seated) and seated.get("dock_carrier") == self: seated.dock_carrier = null
 
+## (tests, bug pass 5) what a player SEES: the worst plug↔seat gap at frame time (_process runs after every physics tick of
+## the frame and their transform flush, right before drawing). A ctl read lands INSIDE a physics tick — between a followed
+## stand's playback move and the RemoteTransform's push — so it can show the mic a tick out of its clip that nobody sees.
+var seen_gap_max := 0.0
+func _ready() -> void:
+	set_process(false)                                            # only while a test watches (watch_gap)
+func watch_gap(on: bool) -> void:
+	seen_gap_max = 0.0; set_process(on)
+
+func _process(_d: float) -> void:
+	if seated != null and is_instance_valid(seated):
+		var pb := plug_of(seated)
+		if pb[1] != null: seen_gap_max = maxf(seen_gap_max, pb[0])
+
 func state() -> Dictionary:
 	var out := {"tag": tag, "seated": seated.prop_id if seated != null and is_instance_valid(seated) else "", "snaps": snaps,
 		"seat": [snappedf(global_position.x, 0.001), snappedf(global_position.y, 0.001), snappedf(global_position.z, 0.001)]}
@@ -166,4 +180,5 @@ func state() -> Dictionary:
 		var pb := plug_of(seated)
 		out["plug_gap_m"] = snappedf(pb[0], 0.0001) if pb[1] != null else -1.0
 		out["frozen"] = seated.freeze
+	out["seen_gap_max"] = snappedf(seen_gap_max, 0.0001)
 	return out

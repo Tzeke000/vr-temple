@@ -13,6 +13,7 @@ var _props := {}          ## id -> prop node
 var _accum := 0.0
 var _still := {}          ## id -> seconds still while I own it (not held)
 var _pending_req := {}    ## prop id -> true: I asked the server for it and haven't heard yes/no
+var _gb := {}             ## prop id -> ticks_msec of my last give-back whose echo hasn't come back yet (bug pass 5)
 var me := 1               ## my peer id, cached once per tick (props read it every tick — bug sweep 3 #6)
 
 func my_id() -> int:
@@ -33,7 +34,7 @@ func register(p: Node) -> void:
 				lq.set_meta("home_v", lq.volume); lq.set_meta("home_c", lq.color)
 
 func unregister(id: String) -> void:
-	_props.erase(id); _still.erase(id)
+	_props.erase(id); _still.erase(id); _gb.erase(id)
 
 func _apply_owner(p: Node, peer: int) -> void:
 	var changed: bool = p.owner_peer != peer
@@ -49,7 +50,7 @@ func _apply_owner(p: Node, peer: int) -> void:
 
 ## Joined / left a server: the server owns everything again.
 func reset_owners() -> void:
-	_pending_req.clear()
+	_pending_req.clear(); _gb.clear()
 	for id in _props: _apply_owner(_props[id], 1)
 
 # ---------- local grab / drop ----------
@@ -100,15 +101,41 @@ func grab_refused(id: String) -> void:
 
 @rpc("authority", "reliable", "call_remote", 2)
 func owner_changed(id: String, peer: int) -> void:
+	if _rx_delay != 0.0 and not _rx_now:                      # (tests) a slow downlink — see _rx_delay
+		if _rx_delay < 0.0: _rx_delay = maxf(float(OS.get_environment("IRIS_TEST_OWNER_RX_DELAY")), 0.0)
+		if _rx_delay > 0.0: _rx_q.append([Time.get_ticks_msec() / 1000.0 + _rx_delay, id, peer]); return
+	elif not _rx_q.is_empty() and not _rx_now: _rx_q.append([0.0, id, peer]); return     # delay switched off: keep the order
 	if not _props.has(id): return
 	var p = _props[id]
 	if peer == my_id(): _pending_req.erase(id)
 	elif peer == 1 and _pending_req.has(id) and (p.is_picked_up() or p.get("desktop_held")):
 		return                               # the server finishing my give-back, before it reads my regrab request (#8)
+	# (bug pass 5, mp/claim C2) the same race for CLAIMS: I hand a settled cup back, then knock it again (a dropped cup lands
+	# on it, a hand comes at it) and claim it before the server's echo of that give-back reaches me. The stale echo set it
+	# back to "the server's" here, the still-timer was dropped, and the server's yes to my claim then made it MINE with no
+	# timer — never handed back (measured: owned by me 8 s+ with a 400 ms downlink, every run). The echo is older news than my
+	# claim, which the server reads next and answers (yes, or no + where it really is) — so ignore it.
+	if peer == 1 and _gb.has(id):
+		var gb: int = _gb[id]; _gb.erase(id)
+		if p.owner_peer == my_id() and int(p.get_meta("claimed_at", 0)) >= gb: return
 	if peer != my_id() and (p.is_picked_up() or p.get("desktop_held")):
 		_pending_req.erase(id)
 		_force_drop(p)                       # lost the race for it
 	_apply_owner(p, peer)
+	# …and whatever the path: a prop that becomes mine while I'm not holding it is on the settle timer (it goes home when still)
+	if peer == my_id() and not Net.is_server and not _still.has(id) and not (p.is_picked_up() or p.get("desktop_held")): _still[id] = 0.0
+
+## (tests, bug pass 5) a slow DOWNLINK for owner_changed: every one reaching THIS peer is handled that many seconds late, in
+## order — the give-back / re-claim race, reproducible on localhost (mp/claim C4). Set by the bot ctl cmd "owner_rx_delay"
+## or IRIS_TEST_OWNER_RX_DELAY; 0 = off (the default, read once).
+var _rx_delay := -1.0
+var _rx_now := false
+var _rx_q := []
+func _rx_drain() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	while not _rx_q.is_empty() and now >= float(_rx_q[0][0]):
+		var e: Array = _rx_q.pop_front()
+		_rx_now = true; owner_changed(e[1], e[2]); _rx_now = false
 
 @rpc("any_peer", "reliable", "call_remote", 2)
 func give_back(id: String, xf: Transform3D) -> void:
@@ -282,6 +309,7 @@ func _physics_process_body(delta: float) -> void:
 	_out_of_bounds(delta)
 	if not _online(): return
 	var me := my_id()
+	if not _rx_q.is_empty(): _rx_drain()
 	if not Net.is_server: _claim_contacts(delta, me); _claim_hands(delta)
 	# hand settled props back to the server
 	if not Net.is_server:
@@ -291,7 +319,7 @@ func _physics_process_body(delta: float) -> void:
 			if p.is_picked_up() or p.get("desktop_held") or p.get("worn") == true: _still[id] = 0.0; continue   # (worn: headphones ride my head)
 			_still[id] = _still[id] + delta if p.linear_velocity.length() < 0.05 and p.angular_velocity.length() < 0.1 else 0.0
 			if _still[id] > SETTLE_S:
-				_still.erase(id)
+				_still.erase(id); _gb[id] = Time.get_ticks_msec()
 				give_back.rpc_id(1, id, p.global_transform)
 				_apply_owner(p, 1)                                  # mine no longer: a regrab now asks the server properly (#lower)
 	_accum += delta
@@ -351,7 +379,7 @@ func _out_of_bounds(delta: float) -> void:
 		Impacts.forget(id)
 		if _online() and not Net.is_server:
 			p.global_transform = home; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
-			_still.erase(id); give_back.rpc_id(1, id, home)
+			_still.erase(id); _gb[id] = Time.get_ticks_msec(); give_back.rpc_id(1, id, home)
 		else:
 			p.global_transform = home; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
 			snap(p)

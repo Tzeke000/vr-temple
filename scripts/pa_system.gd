@@ -186,7 +186,7 @@ func status() -> Dictionary:
 		me = {"mic_m": snappedf((mm as Vector3).distance_to(_mic_head()), 0.01) if mm != null else -1.0, "pa_db": snappedf(_self_tap.player.volume_db, 0.1),
 			"lag_target_s": _self_tap.spk.audio_buffer_lag_time_target, "level": snappedf(_tap_level(_self_tap), 0.001), "packets": int(_self_tap.get("n", 0))}
 	var hd := _mic_head()
-	return {"taps": on, "self": me, "mic_docked": mic.docked, "mic_head": [snappedf(hd.x, 0.001), snappedf(hd.y, 0.001), snappedf(hd.z, 0.001)]}
+	return {"taps": on, "self": me, "mic_docked": mic.docked, "dock": dock_state(), "mic_head": [snappedf(hd.x, 0.001), snappedf(hd.y, 0.001), snappedf(hd.z, 0.001)]}
 
 ## tests + me: what the speaker's physics gives at listener distances `dists` (m), each class's range, and masking by a stage
 ## stack `stage_m` away from the listener (music playing) when I'm `mask_at` m from the speaker
