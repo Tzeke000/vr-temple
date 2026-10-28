@@ -1920,12 +1920,31 @@ func _track_cmd(r: Dictionary) -> Dictionary:
 	if bool(r.get("on", true)):
 		_track = {"name": nm, "s": [], "webs_seen": 0, "web_lines": 0}
 		process_priority = 100                     # sample AFTER the remote avatars have moved this frame
+		for id in Net._remotes:
+			if Net._remotes[id].display_name == nm: Net._remotes[id].log_pushes = true; Net._remotes[id].pushes = []; Net._remotes[id].pushes_dropped = 0
 		return {"ok": true, "tracking": nm}
 	var S: Array = _track.get("s", [])
 	_track = {}
+	# (bug pass 6) the poses as RECEIVED: is the sender's stamp the simulation time of each pose? Between consecutive poses at
+	# swing speed the apparent speed (Δposition ÷ Δstamp) must change smoothly; frame-bunched wall stamps make it jump.
+	var push_jit := -1.0; var push_n := 0; var push_drop := 0
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		if ra.display_name != nm: continue
+		ra.log_pushes = false; push_drop = ra.pushes_dropped
+		var P: Array = ra.pushes; var rel := []
+		var vprev := -1.0
+		for i in range(1, P.size()):
+			var dts: float = P[i][0] - P[i - 1][0]
+			if dts <= 0.0: continue
+			var v: float = (P[i][1] as Vector3).distance_to(P[i - 1][1]) / dts
+			if vprev > 10.0 and v > 10.0 and v < 60.0: rel.append(absf(v - vprev) / vprev)
+			vprev = v
+		push_n = rel.size()
+		if not rel.is_empty(): rel.sort(); push_jit = rel[int(rel.size() * 0.9)]
 	if r.has("dump") and str(r.dump).begins_with("/tmp/"):      # TEST: the raw samples (t, x, y, z, webs) to a file
 		var f := FileAccess.open(str(r.dump), FileAccess.WRITE)
-		if f: for x in S: f.store_line("%.6f %.4f %.4f %.4f %d" % [x[0], x[1].x, x[1].y, x[1].z, x[2]])
+		if f: for x in S: f.store_line("%.6f %.4f %.4f %.4f %d %.4f" % [x[0], x[1].x, x[1].y, x[1].z, x[2], x[3]])
 	if S.size() < 3: return {"ok": false, "error": "no samples (%d)" % S.size()}
 	var max_step := 0.0; var max_acc := 0.0; var speeds := []; var path := 0.0; var stalls := 0; var webs := 0
 	var sw_speed := 0.0; var sw_acc := 0.0
@@ -1950,14 +1969,15 @@ func _track_cmd(r: Dictionary) -> Dictionary:
 		"max_speed": snappedf(speeds[-1], 0.01), "median_speed": snappedf(speeds[speeds.size() / 2], 0.01), "max_step_m": snappedf(max_step, 0.001),
 		"max_accel": snappedf(max_acc, 0.1), "stalls_while_fast": stalls, "frames_with_web": webs,
 		"swing_max_speed": snappedf(sw_speed, 0.01), "swing_max_accel": snappedf(sw_acc, 0.1),
-		"from": _v3(S[0][1]), "to": _v3(S[-1][1])}
+		"from": _v3(S[0][1]), "to": _v3(S[-1][1]), "push_speed_jitter_p90": snappedf(push_jit, 0.001), "push_pairs": push_n, "pushes_dropped": push_drop}
 
 func _process(_delta: float) -> void:
 	if _track.is_empty(): return
 	for id in Net._remotes:
 		var ra = Net._remotes[id]
 		if ra.display_name == _track.name:
-			_track.s.append([Time.get_unix_time_from_system(), ra._head.global_position, Net.powers.webs_of(id).size()])
+			_track.s.append([Time.get_unix_time_from_system(), ra._head.global_position, Net.powers.webs_of(id).size(),
+				(ra._buf.back()[0] - ra._play_t) if not ra._buf.is_empty() else -1.0])   # (bug pass 6) my playback lag
 
 
 var _gt: Node
@@ -1985,7 +2005,7 @@ func _shape_probe(r: Dictionary) -> Dictionary:
 	# the drawn surface: the vis "Look" if there is one, else every visible mesh under the prop
 	var look: Node = p.get_node_or_null("Look")
 	var mis: Array = (look if look else p).find_children("*", "MeshInstance3D", true, false).filter(func(m): return (m as MeshInstance3D).is_visible_in_tree() and (m as MeshInstance3D).mesh != null)
-	var tris := []; var areas := []; var tot := 0.0
+	var tris := []; var areas := []; var tot := 0.0; var tri_mi := []
 	for mi in mis:
 		var g: Transform3D = (mi as Node3D).global_transform
 		var mesh: Mesh = (mi as MeshInstance3D).mesh
@@ -1996,7 +2016,7 @@ func _shape_probe(r: Dictionary) -> Dictionary:
 			for i in range(0, n - 2, 3):
 				var t := [g * vs[ix[i] if ix != null else i], g * vs[ix[i + 1] if ix != null else i + 1], g * vs[ix[i + 2] if ix != null else i + 2]]
 				var ar: float = 0.5 * ((t[1] - t[0]) as Vector3).cross(t[2] - t[0]).length()
-				tris.append(t); tot += ar; areas.append(tot)
+				tris.append(t); tot += ar; areas.append(tot); tri_mi.append(str((mi as Node).name))
 	var ns := int(r.get("samples", 0)); var rad := float(r.get("r", 0.005)); var covered := 0; var worst := []
 	var rng := RandomNumberGenerator.new(); rng.seed = 26
 	var sp := SphereShape3D.new(); sp.radius = rad
@@ -2004,6 +2024,33 @@ func _shape_probe(r: Dictionary) -> Dictionary:
 	var sp2 := SphereShape3D.new(); sp2.radius = 0.003
 	var sq2 := PhysicsShapeQueryParameters3D.new(); sq2.shape = sp2; sq2.collision_mask = PROBE_LAYER
 	var fat := 0; var fat_eg := []
+	# (bug pass 6) EXPOSED-ONLY mode, as tools/eval_hulls.py: a sample counts only if a ray from OUTSIDE reaches it first (a
+	# candle sealed in the lantern's glass, a Meshy inner shell can't be touched, so its collider fit is meaningless); its AIR
+	# side is known (where the ray came from), so fat = the probe sphere 8 mm out on THAT side touches the collider.
+	var exposed_mode := bool(r.get("exposed", false))
+	var tri_rid := RID(); var tri_shape: ConcavePolygonShape3D = null
+	const TRI_LAYER := 1 << 30
+	var dirs := []
+	var n_exp := 0; var fat_exp := 0; var cov_exp := 0; var fat_exp_eg := []; var fat_depth := {}; var fat_mesh := {}; var exp_mesh := {}
+	if exposed_mode and tot > 0.0:
+		var faces := PackedVector3Array()
+		for t in tris: faces.append(t[0]); faces.append(t[1]); faces.append(t[2])
+		tri_shape = ConcavePolygonShape3D.new(); tri_shape.backface_collision = true; tri_shape.set_faces(faces)
+		tri_rid = PhysicsServer3D.body_create()
+		PhysicsServer3D.body_set_mode(tri_rid, PhysicsServer3D.BODY_MODE_STATIC)
+		PhysicsServer3D.body_add_shape(tri_rid, tri_shape.get_rid())
+		PhysicsServer3D.body_set_collision_layer(tri_rid, TRI_LAYER); PhysicsServer3D.body_set_collision_mask(tri_rid, 0)
+		PhysicsServer3D.body_set_space(tri_rid, p.get_world_3d().space)
+		for x in [-1, 0, 1]:
+			for y in [-1, 0, 1]:
+				for z in [-1, 0, 1]:
+					if x != 0 or y != 0 or z != 0: dirs.append(Vector3(x, y, z).normalized())
+	var reach := 1.0
+	if exposed_mode:
+		var bb := AABB(tris[0][0], Vector3.ZERO) if not tris.is_empty() else AABB()
+		for t in tris:
+			for q in t: bb = bb.expand(q)
+		reach = bb.size.length() + 0.2
 	for k in (ns if tot > 0.0 else 0):
 		var x := rng.randf() * tot
 		var lo := 0; var hi := areas.size() - 1
@@ -2027,7 +2074,40 @@ func _shape_probe(r: Dictionary) -> Dictionary:
 		if side_a and not space.intersect_shape(sq2, 1).is_empty():
 			fat += 1
 			if fat_eg.size() < 3: fat_eg.append([snappedf(pt.x, 0.001), snappedf(pt.y, 0.001), snappedf(pt.z, 0.001)])
+		if tri_rid.is_valid():
+			var air := Vector3.ZERO
+			# straight down each face normal first, then the other directions squarest-first (a grazing ray, or one through a
+			# Meshy seam, can reach a point from the wrong side; the normal ray can't)
+			var order: Array = [-nrm, nrm] + dirs.duplicate()
+			order.sort_custom(func(a, b): return absf((a as Vector3).dot(nrm)) > absf((b as Vector3).dot(nrm)))
+			for d in order:
+				var rq := PhysicsRayQueryParameters3D.create(pt - (d as Vector3) * reach, pt + (d as Vector3) * 0.002, TRI_LAYER)
+				rq.hit_back_faces = true
+				var h := space.intersect_ray(rq)
+				if not h.is_empty() and h.rid == tri_rid and (h.position as Vector3).distance_to(pt) < 0.002: air = -(d as Vector3); break
+			if air != Vector3.ZERO:
+				n_exp += 1; exp_mesh[tri_mi[lo]] = int(exp_mesh.get(tri_mi[lo], 0)) + 1
+				sq.transform = Transform3D(Basis(), pt)
+				if not space.intersect_shape(sq, 1).is_empty(): cov_exp += 1
+				# the probe goes out along the FACE normal, turned to the side the ray came from (along a grazing ray it would sit
+				# only 8·sinθ mm off the surface and every convex fit would read fat)
+				var na: Vector3 = nrm if nrm.dot(air) >= 0.0 else -nrm
+				sq2.transform = Transform3D(Basis(), pt + na * float(r.get("out", 0.008)))
+				if not space.intersect_shape(sq2, 1).is_empty():
+					fat_exp += 1
+					# how far out it still touches (5 mm → 29 mm of collider beyond the drawn surface) and on which mesh
+					var depth := 0.005
+					for o in [0.012, 0.016, 0.024, 0.032]:
+						sq2.transform = Transform3D(Basis(), pt + na * o)
+						if space.intersect_shape(sq2, 1).is_empty(): break
+						depth = o - 0.003
+					var dk := "%d" % int(round(depth * 1000.0)); fat_depth[dk] = int(fat_depth.get(dk, 0)) + 1
+					var mn: String = tri_mi[lo]; fat_mesh[mn] = int(fat_mesh.get(mn, 0)) + 1
+					if fat_exp_eg.size() < 5: fat_exp_eg.append([snappedf(pt.x, 0.001), snappedf(pt.y, 0.001), snappedf(pt.z, 0.001)])
+	if tri_rid.is_valid(): PhysicsServer3D.free_rid(tri_rid)
 	p.collision_layer = keep_l; p.freeze = keep_f
 	var pieces: int = p.get_children().filter(func(c): return c is CollisionShape3D).size()
 	return {"ok": true, "hits": hits, "pieces": pieces, "samples": ns, "covered": covered, "coverage": (float(covered) / ns) if ns > 0 else -1.0,
-		"uncovered_eg": worst, "fat": (float(fat) / ns) if ns > 0 else -1.0, "fat_eg": fat_eg, "at": [p.global_position.x, p.global_position.y, p.global_position.z]}
+		"uncovered_eg": worst, "fat": (float(fat) / ns) if ns > 0 else -1.0, "fat_eg": fat_eg, "at": [p.global_position.x, p.global_position.y, p.global_position.z],
+		"exposed": n_exp, "coverage_exp": (float(cov_exp) / n_exp) if n_exp > 0 else -1.0, "fat_exp": (float(fat_exp) / n_exp) if n_exp > 0 else -1.0,
+		"fat_exp_eg": fat_exp_eg, "fat_depth_mm": fat_depth, "fat_mesh": fat_mesh, "exp_mesh": exp_mesh}

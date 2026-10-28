@@ -46,12 +46,17 @@ func _aim_at(p: Vector3) -> void:
 ## one scripted swing: start in the air at `start` moving at `v0`, web the point `target`, hold until `release_when`
 ## says so (or `max_s`), then fly until landing. Returns the measurements.
 var _truth_on := false                   ## online tests: log where I really am every physics step (the watchers compare)
+var _truth_w0 := -1.0; var _truth_s0 := 0.0
 func _physics_process(_d: float) -> void:
-	if _truth_on: print("[truth] %.6f %.4f %.4f %.4f" % [Time.get_unix_time_from_system(), pl._cam.global_position.x, pl._cam.global_position.y, pl._cam.global_position.z])
+	if not _truth_on: return
+	# (bug pass 6) stamped on the SIMULATION clock (Net.sim_t, the same one my poses carry), anchored to the wall clock at the
+	# first line: a frame that runs 2–4 catch-up ticks used to stamp them all with ~one wall time (pairs 1 ms apart, 0.2 m apart)
+	if _truth_w0 < 0.0: _truth_w0 = Time.get_unix_time_from_system(); _truth_s0 = Net.sim_t
+	print("[truth] %.6f %.4f %.4f %.4f" % [_truth_w0 + (Net.sim_t - _truth_s0), pl._cam.global_position.x, pl._cam.global_position.y, pl._cam.global_position.z])
 var swing_tag := ""                      ## online: printed the moment a swing starts (the watchers start tracking then)
 func _swing(start: Vector3, v0: Vector3, target: Vector3, release_when: Callable, max_s := 6.0) -> Dictionary:
 	await _put(start, v0)
-	if swing_tag != "": print("[webtest] SWING_START " + swing_tag); _truth_on = OS.get_environment("IRIS_WEB_TRUTH") != ""
+	if swing_tag != "": print("[webtest] SWING_START " + swing_tag); _truth_on = OS.get_environment("IRIS_WEB_TRUTH") != ""; _truth_w0 = -1.0
 	_aim_at(target)
 	var hit: Dictionary = pl.web_shoot(1)                  # the strand FLIES out and sticks if still held when it lands
 	var out := {"hit": not hit.is_empty(), "stretch": 0.0, "min_feet": INF, "e0": NAN, "e1": NAN, "t_on": 0.0, "t_fly": 0.0}

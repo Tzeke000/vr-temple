@@ -1001,7 +1001,7 @@ static func model_hulls(glb: String, mesh_path: String) -> Array:
 					for h in j.meshes[k].get("hulls", []):
 						var pv := PackedVector3Array()
 						for i in range(0, (h as Array).size() - 2, 3): pv.append(Vector3(h[i], h[i + 1], h[i + 2]))
-						if pv.size() >= 4: arr.append(_min_thick(pv))
+						if pv.size() >= 4: arr.append(_min_thick(pv, thick_axes_mode(glb)))
 					d[k] = arr
 		_hull_cache[glb] = d
 	return _hull_cache[glb].get(mesh_path, [])
@@ -1009,20 +1009,75 @@ static func model_hulls(glb: String, mesh_path: String) -> Array:
 ## a convex piece thinner than MIN_THICK along an axis is grown to MIN_THICK about its centre on that axis: a 4 mm dagger-blade
 ## piece let a 25 m/s stab tunnel the 8 cm board (Jolt's CCD scales with the piece's inner radius). 1 cm is invisible at hand
 ## scale and the usual game-physics floor for collider thickness.
+## (bug pass 6, measured) ONLY for fast THIN things — the blades and the arrow (THIN_GUARD) — and along the piece's OWN principal
+## axes (PCA), not the world's. Why: (1) the one tunnel ever measured was a blade; with the floor OFF the 25 m/s dagger stab
+## (training D3) and every pierce check (stone/metal never let a blade in, 8 tries) still pass — Jolt CCD (continuous_cd on
+## every prop) + pierce.gd's tip sweep catch it now. (2) On a vessel the floor is pure fat: a 3 mm beaker wall grown to 12 mm
+## stands 4.5 mm proud of BOTH faces (exposed-surface fat beaker 0.027 off → 0.072 world-axis → 0.201 own-axis). (3) World
+## axes were simply wrong: a blade piece tilted 45° in its model isn't < 12 mm along any world axis, so it stayed 4 mm, while a
+## small tilted piece got stretched in its own plane. IRIS_MIN_THICK_MODE=aabb|obb|off (every model) for A/B tests.
 const MIN_THICK := 0.012
-static func _min_thick(pv: PackedVector3Array) -> PackedVector3Array:
-	var lo := pv[0]; var hi := pv[0]
-	for q in pv: lo = lo.min(q); hi = hi.max(q)
-	var ext := hi - lo; var mid := (hi + lo) * 0.5
-	for ax in 3:
-		if ext[ax] >= MIN_THICK: continue
-		var k := MIN_THICK / maxf(ext[ax], 0.0005)
+const THIN_GUARD := ["res://props/dagger/dagger.glb", "res://props/sword/sword.glb", "res://props/arrow/arrow.glb"]
+static var _thick_mode := ""
+static func thick_mode() -> String:
+	if _thick_mode == "": _thick_mode = OS.get_environment("IRIS_MIN_THICK_MODE") if OS.get_environment("IRIS_MIN_THICK_MODE") != "" else "blades"
+	return _thick_mode
+## does this model's pieces get the MIN_THICK floor, and along which axes
+static func thick_axes_mode(glb: String) -> String:
+	var m := thick_mode()
+	if m == "blades": return "obb" if glb in THIN_GUARD else "off"
+	return m
+static func _min_thick(pv: PackedVector3Array, mode := "obb") -> PackedVector3Array:
+	if mode == "off": return pv
+	var axes: Array = [Vector3.RIGHT, Vector3.UP, Vector3.BACK] if mode == "aabb" else principal_axes(pv)
+	var mid0 := Vector3.ZERO
+	for q in pv: mid0 += q
+	mid0 /= pv.size()
+	for a in axes:
+		var ax: Vector3 = a
+		var lo := INF; var hi := -INF
+		for q in pv:
+			var t := (q - mid0).dot(ax); lo = minf(lo, t); hi = maxf(hi, t)
+		var ext := hi - lo
+		if ext >= MIN_THICK: continue
+		var mid := (hi + lo) * 0.5
+		var k := MIN_THICK / maxf(ext, 0.0005)
 		for i in pv.size():
 			var q := pv[i]
-			if ext[ax] < 0.0005: q[ax] = mid[ax] + (MIN_THICK * 0.5 if i % 2 == 0 else -MIN_THICK * 0.5)
-			else: q[ax] = mid[ax] + (q[ax] - mid[ax]) * k
-			pv[i] = q
+			var t := (q - mid0).dot(ax) - mid
+			var nt: float = (MIN_THICK * 0.5 if i % 2 == 0 else -MIN_THICK * 0.5) if ext < 0.0005 else t * k
+			pv[i] = q + ax * (nt - t)
 	return pv
+
+## orthonormal principal axes of a point set (Jacobi on the 3×3 covariance) — the thinnest direction of a slab-like piece
+static func principal_axes(pv: PackedVector3Array) -> Array:
+	var c := Vector3.ZERO
+	for q in pv: c += q
+	c /= pv.size()
+	var m := [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]
+	for q in pv:
+		var d := q - c
+		for r in 3:
+			for s in 3: m[r][s] += d[r] * d[s]
+	var v := [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+	for _sweep in 24:
+		var off: float = absf(m[0][1]) + absf(m[0][2]) + absf(m[1][2])
+		if off < 1e-18: break
+		for pq in [[0, 1], [0, 2], [1, 2]]:
+			var P: int = pq[0]; var Q: int = pq[1]
+			if absf(m[P][Q]) < 1e-20: continue
+			var th: float = 0.5 * atan2(2.0 * m[P][Q], m[Q][Q] - m[P][P])
+			var cs := cos(th); var sn := sin(th)
+			for k in 3:   # m ← Jᵀ m J (rotate rows/cols P,Q)
+				var mkp: float = m[k][P]; var mkq: float = m[k][Q]
+				m[k][P] = cs * mkp - sn * mkq; m[k][Q] = sn * mkp + cs * mkq
+			for k in 3:
+				var mpk: float = m[P][k]; var mqk: float = m[Q][k]
+				m[P][k] = cs * mpk - sn * mqk; m[Q][k] = sn * mpk + cs * mqk
+			for k in 3:
+				var vkp: float = v[k][P]; var vkq: float = v[k][Q]
+				v[k][P] = cs * vkp - sn * vkq; v[k][Q] = sn * vkp + cs * vkq
+	return [Vector3(v[0][0], v[1][0], v[2][0]).normalized(), Vector3(v[0][1], v[1][1], v[2][1]).normalized(), Vector3(v[0][2], v[1][2], v[2][2]).normalized()]
 
 static func has_model_hulls(glb: String) -> bool:
 	model_hulls(glb, "")

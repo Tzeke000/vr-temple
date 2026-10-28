@@ -68,6 +68,11 @@ func op(r: Dictionary) -> Dictionary:
 			var out := []
 			for i in cl._n: out.append(_a(cl.get_point_transform(i) - o))
 			return {"ok": true, "points": out}
+		"set":                                                      # (bug pass 6) A/B one cloth.gd property on a live sheet
+			var cl := find_cloth(str(r.get("name", "")))
+			if cl == null or not (str(r.get("prop", "")) in cl): return {"ok": false}
+			cl.set(str(r.prop), r.get("value")); cl.wake()
+			return {"ok": true, "now": cl.get(str(r.prop))}
 		"cost_reset":                                               # (T8) restart the all-cloth cost mean
 			var C = load("res://scripts/cloth.gd"); C.cost_sum_us = 0; C.cost_ticks = 0
 			return {"ok": true}
@@ -163,6 +168,7 @@ func _new_rec(cl, secs: float, every: int) -> Dictionary:
 	for i in cl._n: prev[i] = cl.get_point_transform(i)
 	return {"cl": cl, "secs": secs, "every": maxi(1, every), "t": 0.0, "k": 0, "done": false, "prev": prev, "corner": corner, "centre": centre,
 		"data": {"t": [], "mean_v": [], "max_v": [], "lz": [], "yaw": [], "angle": [], "corner": [], "centre_y": [], "pin_drift": [],
+			"damp": [], "quiet": [], "own_v": [], "e_rm": [], "g_rm": [], "imp": [],
 			"points": cl._n, "mass": cl.total_mass, "textile": cl.textile, "pins": cl._edge_pins.size(), "late_pin": cl.late_pin}}
 
 func _physics_process(delta: float) -> void:
@@ -195,6 +201,10 @@ func _physics_process(delta: float) -> void:
 			D.angle.append(rad_to_deg(atan2(Vector2(off.x, off.z).length(), -off.y)))   # streaming angle: free centroid vs straight down
 			D.corner.append(_a(prev[int(rc.corner)])); D.centre_y.append(prev[int(rc.centre)].y)
 			D.pin_drift.append(cl.pin_drift())
+			# (bug pass 6) the sheet's own view: Jolt damping, at-rest flag, its interval speed, what the guards took out,
+			# impulses applied since the last sample
+			D.damp.append(cl.damping_coefficient); D.quiet.append(1 if cl._quiet else 0); D.own_v.append(cl.mean_speed)
+			D.e_rm.append(cl.energy_removed); D.g_rm.append(cl.guard_removed); D.imp.append(cl.impulses); cl.impulses = 0
 		if float(rc.t) >= float(rc.secs): rc.done = true
 
 static func _v(a) -> Vector3:

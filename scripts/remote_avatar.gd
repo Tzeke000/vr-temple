@@ -271,6 +271,9 @@ var _log_samples := Net.arg("nettest") == "watchmove"
 var samples := []
 var _buf := []                  ## [[sender_t, head, left, right], …] oldest first
 var _play_t := -1.0             ## my playback clock, in the SENDER's time, kept DELAY behind their newest pose
+var log_pushes := false         ## (tests, rig_iris "track") every accepted pose: [sender stamp, head position]
+var pushes := []
+var pushes_dropped := 0         ## poses refused as out of order (a stamp not after the last one)
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)
 var _fbt_rel := {}               ## their full-body trackers, relative to their head (posepack FBT block); {} = none
 var gest := [0, 0]
@@ -284,8 +287,9 @@ func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Ve
 		elif v is Vector3: _fbt_rel[k] = v - h.origin
 		else: _fbt_rel[k] = v
 	var now := Time.get_ticks_msec() / 1000.0
-	if not _buf.is_empty() and t <= _buf.back()[0]: return    # out of order
+	if not _buf.is_empty() and t <= _buf.back()[0]: pushes_dropped += 1; return    # out of order
 	_buf.append([t, h, l, r])
+	if log_pushes: pushes.append([t, h.origin])
 	if _log_samples: samples.append([t, h.origin.x, now])
 	while _buf.size() > 24: _buf.pop_front()
 	set_target(h, l, r)

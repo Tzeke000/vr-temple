@@ -1162,14 +1162,23 @@ func _remove_remote(id: int) -> void:
 		_remotes[id].queue_free()
 		_remotes.erase(id)
 
+## (bug pass 6) the SIMULATION clock: physics time stepped so far (sum of fixed ticks). A pose's stamp must be WHEN IN THE
+## SIMULATION it happened, not when the frame that ran that tick began: Godot runs catch-up ticks back-to-back at a frame's
+## start (90 Hz physics on a 60 fps client = every other frame runs 2), so wall-clock stamps on two ticks 11 ms apart in the
+## sim came out 1–2 ms apart — at web-swing speed (18 m/s) 0.2 m of travel the receiver's interpolation squeezed into 1 ms,
+## then stretched over the next gap: a 0.1–0.2 m jerk every other frame, 0.3–0.9 m under load (3–4 ticks per frame; mp/webmp
+## W3d). Snapshot interpolation plays back on the sender's TICK time (Fiedler "Snapshot Interpolation"; Source's tick count).
+## Same magnitude as the old uptime stamp (both start at process start) ⇒ old and new peers still order each other's poses.
+var sim_t := 0.0
 func _physics_process(delta: float) -> void:
+	sim_t += delta
 	if not tugs.is_empty(): _tug_watch()
 	if not _accepted or not world or not world.player: return
 	_send_accum += delta
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
-	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], Time.get_ticks_msec() / 1000.0, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {}), p.get("gest", [0, 0])))
+	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], sim_t, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {}), p.get("gest", [0, 0])))
 
 func _set_status(t: String) -> void:
 	status = t

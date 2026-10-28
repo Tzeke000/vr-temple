@@ -408,13 +408,14 @@ func _player_near() -> bool:             ## a player's head within ~4 m (checked
 			if (rh as Node3D).global_position.distance_to(_anchor) < 4.0: _near = true; break
 	return _near
 const REST_V := 0.015                    ## m/s mean point speed: below it, in still air, rest friction takes over
-const REST_DAMP := 2.0                   ## Jolt damping (1/s) while resting
+const REST_DAMP := 6.0                   ## Jolt damping (1/s) while resting — see REST FRICTION in _air (bug pass 6: was 2.0)
 const QUIET_V := 0.004                   ## m/s mean point speed below which a still-air sheet counts as at rest
 var _last := PackedVector3Array()        ## each point last tick (its velocity)
 var _last_frame := -1
 var _quiet := false
 var _quiet_t := 0.0
 var mean_speed := 0.0                    ## (tests) mean free-point speed last tick it was measured
+var impulses := 0                        ## (tests) air impulses applied (the cloth lab reads + zeroes it)
 func wake() -> void:
 	if _quiet: _lz_valid = false; _e_valid = false              # (the guards' predictions are stale after a rest)
 	_quiet = false; _quiet_t = 0.0
@@ -447,7 +448,9 @@ func _air(delta: float) -> void:
 		for i in _free: moved = maxf(moved, _pos[i].distance_squared_to(_last[i]))
 		_last = _pos.duplicate(); _last_frame = f; _lz_valid = false; _e_valid = false
 		if moved > 1e-5 * 1e-5: wake()                           # it moved AT ALL — Jolt hasn't slept it (the solver keeps a stir
-		                                                         # going; measured: waking only at 1 cm/s let it pump back up)
+		                                                         # going; measured: waking only at 1 cm/s let it pump back up;
+		                                                         # bug pass 6: so did waking at Jolt's 3 cm/s sleep speed — with
+		                                                         # the guard off the pole spin grows e-fold every ~0.27 s)
 		return
 	var mp: float = total_mass / float(_n)
 	var k: float = 0.5 * RHO / sigma() * delta                   # β per (C·|u|)
@@ -524,7 +527,7 @@ func _air(delta: float) -> void:
 			de_applied += v.dot(dv) + 0.5 * dv.length_squared()
 		_dvlast[i] = dv
 		if dv.length_squared() < 1e-14: continue
-		apply_impulse(i, dv * mp)
+		apply_impulse(i, dv * mp); impulses += 1
 	if pole_guard:                                               # what the spin SHOULD be next tick: now + what we (and the hands)
 		var c4: float = pow(maxf(0.0, 1.0 - damping_coefficient * delta / float(simulation_precision)), float(simulation_precision))
 		_lz_expect = (lz + dl_applied) * c4                    # applied, decayed by Jolt's damping; _hands_push adds its share
@@ -538,6 +541,13 @@ func _air(delta: float) -> void:
 	# STILL air, once the sheet is down to a slow stir (< REST_V mean), Jolt's damping goes up to REST_DAMP; any wind, hand
 	# or hit puts the backstop back. (Measured need: the pole flag's last 2–4 mm/s stir in still air sometimes kept it
 	# above 1 cm/s for 15 s+; the breeze and the fan never see this.)
+	# (bug pass 6, measured — textile P2 / cloth C7, 3 of 9 slaps stirring 2–14 mm/s for 28–35 s+): on a sheet folded round
+	# its pole Jolt's solver feeds spin at a steady ~0.064 m/s² (logged with every script impulse OFF: speed + Lz rise in a
+	# straight line); the POLE GUARD takes it back out every look, so the stir is a sawtooth whose top is set by feed ÷ damping:
+	# at 2.0/s the stir's terminal speed ≈ 0.064/2 = 3.2 cm/s, its peaks stayed over the 1 cm/s at-rest line and it never went
+	# quiet. At 6.0/s ≈ 1 cm/s: 6/6 slaps settle in 1.8–1.9 s (was 3/6 stuck in the same runs), breeze→still 1.2–1.9 s (was
+	# 1.4–4.2). 6/s = an e-fold of 0.17 s on a stir already under 1.5 cm/s; how fast REAL flag nylon kills its last mm/s is
+	# UNSOURCED (ESTIMATE — research T.2 only says hysteresis exists). Only ever applied below REST_V in still air, no hands.
 	var want_damp: float = REST_DAMP if (still and mean_speed < REST_V and handles.is_empty()) else backstop
 	if damping_coefficient != want_damp: damping_coefficient = want_damp
 	var vmax := 0.0
