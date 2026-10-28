@@ -96,8 +96,8 @@ func _ready() -> void:
 			mi.mesh = m; cs.shape = s; vol = 4.0 / 3.0 * PI * pow(size.x, 3)
 		"cylinder":
 			var m := CylinderMesh.new(); m.top_radius = size.x; m.bottom_radius = size.x; m.height = size.y
-			var s := CylinderShape3D.new(); s.radius = size.x; s.height = size.y
-			mi.mesh = m; cs.shape = s; vol = PI * size.x * size.x * size.y
+			cs.shape = cyl_shape(size.x, size.y); cs.set_meta("cyl_rh", Vector2(size.x, size.y))
+			mi.mesh = m; vol = PI * size.x * size.x * size.y
 		_:
 			var m := BoxMesh.new(); m.size = size
 			var s := BoxShape3D.new(); s.size = size
@@ -329,9 +329,9 @@ func grab_dist(p: Vector3) -> float:
 		var l: Vector3 = (cs as CollisionShape3D).global_transform.affine_inverse() * p
 		var sh: Shape3D = cs.shape; var d := INF
 		if sh is SphereShape3D: d = l.length() - (sh as SphereShape3D).radius
-		elif sh is CylinderShape3D:
-			var cy := sh as CylinderShape3D
-			var rr: float = Vector2(l.x, l.z).length() - cy.radius; var yy: float = absf(l.y) - cy.height * 0.5
+		elif sh is CylinderShape3D or cs.has_meta("cyl_rh"):
+			var rh: Vector2 = cs.get_meta("cyl_rh") if cs.has_meta("cyl_rh") else Vector2((sh as CylinderShape3D).radius, (sh as CylinderShape3D).height)
+			var rr: float = Vector2(l.x, l.z).length() - rh.x; var yy: float = absf(l.y) - rh.y * 0.5
 			d = Vector2(maxf(rr, 0.0), maxf(yy, 0.0)).length() + minf(maxf(rr, yy), 0.0)
 		elif sh is CapsuleShape3D:
 			var cp := sh as CapsuleShape3D; var hl: float = maxf(cp.height * 0.5 - cp.radius, 0.0)
@@ -697,7 +697,7 @@ func _build_parts() -> void:
 				var sh := SphereShape3D.new(); sh.radius = sz.x; mi.mesh = m; cs.shape = sh; vol = 4.0 / 3.0 * PI * pow(sz.x, 3)
 			"cylinder":
 				var m := CylinderMesh.new(); m.top_radius = sz.x; m.bottom_radius = sz.x; m.height = sz.y
-				var sh := CylinderShape3D.new(); sh.radius = sz.x; sh.height = sz.y; mi.mesh = m; cs.shape = sh; vol = PI * sz.x * sz.x * sz.y
+				cs.shape = cyl_shape(sz.x, sz.y); cs.set_meta("cyl_rh", Vector2(sz.x, sz.y)); mi.mesh = m; vol = PI * sz.x * sz.x * sz.y
 			_:
 				var m := BoxMesh.new(); m.size = sz
 				var sh := BoxShape3D.new(); sh.size = sz; mi.mesh = m; cs.shape = sh; vol = sz.x * sz.y * sz.z
@@ -836,6 +836,29 @@ func _aero() -> void:
 
 ## Jolt rounds every convex shape by its margin (default 0.04 m): a 1.2 cm chess-piece base became a rocking
 ## puck and every piece stood 15–36° crooked (10-23). Small shapes get a margin that fits them.
+## CYLINDERS ARE PRISM HULLS (bug pass 2 #1): in this Jolt build a DYNAMIC CylinderShape3D does not hold a sustained
+## side-on push against another curved collider — measured in a bare Jolt project (no game code): two 10.3 cm cans
+## driven together by the hold law sink 9.6 cm into each other and swap sides; even a constant 1 N does it (8.5 cm);
+## a dynamic cylinder pushed into a STATIC cylinder sinks 3.5 cm. The same pair as convex 32-gon prisms: 2–3 mm. (Box,
+## sphere and hull partners are fine; Jolt reports ONE contact point per tick, alternating between the two rims, instead
+## of a line.) So a cylinder prop collides as a 32-sided prism (its faces sit ≤ 0.5 % of r inside the circle — 0.25 mm
+## on a can) and keeps its exact cylinder for grab distance (meta cyl_rh). Shared per size.
+const CYL_SIDES := 32
+static var _cyl_cache := {}
+static func cyl_shape(r: float, h: float) -> Shape3D:
+	var key := "%.5f|%.5f" % [r, h]
+	if _cyl_cache.has(key): return _cyl_cache[key]
+	if OS.get_environment("IRIS_CYL_SHAPE") == "1":          # A/B: the old Jolt cylinder (vr.sh tests with this env)
+		var cy := CylinderShape3D.new(); cy.radius = r; cy.height = h; _cyl_cache[key] = cy; return cy
+	var pts := PackedVector3Array()
+	for i in CYL_SIDES:
+		var a := TAU * (i + 0.5) / CYL_SIDES
+		var rv := r / cos(PI / CYL_SIDES) * 0.5 + r * 0.5             # vertices just outside, faces just inside: mean ≈ r
+		pts.append(Vector3(cos(a) * rv, h * 0.5, sin(a) * rv)); pts.append(Vector3(cos(a) * rv, -h * 0.5, sin(a) * rv))
+	var sh := ConvexPolygonShape3D.new(); sh.points = pts
+	_cyl_cache[key] = sh
+	return sh
+
 static func _small_margin(sh: Shape3D, sz: Vector3, kind: String) -> void:
 	var smallest: float
 	match kind:

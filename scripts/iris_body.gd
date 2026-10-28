@@ -125,6 +125,53 @@ func plug_at(p: Vector3) -> String:
 		if d < bd: bd = d; best = k
 	return best
 
+## GRABBING MY CABLES (bug pass 2 #2; Zeke+Vale spec §1 — the plugs were grabbable, the cables between weren't): a palm
+## on a cable, away from the plug, closes on the NODE under it and that node follows the hand. Net.tug carries it (the
+## same path as avatar antennae/tails: grabber → server check → every peer), chain id = CABLE_CHAIN0 + arm·32 + node, so
+## every peer pins the SAME node to the grabber's hand as IT sees that hand — nothing extra streams while holding.
+## Visual + cable physics only: my clamps stay my bot's (its hands are still the authority), the cable bends to reach.
+## The pinned node is immovable in the Verlet solve (like the root and a held tip); hand pushers leave it alone.
+const CABLE_GRAB_GAP := 0.025       ## a hand closes on a cable whose surface is ≤ 2.5 cm from its own (fingers curl round it)
+const CABLE_KEYS := ["L", "R", "U", "D"]
+const CABLE_CHAIN0 := 100           ## avatar springs use chains 0..7 — mine sit above them
+var pull_source: Callable           ## () -> [[chain, hand_world], …] (Net.pulls_for(my peer)) — set by whoever drives me
+var _pins := {}                     ## this frame: key -> {node: world target}
+static func cable_chain(key: String, node: int) -> int: return CABLE_CHAIN0 + CABLE_KEYS.find(key) * 32 + node
+static func cable_of(chain: int) -> Array:            ## [key, node] or [] if `chain` isn't one of my cables
+	var c := chain - CABLE_CHAIN0
+	if c < 0 or c >= CABLE_KEYS.size() * 32 or c % 32 < 3 or c % 32 > N - 2: return []
+	return [CABLE_KEYS[c / 32], c % 32]
+## the cable node a hand (palm pose, side "L"/"R") closes on: [key, node] (nodes 3 … N-2: not the socket end, not the
+## plug) or []. Measured from the SAME hand capsule that pushes my cables aside (_gather_pushers) — a palm brought to a
+## cable has already shoved it ≥ HAND_CAP_R + CABLE_R (6 cm) off its axis, so a 7 cm ball round the palm centre missed
+## it about half the time (measured, xr touch C).
+func cable_at(palm: Transform3D, side: String) -> Array:
+	var c := palm * Vector3(-0.015 if side == "L" else 0.015, 0, -0.045)
+	if plug_at(palm.origin) != "": return []          # the plug's own grab zone wins (that's holding my HAND)
+	var ax := palm.basis.orthonormalized().z * 0.065
+	var h0 := c + ax; var h1 := c - ax
+	var best := []; var bd := HAND_CAP_R + CABLE_R + CABLE_GRAB_GAP
+	for k in CABLE_KEYS:
+		if not _arms.has(k): continue
+		var pts: Array = _arms[k].get("rp", _arms[k].p)
+		if pts.size() < N: continue
+		for i in range(3, N - 1):
+			var d := _seg_seg(h0, h1, pts[i], pts[i])
+			if d < bd: bd = d; best = [k, i]
+	return best
+## shortest distance between segments p0-p1 and q0-q1 (a point when q0 == q1)
+static func _seg_seg(p0: Vector3, p1: Vector3, q0: Vector3, q1: Vector3) -> float:
+	var cp := Geometry3D.get_closest_points_between_segments(p0, p1, q0, q1 + Vector3(1e-6, 0, 0))
+	return (cp[0] as Vector3).distance_to(cp[1])
+## which of my cable nodes are held right now, by whom (tests / my own sense of touch): [[key, node, hand_world], …]
+func cable_pulls() -> Array:
+	var out := []
+	if not pull_source.is_valid(): return out
+	for pr in pull_source.call():
+		var kn := cable_of(int(pr[0]))
+		if not kn.is_empty() and pr[1] is Vector3: out.append([kn[0], kn[1], pr[1]])
+	return out
+
 func set_thrust(level: float) -> void:
 	thrust_want = clampf(level, 0.0, 1.0)
 var _headless := DisplayServer.get_name() == "headless"
@@ -347,6 +394,10 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 	if _gun_heat_vis: _tick_heat_vis(delta)
 	var goals := {"L": left, "R": right, "U": up, "D": down}
 	_pushers = _gather_pushers(head.origin)
+	_pins.clear()
+	for cp in cable_pulls():
+		if not _pins.has(cp[0]): _pins[cp[0]] = {}
+		_pins[cp[0]][cp[1]] = cp[2]
 	# equal substeps (≤ SUB_MAX) over this frame; the root (my head) and the hand targets are interpolated across them
 	var first := (_arms["L"].p as Array).is_empty() or _head_prev.origin.distance_to(head.origin) > 1.5
 	if first: _head_prev = head; _goal_prev = goals.duplicate(); _h_prev = 0.0
@@ -425,7 +476,8 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 	pp[0] = p[0]
 	# rest length: free / slack cables keep their length; a reaching one stretches to fit (≤ MAX_STRETCH), never shorter
 	# than taut (a pinned tip past the cable's length would fight the length constraint every pass = jitter)
-	var rest := _seg_rest(key, not free)
+	var pins: Dictionary = _pins.get(key, {})
+	var rest := _seg_rest(key, not free or not pins.is_empty())      # a grabbed hanging cable is pulled out to full length
 	var tip_goal := Vector3.ZERO
 	if not free:
 		tip_goal = _clamp_reach(root, goal)
@@ -437,30 +489,42 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 		a.L = lerpf(a.L if a.L > 0.0 else rest, rest, 1.0 - exp(-4.0 * h))
 	var L: float = a.L
 	var bend := 2.0 * L * BEND_K
+	# grabbed nodes: where the hand is, but never further than the cable can reach (from the socket, and from a held
+	# tip) — an unsatisfiable pin would fight the length constraint every pass (jitter)
+	var pin_at := {}
+	for nd in pins:
+		var g: Vector3 = pins[nd]
+		if g.distance_to(root) > nd * L: g = root + (g - root).normalized() * nd * L
+		if not free and g.distance_to(tip_goal) > (N - 1 - nd) * L: g = tip_goal + (g - tip_goal).normalized() * (N - 1 - nd) * L
+		pin_at[nd] = g
+	var wt := PackedFloat32Array(); wt.resize(N); wt.fill(1.0)                    # inverse mass: 0 = held in place
+	wt[0] = 0.0
+	if not free: wt[N - 1] = 0.0
+	for nd in pin_at: wt[nd] = 0.0
 	for it in ITER:
 		p[0] = root
 		p[1] = (p[1] as Vector3).lerp(root + out * L, 0.6)           # the cable leaves the socket straight-ish (the app's rule)
 		p[2] = (p[2] as Vector3).lerp(root + out * L * 2.0, 0.25)
 		if not free: p[N - 1] = tip_goal
+		for nd in pin_at: p[nd] = pin_at[nd]
 		for i in range(N - 1):
 			var d: Vector3 = (p[i + 1] as Vector3) - (p[i] as Vector3); var dl := d.length()
 			if dl < 1e-6: continue
 			var corr := d * ((dl - L) / dl)
-			var tip_pinned := (i + 1 == N - 1) and not free
-			if i == 0: p[1] = (p[1] as Vector3) - corr
-			elif tip_pinned: p[i] = (p[i] as Vector3) + corr
-			else: p[i] = (p[i] as Vector3) + corr * 0.5; p[i + 1] = (p[i + 1] as Vector3) - corr * 0.5
+			var wa: float = wt[i]; var wb: float = wt[i + 1]
+			if wa + wb <= 0.0: continue
+			p[i] = (p[i] as Vector3) + corr * (wa / (wa + wb)); p[i + 1] = (p[i + 1] as Vector3) - corr * (wb / (wa + wb))
 		for i in range(N - 2):                                       # bending: i ↔ i+2 at least `bend` apart (one-sided)
 			var d2: Vector3 = (p[i + 2] as Vector3) - (p[i] as Vector3); var dl2 := d2.length()
 			if dl2 >= bend or dl2 < 1e-6: continue
 			var c2 := d2 * ((dl2 - bend) / dl2) * 0.4
-			var tip2 := (i + 2 == N - 1) and not free
-			if i == 0: p[2] = (p[2] as Vector3) - c2
-			elif tip2: p[i] = (p[i] as Vector3) + c2
-			else: p[i] = (p[i] as Vector3) + c2 * 0.5; p[i + 2] = (p[i + 2] as Vector3) - c2 * 0.5
-		if not _pushers.is_empty(): _push_cable(p, N if free else N - 1)
+			var wa2: float = wt[i]; var wb2: float = wt[i + 2]
+			if wa2 + wb2 <= 0.0: continue
+			p[i] = (p[i] as Vector3) + c2 * (wa2 / (wa2 + wb2)); p[i + 2] = (p[i + 2] as Vector3) - c2 * (wb2 / (wa2 + wb2))
+		if not _pushers.is_empty(): _push_cable(p, N if free else N - 1, pin_at)
 	p[0] = root
 	if not free: p[N - 1] = tip_goal
+	for nd in pin_at: p[nd] = pin_at[nd]
 
 ## hands near me this frame, as capsules: everyone else's hand colliders + (on a player's machine) their own two hands
 func _gather_pushers(at: Vector3) -> Array:
@@ -490,11 +554,12 @@ func _gather_pushers(at: Vector3) -> Array:
 	return out
 
 ## push cable nodes 3 … upto-1 out of the hands (the socket end stays in its socket; a held cable's tip stays on my hand)
-func _push_cable(p: Array, upto: int) -> void:
+func _push_cable(p: Array, upto: int, pinned := {}) -> void:
 	for pu in _pushers:
 		var a: Vector3 = pu[0]; var b: Vector3 = pu[1]; var rr: float = float(pu[2]) + CABLE_R
 		var ab := b - a; var abl := ab.length_squared()
 		for i in range(3, upto):
+			if pinned.has(i) or pinned.has(i - 1) or pinned.has(i + 1) or pinned.has(i - 2) or pinned.has(i + 2): continue   # held in a hand: that bit stays IN the hand (pushing its neighbours out of the fist would fight the length constraint = jitter)
 			var x: Vector3 = p[i]
 			var t := 0.0 if abl < 1e-9 else clampf((x - a).dot(ab) / abl, 0.0, 1.0)
 			var q := a + ab * t

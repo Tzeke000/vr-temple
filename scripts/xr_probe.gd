@@ -181,7 +181,7 @@ func _read_cmds() -> void:
 				for sl in get_tree().get_nodes_in_group("slime"): bl[str(sl.blob_id)] = _v(sl.centroid())
 				_line({"ev": "mark", "name": "slime", "blobs": bl})
 			"cloth": _cloth(c)                            # {"cmd":"cloth","name":"Flag","near":[x,y,z]} → its centre + nearest point (10-27)
-			"watch": _watch = c.get("props", [])
+			"watch": _watch = c.get("props", []); _watch_contacts = bool(c.get("contacts", false))
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
 			"mocap": (rig.mocap.start() if c.get("on", true) else rig.mocap.stop()); _line({"ev": "ack", "cmd": "mocap"})
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
@@ -379,6 +379,20 @@ func _cloth(c: Dictionary) -> void:
 	var cl: SoftBody3D = null
 	for n in get_tree().root.find_children(str(c.get("name", "Flag")), "SoftBody3D", true, false): cl = n; break
 	if cl == null: _line({"ev": "mark", "name": "cloth", "error": "no cloth"}); return
+	if c.has("still"):                                # (bug pass 2 #3, tests) breeze + blower off / back on — a control-variable
+		if bool(c.still) and not cl.has_meta("_wind0"):    # strike: with the wind on, the sheet moves 8–16 cm in 0.4 s by itself
+			cl.set_meta("_wind0", [cl.wind, cl.gust, cl.extra_wind]); cl.wind = Vector3.ZERO; cl.gust = 0.0; cl.extra_wind = Callable()
+		elif not bool(c.still) and cl.has_meta("_wind0"):
+			var w0: Array = cl.get_meta("_wind0"); cl.wind = w0[0]; cl.gust = w0[1]; cl.extra_wind = w0[2]; cl.remove_meta("_wind0")
+	if c.has("script_off"): cl.set_physics_process(not bool(c.script_off))
+	if c.has("mask"): cl.collision_mask = int(c.mask)
+	if c.has("contacts"):                             # what the sheet's points touch (static bodies near it)
+		var space := cl.get_world_3d().direct_space_state; var seen := {}
+		for i in int(cl.state().points):
+			var q := PhysicsShapeQueryParameters3D.new(); var sp := SphereShape3D.new(); sp.radius = 0.03; q.shape = sp
+			q.transform = Transform3D(Basis(), cl.get_point_transform(i)); q.collision_mask = cl.collision_mask
+			for h in space.intersect_shape(q, 4): seen[str(h.collider.name) + "@" + str(h.collider.get_parent().name if h.collider.get_parent() else "")] = true
+		_line({"ev": "mark", "name": "cloth_contacts", "hits": seen.keys(), "mask": cl.collision_mask})
 	var st: Dictionary = cl.state()
 	var out := {"ev": "mark", "name": "cloth", "cloth": cl.name, "centre": _v(st.centre), "points": st.points, "held": cl.held_points() if cl.has_method("held_points") else 0, "touched": int(st.get("touched", 0))}
 	if c.has("near"):
@@ -387,6 +401,32 @@ func _cloth(c: Dictionary) -> void:
 			var pp := cl.get_point_transform(i)
 			if pp.distance_to(q) < bd: bd = pp.distance_to(q); bp = pp
 		out["nearest"] = _v(bp); out["nearest_d"] = snappedf(bd, 0.0001)
+	if c.has("normal"):                               # the sheet's rough plane normal (centre → farthest point × → farthest from that line)
+		var cc: Vector3 = st.centre; var fa := cc; var fd := 0.0
+		for i in int(st.points):
+			var q := cl.get_point_transform(i)
+			if q.distance_to(cc) > fd: fd = q.distance_to(cc); fa = q
+		var ax := (fa - cc).normalized(); var fb := cc; var fb_d := 0.0
+		for i in int(st.points):
+			var q := cl.get_point_transform(i); var w := (q - cc) - ax * (q - cc).dot(ax)
+			if w.length() > fb_d: fb_d = w.length(); fb = q
+		out["normal"] = _v(ax.cross((fb - cc).normalized()).normalized())
+	if c.has("seg"):                                  # (bug pass 2 #3) the points within r of a segment (a hand's strike path)
+		var a := Vector3(c.seg[0][0], c.seg[0][1], c.seg[0][2]); var b := Vector3(c.seg[1][0], c.seg[1][1], c.seg[1][2])
+		var r: float = float(c.get("seg_r", 0.08)); var ids := []
+		for i in int(st.points):
+			var pp := cl.get_point_transform(i); var ab := b - a
+			var t: float = clampf((pp - a).dot(ab) / max(ab.length_squared(), 1e-9), 0.0, 1.0)
+			if pp.distance_to(a + ab * t) <= r: ids.append(i)
+		out["seg_idx"] = ids
+	if c.has("track"):                                # mean of those points now + mean of all the OTHER points (the wind's share)
+		var tk := {}; for i in c.track: tk[int(i)] = true
+		var sa := Vector3.ZERO; var na := 0; var sb := Vector3.ZERO; var nb := 0
+		for i in int(st.points):
+			var pp := cl.get_point_transform(i)
+			if tk.has(i): sa += pp; na += 1
+			else: sb += pp; nb += 1
+		out["track_mean"] = _v(sa / max(na, 1)); out["rest_mean"] = _v(sb / max(nb, 1))
 	_line(out)
 
 ## where my COLLISION hands are (they stop at things; the tracked palm doesn't) + what each hand holds
@@ -438,6 +478,35 @@ func _watched() -> Dictionary:
 		var p = Props._props.get(str(id))
 		if p: out[str(id)] = [_v(p.global_position), p.collision_layer, p.freeze, snappedf(p.mass, 0.0001), _v(p.global_basis.y), snappedf(float(p.get("hold_gap") if p.get("hold_gap") != null else -1.0), 0.0001), snappedf(float(p.get("strain") if p.get("strain") != null else -1.0), 0.01), p.get("phys_hold")]
 	if _watch.size() >= 2 and out.size() >= 2: out["pen"] = _penetration(Props._props.get(str(_watch[0])), Props._props.get(str(_watch[1])))
+	if _watch_contacts:
+		var cc := {}
+		for id in _watch:
+			var p = Props._props.get(str(id))
+			if p: cc[str(id)] = _contacts_of(p)
+		out["contacts"] = cc
+	return out
+
+## (bug pass 2) every collider a watched prop overlaps right now, by name → depth (m) — WHO is squeezing it
+var _watch_contacts := false
+func _contacts_of(a) -> Dictionary:
+	var out := {}
+	var space: PhysicsDirectSpaceState3D = (a as Node3D).get_world_3d().direct_space_state
+	for cs in (a as Node).find_children("*", "CollisionShape3D", false, false):
+		if (cs as CollisionShape3D).shape == null or (cs as CollisionShape3D).disabled: continue
+		var q := PhysicsShapeQueryParameters3D.new(); q.shape = (cs as CollisionShape3D).shape
+		q.transform = (cs as Node3D).global_transform; q.collision_mask = 0xFFFFFFFF
+		var ex: Array[RID] = [(a as CollisionObject3D).get_rid()]
+		q.exclude = ex
+		var hits := space.intersect_shape(q, 16)
+		for h in hits:
+			var ex2: Array[RID] = [(a as CollisionObject3D).get_rid()]
+			for h2 in hits: if h2.rid != h.rid: ex2.append(h2.rid)
+			q.exclude = ex2
+			var pts := space.collide_shape(q, 8)
+			var worst := 0.0
+			for k in range(0, pts.size() - 1, 2): worst = max(worst, (pts[k] as Vector3).distance_to(pts[k + 1]))
+			var nm := str(h.collider.get("prop_id")) if h.collider and h.collider.get("prop_id") != null else (str(h.collider.get_parent().name) + "/" + str(h.collider.name) if h.collider else "?")
+			out[nm] = max(float(out.get(nm, 0.0)), snappedf(worst, 0.0001))
 	return out
 
 ## how deep the first two watched props' COLLIDERS overlap (m; 0 = apart/touching) — Jolt's own contact pairs

@@ -563,11 +563,20 @@ func _update_holds(i: int) -> void:
 	if _cling_kind[i] == "stuck":
 		var gh = _cling[i].get_grab_handle(pk)
 		var off: float = _ctrl(i).global_position.distance_to(gh.global_position) if gh else 0.0
-		if off > float(T.peel_m) or _hand_vel[i].length() > float(T.peel_mps): _unstick(i, "peel")      # (yank it off fast enough)
+		# (yank it off fast enough) — a PULL: only the speed taking the hand back OUT the way it came in counts. It used |v|, so
+		# the very slap that stuck a hand (≥ 1.8 m/s INTO the web, still in the 90 ms velocity window) peeled it again the next
+		# tick: "stuck" then "unstuck: peel" within 0.3 s with no pull at all (xr/web W16, 1 in 5 runs — bug pass 2)
+		var out_dir: Vector3 = _stuck_out[i]
+		var pull: float = _hand_vel[i].dot(out_dir) if out_dir != Vector3.ZERO else _hand_vel[i].length()
+		if off > float(T.peel_m) or pull > float(T.peel_mps): _unstick(i, "peel")
 
+var _stuck_out := [Vector3.ZERO, Vector3.ZERO]         ## per hand: the way OUT of the web (against the hand's approach when it stuck)
 func _stick(i: int, at: Vector3) -> void:
+	var v_in: Vector3 = _hand_vel[i]
+	var head_out: Vector3 = (rig.camera.global_position - at)                  # (a hand that drifted in slowly: out = toward me)
 	if _hold_point(i, at, "stuck"):
 		state[i] = "STUCK"
+		_stuck_out[i] = -v_in.normalized() if v_in.length() > 0.3 else (head_out.normalized() if head_out.length() > 0.01 else Vector3.ZERO)
 		_log("stuck", i, {"at": _v(at)}); _buzz(i, "stuck")
 
 var _peeled_t := [-10.0, -10.0]

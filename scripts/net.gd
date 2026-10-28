@@ -1197,7 +1197,8 @@ func tug(target: int, chain: int, hand: int, on: bool) -> void:
 func tug_up(target: int, chain: int, hand: int, on: bool) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not names.has(id) or hand < 0 or hand > 1 or chain < 0 or chain > 7: return
+	# chains 0..7 = avatar springs (antennae/tail); 100.. = Iris's cable nodes (iris_body.cable_chain, bug pass 2 #2)
+	if not names.has(id) or hand < 0 or hand > 1 or chain < 0 or (chain > 7 and (chain < 100 or chain >= 100 + 4 * 32)): return
 	var key := "%d:%d" % [id, hand]
 	if on:
 		if not _rate_ok(id, "fx") or not names.has(target) or target == id: return     # (a release is never rate-dropped)
@@ -1255,6 +1256,11 @@ func _tug_watch() -> void:
 		if t[0] != self_id() or not _remotes.has(t[1]): continue
 		var b = _remotes[t[1]].body
 		var h = hand_pos(t[0], int(str(key).get_slice(":", 1)))
+		if int(t[2]) >= 100:                                   # one of IRIS'S CABLES (bug pass 2 #2): she has no springs body
+			var ir = _remotes[t[1]].iris
+			if ir == null or not (h is Vector3) or (_remotes[t[1]]._head as Node3D).global_position.distance_to(h) > 1.6:
+				tug(t[1], t[2], int(str(key).get_slice(":", 1)), false)
+			continue
 		if b == null or b.springs == null or not (h is Vector3):
 			tug(t[1], t[2], int(str(key).get_slice(":", 1)), false); continue
 		var j: Array = b.springs.joints(t[2])

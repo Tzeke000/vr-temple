@@ -283,6 +283,21 @@ func _try_iris_hand(i: int) -> bool:
 	Net.iris_hand(true, i, best); haptic("L" if i == 0 else "R", 0.4, 0.08)
 	return true
 
+## IRIS'S CABLES (bug pass 2 #2): grip with the palm on one of her cables, away from the plug ⇒ the node under it follows
+## this hand for everyone (Net.tug, chain = iris_body.cable_chain) and the cable swings back when you let go. Visual +
+## cable physics only — her clamps stay hers. An empty hand only; her plug (_try_iris_hand) is tried first.
+var _iris_cable := [null, null]             ## per hand: [her peer id, chain]
+func _try_iris_cable(i: int) -> bool:
+	var pk = _pickup(i)
+	if pk and pk.picked_up_object: return false
+	var ir = Net.iris_remote()
+	if ir == null or ir.iris == null: return false
+	var kn: Array = ir.iris.cable_at(_palm_pose(i), "L" if i == 0 else "R")
+	if kn.is_empty(): return false
+	var ch: int = ir.iris.cable_chain(kn[0], kn[1])
+	_iris_cable[i] = [ir.peer_id, ch]; Net.tug(ir.peer_id, ch, i, true); haptic("L" if i == 0 else "R", 0.3, 0.06)
+	return true
+
 ## SLIME: a closed hand in a slime holds the bit it closes on
 var _sliming := [false, false]
 func _try_slime(i: int) -> bool:
@@ -381,6 +396,9 @@ func _carry_release(i: int) -> void:
 		return
 	if _tugging[i] != null:
 		Net.tug(_tugging[i][0], _tugging[i][1], i, false); _tugging[i] = null
+		return
+	if _iris_cable[i] != null:
+		Net.tug(_iris_cable[i][0], _iris_cable[i][1], i, false); _iris_cable[i] = null
 		return
 	if _clothing[i] != null:
 		if is_instance_valid(_clothing[i]): _clothing[i].release("vr:%d" % i)
@@ -518,7 +536,7 @@ func _on_button(hand: String, b: String) -> void:
 	if b == "grip_click":
 		var i := 0 if hand == "left" else 1
 		if not palm_valid(i): return                     # an untracked hand is nowhere: nothing to take (bug pass 1)
-		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i) and not _try_cloth(i) and not _try_dummy(i): _try_carry(i)
+		if not _try_quiver(i) and not _try_draw(i) and not _try_slime(i) and not _try_tug(i) and not _try_iris_hand(i) and not _try_iris_cable(i) and not _try_cloth(i) and not _try_dummy(i): _try_carry(i)
 	if b == "menu_button" and hand == "left":
 		set_menu(not menu_panel.visible)
 	if b == "by_button" and hand == "right":
@@ -827,7 +845,27 @@ func _self_solids() -> Array:
 		for n in ph.segs: if (ph.segs[n].body as CollisionObject3D).collision_layer == Layers.SELF_BODY: out.append(ph.segs[n].body)
 	return out
 
+## (bug pass 2 #1, xr/hold H2 "two held cans pass through each other"): a hand holding something PHYSICALLY (prop.gd hold)
+## is excepted from that object, so its kinematic collision hand sat INSIDE its own can — and, still solid to the OTHER
+## held can and the other hand, acted as an infinite-mass wall inside the pair: each hand reached through its own can and
+## pressed the other one, so the two cans were squeezed into each other by 3–5 cm (Jolt contact pairs, measured) and
+## jittered. Boneworks / Hurricane VR / Alyx: the hand + its held object are ONE dynamic system joined by a force-limited
+## joint — the held object does the colliding, nothing kinematic presses on held things (HVR: DisableHandCollision while
+## held). So while a hand holds a physical prop, its collision hand stops meeting other held things and my other hand;
+## the held object (HOLD_MASK: HELD + MY_HANDS) meets them instead. Empty hands are unchanged (H1, H3).
+const HOLDING_DROP := Layers.HELD | Layers.MY_HANDS
+func _holding_hand_masks() -> void:
+	for i in 2:
+		var ch = (left if i == 0 else right).get_node_or_null("CollisionHand")
+		if ch == null: continue
+		var pk = _pickup(i)
+		var o = pk.picked_up_object if pk and is_instance_valid(pk.picked_up_object) else null
+		var phys: bool = o != null and o.get("phys_hold") == true
+		var want: int = (Layers.HAND_MASK & ~HOLDING_DROP) if phys else Layers.HAND_MASK
+		if ch.collision_mask != want: ch.collision_mask = want
+
 func _physics_process(delta: float) -> void:
+	_holding_hand_masks()
 	_palm_follow_grip()
 	_slime_follow()
 	_cloth_follow()

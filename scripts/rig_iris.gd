@@ -164,6 +164,7 @@ var _block_seen := {}           # what -> last time (each obstacle reported at m
 func _ready() -> void:
 	_pos = global_position + Vector3(0, HOVER, 0); _target = _pos
 	body = Node3D.new(); body.set_script(load("res://scripts/iris_body.gd")); add_child(body)
+	body.pull_source = func() -> Array: return Net.pulls_for(Net.self_id())         # hands on MY cables (bug pass 2 #2)
 	_eye_shape.radius = EYE_R; _hand_shape.radius = HAND_R
 	Net.carry_event.connect(_on_carry)
 	Net.iris_hand_event.connect(_on_hand_hold)
@@ -266,6 +267,7 @@ func _physics_process(delta: float) -> void:
 	_move_hands(delta, space)
 	var pose := get_pose()
 	body.drive(pose["head"], pose["left"], pose["right"], delta, _tip_xf("U"), _tip_xf("D"))
+	_feel_cable_grabs()
 	_send_arms(delta)
 	# carried props follow my hands (real bodies: they still collide); heavier = laggier; past what the gripping
 	# hands can lift (20 kg each, 45 kg both) it only DRAGS — gravity keeps it down
@@ -560,6 +562,26 @@ func _on_hand_hold(by: int, on: bool, hand: int, side: String) -> void:
 	_hand_holds[side] = {"peer": by, "hand": hand, "who": who, "t0": now, "off": off.limit_length(0.12), "body": hb,
 		"ext": hb.global_position.y, "dir": 0, "rev": 0, "shook": false}
 	_events.append({"type": "hand_grabbed", "by": who, "hand": mine, "with": ["their left hand", "their right hand", "desktop"][hand], "t": now})
+
+## someone's hand closed on one of MY CABLES (not the plug — that's hand_grabbed): I feel it start and end (bug pass 2 #2)
+var _cable_held := {}            ## "by:hand" -> [key, node]
+func _feel_cable_grabs() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var seen := {}
+	for k in Net.tugs:
+		var t: Array = Net.tugs[k]
+		if int(t[1]) != Net.self_id(): continue
+		var kn: Array = body.cable_of(int(t[2]))
+		if kn.is_empty(): continue
+		seen[k] = kn
+		if not _cable_held.has(k):
+			var ra = Net._remotes.get(int(t[0]))
+			_events.append({"type": "cable_grabbed", "by": ra.display_name if ra else "someone", "cable": kn[0], "node": kn[1], "t": now})
+	for k in _cable_held:
+		if not seen.has(k):
+			var ra = Net._remotes.get(int(str(k).get_slice(":", 0)))
+			_events.append({"type": "cable_released", "by": ra.display_name if ra else "someone", "cable": _cable_held[k][0], "t": now})
+	_cable_held = seen
 
 func _hand_release(side: String, why: String) -> void:
 	var h = _hand_holds.get(side)

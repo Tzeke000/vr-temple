@@ -238,22 +238,33 @@ func near(pos: Vector3, r := 0.07) -> bool:
 	for i in _free: if get_point_transform(i).distance_to(pos) < r: return true
 	return false
 
+## AIR ON THE SHEET (bug pass 2 #3): drag is ½ρ·Cd·A·|w − v|(w − v) on each point — the air RELATIVE to the cloth. It used
+## to push with the wind's speed alone (w|w|), so a sheet's own motion met no air at all: the fan flag, once set swinging,
+## kept circling its pole at ~0.33 m/s with the breeze, the blower AND this script all switched off (measured 30 s, no
+## decay; Jolt's own damping 0.02 is nearly nothing) — that circling swamped every strike test (xr/mech F1). A real flag
+## stops swinging in a few seconds because air damps it; now it does (a still sheet gets exactly the old push).
+var _wp := PackedVector3Array()          ## each point last tick (its velocity for the drag)
 func _wind(delta: float) -> void:
 	_t += delta
 	var w := wind * (1.0 - gust * 0.5 + gust * 0.5 * sin(_t * 0.7) * sin(_t * 1.9 + 1.0))
 	if extra_wind.is_valid(): w += extra_wind.call(_anchor)
-	var speed := w.length()
-	if speed < 0.05: return
-	var total := 0.5 * RHO * CD * cloth_size.x * cloth_size.y * speed * speed   # N on the whole sheet
-	total = min(total, total_mass * 9.80665 * 3.0)               # (keep it physical-looking even in a 16 m/s blast)
-	var dir := w / speed
 	var nf := _free.size()
-	if nf == 0: return
-	var half := int(_t * 90.0) % 2                              # half the points per tick (cost), twice the push
-	var per := total * 2.0 / float(nf)
+	if nf == 0 or delta <= 0.0: return
+	if _wp.size() != _n:
+		_wp.resize(_n)
+		for i in _n: _wp[i] = get_point_transform(i)
+	var k_pt := 0.5 * RHO * CD * cloth_size.x * cloth_size.y / float(nf)    # ½ρ·Cd·(the area each point stands for)
+	var cap := total_mass * 9.80665 * 3.0 / float(nf)              # (keep it physical-looking even in a 16 m/s blast)
+	var half := int(_t * 90.0) % 2                              # half the points per tick (cost), twice the push — as before;
+	var windy := w.length() > 0.05                              # each point's velocity is over the 2 ticks since it was last read
 	for k in range(half, nf, 2):
 		var i: int = _free[k]
-		apply_force(i, dir * per * (0.55 + 0.45 * sin(_t * 6.0 + _phase[i])))
+		var p := get_point_transform(i)
+		var rel: Vector3 = w - (p - _wp[i]) / (2.0 * delta)
+		_wp[i] = p
+		var f: Vector3 = (rel * rel.length() * k_pt).limit_length(cap) * 2.0
+		if f.length_squared() < 1e-12: continue
+		apply_force(i, f * (0.55 + 0.45 * sin(_t * 6.0 + _phase[i])) if windy else f)
 
 func _texture() -> ImageTexture:
 	var W := 64; var H := int(64.0 * cloth_size.y / max(0.1, cloth_size.x))
