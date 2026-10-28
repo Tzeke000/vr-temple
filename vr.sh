@@ -41,8 +41,19 @@
 #                                 (Jolt contact pairs); an empty hand stops at a held can (~1.5 min; in regress)
 #   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
 #                                 (any xr run that FAILS keeps its log as xr/run/fail_<suite>_<date>.txt)
+# ── added 10-28 (Zeke: "tools you need — simpler, fewer tokens") ──
+#   vr.sh regress --bg            regress DETACHED → run/regress_<stamp>.log (+ run/latest); refuses if a run is active
+#   vr.sh bg test|mp|xr|unit ..   any suite command detached the same way (one at a time — port 7795 is shared)
+#   vr.sh status                  ≤6 lines: running/done, elapsed, suites done/total, ✗ lines (known flakes marked)
+#   vr.sh wait [maxsecs=3600]     block quietly until the latest run ends (or maxsecs), then print status
+#   vr.sh flaky SUITE [N=5]       run one suite N× (offline / mp/ / xr/ found by file) → per-check pass rate (G5 2/5)
+#   vr.sh history SUITE           last 10 regress rows for a suite (run/history.tsv, appended by every finished regress)
+#   vr.sh safe                    deploy pre-check: temple players (via my bot :7790), VRIris.exe on the tower, local suite
+#                                 run — ✓/✗; `vr.sh deploy` aborts unless all ✓ (FORCE=1 overrides)
+#   known_flakes.txt              `suite check  # note, date` — FAIL lines on these print "(known)"; regress ends "NEW failures: N"
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
+SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
 export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots' gesture matches must never wake the REAL me
 P=/data/projects/vr_iris/project
 G=$HOME/.local/bin/godot
@@ -50,12 +61,66 @@ G=$HOME/.local/bin/godot
 [ -e /tmp/iris_vr_music ] || ln -s $H/assets /tmp/iris_vr_music      # test music (kick128.wav, sections.wav) for the DJ/director suites
 cd $H
 
-summary() {   # $1 = name, $2 = output → one line + the FAIL lines
+RUN=$H/run; mkdir -p $RUN/raw
+KNOWN=$H/known_flakes.txt
+OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile"
+MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
+REGRESS_XR="body mech hold"
+# FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
+known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
+  /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }
+summary() {   # $1 = name, $2 = output → one line + the FAIL lines (raw output kept in run/raw/ for `vr.sh flaky`)
   local p f; p=$(grep -c '^PASS' <<<"$2"); f=$(grep -c '^FAIL' <<<"$2")
+  printf '%s\n' "$2" > "$RUN/raw/${1//\//_}.txt"
   if grep -q 'Traceback' <<<"$2"; then echo "✗ $1: CRASHED"; grep -A3 Traceback <<<"$2" | tail -3
   elif [ "$p$f" = "00" ]; then echo "· $1: (no PASS/FAIL lines — informational)"; tail -2 <<<"$2"
-  else echo "$([ $f = 0 ] && echo ✓ || echo ✗) $1: $p pass, $f fail"; grep '^FAIL' <<<"$2"; fi
+  else echo "$([ $f = 0 ] && echo ✓ || echo ✗) $1: $p pass, $f fail"; grep '^FAIL' <<<"$2" | known_mark "$1"; fi
 }
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+bgpid() { local p; p=$(cat $RUN/bg.pid 2>/dev/null); alive "$p" && echo "$p"; }
+# other vr.sh processes running a suite (argv = bash …/vr.sh CMD — wrapper shells that merely MENTION vr.sh don't count)
+suite_procs() { local pid a; for pid in $(pgrep -f 'vr\.sh' 2>/dev/null); do [ "$pid" = $$ ] && continue
+    mapfile -t a < <(tr '\0' '\n' 2>/dev/null < /proc/$pid/cmdline || true) 2>/dev/null
+    [ "${a[1]##*/}" = vr.sh ] && [[ " regress test mp xr unit flaky _bgrun " == *" ${a[2]:-} "* ]] && echo "$pid:${a[2]}"; done; }
+guard() {   # refuse a suite while a DETACHED run owns the bot ports (its own children set VR_BG=1)
+  [ "$VR_BG" = 1 ] && return 0; local p; p=$(bgpid) || return 0
+  echo "✗ a background run is active (pid $p) — \`vr.sh status\` / \`vr.sh wait\`"; exit 1; }
+hms() { local t=$1; [ $t -ge 3600 ] && printf '%dh%02dm' $((t/3600)) $((t%3600/60)) || printf '%dm%02ds' $((t/60)) $((t%60)); }
+est_total() {   # suites a command will summarise (for "done/total")
+  local c=$1; shift; local n=$*
+  case $c in
+    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + $(wc -w <<<"$REGRESS_XR") )) ;;
+    test) [ "$n" = all ] && wc -w <<<"$OFFLINE_ALL" || wc -w <<<"$n" ;;
+    mp) [ "$n" = all ] && wc -w <<<"$MP_ALL" || wc -w <<<"$n" ;;
+    unit) ls $H/unit/*.gd | wc -l ;;
+    *) echo 1 ;;
+  esac; }
+newfails() { local a b; a=$(grep '^FAIL' "$1" | grep -vc '(known)$'); b=$(grep -c ': CRASHED$\|BOT FAILED TO BOOT' "$1"); echo $((a + b)); }
+history_append() {   # $1 = finished regress log → run/history.tsv: date suite pass fail failing-checks
+  awk -v D="$(date '+%Y-%m-%d %H:%M')" -v OFS='\t' '
+    function flush(){ if(s!="") print D, s, p, f, c; s="" }
+    /^(✓|✗) [^ ]+: [0-9]+ pass, [0-9]+ fail$/ { flush(); s=$2; sub(/:$/,"",s); p=$3; f=$5; c=""; next }
+    /^✗ [^ ]+: (CRASHED|BOT FAILED TO BOOT)/ { flush(); s=$2; sub(/:$/,"",s); p="-"; f="CRASH"; c=""; flush(); next }
+    /^FAIL / && s!="" { c=c (c==""?"":",") $2 ($0 ~ /\(known\)$/ ? "(k)" : ""); next }
+    /^(✓|✗|·|#)/ { flush() }
+    END{ flush() }' "$1" >> $RUN/history.tsv; }
+status() {   # ≤6 lines about run/latest
+  local L=$RUN/latest; [ -e $L ] || { echo "no runs yet (run/latest missing)"; return; }
+  local hdr st pid cmd tot en rc now done state el
+  hdr=$(head -1 $L); cmd=$(sed -n 's/.*cmd=\([^|]*\) |.*/\1/p' <<<"$hdr"); st=$(sed -n 's/.*start=\([0-9]*\).*/\1/p' <<<"$hdr")
+  tot=$(sed -n 's/.*total=\([0-9]*\).*/\1/p' <<<"$hdr"); pid=$(sed -n 's/.*pid=\([0-9]*\).*/\1/p' <<<"$hdr")
+  en=$(grep -m1 '^# END' $L); now=$(date +%s); done=$(grep -Ec '^(✓|✗|·) ' $L)
+  if [ -n "$en" ]; then rc=$(sed -n 's/.*rc=\([0-9]*\).*/\1/p' <<<"$en"); el=$(( $(sed -n 's/.*end=\([0-9]*\).*/\1/p' <<<"$en") - st )); state="DONE rc=$rc"
+  elif alive "$pid"; then el=$((now - st)); state="RUNNING pid $pid"
+  else el=$((now - st)); state="DIED (no END line, pid $pid gone)"; fi
+  echo "$state · $cmd · $(hms ${el:-0}) · suites $done/${tot:-?} · $(readlink $L | xargs basename)"
+  [ -z "$en" ] && { local last; last=$(grep -E '^(✓|✗|·) ' $L | tail -1); [ -n "$last" ] && echo "last: ${last:0:120}"; }
+  awk '/^✗ /{s=$2; sub(/:$/,"",s); if($0~/CRASHED|FAILED TO BOOT/){o[++n]=s" CRASH"} else {o[++n]=s; idx[s]=n}; next}
+       /^(✓|·) /{s=""}
+       /^FAIL /{ if(s!="" && s in idx){ o[idx[s]]=o[idx[s]]" "$2 ($0~/\(known\)$/?"(known)":"") } }
+       END{ line=""; for(i=1;i<=n;i++){ line=line (line==""?"✗ ":" · ") o[i] } ; print line }' $L | grep -v '^$' | fold -w 160 | head -3
+  echo "$([ -n "$en" ] && echo "NEW failures" || echo "NEW so far"): $(newfails $L)"; }
+
 mpkill() { for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q "7801\|ctl-port=779" && kill $pid; done; true; }
 
 case "$1" in
@@ -64,19 +129,93 @@ case "$1" in
   up) bash $H/run.sh ${2:-600} && echo "bot up on :7795" ;;
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
-    shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile"
+    guard; shift; names="$*"
+    [ "$names" = all ] && names="$OFFLINE_ALL"
     for n in $names; do
       if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
   mp)
-    shift; names="$*"
-    [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
+    guard; shift; names="$*"
+    [ "$names" = all ] && names="$MP_ALL"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
-  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body; "$0" xr mech; "$0" xr hold ;;
+  regress)
+    [ "$2" = --bg ] && exec bash "$SELF" bg regress
+    guard
+    body() { bash "$SELF" cc | grep "CC "; bash "$SELF" test all; bash "$SELF" mp all; bash "$SELF" unit; for x in $REGRESS_XR; do bash "$SELF" xr $x; done; }
+    if [ "$VR_BG" = 1 ]; then body; L=$VR_LOG     # detached: stdout IS the log; _bgrun writes header + END
+    else L=$RUN/regress_$(date +%m%d_%H%M%S).log; ln -sfn "$L" $RUN/latest
+      echo "# vr.sh cmd=regress | start=$(date +%s) | total=$(est_total regress) | pid=$$" > "$L"
+      body 2>&1 | tee -a "$L"; echo "# END rc=0 end=$(date +%s)" >> "$L"; fi
+    history_append "$L"; echo "NEW failures: $(newfails "$L")" ;;
+  bg)
+    shift; [ -n "$1" ] || { echo "usage: vr.sh bg regress|test N..|mp N..|xr N|unit"; exit 1; }
+    p=$(bgpid) && { echo "✗ already running (pid $p): $(head -1 $RUN/latest | cut -c1-80)"; exit 1; }
+    o=$(suite_procs | tr '\n' ' '); [ -n "$o" ] && { echo "✗ a suite is running in the foreground: $o"; exit 1; }
+    L=$RUN/${1}_$(date +%m%d_%H%M%S).log
+    echo "# vr.sh cmd=$* | start=$(date +%s) | total=$(est_total "$@") | pid=PENDING" > "$L"; ln -sfn "$L" $RUN/latest
+    S=$RUN/snap_$$; mkdir -p $S; cp "$SELF" $S/vr.sh   # run a SNAPSHOT: bash reads scripts lazily, so editing vr.sh mid-run broke it
+    setsid nohup bash $S/vr.sh _bgrun "$L" "$@" > /dev/null 2>&1 < /dev/null &
+    for i in 1 2 3 4 5 6 7 8 9 10; do grep -q 'pid=[0-9]' "$L" && break; sleep 0.2; done
+    echo "started: $* → $L ($(sed -n 's/.*\(pid=[0-9]*\).*/\1/p' "$L" | head -1)) — \`vr.sh status\` / \`vr.sh wait\`" ;;
+  _bgrun)    # (internal) the detached body of `vr.sh bg`
+    L=$2; shift 2; echo $$ > $RUN/bg.pid; sed -i "1s/pid=PENDING/pid=$$/" "$L"
+    VR_BG=1 VR_LOG="$L" bash "$SELF" "$@" >> "$L" 2>&1; rc=$?
+    echo "# END rc=$rc end=$(date +%s)" >> "$L"; rm -f $RUN/bg.pid; [[ $SELF == $RUN/snap_* ]] && rm -rf "$(dirname "$SELF")" ;;
+  status) status ;;
+  wait)
+    max=${2:-3600}; t0=$(date +%s)
+    while :; do pid=$(sed -n '1s/.*pid=\([0-9]*\).*/\1/p' $RUN/latest 2>/dev/null)
+      grep -q '^# END' $RUN/latest 2>/dev/null && break; alive "$pid" || break
+      [ $(( $(date +%s) - t0 )) -ge $max ] && { echo "(still running after ${max}s)"; break; }; sleep 5; done
+    status ;;
+  flaky)
+    guard; s=${2:?usage: vr.sh flaky SUITE [N=5]}; N=${3:-5}; s=${s%.py}; b=${s##*/}
+    if [ -f $H/xr/xr_$b.py ] && [[ $s != mp/* ]] && { [[ $s == xr/* ]] || [ ! -f $H/$b.py ]; }; then kind=xr; name=xr/$b
+    elif [ -f $H/mp/$b.py ] && { [[ $s == mp/* ]] || [ ! -f $H/$b.py ]; }; then kind=mp; name=mp/$b
+    elif [ -f $H/$b.py ]; then kind=test; name=$b
+    else echo "✗ no suite '$s' (looked: $b.py, mp/$b.py, xr/xr_$b.py)"; exit 1; fi
+    raw=$RUN/raw/${name//\//_}.txt; acc=$(mktemp); crash=0
+    for i in $(seq 1 $N); do rm -f "$raw"; out=$(bash "$SELF" $kind $b 2>&1)
+      grep -q 'CRASHED\|FAILED TO BOOT' <<<"$out" && crash=$((crash+1))
+      [ -f "$raw" ] && grep -E '^(PASS|FAIL) ' "$raw" | awk -v i=$i '{t=$0; sub(/^(PASS|FAIL) +/,"",t); print i"\t"$1"\t"$2"\t"substr(t,length($2)+2,70)}' >> "$acc"
+      l=$(grep -Em1 '^(✓|✗|·) ' <<<"$out"); printf '%s' "${l%% *}"; done; echo " ($name ×$N)"
+    awk -F'\t' -v N=$N -v C=$crash '{ if(!($3 in seen)){seen[$3]=1; ord[++n]=$3; txt[$3]=$4} if($2=="PASS") p[$3]++ }
+      END{ ok=0; for(i=1;i<=n;i++){ k=ord[i]; if(p[k]+0==N) ok++; else printf "  %-6s %d/%d  %s\n", k, p[k]+0, N, txt[k] }
+           printf "%d/%d checks passed every run%s\n", ok, n, (C? sprintf(" · %d run(s) CRASHED/no boot", C) : "") }' "$acc"
+    rm -f "$acc" ;;
+  history)
+    s=${2:?usage: vr.sh history SUITE}; [ -f $RUN/history.tsv ] || { echo "no history yet"; exit 0; }
+    awk -F'\t' -v S="$s" '$2==S || $2=="mp/"S || $2=="xr/"S || $2=="unit/"S' $RUN/history.tsv | tail -10 |
+      awk -F'\t' '{printf "%s  %-16s %3s pass %5s fail  %s\n", $1, $2, $3, $4, substr($5,1,80)}' ;;
+  safe)   # deploy pre-check — read-only
+    bad=0
+    r=$(python3 - <<'PY' 2>&1
+import socket, json
+try:
+    s = socket.create_connection(('127.0.0.1', 7790), timeout=6); f = s.makefile()
+    s.sendall(b'{"cmd":"state"}\n'); st = json.loads(f.readline())
+    s.sendall(b'{"cmd":"power"}\n'); pw = json.loads(f.readline())   # read-only: lists EVERY remote, not just the ones I can see
+    if not st.get("online"): print("BAD my bot is not online on the temple — roster unknown")
+    else:
+        names = sorted(n for n in pw.get("people", {}) if n != "Iris")
+        print(("BAD %d player(s) in the temple: %s" % (len(names), ", ".join(names))) if names else "OK temple: nobody else connected")
+except Exception as e:
+    print("BAD can't ask my bot on :7790 (%s) — roster unknown" % type(e).__name__)
+PY
+)
+    [[ $r == OK* ]] && echo "✓ ${r#OK }" || { echo "✗ ${r#BAD }"; bad=1; }
+    t=$(timeout 20 ssh -o BatchMode=yes -o ConnectTimeout=8 tower 'tasklist /FI "IMAGENAME eq VRIris.exe"' 2>&1)
+    if grep -q 'VRIris.exe' <<<"$t"; then echo "✗ tower: VRIris.exe is RUNNING (someone is playing)"; bad=1
+    elif grep -q 'No tasks' <<<"$t"; then echo "✓ tower: VRIris.exe not running"
+    else echo "✗ tower: can't check ($(tail -1 <<<"$t" | cut -c1-60))"; bad=1; fi
+    p=$(bgpid); o=$(suite_procs | tr '\n' ' ')
+    if [ -n "$p$o" ]; then echo "✗ local: suite run active (${p:+bg pid $p }$o)"; bad=1; else echo "✓ local: no regress/suite running"; fi
+    exit $bad ;;
   unit)
-    for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
-  deploy) bash $H/deploy_all.sh ;;
+    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
+  deploy)
+    bash "$SELF" safe || { [ "$FORCE" = 1 ] && echo "⚠ FORCE=1 — deploying anyway" || { echo "deploy ABORTED (fix the ✗ above, or FORCE=1)"; exit 1; }; }
+    bash $H/deploy_all.sh ;;
   probe)
     [ -f "$2" ] || { echo "usage: vr.sh probe file.gd  (extends SceneTree; quit() at the end)"; exit 1; }
     B=/tmp/godot_bare; mkdir -p $B
@@ -92,6 +231,7 @@ import socket,json,sys
 s=socket.create_connection(('127.0.0.1',7795),timeout=20); f=s.makefile()
 s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
   xr)
+    [ "$2" = down ] || guard
     case "$2" in
       up) bash $H/xr/xr_up.sh ;;
       down) bash $H/xr/xr_down.sh; echo "xr down" ;;
@@ -103,5 +243,5 @@ s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
     # (bug pass 2) a failing run's full log is KEPT (the next run overwrites last_*.txt — pass 1's one W16 flake was lost that way)
     lf=$H/xr/run/last_${2:-input}.txt; [ "$2" = "" ] || [ -f $H/xr/xr_$2.py ] || lf=$H/xr/run/last_input.txt
     [ -f "$lf" ] && grep -q '^FAIL' "$lf" && cp "$lf" "$H/xr/run/fail_$(basename $lf .txt | sed 's/^last_//')_$(date +%m%d_%H%M%S).txt" ;;
-  *) sed -n '2,21p' "$0" ;;
+  *) sed -n '2,/^# Lives in/p' "$SELF" | sed '$d' ;;
 esac

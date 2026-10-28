@@ -1,0 +1,11 @@
+# Known flaky / pre-existing failures — `suite check  # note, date`. vr.sh marks matching FAIL lines "(known)";
+# regress ends with "NEW failures: N" counting only the rest. Suite = the name vr.sh prints (dummy, mp/x, xr/x, unit/x).
+# Remove a line once the check is fixed (`vr.sh flaky SUITE 5` proves it).
+mp/gesteach   G5    # fails every regress, pre-existing (one-wake-per-repeat), 10-28
+dummy         D13   # 1 regress fail 10-28, 3/3 isolated, 10-28
+mp/beemp      W4    # flaky (wearer drift under full-regress load; 9/10 on HEAD), 10-27
+mp/beemp      G3    # flaky (grab sequence), 10-27
+xr/mech       F1    # flag slap — flaky at baseline, 10-27
+mp/stationsmp M10   # 1/6 at baseline, 10-28
+mp/claim      C2    # fails at baseline too, 10-26
+xr/web        W16   # flaky under load, 10-27

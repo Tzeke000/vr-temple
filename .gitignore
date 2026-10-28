@@ -8,3 +8,4 @@ mark
 mp/x*/
 mp/*.log
 assets/*.wav
+run/
