@@ -25,6 +25,8 @@
 #   vr.sh xr mech                 GRAB + MECHANISMS (10-27, spec §3/§6; bug pass 3 real numbers): punch ≠ grab, Moon jump arc/hang
 #                                 time/μ·g grip, ice (wet-ice μ 0.08 shuffle, v²/2μg slide, v/μg turn),
 #                                 walking friction, seesaw single axis, flag strike + grab, slime look stills (~5 min; in regress)
+#   vr.sh test textile            TEXTILES + FLAG (bug pass 4): cloth lab — flat drop / slap settle / fan + breeze / two-corner
+#                                 hang per textile (chiffon 26, poplin 104, flag 150, denim 400 g/m²), pole flag stops + pins hold (~4 min)
 #   vr.sh test mech               the DOOR: a slam keeps its speed to the jamb stop, hinge friction glide (in test all)
 #   vr.sh test water              WATER (10-27, spec §5): beaker fills by immersion (mouth-up floods, mouth-down traps air), weir
 #                                 pour rate, stream into another vessel, puddles (film, edge run-off, 10 s idle → shrink), dye
@@ -63,7 +65,7 @@ case "$1" in
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
     shift; names="$*"
-    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations"
+    [ "$names" = all ] && names="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile"
     for n in $names; do
       if ! grep -q "^# vr.sh: no-bot" $H/$n.py; then bash $H/run.sh 300 >/dev/null || { echo "✗ $n: BOT FAILED TO BOOT"; continue; }; fi
       summary $n "$(timeout 300 python3 $H/$n.py 2>&1)"; done; bash $H/kill.sh ;;
