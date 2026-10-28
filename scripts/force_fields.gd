@@ -46,6 +46,7 @@ func _ready() -> void:
 	_moon()
 	_fan(stone)
 	_flag()
+	_swatches()
 	_magnet(stone)
 
 func _label(text: String, at: Vector3) -> void:
@@ -143,15 +144,50 @@ func _flag() -> void:
 	pole.mesh = cm; pole.position = FLAG_AT + Vector3(0, 1.55, 0)
 	var steel := StandardMaterial3D.new(); steel.albedo_color = Color(0.7, 0.72, 0.75); steel.metallic = 0.7; steel.roughness = 0.4
 	pole.material_override = steel; add_child(pole)
+	# (bug pass 4, research §4.1 #1) the pole is SOLID now: it was a mesh only, so the sheet folded round its pin line swept
+	# straight through it — and Jolt's solver kept it circling there forever (bare repro: angular momentum held constant
+	# for 30 s at damping 0.5). A cylinder collider + the 0.4 damping backstop is the one combination that settled fully.
+	var pole_body := StaticBody3D.new(); pole_body.name = "FlagPole"; pole_body.collision_layer = Layers.WORLD; pole_body.collision_mask = 0
+	var pcs := CollisionShape3D.new(); var pcy := CylinderShape3D.new(); pcy.radius = 0.02; pcy.height = 3.1   # (1 cm clear of the pin line, like the research repro)
+	pcs.shape = pcy; pole_body.add_child(pcs); pole_body.position = FLAG_AT + Vector3(0, 1.55, 0); pole_body.set_meta("material", "steel_mild")
+	add_child(pole_body)
 	flag = SoftBody3D.new(); flag.set_script(load("res://scripts/cloth.gd")); flag.name = "Flag"
-	flag.cloth_size = Vector2(0.6, 0.9); flag.cells = Vector2i(8, 12); flag.pin_edge = "top"   # a top-pinned sheet turned 90°: its
+	flag.cloth_size = Vector2(0.6, 0.9); flag.cells = Vector2i(6, 9); flag.pin_edge = "top"    # a top-pinned sheet turned 90°: its
 	flag.rotation.z = PI * 0.5                                  # pinned edge runs up the pole (a left-pinned sheet trips Jolt: see cloth.gd)
 	flag.color = Color(0.12, 0.35, 0.75); flag.trim = Color(0.95, 0.95, 0.95); flag.wind = Vector3(0.8, 0, 0.4); flag.gust = 0.7
+	flag.textile = "flag"; flag.backstop = 0.4                  # 150 g/m² flag nylon (was 250); the pole-flag solver backstop
+	# (bug pass 4, measured in the lab — research §4.1's collider + 0.3–0.5 backstop alone did NOT stop it in game: after a
+	# breeze the flag orbited its pole at 0.16 m/s, angular momentum constant for 30 s) cloth.gd's POLE + ENERGY GUARDS take
+	# the solver's spin / energy gains back out, and an ~9 cm grid (6×9 cuts; 8×12 and 7×10 kept a 2–4 mm/s stir that
+	# never let Jolt sleep it, 3 of 3 runs; 6×9 slept within ~1 s, 3 of 3) — the research's 7.5–10 cm band for a medium cloth
+	flag.pole_guard = true; flag.energy_guard = true
 	# (10-27 spec §6 "flags cannot be grabbed or struck"): it flew 2.45–3.05 m up — above any hand (a 1.74 m adult reaches
 	# ~2.2 m). Now 1.85–2.45 m: its lower edge is in reach, and it's still inside the fan's jet (~7–8 m/s there, wind_at)
 	flag.position = FLAG_AT + Vector3(0.45 + 0.03, 2.15, 0)
 	flag.extra_wind = wind_at
 	add_child(flag)
+
+## TEXTILE SWATCHES (bug pass 4, Zeke 10-28): the three researched fabrics side by side on one rail, out of the fan's jet,
+## at hand height — slap / hold / let go of each and feel the difference (cloth.gd TEXTILES; only σ differs):
+## DENIM 400 g/m² (heavy: swings long, falls straight) · POPLIN 104 g/m² (a shirt) · CHIFFON 26 g/m² (floats, stops at once)
+const SWATCH_AT := Vector3(1.7, 0, 1.25)
+func _swatches() -> void:
+	var rail := MeshInstance3D.new(); var rm := CylinderMesh.new(); rm.top_radius = 0.012; rm.bottom_radius = 0.012; rm.height = 1.5
+	rail.mesh = rm; rail.rotation.z = PI * 0.5; rail.position = SWATCH_AT + Vector3(0, 2.0, 0)
+	var wood := StandardMaterial3D.new(); wood.albedo_color = Color(0.45, 0.3, 0.18); wood.roughness = 0.8
+	rail.material_override = wood; add_child(rail)
+	for sx in [-0.72, 0.72]:
+		var post := MeshInstance3D.new(); var pm := CylinderMesh.new(); pm.top_radius = 0.02; pm.bottom_radius = 0.025; pm.height = 2.0
+		post.mesh = pm; post.position = SWATCH_AT + Vector3(sx, 1.0, 0); post.material_override = wood; add_child(post)
+	var kinds := [["denim", Color(0.16, 0.24, 0.42), Color(0.75, 0.55, 0.25)], ["poplin", Color(0.92, 0.9, 0.84), Color(0.4, 0.55, 0.8)],
+		["chiffon", Color(0.85, 0.45, 0.62), Color(0.98, 0.85, 0.9)]]
+	for k in 3:
+		var sw := SoftBody3D.new(); sw.set_script(load("res://scripts/cloth.gd")); sw.name = "Swatch_" + kinds[k][0]
+		sw.textile = kinds[k][0]; sw.cloth_size = Vector2(0.36, 0.55); sw.cells = Vector2i(3, 5); sw.emblem = false
+		sw.color = kinds[k][1]; sw.trim = kinds[k][2]; sw.wind = Vector3(0.5, 0, 0.3); sw.gust = 0.5
+		sw.position = SWATCH_AT + Vector3((k - 1) * 0.46, 2.0 - 0.01 - 0.275, 0)
+		add_child(sw)
+	_label("TEXTILES\ndenim · poplin · chiffon", SWATCH_AT + Vector3(0, 2.35, 0))
 
 func fan_lever_deg() -> float:
 	if fan_lever == null: return 0.0

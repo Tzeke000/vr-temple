@@ -1251,6 +1251,12 @@ func _handle(r: Dictionary) -> Dictionary:
 			var BS = load("res://scripts/blade_sfx.gd")
 			if r.get("clear", false): BS.heard.clear()
 			return {"ok": true, "count": BS.count, "heard": BS.heard.slice(-int(r.get("n", 10))), "impacts": Impacts.heard.slice(-4)}
+		"cloth_lab":                          # OFFLINE TESTS ONLY (bug pass 4): textile/flag experiments (scripts/cloth_lab.gd ops)
+			if Net.online(): return {"ok": false}
+			var lab := get_parent().get_node_or_null("ClothLab")
+			if lab == null:
+				lab = Node3D.new(); lab.set_script(load("res://scripts/cloth_lab.gd")); lab.name = "ClothLab"; get_parent().add_child(lab)
+			return lab.op(r)
 		"test_slab":                          # OFFLINE TESTS ONLY (bug pass 3): a static slab of a given material (meta "material") —
 			if Net.online(): return {"ok": false}  # a target for blade-sound / pierce tests; same name = moved + re-tagged
 			var nm := "TestSlab_" + str(r.get("name", "a"))

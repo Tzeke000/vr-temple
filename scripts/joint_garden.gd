@@ -79,6 +79,7 @@ func _curtain(wood: Material) -> void:
 	curtain.cloth_size = Vector2(w, h - 0.12); curtain.cells = Vector2i(10, 20); curtain.pin_edge = "top"
 	curtain.color = Color(0.45, 0.08, 0.1); curtain.trim = Color(0.9, 0.72, 0.3); curtain.emblem = false
 	curtain.wind = Vector3(0.25, 0, 0.15); curtain.gust = 0.3
+	curtain.textile = "chiffon"                                 # (bug pass 4) a light doorway curtain: 26 g/m² silk chiffon
 	curtain.position = CURTAIN_AT + Vector3(0, h + 0.1 - (h - 0.12) * 0.5, 0.07)
 	add_child(curtain)
 

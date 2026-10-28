@@ -93,7 +93,9 @@ func _ready() -> void:
 		var rod := MeshInstance3D.new(); var rm := CylinderMesh.new(); rm.top_radius = 0.015; rm.bottom_radius = 0.015; rm.height = 1.0
 		rod.mesh = rm; rod.rotation.z = PI * 0.5; rod.position = WALL + Vector3(bx + 0.5, 3.62, 0.45); add_child(rod)
 		var bn := SoftBody3D.new(); bn.set_script(load("res://scripts/cloth.gd")); bn.name = "Banner_%d" % int(bx)
-		bn.cloth_size = Vector2(0.85, 1.7); bn.cells = Vector2i(8, 16)
+		# (bug pass 4) a HEAVY banner: denim 400 g/m², on the research's coarse 10–15 cm grid for heavy cloth (Godot has no
+		# bend stiffness, so the grid spacing IS the smallest fold: fewer, broader folds — and 120 points, not 180)
+		bn.cloth_size = Vector2(0.85, 1.7); bn.cells = Vector2i(6, 13); bn.textile = "denim"
 		bn.color = Color(0.5, 0.08, 0.12) if bx < 0 else Color(0.1, 0.3, 0.2); bn.wind = Vector3(0.4, 0, 0.5); bn.gust = 0.4
 		bn.position = WALL + Vector3(bx + 0.5, 3.6 - 0.85, 0.45); add_child(bn)
 	# --- CRASH-TEST DUMMY (a ragdoll on a stand): punch it, throw things, shoot it — STAND UP re-mounts it ---
