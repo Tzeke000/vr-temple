@@ -1,11 +1,16 @@
 # Known flaky / pre-existing failures — `suite check  # note, date`. vr.sh marks matching FAIL lines "(known)";
 # regress ends with "NEW failures: N" counting only the rest. Suite = the name vr.sh prints (dummy, mp/x, xr/x, unit/x).
 # Remove a line once the check is fixed (`vr.sh flaky SUITE 5` proves it).
-mp/gesteach   G5    # fails every regress, pre-existing (one-wake-per-repeat), 10-28
-dummy         D13   # 1 regress fail 10-28, 3/3 isolated, 10-28
-mp/beemp      W4    # flaky (wearer drift under full-regress load; 9/10 on HEAD), 10-27
-mp/beemp      G3    # flaky (grab sequence), 10-27
-xr/mech       F1    # flag slap — flaky at baseline, 10-27
-mp/stationsmp M10   # 1/6 at baseline, 10-28
-mp/claim      C2    # fails at baseline too, 10-26
-xr/web        W16   # flaky under load, 10-27
+# (bug pass 5, 10-28) REMOVED, each proven by `vr.sh flaky`: mp/gesteach G5 (test counted a shared append-only log: 5/5),
+# mp/claim C2 (give-back/re-claim race, props.gd: + C4 that fails on the old code; 6/6), dummy D13 (judged by hinge angle: 6/6),
+# mp/beemp W4+G3 (pass-1 fix held: 6/6 + 4/4 on 2 cores), xr/mech F1 (pass-2/4 fixes held: 15/15), mp/stationsmp M10 (frame-time
+# plug gap: 6/6), xr/web W16 (pass-2 fix held: 3/3 here, 6/6 since).
+# --- left after pass 5 (each measured; NOT loosened) ---
+cloth         C5b   # MODEL LIMIT (pass 4): fan flag streams ~88° vs band 45–75 (Godot shear stiffness + flat-plate drag), 10-28
+cloth         C9    # MODEL LIMIT (pass 4): 7 sheets cost ~0.5–0.6 ms/tick on the server vs band 0.5, 10-28
+textile       X3a   # MODEL LIMIT (pass 4): streaming angle 83–88° for every textile (pred 84/68/33), 0/3, 10-28
+textile       X4a   # MODEL LIMIT (pass 4): two-corner hang shapes 0.3–3 cm RMS apart (band 2), 0/3, 10-28
+textile       X3c   # MODEL LIMIT (pass 4 "noisy against a limp reference"): breeze deflection 1/3, 10-28
+textile       P2    # FLAKY 1/3 runs: 2 of 9 slaps never drop < 1 cm/s in 35 s (|Lz| 99 % down, yaw < 42° — a residual stir that never sleeps, not circling); 7 settle 2.2–4.6 s. Pass-4 cloth guards; not root-caused, 10-28
+cloth         C7    # same as textile P2 (world flag settled at 8.4 s vs 5 in one regress), 10-28
+mp/webmp      W3d   # FLAKY: 1 swing in the 10-28 regress had mean err 0.34 m (a playback hitch); 5/5 isolated; also flaked 10-25. Not root-caused, 10-28

@@ -85,6 +85,11 @@ print("Tester grabs the stand:", g.get("ok"), got[:1]); W(1.0)
 s0, m0 = pboth(t); rest = D(s0, m0) if s0 and m0 else None
 hand = t.st()["body"]["hands"]["R"]
 t.c({"cmd": "hand", "side": "R", "to": [hand[0] + 0.45, hand[1], hand[2] - 0.3]})
+# (bug pass 5) what each player SEES: the clip's worst plug gap at FRAME time (socket.gd watch_gap). The ctl reads below land
+# INSIDE a physics tick — between the followed stand's playback move and the RemoteTransform's push of the mic — so on the
+# watcher they showed the mic up to 1.9 cm out of its clip (distance change 3–5 mm, > 1 cm under load: M10's flake) while
+# at frame time it never moved off its resting 1.3 mm (3/3). Kept as information only.
+g_rest = [b.c({"cmd": "pa", "gap_watch": True})["pa"]["dock"].get("plug_gap_m", -1) for b in (t, me)]
 worst = 0.0; worst_me = 0.0; t0 = time.time()
 while time.time() - t0 < 2.0:
     a, b = pboth(t)
@@ -92,8 +97,10 @@ while time.time() - t0 < 2.0:
     a2, b2 = pboth(me)
     if a2 and b2 and rest: worst_me = max(worst_me, abs(D(a2, b2) - rest))
     W(0.02)
-s1 = pnear(t, "pa_mic_stand"); print("stand moved %.2f m; mic↔stand distance change: Tester (dragging) %.4f m, me (watching) %.4f m" % (D(s0, s1) if s0 and s1 else -1, worst, worst_me))
-R["M9 the player dragging the stand sees the mic stay in its clip (mic↔stand distance steady within 1 cm)"] = s0 and s1 and D(s0, s1) > 0.15 and worst < 0.01
-R["M10 …and so does everyone watching (within 1 cm)"] = worst_me < 0.01 and pnear(me, "pa_mic") is not None
+s1 = pnear(t, "pa_mic_stand"); print("stand moved %.2f m; mic↔stand distance change (mid-tick ctl reads, info): Tester (dragging) %.4f m, me (watching) %.4f m" % (D(s0, s1) if s0 and s1 else -1, worst, worst_me))
+gt, gm = [b.c({"cmd": "pa", "gap_watch": False})["pa"]["dock"].get("seen_gap_max", 9) for b in (t, me)]
+print("frame-time plug gap max: Tester (dragging) %.4f m, me (watching) %.4f m (at rest %s)" % (gt, gm, g_rest))
+R["M9 the player dragging the stand sees the mic stay in its clip (plug within 1 cm of the clip every frame)"] = s0 and s1 and D(s0, s1) > 0.15 and gt < 0.01
+R["M10 …and so does everyone watching (every frame, within 1 cm)"] = s0 and s1 and D(s0, s1) > 0.15 and gm < 0.01 and pnear(me, "pa_mic") is not None
 t.c({"cmd": "release", "side": "R"})
 print("\nRESULTS"); [print(("PASS " if v else "FAIL ")+k) for k,v in R.items()]

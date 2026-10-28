@@ -66,14 +66,20 @@ P5=call("parts_at"); pn=[call("part_near",off(P5["fore_l"],0.0,0.0,-0.06)), call
 R["D12 a palm on the forearm skin picks the forearm; empty air picks nothing"]= pn==["fore_l",""]
 
 # D13 anatomy: hold the upper segment, lift the lower one's centre 90° forward / back — elbows fold FORWARD, knees BACK
-bend={}
+# (bug pass 5) judged by the HINGE ANGLE (ragdoll.bend: + = far end swung to the front), not by how close the part got to the
+# wrong-way target: with the elbow pinned at its −2° stop (3/3 runs) the whole straight arm swings back at the shoulder and
+# the forearm still got within 5.6–6.5 cm of it — the old "> 6 cm short" band failed on a joint that held. The REACHING side
+# keeps its position check (it can only get there by folding).
+bend={}; ang={}
 for part,upper in [("fore_l","arm_l"),("shin_l","thigh_l")]:
     for sgn in (1,-1):
         calm(); P=call("parts_at"); call("grab","u",upper,P[upper],400.0)
         tgt=off(P[part],sgn*0.13,0.13); call("grab","l",part,P[part],200.0); call("move_handle","l",tgt); time.sleep(1.2)
-        bend[(part,sgn)]=round(math.dist(call("parts_at")[part],tgt),3); call("release","l"); call("release","u"); time.sleep(1.0)
-print("bend errors (forward, back):", {k: (bend[(k,1)], bend[(k,-1)]) for k in ("fore_l","shin_l")})
-R["D13 the elbow folds FORWARD (not back), the knee folds BACK (not forward)"]= bend[("fore_l",1)]<0.04 and bend[("fore_l",-1)]>0.06 and bend[("shin_l",-1)]<0.04 and bend[("shin_l",1)]>0.06
+        bend[(part,sgn)]=round(math.dist(call("parts_at")[part],tgt),3); ang[(part,sgn)]=call("bend",part)
+        call("release","l"); call("release","u"); time.sleep(1.0)
+print("bend errors (forward, back):", {k: (bend[(k,1)], bend[(k,-1)]) for k in ("fore_l","shin_l")}, " hinge angles ° (forward, back):", {k: (ang[(k,1)], ang[(k,-1)]) for k in ("fore_l","shin_l")})
+R["D13 the elbow folds FORWARD (not back), the knee folds BACK (not forward)"]= (bend[("fore_l",1)]<0.04 and ang[("fore_l",1)]>45 and ang[("fore_l",-1)]>=-5
+    and bend[("shin_l",-1)]<0.04 and ang[("shin_l",-1)]<-45 and ang[("shin_l",1)]<=5)
 
 c({"cmd":"dummy","part":"chest","kick":[0,5,60]}); time.sleep(2.5); d=c({"cmd":"dummy"})["dummy"]; print("big hit:", d)
 R["D4 a big hit knocks it down"]= (not d["mounted"]) and (not d["standing"])

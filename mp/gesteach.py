@@ -18,6 +18,12 @@ def wave(dx=0.0, kind="wave"):
             t.c({"cmd": "hand", "side": "L", "to": [head[0] - 0.2, head[1] - 0.5, head[2] - 0.2 - 0.02 * k]})
         W(0.1)
     t.c({"cmd": "hand", "side": "R", "rest": True}); t.c({"cmd": "hand", "side": "L", "rest": True}); W(1.0)
+# (bug pass 5) the heard log is APPEND-only and shared by every run (18 lines by 10-28 — one per past run), so G4/G5 must
+# judge only the lines THIS run wrote: remember where the file ended before anything happened.
+hp = os.environ.get("IRIS_HEARD_PATH", "")
+def heard_lines():
+    return open(hp).read().strip().split("\n") if hp and os.path.exists(hp) and os.path.getsize(hp) else []
+n0 = len(heard_lines())
 print(me.c({"cmd": "gesture_forget", "name": "test_wave"}))
 print(me.c({"cmd": "gesture_learn", "who": "Tester", "name": "test_wave", "action": "turn the lights purple", "secs": 2.0, "delay": 0.3}))
 wave()
@@ -31,8 +37,7 @@ W(3.5); me.ev()
 wave(kind="other"); W(1.0)
 ev = me.ev(); seen2 = [x for x in ev if x["type"] == "gesture_seen"]; print("other motion:", seen2)
 R["G3 a different motion → no match"] = not seen2
-hp = os.environ.get("IRIS_HEARD_PATH", "")
-lines = open(hp).read().strip().split("\n") if hp and os.path.exists(hp) else []
+lines = heard_lines()[n0:]
 R["G4 the match left a wake line (attending) in my hearing log"] = any('"kind": "gesture"' in l or '"kind":"gesture"' in l for l in lines)
 print(me.c({"cmd": "gesture_forget", "name": "test_wave"}))
 print("wake lines:", [l[:120] for l in lines])

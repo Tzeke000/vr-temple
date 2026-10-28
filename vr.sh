@@ -174,13 +174,16 @@ case "$1" in
     elif [ -f $H/mp/$b.py ] && { [[ $s == mp/* ]] || [ ! -f $H/$b.py ]; }; then kind=mp; name=mp/$b
     elif [ -f $H/$b.py ]; then kind=test; name=$b
     else echo "✗ no suite '$s' (looked: $b.py, mp/$b.py, xr/xr_$b.py)"; exit 1; fi
-    raw=$RUN/raw/${name//\//_}.txt; acc=$(mktemp); crash=0
+    raw=$RUN/raw/${name//\//_}.txt; acc=$(mktemp); crash=0; rm -f "${raw%.txt}"_fail*.txt
     for i in $(seq 1 $N); do rm -f "$raw"; out=$(bash "$SELF" $kind $b 2>&1)
       grep -q 'CRASHED\|FAILED TO BOOT' <<<"$out" && crash=$((crash+1))
+      [ -f "$raw" ] && grep -q '^FAIL' "$raw" && cp "$raw" "${raw%.txt}_fail$i.txt"     # (pass 5) a failing run's output is KEPT
       [ -f "$raw" ] && grep -E '^(PASS|FAIL) ' "$raw" | awk -v i=$i '{t=$0; sub(/^(PASS|FAIL) +/,"",t); print i"\t"$1"\t"$2"\t"substr(t,length($2)+2,70)}' >> "$acc"
       l=$(grep -Em1 '^(✓|✗|·) ' <<<"$out"); printf '%s' "${l%% *}"; done; echo " ($name ×$N)"
-    awk -F'\t' -v N=$N -v C=$crash '{ if(!($3 in seen)){seen[$3]=1; ord[++n]=$3; txt[$3]=$4} if($2=="PASS") p[$3]++ }
-      END{ ok=0; for(i=1;i<=n;i++){ k=ord[i]; if(p[k]+0==N) ok++; else printf "  %-6s %d/%d  %s\n", k, p[k]+0, N, txt[k] }
+    # a check printed more than once in a run (xr X0) counts ONCE for that run: it passes only if every copy passed
+    awk -F'\t' -v N=$N -v C=$crash '{ if(!($3 in seen)){seen[$3]=1; ord[++n]=$3; txt[$3]=$4} r[$1 SUBSEP $3]=1; if($2!="PASS") bad[$1 SUBSEP $3]=1 }
+      END{ for(rk in r) if(!(rk in bad)){ split(rk, q, SUBSEP); p[q[2]]++ }
+           ok=0; for(i=1;i<=n;i++){ k=ord[i]; if(p[k]+0==N) ok++; else printf "  %-6s %d/%d  %s\n", k, p[k]+0, N, txt[k] }
            printf "%d/%d checks passed every run%s\n", ok, n, (C? sprintf(" · %d run(s) CRASHED/no boot", C) : "") }' "$acc"
     rm -f "$acc" ;;
   history)

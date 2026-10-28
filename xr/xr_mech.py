@@ -143,15 +143,35 @@ def main():
 
 
     def moon():
+        # (bug pass 5) AIR TIME from the game's own clock, fitted: the probe writes one state every 6 physics ticks (15 Hz)
+        # and this used to time take-off/landing with Python's wall clock at those samples — ±67 ms per edge, so the SAME
+        # 0.40–0.41 m Earth hop read 0.50–0.70 s of air (M2/M4 failed 2 of 5 runs). Now every airborne sample (> 3 cm up) is
+        # put on the physics-frame clock (frame / the game's tick rate — xr_session sets it to the HEADSET's refresh, 72 Hz
+        # in the sim, not the project's 90: frame/90 gave g_fit = 1.5625·g = (90/72)² on both zones) and a parabola y = a + b·t + c·t² fitted through them: air time =
+        # its two roots at the take-off height, g_fit = −2c (printed — a drag-free arc has g_fit = the zone's g).
         def jump_peak(secs):
-            s0 = xr.fresh(0.3); y0 = s0["origin"][1]; tap_a(); peak = y0; t0 = time.time(); t_land = None; v0 = 0.0; t_up = None
+            s0 = xr.fresh(0.3); y0 = s0["origin"][1]; xr.trace = []; tap_a(); peak = y0; t0 = time.time(); t_land = None; v0 = 0.0
             while time.time() - t0 < secs:
                 xr.poll(); b = xr.last["body"]; y = xr.last["origin"][1]; peak = max(peak, y)
                 if b["vel"][1] > v0: v0 = b["vel"][1]
-                if t_up is None and y > y0 + 0.01: t_up = time.time() - t0                       # left the ground
                 if t_land is None and time.time() - t0 > 0.3 and y <= y0 + 0.02 and b["on_ground"]: t_land = time.time() - t0
                 time.sleep(0.01)
-            air = (t_land - t_up) if (t_land is not None and t_up is not None) else None
+            tr = xr.trace; xr.trace = None
+            pts = [(d["frame"] / float(d.get("hz", 90)), d["origin"][1] - y0) for d in tr if d["origin"][1] > y0 + 0.03]
+            for d in tr: peak = max(peak, d["origin"][1])
+            air = None; gfit = None
+            if len(pts) >= 4:
+                t_m = pts[0][0]; P = [(t - t_m, y) for t, y in pts]
+                S = [sum(t ** k for t, _ in P) for k in range(5)]; Y = [sum(y * t ** k for t, y in P) for k in range(3)]
+                M = [[S[0], S[1], S[2]], [S[1], S[2], S[3]], [S[2], S[3], S[4]]]
+                def det(m): return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                                    + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+                dm = det(M)
+                if abs(dm) > 1e-12:
+                    a, bb, cc = [det([[Y[r] if k == j else M[r][k] for k in range(3)] for r in range(3)]) / dm for j in range(3)]
+                    disc = bb * bb - 4 * cc * a
+                    if cc < 0 and disc > 0: air = math.sqrt(disc) / -cc; gfit = -2 * cc
+            print("   jump fit (%s Hz ticks): %d airborne samples, g_fit %s, air %s s (wall-clock landing %s s)" % (tr[-1].get("hz") if tr else "?", len(pts), round(gfit, 3) if gfit else None, round(air, 3) if air else None, t_land), flush=True)
             return peak - y0, t_land, v0, air
         out_p = node_pt("ForceFields", [-3.0, 0.0, 3.2])["at"]; in_p = node_pt("ForceFields", [-3.0, 0.0, 0.0])["at"]
         s = origin([out_p[0], 0.0, out_p[2]]); g_out = s["grav"]
@@ -249,21 +269,34 @@ def main():
         check("I4 walking onto the ice at 1.4 m/s you slide %.2f m to a stop (v²/2μg, μ = 0.08 wet ice) ±20 %%" % exp4, abs(slide4 - exp4) <= 0.2 * exp4,
               "slid %.2f m in %s s (theory %.2f m in %.2f s)" % (slide4, t4, exp4, 1.4 / (MU * G)))
         # I5: turning back — full stick forward 3 s, then full stick BACK: the reversal is friction-limited (stone: near instant)
+        # (bug pass 5) the ice time is the BRAKING time on the game's physics clock: v0 / the slope of a line fitted through the
+        # samples on the braking ramp (0.9·v0 > v > 0.05). The wall-clock time from "stick back" to the first probe line
+        # showing v ≤ 0 also counted the sim's input latency + the 15 Hz probe spacing: 0.87 vs 0.97 s for the same ramp
+        # (band 0.96 — I5 failed 1 in 5). Wall-clock kept for stone (it stops within a sample or two) and printed for ice.
         def reverse(i):
             a, d, yaw = lane(i, z0=1.2)
             origin([a[0], 0.05, a[2]], yaw=yaw, settle=1.5)
             stick(1.0); time.sleep(3.0 if i == 1 else 1.0)
-            v0 = along(xr.fresh(0.0), d); stick(-1.0); t0 = time.time(); t_zero = None
+            v0 = along(xr.fresh(0.0), d); xr.trace = []; stick(-1.0); t0 = time.time(); t_zero = None
             while time.time() - t0 < 3.0:
                 s = xr.fresh(0.02)
                 if along(s, d) <= 0.0: t_zero = time.time() - t0; break
             stick(0.0); xr.fresh(1.5)
-            return v0, t_zero
-        v0s, ts = reverse(0); v0i, ti = reverse(1)
+            tr = xr.trace; xr.trace = None
+            ramp = [(q["frame"] / float(q.get("hz", 90)), along(q, d)) for q in tr]
+            ramp = [(t, v) for t, v in ramp if 0.05 < v < 0.9 * v0]
+            t_brake = None
+            if len(ramp) >= 3:
+                n_ = len(ramp); mt = sum(t for t, _ in ramp) / n_; mv = sum(v for _, v in ramp) / n_
+                sl = sum((t - mt) * (v - mv) for t, v in ramp) / max(sum((t - mt) ** 2 for t, _ in ramp), 1e-12)
+                if sl < 0: t_brake = v0 / -sl
+            return v0, t_zero, t_brake, len(ramp)
+        v0s, ts, _, _ = reverse(0); v0i, ti, tbi, nri = reverse(1)
         exp5 = v0i / (MU * G)
         check("I5 turning round on ice takes v/μg to even stop going forward (%.2f s ±35 %%); on stone ≤ 0.35 s" % exp5,
-              ti is not None and abs(ti - exp5) <= 0.35 * exp5 and ts is not None and ts <= 0.35,
-              "ice %.2f m/s → 0 in %s s · stone %.2f m/s → 0 in %s s" % (v0i, ti, v0s, ts))
+              tbi is not None and abs(tbi - exp5) <= 0.35 * exp5 and ts is not None and ts <= 0.35,
+              "ice %.2f m/s → 0: braking %s s on the game clock (%d ramp samples; wall-clock incl. input lag %s s) · stone %.2f m/s → 0 in %s s" % (
+                  v0i, round(tbi, 3) if tbi else None, nri, ti, v0s, ts))
 
 
     def seesaw():

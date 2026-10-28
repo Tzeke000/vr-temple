@@ -41,6 +41,7 @@ class XR:
         self.last = None
         self.marks = []
         self.events = []
+        self.trace = None          # (bug pass 5) a list ⇒ poll() appends EVERY state line (not just the last) — see xr_mech jump
         t0 = time.time()
         while time.time() - t0 < boot_timeout:
             if self.poll():
@@ -70,6 +71,7 @@ class XR:
             if d.get("ev") == "state":
                 self.last = d
                 got = True
+                if self.trace is not None: self.trace.append(d)
             elif d.get("ev") == "mark":
                 self.marks.append(d)
             elif d.get("ev") == "input":
