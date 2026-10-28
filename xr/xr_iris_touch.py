@@ -12,6 +12,8 @@ feel is read from my bot (events + position).
   H  head:  the headset comes straight at my eye at 2 cm/s → eyes-to-my-surface gap when I first move
   A  arm:   the left hand sweeps through my right cable halfway along → max node deflection (VR client's copy)
   P  push:  the right palm presses 3 cm into my right clamp → does my hand give way, does it spring back
+  C  cable: grip my right cable halfway along, pull it 16 cm, let go → the node rides the palm, I feel it, my clamp stays,
+            the cable swings back (bug pass 2 #2)
   G  grab:  grip on my right clamp, shake 3× (±6 cm), let go → my hand follows (≤ N cm), events, spring back
   env XRTOUCH_TAG=before|after (file names), XRTOUCH_STRICT=1 → assert the targets (after the fix)
 """
@@ -208,6 +210,50 @@ def main():
         if STRICT:
             R["A1 a hand sweeping through my cable pushes it aside (> 3 cm)"] = maxdef > 0.03
             R["A2 the cable settles back (< 1.5 cm off 1.5 s later)"] = settle < 0.015
+
+    # ---------- C: grab my right cable halfway along (bug pass 2 #2) ----------
+    me.ev(); s = xr.fresh(0.6); cab = s["iris"]["cabR"]
+    if cab:
+        e0 = s["iris"]["eye"]; base = [sub(p, e0) for p in cab]; hb0 = me.st()["body"]["hands"]["R"]
+        mid = cab[len(cab) // 2]
+        s_ref = s; c_ref = list(rm.ctrl[0].pos)
+        palm_to(0, sub(mid, mul(fwd, 0.20)), s_ref, c_ref); time.sleep(1.0)          # approach from the player's side
+        s_ref = xr.fresh(0.4); c_ref = list(rm.ctrl[0].pos)
+        palm_to(0, mid, s_ref, c_ref); time.sleep(0.8)
+        with rm.edit():
+            rm.ctrl[0].squeeze = 1.0
+        time.sleep(0.8)
+        s_ref = xr.fresh(0.3); c_ref = list(rm.ctrl[0].pos); p0 = s_ref["left"]["palm_pos"]
+        goal = add(add(p0, [0.0, 0.12, 0.0]), mul(fwd, -0.10))                         # up 12 cm, 10 cm toward the player
+        t0 = time.time()
+        while time.time() - t0 < 1.5:
+            f = min(1.0, (time.time() - t0) / 1.0)
+            palm_to(0, add(p0, mul(sub(goal, p0), f)), s_ref, c_ref); time.sleep(0.04)
+        time.sleep(0.6); st = xr.fresh(0.3)
+        cc = st["iris"]["cabR"]; palm = st["left"]["palm_pos"]
+        near = min(dist(q, palm) for q in cc) if cc else 9.9
+        hb = me.st()["body"]["hands"]["R"]
+        cev = me.ev()
+        with rm.edit():
+            rm.ctrl[0].squeeze = 0.0
+        time.sleep(0.3)
+        palm_to(0, sub(palm, mul(fwd, 0.35)), xr.fresh(0.1), list(rm.ctrl[0].pos)); time.sleep(2.5)
+        cev += me.ev(); st = xr.fresh(0.3); ee = st["iris"]["eye"]
+        settle = max(dist(sub(st["iris"]["cabR"][j], ee), base[j]) for j in range(len(base))) if st["iris"]["cabR"] else -1
+        segl = sum(dist(cab[j], cab[j + 1]) for j in range(len(cab) - 1)) / (len(cab) - 1)
+        nn = min(range(len(cc)), key=lambda j: dist(cc[j], palm)) if cc else -1
+        out["C"] = {"node_to_palm": near, "clamp_moved": dist(hb, hb0), "after_release": settle, "events": [e["type"] for e in cev],
+                    "seg": segl, "nearest_node": nn, "root_palm": dist(cc[0], palm) if cc else -1, "tip_palm": dist(cc[-1], palm) if cc else -1,
+                    "grab_palm_to_cable": min(dist(q, p0) for q in cab), "palm_moved": dist(palm, p0)}
+        print("   C detail", {k: (round(v, 3) if isinstance(v, float) else v) for k, v in out["C"].items()}, flush=True)
+        print("C cable: held cable node %.3f m from the palm after a 16 cm pull; my clamp moved %.3f m; %.3f m off 2.5 s after; events %s" % (
+            near, dist(hb, hb0), settle, out["C"]["events"]), flush=True)
+        if STRICT:
+            R["C1 grabbing my cable halfway along: it follows the hand (a node ≤ 3 cm from the palm after a 16 cm pull)"] = near <= 0.03
+            R["C2 …and I feel it (cable_grabbed / cable_released by Watcher)"] = "cable_grabbed" in out["C"]["events"] and "cable_released" in out["C"]["events"]
+            R["C3 my clamp stays mine (a cable tug doesn't drag my hand > 3 cm)"] = dist(hb, hb0) <= 0.03
+            R["C4 let go → the cable swings back (< 2 cm off 2.5 s later)"] = 0 <= settle < 0.02
+        me.c({"cmd": "move", "to": P}); time.sleep(1.5)
 
     # ---------- P: press into my right clamp ----------
     me.ev(); s = xr.fresh(0.5)

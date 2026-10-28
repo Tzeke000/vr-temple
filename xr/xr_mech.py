@@ -13,8 +13,9 @@
   S  SEESAW (§6 "rotates around unexpected axes when walked on"): stand on one end, walk across the fulcrum — the plank
      only ever turns about its hinge axis, its pivot stays put, it stays within its ±16° stops, the player isn't flung
   L  SLIME LOOK (§6 "linked spheres"): stills at rest and stretched — one smooth body (metaball skin), not beads
-  F  FLAG (§6 "fan-driven flags can't be grabbed or struck"): a hand swept through the (now reachable) fan flag throws it;
-     grip on it holds a bit of it (it follows the hand), let go = it falls free
+  F  FLAG (§6 "fan-driven flags can't be grabbed or struck"): a hand slapped at the (now reachable) fan flag's face meets it
+     in the breeze; a slap THROWS cloth (a hanging banner, against a control drift); grip on the flag holds a bit of it (it
+     follows the hand), let go = it falls free
 """
 import math
 import os
@@ -251,20 +252,56 @@ def main():
         tgt = c0["nearest"]
         print("flag: centre", c0["centre"], "nearest point to", flag_c, "is", tgt, "(y %.2f m — reachable ≤ ~2.2)" % tgt[1], flush=True)
         check("F0 the flag has a point a standing adult can reach (≤ 2.2 m)", tgt[1] <= 2.2, "lowest reachable near point y %.2f" % tgt[1])
-        # strike: through the sheet's CENTRE (it flutters ±10 cm — a single point moves away; the middle of the sheet is
-        # always on it): from 30 cm in front, sweep the hand 60 cm through at ~2.5 m/s
-        cen = mark("cloth", cmd="cloth", name="Flag")["centre"]
-        start = sub(cen, [fwd[0] * 0.3, 0, fwd[2] * 0.3]); palm_to(1, start); time.sleep(0.2)
-        m0 = mark("cloth", cmd="cloth", name="Flag", near=tgt)
-        steps = 22; base = list(R.ctrl[1].pos)
-        for k in range(steps + 1):
-            with R.edit(): R.ctrl[1].pos = [base[0] + fwd[0] * 0.6 * k / steps, base[1], base[2] + fwd[2] * 0.6 * k / steps]
-            time.sleep(0.011)
-        time.sleep(0.15)
-        m1 = mark("cloth", cmd="cloth", name="Flag", near=tgt)
-        moved = D(m0["centre"], m1["centre"])
-        check("F1 a hand swept through the flag (2.5 m/s) THROWS it: its centre moves ≥ 3 cm and points were pushed",
-              moved >= 0.03 and m1["touched"] > m0["touched"], "centre moved %.3f m, points pushed %d" % (moved, m1["touched"] - m0["touched"]))
+        # strike (bug pass 2 #3, 10-27). The flag swings round its pole: its face pointed along the old FIXED strike line in
+        # one run (normal·dir 0.95) and edge-on in the next (0.03), and it never stops circling (≈ 0.33 m/s, still ~0.14 m/s
+        # with the breeze, the blower AND cloth.gd all off — an open engine-side bug), so its centre moved 8–16 cm in 0.4 s
+        # by itself: the old "centre moved ≥ 3 cm" passed in 6 of 6 runs where the hand never touched it (0 points pushed)
+        # and only the push count decided. The sweep also added a WORLD direction to the STAGE controller (40° off: the
+        # hand grazed or missed). Now: F1 = a slap aimed at the flag's FACE (its current normal) through its centre meets it
+        # in the breeze; F1b = "a slap THROWS cloth" measured where it can be: a hanging BANNER (at rest to ≤ 4 mm / 0.4 s,
+        # measured) — the points in the hand's path move ≥ 3 cm along the slap and ≥ 3× what they drift in 0.4 s without a hand
+        # (5 runs: 10–13 cm vs 0.3–1.6 cm).
+        def strike(name, cen, nd, track=False):
+            palm_to(1, sub(cen, [nd[0] * 0.3, 0, nd[2] * 0.3])); time.sleep(0.3)
+            pa = W.fresh(0.0)["hands"][1]["palm"]; pb = add(pa, [nd[0] * 0.6, 0, nd[2] * 0.6])
+            m0 = mark("cloth", cmd="cloth", name=name, seg=[pa, pb], seg_r=0.10)
+            hit = m0.get("seg_idx", [])
+            drift = 0.0
+            if track:                                                     # control: the same points, no hand, 0.4 s
+                ca = mark("cloth", cmd="cloth", name=name, track=hit); time.sleep(0.4); cb = mark("cloth", cmd="cloth", name=name, track=hit)
+                drift = D(ca["track_mean"], cb["track_mean"])
+            t0 = mark("cloth", cmd="cloth", name=name, track=hit)
+            y = xr.fresh(0.0)["yaw"]; cy, sy = math.cos(y), math.sin(y)
+            ns = [cy * nd[0] - sy * nd[2], 0.0, sy * nd[0] + cy * nd[2]]
+            steps = 22; base = list(R.ctrl[1].pos)
+            for k in range(steps + 1):
+                with R.edit(): R.ctrl[1].pos = [base[0] + ns[0] * 0.6 * k / steps, base[1], base[2] + ns[2] * 0.6 * k / steps]
+                time.sleep(0.011)
+            pe = W.fresh(0.0)["hands"][1]["palm"]
+            time.sleep(0.15)
+            m1 = mark("cloth", cmd="cloth", name=name, track=hit)
+            d_hit = dot(sub(m1["track_mean"], t0["track_mean"]), nd)
+            print("   %s strike: palm went %.2f m along the slap (%.2f off); %d points in its path moved %.3f m along it (control drift %.3f); %d pushes" % (
+                name, dot(sub(pe, pa), nd), D(sub(pe, pa), [dot(sub(pe, pa), nd) * nd[0], 0, dot(sub(pe, pa), nd) * nd[2]]), len(hit), d_hit, drift,
+                m1["touched"] - m0["touched"]), flush=True)
+            palm_to(1, sub(cen, [nd[0] * 0.5, 0, nd[2] * 0.5]), it=1)        # the hand comes back out
+            return d_hit, drift, m1["touched"] - m0["touched"], len(hit)
+        cm = mark("cloth", cmd="cloth", name="Flag", normal=True)
+        nrm = cm["normal"]; nd = [nrm[0], 0.0, nrm[2]]; nl = math.hypot(nd[0], nd[2])
+        nd = [nd[0] / nl, 0.0, nd[2] / nl] if nl > 0.2 else list(fwd)
+        if dot(nd, fwd) < 0: nd = [-nd[0], 0.0, -nd[2]]                     # away from me
+        print("   flag face · my old fixed strike line %.2f" % abs(dot(nrm, fwd)), flush=True)
+        _, _, pushed, _ = strike("Flag", cm["centre"], nd)
+        check("F1 a hand slapped at the fan flag's face in the breeze (2.5 m/s) meets it: points were pushed", pushed > 0, "points pushed %d" % pushed)
+        # F1b on a hanging banner (PhysicsPlayground Banner_-3: 0.85 × 1.7 m, bottom edge 1.9 m — slap its lower part)
+        rest_hands()
+        bc = node_pt("PhysicsPlayground", [-3.0, 2.05, -3.75])["at"]; bst = node_pt("PhysicsPlayground", [-3.0, 0.0, -3.05])["at"]
+        fb = [bc[0] - bst[0], 0.0, bc[2] - bst[2]]; nb = math.hypot(fb[0], fb[2]); fb = [fb[0] / nb, 0.0, fb[2] / nb]
+        origin([bst[0], 0.0, bst[2]], yaw=math.atan2(-fb[0], -fb[2]), settle=2.5)
+        d_hit, drift, pushed, nh = strike("Banner_-3", bc, fb, track=True)
+        check("F1b …and a slap THROWS cloth (a hanging banner: the points in the hand's path move ≥ 3 cm along the slap, ≥ 3× their drift without a hand)",
+              d_hit >= 0.03 and d_hit >= 3.0 * drift and pushed > 0 and nh > 0, "%.3f m along the slap (%d points), control drift %.3f m / 0.4 s, %d pushes" % (d_hit, nh, drift, pushed))
+        rest_hands(); origin([stand[0], 0.0, stand[2]], yaw=math.atan2(-fwd[0], -fwd[2]), settle=2.0)
         rest_hands(); time.sleep(2.5)
         # grip INTO the sheet: the palm at its centre (it flutters ±10 cm in the breeze — a single point darts away from a
         # hand aimed at it; the middle of the sheet is always on it, the way a real hand closes on a flapping flag)

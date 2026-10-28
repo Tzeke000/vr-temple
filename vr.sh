@@ -34,7 +34,10 @@
 #   vr.sh mp stationsmp           the dummy + heavy bag claimed by a nearby hand (no punch lag), the mic carried with its stand
 #                                 on every peer (in mp all)
 #   vr.sh unit                    GDScript unit suites (harness/unit/*.gd: touch grades, avatar head-shadow + eye point)
+#   vr.sh xr hold                 HELD THINGS (bug pass 2): two hands don't overlap; two held cans don't pass through each other
+#                                 (Jolt contact pairs); an empty hand stops at a held can (~1.5 min; in regress)
 #   vr.sh xr up|down              just bring the sim + game up (probe: harness/xr/run/probe.jsonl) / tear down
+#                                 (any xr run that FAILS keeps its log as xr/run/fail_<suite>_<date>.txt)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
 export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots' gesture matches must never wake the REAL me
@@ -67,7 +70,7 @@ case "$1" in
     shift; names="$*"
     [ "$names" = all ] && names="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
     for n in $names; do bash $H/mp/up.sh 400 >/dev/null 2>&1; summary "mp/$n" "$(cd $H/mp && timeout 330 python3 $n.py 2>&1)"; done; mpkill ;;
-  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body; "$0" xr mech ;;
+  regress) "$0" cc | grep "CC "; "$0" test all; "$0" mp all; "$0" unit; "$0" xr body; "$0" xr mech; "$0" xr hold ;;
   unit)
     for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
   deploy) bash $H/deploy_all.sh ;;
@@ -93,6 +96,9 @@ s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
       web) summary xr/web "$(timeout 1200 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
       touch) summary xr/touch "$(XRTOUCH_STRICT=1 XRTOUCH_TAG=${XRTOUCH_TAG:-run} timeout 900 python3 $H/xr/xr_iris_touch.py 2>&1 | tee $H/xr/run/last_touch.txt)" ;;
       *) if [ -f $H/xr/xr_$2.py ]; then summary xr/$2 "$(timeout 900 python3 $H/xr/xr_$2.py 2>&1 | tee $H/xr/run/last_$2.txt)"; else summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)"; fi ;;
-    esac ;;
+    esac
+    # (bug pass 2) a failing run's full log is KEPT (the next run overwrites last_*.txt — pass 1's one W16 flake was lost that way)
+    lf=$H/xr/run/last_${2:-input}.txt; [ "$2" = "" ] || [ -f $H/xr/xr_$2.py ] || lf=$H/xr/run/last_input.txt
+    [ -f "$lf" ] && grep -q '^FAIL' "$lf" && cp "$lf" "$H/xr/run/fail_$(basename $lf .txt | sed 's/^last_//')_$(date +%m%d_%H%M%S).txt" ;;
   *) sed -n '2,21p' "$0" ;;
 esac
