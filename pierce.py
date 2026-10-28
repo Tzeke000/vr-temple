@@ -106,5 +106,79 @@ show("sword edge into the bag →", e3, p3)
 bb = [x for x in e3.values() if x.get("stuck")]
 cut = [e for v in e3.values() for e in v.get("events", [])[-1:] if e.get("type") == "pierce"]    # (this swing's bite only)
 T["E3 an edge into the soft bag cuts only skin-deep (≤ 3 mm cap) — a slash isn't a stab"] = bool(cut) and all(e.get("mat") != "wood" and e.get("cap", 1) <= 0.0031 for e in cut)
+
+# ---------------- SOUNDS + FEEL PER MATERIAL (bug pass 3, Zeke 10-28) — scripts/blade_sfx.gd ----------------
+def sfx(clear=False): return c({"cmd": "blade_sfx", "n": 12, "clear": clear})
+def cats_since(n0): h = sfx()["heard"]; cnt = sfx()["count"]; return [e["cat"] for e in h[-(cnt - n0):]] if cnt > n0 else []
+# the edge cuts above (E1 wood board, E3 rubber bag) must have made that material's SLICE sound
+hs = [e["cat"] for e in sfx()["heard"]]
+T["S0 the edge cuts above sounded as SLICES of their material (wood board → wood_slice, rubber bag → rubber_slice)"] = "wood_slice" in hs and "rubber_slice" in hs
+print("edge-cut sounds:", hs)
+YAW = math.degrees(math.atan2(-X[2], X[0]))
+SLAB = (0.0, 6.0, 2.0)                                   # 6 m up over the training corner: clear air (probed: nothing 4–9 m)
+def slab(mat, rot=(0, 0, 0)):
+    return c({"cmd": "test_slab", "name": "bp3", "mat": mat, "at": L(*SLAB), "size": [0.8, 0.8, 0.1], "rot": [rot[0], YAW + rot[1], rot[2]]})
+FRONT = (SLAB[0], SLAB[1], SLAB[2] + 0.05 + 0.55)         # dagger origin 0.55 m off the slab face (face at z +0.05)
+def stab_at(mat, v=8.0, hands=1):
+    slab(mat); time.sleep(0.15)
+    n0 = sfx()["count"]; i0 = c({"cmd": "impacts"})["count"]
+    r = shot("train_dagger", v, FRONT, hands=hands, wait=0.6); p = r.get("pierce", {})
+    i1 = c({"cmd": "impacts"})["count"]
+    h = sfx(); new = h["heard"][-(h["count"] - n0):] if h["count"] > n0 else []
+    return p, new, i1 - i0
+ok_stab = True; ok_pull = True; ok_feel = True; ok_quiet = True; rows = []
+for mat in ["wood", "leather", "flesh", "rubber", "cloth"]:
+    p, new, imp = stab_at(mat)
+    cats = [e["cat"] for e in new]
+    stab_ok = p.get("stuck") and p.get("mat") == mat and cats[:1] == [mat + "_stab"]
+    feel = [e.get("haptic", 0) for e in new if e["cat"] == mat + "_stab"]
+    # pull it out: a hard yank straight back out of the slab
+    n1 = sfx()["count"]
+    c({"cmd": "kick", "prop": "train_dagger", "at": at("train_dagger")["at"], "j": [x * 40 for x in Z]}); time.sleep(0.6)
+    out = cats_since(n1)
+    rows.append((mat, p.get("stuck"), p.get("depth"), cats, out, feel, imp))
+    ok_stab &= bool(stab_ok); ok_pull &= (mat + "_pull") in out; ok_feel &= bool(feel) and feel[0] > 0.3; ok_quiet &= imp == 0
+for r_ in rows: print("stab %-8s stuck %s depth %s sounds %s | pull %s | haptic %s | generic impacts %s" % r_)
+T["S1 a held stab into wood / leather / flesh / rubber / cloth sticks AND sounds as THAT material's stab (wood_stab, leather_stab …)"] = ok_stab
+T["S2 yanking it back out sounds as that material's pull-out (wood_pull, leather_pull, flesh_pull, rubber_pull, cloth_pull)"] = ok_pull
+T["S3 the stab is FELT in the holding hand (haptic pulse > 0.3)"] = ok_feel
+T["S4 a bite is the blade sound only — no generic 'metal hit' from the impact system on top"] = ok_quiet
+# loudness + pitch by speed (B&S: intensity over 1–12 m/s)
+_, slow, _ = stab_at("wood", v=3.0); c({"cmd": "kick", "prop": "train_dagger", "at": at("train_dagger")["at"], "j": [x * 40 for x in Z]}); time.sleep(0.5)
+_, fast, _ = stab_at("wood", v=11.0); c({"cmd": "kick", "prop": "train_dagger", "at": at("train_dagger")["at"], "j": [x * 40 for x in Z]}); time.sleep(0.5)
+s1 = [e for e in slow if e["cat"] == "wood_stab"]; s2 = [e for e in fast if e["cat"] == "wood_stab"]
+print("wood stab 3 m/s →", s1[:1], "| 11 m/s →", s2[:1])
+T["S5 a faster stab is LOUDER (3 → 11 m/s: higher intensity and ≥ 6 dB louder)"] = bool(s1 and s2) and s2[0]["I"] > s1[0]["I"] and s2[0]["db"] >= s1[0]["db"] + 6
+# STONE + METAL: never in, CLANG square-on, SCRAPE glancing, and the blade DEFLECTS (skids on along the face)
+never = []; hard = {}
+for mat in ["stone", "metal"]:
+    for v, hands in [(6, 0), (12, 1), (20, 2), (30, 2)]:
+        p, new, _ = stab_at(mat, v=v, hands=hands)
+        never.append((mat, v, hands, p.get("stuck"), [e["cat"] for e in new]))
+        if v == 12: hard[mat] = [e["cat"] for e in new]
+for n_ in never: print("hard", n_)
+T["S6 STONE and METAL never let a blade in (dagger point-first 6–30 m/s, thrown and held two-handed: 8 tries)"] = not any(n_[3] for n_ in never)
+T["S7 a square hit on stone CLANGS (stone_clang), on metal rings (metal_clang)"] = "stone_clang" in hard.get("stone", []) and "metal_clang" in hard.get("metal", [])
+def glance(mat, ang=60.0, v=10.0):
+    slab(mat); time.sleep(0.15)
+    d = norm(add([x * math.cos(math.radians(ang)) for x in INTO], [x * math.sin(math.radians(ang)) for x in X]))
+    st = L(SLAB[0] - 0.55 * math.tan(math.radians(ang)), SLAB[1], FRONT[2])       # aimed to meet the face near its middle
+    n0 = sfx()["count"]
+    c({"cmd": "place", "prop": "train_dagger", "at": st, "rot": rot_pointing(d), "v": [0, 0, 0], "hands": 1, "unfreeze": True}); time.sleep(0.05)
+    c({"cmd": "place", "prop": "train_dagger", "at": st, "rot": rot_pointing(d), "v": [x * v for x in d], "hands": 1, "unfreeze": True})
+    track = []
+    for _ in range(14): track.append(at("train_dagger")["at"]); time.sleep(0.025)
+    p = P("train_dagger")
+    h = sfx(); new = h["heard"][-(h["count"] - n0):] if h["count"] > n0 else []
+    face_z = [dot([q[i] - O[i] for i in range(3)], Z) for q in track]; side_x = [dot([q[i] - O[i] for i in range(3)], X) for q in track]
+    k = min(range(len(face_z)), key=lambda i: face_z[i])                            # closest approach to the face
+    back = face_z[-1] - face_z[k]; skid = side_x[-1] - side_x[k]
+    defl = [e.get("deflect") for e in p.get("events", []) if e.get("type") == "glance"]
+    return {"stuck": p.get("stuck"), "cats": [e["cat"] for e in new], "back_m": round(back, 3), "skid_m": round(skid, 3), "t_after": round((len(track) - 1 - k) * 0.025, 3), "deflect": defl[-1:]}
+gs = glance("stone"); gm = glance("metal")
+print("glance 60° off square at 10 m/s: stone", gs, "| metal", gm)
+T["S8 a GLANCING hit (60° off square) SCRAPES (stone_scrape / metal_scrape), never sticks"] = "stone_scrape" in gs["cats"] and "metal_scrape" in gm["cats"] and not gs["stuck"] and not gm["stuck"]
+T["S9 …and the blade DEFLECTS: after the touch it moves back off the face (> 2 cm) while skidding on along it (> 5 cm)"] = all(g["back_m"] > 0.02 and g["skid_m"] > 0.05 for g in (gs, gm))
+c({"cmd": "test_slab", "name": "bp3", "remove": True})
 print("RESULTS")
 for k, v in T.items(): print("PASS" if v else "FAIL", k)

@@ -19,11 +19,19 @@ l0 = at("lantern_0"); c({"cmd": "kick", "prop": "lantern_0", "at": add(l0["at"],
 sw = []; lights = []
 for k in range(30):
     time.sleep(0.1); d = RL()["decor"]["lanterns"][0]; sw.append(d["swing_deg"]); lights.append(d["light_at"])
-time.sleep(6.0); d6 = RL()["decor"]["lanterns"][0]
-print("lantern swing (deg, 0.1 s):", sw[::3], "→ 6 s later", d6["swing_deg"], "hook drift", d6["hook_drift_m"])
+# (bug pass 3) T5 judges swing AMPLITUDE: the old check compared ONE instantaneous tilt 6 s on with 0.6× the early max — a
+# pendulum's tilt sweeps 0 → amplitude every half period, so it passed or failed on phase (BASELINE ratios 0.52–0.70). Measured
+# decay: amplitude 30.7° → 22.8° (6 s) → 15.6° (15 s), an e-fold in ~22 s. Settling = the amplitude falls, and keeps falling.
+time.sleep(3.0)
+def amp(secs):
+    t0 = time.time(); a = 0.0
+    while time.time() - t0 < secs: a = max(a, RL()["decor"]["lanterns"][0]["swing_deg"]); time.sleep(0.03)
+    return a
+a1 = amp(2.5); a2 = amp(2.5); d6 = RL()["decor"]["lanterns"][0]
+print("lantern swing (deg, 0.1 s):", sw[::3], "→ amplitude 6–8.5 s", round(a1, 1), "8.5–11 s", round(a2, 1), "hook drift", d6["hook_drift_m"])
 T["T3 bumped, a lantern SWINGS (> 8°) on its pin"] = max(sw) > 8
 T["T4 …its glow swings with it"] = math.dist(lights[0], lights[max(range(len(sw)), key=lambda i: sw[i])]) > 0.05
-T["T5 …the hook holds, and it settles"] = d6["hook_drift_m"] < 0.01 and d6["swing_deg"] < max(sw) * 0.6
+T["T5 …the hook holds, and it settles (swing AMPLITUDE 6–8.5 s < 0.85× the first 3 s, and still falling after)"] = d6["hook_drift_m"] < 0.01 and a1 < max(sw) * 0.85 and a2 < a1
 # fountain basin: wood floats, steel sinks
 F = c({"cmd": "nodexf", "path": "TempleDecor/Fountain"}); fo = F["o"]; wy = D["fountain"]["water_y"]
 c({"cmd": "place", "prop": "float_wood_block", "at": [fo[0] + 0.75, wy + 0.4, fo[2]]})

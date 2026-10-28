@@ -22,7 +22,8 @@
 #   vr.sh xr body                 MY BODY + AVATARS (10-27, spec §1/§2): tap vs slap on my eye, thruster only on my own power,
 #                                 eye lettering/sides/glass, crouch knees+hips, own head shadow, contextual laser, mirror back +
 #                                 per-player quality (~3 min; in regress)
-#   vr.sh xr mech                 GRAB + MECHANISMS (10-27, spec §3/§6): punch ≠ grab, Moon gravity on the player's jump, ice
+#   vr.sh xr mech                 GRAB + MECHANISMS (10-27, spec §3/§6; bug pass 3 real numbers): punch ≠ grab, Moon jump arc/hang
+#                                 time/μ·g grip, ice (wet-ice μ 0.08 shuffle, v²/2μg slide, v/μg turn),
 #                                 walking friction, seesaw single axis, flag strike + grab, slime look stills (~5 min; in regress)
 #   vr.sh test mech               the DOOR: a slam keeps its speed to the jamb stop, hinge friction glide (in test all)
 #   vr.sh test water              WATER (10-27, spec §5): beaker fills by immersion (mouth-up floods, mouth-down traps air), weir

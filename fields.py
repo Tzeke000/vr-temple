@@ -9,6 +9,24 @@ def fall(pos):
     c({"cmd":"place","prop":"pp_ball_foam","at":pos}); time.sleep(0.6); return pos[1]-at("pp_ball_foam")[1]
 d_moon=fall([m[0],3.0,m[2]]); d_earth=fall([m[0]+3.0,3.0,m[2]+3.0]); print("fell in 0.6 s: moon",round(d_moon,2),"earth",round(d_earth,2))
 R["F1 moon zone: a dropped ball falls ~1/6 as far"]= d_earth>1.2 and d_moon < d_earth*0.35
+# (bug pass 3) things FALL and BOUNCE at lunar g: drop the bouncy ball from 1.6 m in the zone and outside — fall time √(2h/g),
+# the rebound reaches the SAME fraction of the drop (e is the material's, not gravity's), the hop between bounces is √(9.81/1.62)
+# = 2.46× longer (Apollo 15's hammer + feather: ~1.2–1.4 s down from hand height)
+def drop_track(pos, secs, prop="pp_ball_bouncy"):
+    c({"cmd":"place","prop":prop,"at":pos,"v":[0,0,0]}); t0=time.time(); tr=[]
+    while time.time()-t0<secs: tr.append((time.time()-t0, c({"cmd":"propat","prop":prop})["at"][1])); time.sleep(0.004)
+    imp=[i for i in range(1,len(tr)-1) if tr[i][1]<tr[i-1][1] and tr[i][1]<=tr[i+1][1] and tr[i][1]<0.3]
+    imp=[i for k,i in enumerate(imp) if k==0 or tr[i][0]-tr[imp[k-1]][0]>0.15]
+    if len(imp)<2: print("  (bounce track: %d impacts, %d samples, min y %.3f)" % (len(imp), len(tr), min(y for _,y in tr))); return None
+    yc=tr[imp[0]][1]; apex=max(y for t,y in tr[imp[0]:imp[1]])
+    return {"fall":tr[imp[0]][0], "h":tr[0][1]-yc, "rebound":(apex-yc)/(tr[0][1]-yc), "hop":tr[imp[1]][0]-tr[imp[0]][0]}
+bm=drop_track([m[0],1.6,m[2]],5.0); be=drop_track([m[0]+3.0,1.6,m[2]+3.7],2.2); print("bounce moon",bm,"earth",be)   # (earth spot clear of F1's foam ball)
+if bm and be:
+    tf=math.sqrt(2*bm["h"]/1.62)
+    R["F1b moon: a ball dropped from 1.6 m lands after √(2h/g) (±10 %%, %.2f s)" % tf]= abs(bm["fall"]-tf)<=0.1*tf
+    R["F1c moon: it rebounds to the same fraction of its drop as on Earth (±15 %) — restitution is the material's"]= abs(bm["rebound"]-be["rebound"])<=0.15*be["rebound"]
+    R["F1d moon: the hop between bounces is √(9.81/1.62) = 2.46× Earth's (±20 %)"]= abs(bm["hop"]/be["hop"]-2.46)<=0.2*2.46
+else: R["F1b moon bounce tracked (two impacts each)"]=False
 # fan: off first, a foam ball in the jet stays put; then lever ON and it gets blown
 o=F["fan_o"]; d=F["fan_d"]; jet=[o[0]+d[0]*1.2, o[1]+d[1]*1.2, o[2]+d[2]*1.2]
 c({"cmd":"place","prop":"pp_ball_foam","at":jet}); time.sleep(1.0); off_y=at("pp_ball_foam")[1]

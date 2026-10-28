@@ -6,10 +6,12 @@
   P  PUNCH ≠ GRAB (§3 "trigger held while punching auto-grabs any object"): a fist with the trigger ALREADY squeezed that
      arrives at a crate fast (punch) or slowly never grabs it; a fresh squeeze on it does (also a squeeze just before
      it arrives — sloppy timing still grabs)
-  M  MOON GRAVITY moves the PLAYER too (§6): body gravity 1.62 inside / 9.81 outside (+ the boundary), a tap jump goes
-     ~6× higher inside (same take-off speed, h = v²/2g)
-  I  ICE (§6 "player walks identically on ice and stone"): full stick for 1 s on the STONE lane vs the ICE lane —
-     stone gets to walking speed and stops dead; ice is traction-limited (≤ μ·g) and slides to a stop
+  M  MOON GRAVITY moves the PLAYER too (§6; bug pass 3 real numbers): body gravity 1.62 inside / 9.81 outside (+ the
+     boundary); the jump is a ballistic arc (apex g·t²/8) and its hang time 2v/g for the 3.0 m/s take-off (×6.06); grip is μ·g so you can't stop
+     fast (1.2 m/s² on stone) and walk at ≤ 0.86 m/s
+  I  ICE (§6 "player walks identically on ice and stone"; bug pass 3 real numbers): full stick for 1 s on the STONE lane vs
+     the ICE lane — stone gets to walking speed and stops dead; on ice (boots on wet ice μ 0.08) short steps cap the walk at
+     1.4·μ/0.2 = 0.56 m/s, you slide v²/2μg to a stop (1.25 m from a 1.4 m/s walk), and turning back takes v/μg
   S  SEESAW (§6 "rotates around unexpected axes when walked on"): stand on one end, walk across the fulcrum — the plank
      only ever turns about its hinge axis, its pivot stays put, it stays within its ±16° stops, the player isn't flung
   L  SLIME LOOK (§6 "linked spheres"): stills at rest and stretched — one smooth body (metaball skin), not beads
@@ -142,46 +144,87 @@ def main():
 
     def moon():
         def jump_peak(secs):
-            s0 = xr.fresh(0.3); y0 = s0["origin"][1]; tap_a(); peak = y0; t0 = time.time(); t_land = None
+            s0 = xr.fresh(0.3); y0 = s0["origin"][1]; tap_a(); peak = y0; t0 = time.time(); t_land = None; v0 = 0.0; t_up = None
             while time.time() - t0 < secs:
-                xr.poll(); y = xr.last["origin"][1]; peak = max(peak, y)
-                if t_land is None and time.time() - t0 > 0.3 and y <= y0 + 0.02 and xr.last["body"]["on_ground"]: t_land = time.time() - t0
-                time.sleep(0.02)
-            return peak - y0, t_land
+                xr.poll(); b = xr.last["body"]; y = xr.last["origin"][1]; peak = max(peak, y)
+                if b["vel"][1] > v0: v0 = b["vel"][1]
+                if t_up is None and y > y0 + 0.01: t_up = time.time() - t0                       # left the ground
+                if t_land is None and time.time() - t0 > 0.3 and y <= y0 + 0.02 and b["on_ground"]: t_land = time.time() - t0
+                time.sleep(0.01)
+            air = (t_land - t_up) if (t_land is not None and t_up is not None) else None
+            return peak - y0, t_land, v0, air
         out_p = node_pt("ForceFields", [-3.0, 0.0, 3.2])["at"]; in_p = node_pt("ForceFields", [-3.0, 0.0, 0.0])["at"]
         s = origin([out_p[0], 0.0, out_p[2]]); g_out = s["grav"]
-        h_out, t_out = jump_peak(1.6)
+        h_out, t_out, v_out, air_out = jump_peak(1.6)
         s = origin([in_p[0], 0.0, in_p[2]], settle=2.0); g_in = s["grav"]
-        h_in, t_in = jump_peak(5.5)
-        print("moon: gravity outside %.2f inside %.2f; tap jump %.2f m (%.2f s) outside vs %.2f m (%s s) inside" % (g_out, g_in, h_out, t_out or -1, h_in, t_in), flush=True)
+        h_in, t_in, v_in, air_in = jump_peak(8.0)
+        print("moon: gravity outside %.2f inside %.2f; tap jump %.2f m (%.2f s, take-off %.2f m/s, air %s s) outside vs %.2f m (%s s, take-off %.2f m/s, air %s s) inside"
+              % (g_out, g_in, h_out, t_out or -1, v_out, air_out, h_in, t_in, v_in, air_in), flush=True)
         check("M1 the PLAYER's gravity is the Moon's inside the zone (1.62 ± 0.05) and Earth's outside (9.81 ± 0.1)",
               abs(g_in - 1.62) < 0.05 and abs(g_out - 9.81) < 0.1, "in %.3f out %.3f" % (g_in, g_out))
-        check("M2 the same tap jump goes ~6× higher on the Moon (ratio 4.5–7.5; h = v²/2g, 9.81/1.62 = 6.06)",
-              h_out > 0.15 and 4.5 <= h_in / max(h_out, 1e-3) <= 7.5, "%.2f m vs %.2f m (×%.1f)" % (h_in, h_out, h_in / max(h_out, 1e-3)))
+        # the take-off speed is XR Tools' jump_velocity 3.0 m/s on both (the same legs; whether real take-off speed rises in low g
+        # is UNSURE — physics says the same push nets more, parabolic-flight jumps measured LESS take-off energy)
+        JV = 3.0
+        aph_in = 1.62 * air_in ** 2 / 8 if air_in else 0; aph_out = 9.81 * air_out ** 2 / 8 if air_out else 0
+        check("M2 the jump is a true ballistic arc: apex = g·t²/8 for its own air time, Moon and Earth (±12 %%): %.2f / %.2f m" % (aph_in, aph_out),
+              h_out > 0.15 and aph_in > 0 and abs(h_in - aph_in) <= 0.12 * aph_in and abs(h_out - aph_out) <= 0.12 * aph_out + 0.02,
+              "Moon %.2f m vs %.2f, Earth %.2f m vs %.2f (apex by v²/2g at 3.0 m/s: %.2f / %.2f)" % (h_in, aph_in, h_out, aph_out, JV ** 2 / 3.24, JV ** 2 / 19.62))
+        check("M4 HANG TIME is 2v/g (±12 %%): Moon %.2f s, Earth %.2f s for the 3.0 m/s take-off — ×6.06 (Young's Apollo 16 salute: 1.17 m/s → 1.45 s)" % (2 * JV / 1.62, 2 * JV / 9.81),
+              air_in is not None and air_out is not None and abs(air_in - 2 * JV / 1.62) <= 0.12 * 2 * JV / 1.62 and abs(air_out - 2 * JV / 9.81) <= 0.12 * 2 * JV / 9.81 + 0.03,
+              "air Moon %s s, Earth %s s" % (air_in, air_out))
         edge_in = node_pt("ForceFields", [-3.0, 0.0, 1.0])["at"]; edge_out = node_pt("ForceFields", [-3.0, 0.0, 2.3])["at"]
         g1 = origin([edge_in[0], 0.0, edge_in[2]], settle=1.0)["grav"]; g2 = origin([edge_out[0], 0.0, edge_out[2]], settle=1.0)["grav"]
         check("M3 the boundary is the zone's edge: 1.0 m from the centre = Moon, 2.3 m (body clear of the 1.6 m wall) = Earth",
               abs(g1 - 1.62) < 0.05 and abs(g2 - 9.81) < 0.1, "1.0 m: %.2f, 2.3 m: %.2f" % (g1, g2))
+        # M5: momentum is hard to stop — grip is μ·g (stone 0.75 × 1.62 = 1.2 m/s²): walk from the zone's edge across it, let go
+        def walk_stop(start_local, toward_local, secs):
+            a = node_pt("ForceFields", start_local)["at"]; b = node_pt("ForceFields", toward_local)["at"]
+            d = sub(b, a); n = math.sqrt(dot(d, d)); d = [c / n for c in d]
+            origin([a[0], 0.0, a[2]], yaw=math.atan2(-d[0], -d[2]), settle=2.0)
+            with R.edit(): R.ctrl[0].stick = [0.0, 1.0]; R.ctrl[0].b["thumbstick_touch"] = True
+            time.sleep(secs)
+            s = xr.fresh(0.0); v1 = math.hypot(s["body"]["vel"][0], s["body"]["vel"][2]); p1 = s["body"]["pos"]; g = s["grav"]
+            with R.edit(): R.ctrl[0].stick = [0.0, 0.0]; R.ctrl[0].b["thumbstick_touch"] = False
+            t0 = time.time()
+            while time.time() - t0 < 3.0: s = xr.fresh(0.05)
+            slide = dot(sub(s["body"]["pos"], p1), d)
+            return v1, slide, g
+        vm, sm, gm = walk_stop([-3.0, 0.0, 1.25], [-3.0, 0.0, -1.0], 1.0)
+        ve, se, ge = walk_stop([-3.0, 0.0, 3.4], [-3.0, 0.0, 6.0], 1.0)
+        dm = vm ** 2 / (2 * max(sm, 1e-3)); de = ve ** 2 / (2 * max(se, 1e-3))
+        print("moon walk: %.2f m/s, slid %.2f m (decel %.2f m/s², g %.2f) | earth: %.2f m/s, slid %.2f m (decel %.2f)" % (vm, sm, dm, gm, ve, se, de), flush=True)
+        check("M5 on the Moon you can't stop fast: grip is μ·g = 0.75·1.62 = 1.2 m/s² (±35 %), vs ≥ 4 m/s² on Earth's stone",
+              abs(dm - 1.215) <= 0.35 * 1.215 and de >= 4.0 and gm < 2.0, "Moon %.2f, Earth %.2f m/s²" % (dm, de))
+        check("M6 …and you walk at a lope-ish 1.4·1.2/1.96 = 0.86 m/s at most (Apollo: walk→lope at Froude 0.36 ≈ 0.7 m/s)",
+              0.6 <= vm <= 0.95, "%.2f m/s after 1 s of full stick" % vm)
 
 
     def ice():
-        def lane_run(i):
+        MU, G = 0.08, 9.81                                   # Surfaces "ice" walk μ (Hsu et al. 2016: boots on WET ice avg 0.08)
+        VCAP = 1.4 * MU / 0.20                               # short steps: the most you can WALK there (Surfaces.walk_speed_cap)
+        def lane(i, z0=0.6):
             x = -5.2 + i * -0.8
-            a = node_pt("PhysicsPlayground", [x, 0.03, -2.0 + 0.6])
+            a = node_pt("PhysicsPlayground", [x, 0.03, -2.0 + z0])
             b = node_pt("PhysicsPlayground", [x, 0.03, -2.0 + 4.6])["at"]
             d = sub(b, a["at"]); n = math.sqrt(dot(d, d)); d = [c / n for c in d]
-            yaw = math.atan2(-d[0], -d[2])
-            s = origin([a["at"][0], 0.05, a["at"][2]], yaw=yaw, settle=2.0)
-            ground = s["ground"]; p0 = s["body"]["pos"]
-            with R.edit(): R.ctrl[0].stick = [0.0, 1.0]; R.ctrl[0].b["thumbstick_touch"] = True
-            time.sleep(1.0)
-            s = xr.fresh(0.0); v1 = math.hypot(s["body"]["vel"][0], s["body"]["vel"][2]); p1 = s["body"]["pos"]
-            with R.edit(): R.ctrl[0].stick = [0.0, 0.0]; R.ctrl[0].b["thumbstick_touch"] = False
+            return a["at"], d, math.atan2(-d[0], -d[2])
+        def along(s, d): return dot(s["body"]["vel"], d)
+        def stick(y):
+            with R.edit(): R.ctrl[0].stick = [0.0, y]; R.ctrl[0].b["thumbstick_touch"] = y != 0.0
+        def coast(d, p1, secs=4.0):
             t0 = time.time(); t_stop = None
-            while time.time() - t0 < 4.0:
+            while time.time() - t0 < secs:
                 s = xr.fresh(0.05)
                 if t_stop is None and math.hypot(s["body"]["vel"][0], s["body"]["vel"][2]) < 0.05: t_stop = time.time() - t0
-            slide = dot(sub(s["body"]["pos"], p1), d)
+            return dot(sub(s["body"]["pos"], p1), d), t_stop
+        def lane_run(i, secs=1.0):
+            a, d, yaw = lane(i)
+            s = origin([a[0], 0.05, a[2]], yaw=yaw, settle=2.0)
+            ground = s["ground"]; p0 = s["body"]["pos"]
+            stick(1.0); time.sleep(secs)
+            s = xr.fresh(0.0); v1 = math.hypot(s["body"]["vel"][0], s["body"]["vel"][2]); p1 = s["body"]["pos"]
+            stick(0.0)
+            slide, t_stop = coast(d, p1)
             return {"ground": ground, "v1": v1, "slide": slide, "t_stop": t_stop, "walked": dot(sub(p1, p0), d)}
         st = lane_run(0); ic = lane_run(1)
         print("lanes: stone %s | ice %s" % (st, ic), flush=True)
@@ -190,10 +233,37 @@ def main():
         dec = lambda r: r["v1"] ** 2 / (2 * max(r["slide"], 1e-3))
         check("I1 stone walks as before: full speed within 1 s (≥ 2.0 m/s), stops ≥ 4× harder than ice (XR Tools' drag)",
               st["v1"] >= 2.0 and dec(st) >= 4 * dec(ic), "v %.2f m/s, slide %.2f m, decel %.1f vs ice %.2f m/s²" % (st["v1"], st["slide"], dec(st), dec(ic)))
-        check("I2 ice: traction-limited start — after 1 s of full stick ≤ μ·g·t + slack (0.08·9.81 → ≤ 1.0 m/s, > 0.4)",
-              0.4 < ic["v1"] <= 1.0, "v %.2f m/s" % ic["v1"])
-        check("I3 ice: you SLIDE to a stop (≥ 0.25 m, ≈ v²/2μg) instead of stopping dead", ic["slide"] >= 0.25,
-              "slide %.2f m (v²/2μg = %.2f), stopped after %s s" % (ic["slide"], ic["v1"] ** 2 / (2 * 0.08 * 9.81), ic["t_stop"]))
+        check("I2 ice: a full stick only SHUFFLES — short steps cap the walk at 1.4·μ/0.20 = %.2f m/s (0.45–0.65 after 1 s; was 0.78 and climbing)" % VCAP,
+              0.45 <= ic["v1"] <= 0.65, "v %.2f m/s" % ic["v1"])
+        exp = ic["v1"] ** 2 / (2 * MU * G)
+        check("I3 ice: let go and you SLIDE to a stop over v²/2μg (±30 %% + 3 cm; %.2f m expected)" % exp, abs(ic["slide"] - exp) <= 0.3 * exp + 0.03,
+              "slide %.2f m (v²/2μg = %.2f), stopped after %s s" % (ic["slide"], exp, ic["t_stop"]))
+        # I4: you WALKED onto the ice at a normal pace (1.4 m/s) and stop trying: the real stopping distance for μ 0.08
+        a, d, yaw = lane(1, z0=0.4)
+        origin([a[0], 0.05, a[2]], yaw=yaw, settle=1.5)
+        p1 = xr.fresh(0.1)["body"]["pos"]
+        W.cmd(cmd="body", pos=[p1[0], p1[1] + 0.02, p1[2]], yaw=yaw, vel=[c * 1.4 for c in d]); time.sleep(0.05)
+        p1 = xr.fresh(0.0)["body"]["pos"]
+        slide4, t4 = coast(d, p1, secs=5.0)
+        exp4 = 1.4 ** 2 / (2 * MU * G)
+        check("I4 walking onto the ice at 1.4 m/s you slide %.2f m to a stop (v²/2μg, μ = 0.08 wet ice) ±20 %%" % exp4, abs(slide4 - exp4) <= 0.2 * exp4,
+              "slid %.2f m in %s s (theory %.2f m in %.2f s)" % (slide4, t4, exp4, 1.4 / (MU * G)))
+        # I5: turning back — full stick forward 3 s, then full stick BACK: the reversal is friction-limited (stone: near instant)
+        def reverse(i):
+            a, d, yaw = lane(i, z0=1.2)
+            origin([a[0], 0.05, a[2]], yaw=yaw, settle=1.5)
+            stick(1.0); time.sleep(3.0 if i == 1 else 1.0)
+            v0 = along(xr.fresh(0.0), d); stick(-1.0); t0 = time.time(); t_zero = None
+            while time.time() - t0 < 3.0:
+                s = xr.fresh(0.02)
+                if along(s, d) <= 0.0: t_zero = time.time() - t0; break
+            stick(0.0); xr.fresh(1.5)
+            return v0, t_zero
+        v0s, ts = reverse(0); v0i, ti = reverse(1)
+        exp5 = v0i / (MU * G)
+        check("I5 turning round on ice takes v/μg to even stop going forward (%.2f s ±35 %%); on stone ≤ 0.35 s" % exp5,
+              ti is not None and abs(ti - exp5) <= 0.35 * exp5 and ts is not None and ts <= 0.35,
+              "ice %.2f m/s → 0 in %s s · stone %.2f m/s → 0 in %s s" % (v0i, ti, v0s, ts))
 
 
     def seesaw():
