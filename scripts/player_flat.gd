@@ -325,8 +325,10 @@ func _physics_process(delta: float) -> void:
 		for i in get_slide_collision_count():
 			var sc := get_slide_collision(i)
 			if sc.get_normal().dot(Vector3.UP) > 0.7: fl = sc.get_collider(); break
-		acc = minf(acc, Surfaces.walk_accel_cap(fl, _gravity) if fl else acc)
-		if fl: want = want.limit_length(Surfaces.walk_speed_cap(fl))      # (bug pass 3) short steps: the most you can WALK on ice
+		var ffg = get_tree().get_first_node_in_group("force_fields")      # (bug pass 3) grip = μ·g: the Moon zone's g too
+		var g_here: float = ffg.gravity_at(global_position + Vector3(0, 0.9, 0), _gravity) if ffg else _gravity
+		acc = minf(acc, Surfaces.walk_accel_cap(fl, g_here) if fl else acc)
+		if fl: want = want.limit_length(Surfaces.walk_speed_cap(fl, g_here))   # short steps: the most you can WALK on ice / the Moon
 	var hv := Vector3(velocity.x, 0, velocity.z).move_toward(want, acc * delta)
 	if not is_on_floor() and Vector2(velocity.x, velocity.z).length() > speed + 0.5:   # flung (a web): keep the momentum, steer only
 		hv = Vector3(velocity.x, 0, velocity.z)

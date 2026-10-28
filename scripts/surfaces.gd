@@ -56,14 +56,22 @@ static func walk_mu(collider: Object) -> float:
 		return float(t2.get("walk", t2.f))
 	return 1.0
 
+## The GRIP a floor gives your feet is a horizontal ACCELERATION, μ·g — not μ alone (bug pass 3, MOON): a normal walk needs
+## WALK_RCOF·g_earth = 1.96 m/s² of it. Stone on Earth gives 7.4 (walks normally); wet ice on Earth 0.78; STONE ON THE MOON
+## 0.75·1.62 = 1.2 — the same boots on the same rock can't stop or turn you faster than that, which is why Apollo crews needed
+## 2–3 steps to stop and looked 4–5 steps ahead (Aldrin, ALSJ Apollo 11 gaits; research 2026-10-28 §3).
+const G_EARTH := 9.81
+
 ## the most horizontal acceleration (m/s²) the ground under you can give your feet; INF = normal walking (not limited)
 static func walk_accel_cap(collider: Object, g: float) -> float:
-	var mu := walk_mu(collider)
-	return INF if mu >= WALK_RCOF else mu * g
-## the fastest you can WALK on it (m/s): INF = not limited; below the walking RCOF the steps shorten in proportion
-static func walk_speed_cap(collider: Object) -> float:
-	var mu := walk_mu(collider)
-	return INF if mu >= WALK_RCOF else WALK_V * mu / WALK_RCOF
+	var grip := walk_mu(collider) * g
+	return INF if grip >= WALK_RCOF * G_EARTH else grip
+## the fastest you can WALK on it (m/s): INF = not limited; below a normal walk's grip the steps shorten in proportion
+## (wet ice 0.56 m/s; stone on the Moon 1.4·1.2/1.96 = 0.86 m/s — about where suited Apollo walkers broke into a lope,
+## Froude 0.36 ± 0.11 ⇒ 0.7 m/s for a 0.9 m leg, Carr & McGee 2009)
+static func walk_speed_cap(collider: Object, g := G_EARTH) -> float:
+	var grip := walk_mu(collider) * g
+	return INF if grip >= WALK_RCOF * G_EARTH else WALK_V * grip / (WALK_RCOF * G_EARTH)
 
 ## a PROP as the surface (a ball rolling on a crate / the seesaw): its material's equivalent
 const PROP_AS := {"wood": "wood", "stone": "stone", "metal": "metal", "glass": "glass", "ceramic": "tile", "plastic": "tile",

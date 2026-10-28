@@ -835,7 +835,7 @@ func _apply_velocity_and_control(delta: float):
 		# (IRIS TEMPLE PATCH 10-28, bug pass 3 ice): on a floor below the walking RCOF you can only WALK as fast as short
 		# steps carry you (Surfaces.walk_speed_cap: 1.4·μ/0.20 — wet ice 0.56 m/s); more speed only from momentum you brought
 		if on_ground:
-			var vcap := Surfaces.walk_speed_cap(ground_node)
+			var vcap := Surfaces.walk_speed_cap(ground_node, gravity.length())
 			if vcap < INF: control_velocity = control_velocity.limit_length(vcap)
 
 		# Apply control velocity to horizontal velocity based on traction
