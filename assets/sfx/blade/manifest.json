@@ -1,0 +1,88 @@
+{
+ "wood_stab": [
+  "wood_stab_00.ogg",
+  "wood_stab_01.ogg",
+  "wood_stab_02.ogg",
+  "wood_stab_03.ogg"
+ ],
+ "wood_slice": [
+  "wood_slice_00.ogg",
+  "wood_slice_01.ogg",
+  "wood_slice_02.ogg"
+ ],
+ "wood_pull": [
+  "wood_pull_00.ogg",
+  "wood_pull_01.ogg"
+ ],
+ "leather_stab": [
+  "leather_stab_00.ogg",
+  "leather_stab_01.ogg",
+  "leather_stab_02.ogg"
+ ],
+ "leather_slice": [
+  "leather_slice_00.ogg",
+  "leather_slice_01.ogg",
+  "leather_slice_02.ogg"
+ ],
+ "leather_pull": [
+  "leather_pull_00.ogg",
+  "leather_pull_01.ogg"
+ ],
+ "flesh_stab": [
+  "flesh_stab_00.ogg",
+  "flesh_stab_01.ogg",
+  "flesh_stab_02.ogg"
+ ],
+ "flesh_slice": [
+  "flesh_slice_00.ogg",
+  "flesh_slice_01.ogg",
+  "flesh_slice_02.ogg"
+ ],
+ "flesh_pull": [
+  "flesh_pull_00.ogg",
+  "flesh_pull_01.ogg"
+ ],
+ "rubber_stab": [
+  "rubber_stab_00.ogg",
+  "rubber_stab_01.ogg"
+ ],
+ "rubber_slice": [
+  "rubber_slice_00.ogg",
+  "rubber_slice_01.ogg"
+ ],
+ "rubber_pull": [
+  "rubber_pull_00.ogg"
+ ],
+ "cloth_stab": [
+  "cloth_stab_00.ogg",
+  "cloth_stab_01.ogg"
+ ],
+ "cloth_slice": [
+  "cloth_slice_00.ogg",
+  "cloth_slice_01.ogg"
+ ],
+ "cloth_pull": [
+  "cloth_pull_00.ogg"
+ ],
+ "stone_clang": [
+  "stone_clang_00.ogg",
+  "stone_clang_01.ogg",
+  "stone_clang_02.ogg"
+ ],
+ "stone_scrape": [
+  "stone_scrape_00.ogg",
+  "stone_scrape_01.ogg",
+  "stone_scrape_02.ogg"
+ ],
+ "metal_clang": [
+  "metal_clang_00.ogg",
+  "metal_clang_01.ogg",
+  "metal_clang_02.ogg",
+  "metal_clang_03.ogg"
+ ],
+ "metal_scrape": [
+  "metal_scrape_00.ogg",
+  "metal_scrape_01.ogg",
+  "metal_scrape_02.ogg"
+ ]
+}

@@ -1247,6 +1247,25 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
 			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "judged": Breaks.judged.slice(-int(r.get("n", 8))), "rollers": Impacts.rollers_state()}
+		"blade_sfx":                          # blade sounds heard (bug pass 3, blade_sfx.gd): category, material, intensity, dB, pitch, haptic
+			var BS = load("res://scripts/blade_sfx.gd")
+			if r.get("clear", false): BS.heard.clear()
+			return {"ok": true, "count": BS.count, "heard": BS.heard.slice(-int(r.get("n", 10))), "impacts": Impacts.heard.slice(-4)}
+		"test_slab":                          # OFFLINE TESTS ONLY (bug pass 3): a static slab of a given material (meta "material") —
+			if Net.online(): return {"ok": false}  # a target for blade-sound / pierce tests; same name = moved + re-tagged
+			var nm := "TestSlab_" + str(r.get("name", "a"))
+			var sb := get_parent().get_node_or_null(NodePath(nm)) as StaticBody3D
+			if r.get("remove", false):
+				if sb: sb.free()
+				return {"ok": true}
+			if sb == null:
+				sb = StaticBody3D.new(); sb.name = nm; sb.collision_layer = Layers.WORLD; sb.collision_mask = 0
+				var cs := CollisionShape3D.new(); cs.shape = BoxShape3D.new(); sb.add_child(cs)
+				get_parent().add_child(sb)
+			(sb.get_child(0).shape as BoxShape3D).size = _vec(r.get("size", [0.6, 0.6, 0.1]))
+			sb.global_transform = Transform3D(Basis.from_euler(_vec(r.get("rot", [0, 0, 0])) * (PI / 180.0)), _vec(r.get("at")))
+			sb.set_meta("material", str(r.get("mat", "wood")))
+			return {"ok": true, "name": nm}
 		"embedded":                           # OFFLINE TESTS ONLY: props whose real-shape collider sits INSIDE the world (spawned into a table…)
 			if Net.online(): return {"ok": false}
 			var space := get_world_3d().direct_space_state

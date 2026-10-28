@@ -1,5 +1,6 @@
 extends Node
 const Materials = preload("res://scripts/materials.gd")
+const BladeSfx = preload("res://scripts/blade_sfx.gd")
 ## SHARP THINGS GO IN — POINT and EDGE (Zeke 10-26: "a knife could go in deep, but it doesn't go past the hilt … a dagger could go
 ## through wood with enough force, a sword easier because it's heavier, a spear even more — check the math" · "the point of a
 ## dagger is different from its slicing edge"). One of these per sharp part of a blade prop (child of the RigidBody3D, prop.gd).
@@ -20,7 +21,12 @@ const Materials = preload("res://scripts/materials.gd")
 ##        the material sets how fast. Held/unheld and in/out differ (a held blade comes out easier than it went in).
 ##        A THROWN blade locks hard for lock_s after it bites (it doesn't wobble out on its own).
 ## OUT    back at the surface moving out · slid off the end of the edge · target gone · grabbed/placed elsewhere.
-## Never: stone, glass, ceramic, ice, tile. Plate metal only to a real blow. People/avatars are never pierced (props + world only).
+## Never: stone, metal, glass, ceramic, ice, tile (bug pass 3, Zeke 10-28: "stone and metal must NOT let the blade in" — the
+## 10-26 model let a 175 J blow punch 2 mm mild-steel plate (Williams); a sword is not a plate punch, and no prop here is thin
+## plate). People/avatars are never pierced (props + world only).
+## SOUND + FEEL (bug pass 3): every bite / cut / drawing slide / pull-out / hard glance → blade_sfx.gd (per-material sound by
+## impact speed, haptics on the holding hand). A glance off stone/metal DEFLECTS: the tip can't dig, so the normal part of its
+## velocity bounces (e) and the tangential part skids on, minus Coulomb friction — applied as an impulse at the tip.
 
 ## material → [E0 break-in J, R resistance N (both for a dagger point, s = 1), damper ×, edge max depth m (−1 = blade's own)]
 const MATS := {
@@ -30,7 +36,7 @@ const MATS := {
 	"leather": [12.0, 400.0, 2.5, 0.003], "rubber": [6.0, 500.0, 2.5, 0.003],
 	"wood": [3.0, 1000.0, 2.0, -1.0], "wood_pine": [3.0, 1000.0, 2.0, -1.0], "wood_oak": [5.0, 1500.0, 2.0, -1.0],
 	"plastic": [8.0, 1200.0, 2.0, 0.005],
-	"metal": [175.0, 20000.0, 6.0, 0.0],          # ~2 mm mild-steel plate (Williams): only a real blow punches it, never deep
+	"metal": [-1.0, 0.0, 0.0, 0.0],               # (was 175 J ≈ 2 mm mild-steel plate, Williams — bug pass 3: metal never)
 	"stone": [-1.0, 0.0, 0.0, 0.0], "marble": [-1.0, 0.0, 0.0, 0.0], "glass": [-1.0, 0.0, 0.0, 0.0],
 	"ceramic": [-1.0, 0.0, 0.0, 0.0], "ice": [-1.0, 0.0, 0.0, 0.0], "tile": [-1.0, 0.0, 0.0, 0.0]}
 const ARM_KG := 2.5
@@ -67,6 +73,9 @@ var thrown := false
 var _lock := 0.0
 var _cool := 0.0
 var events: Array = []                            ## {type: pierce|glance|out, …} — read by tests / sound / feel
+var _bite_v := 0.0                                ## the drive speed of the bite being made (its sound's intensity)
+var _out_v := 0.0                                 ## how fast it was coming out, last stuck tick (the pull sound)
+const SLICE_V := 0.3                              ## m/s along the edge that counts as a drawing cut (sound)
 
 func _ready() -> void:
 	add_to_group("pierce")
@@ -131,7 +140,7 @@ func _physics_process(dt: float) -> void:
 		var q0 := PhysicsRayQueryParameters3D.create(prev, (prev as Vector3) + pv * dt * 1.2 + drive * 0.004, Layers.WORLD | Layers.PROPS)
 		q0.exclude = [blade.get_rid()]
 		var h0 := space.intersect_ray(q0)
-		if not h0.is_empty() and _try(h0, a, drive, pv): return
+		if not h0.is_empty() and _try(h0, a, drive, pv, false): return
 	# 2) will this step's sweep hit something?
 	if v.dot(drive) < 0.8: return
 	var q := PhysicsRayQueryParameters3D.create(p - drive * 0.02, p + v * dt * 1.5 + drive * 0.004, Layers.WORLD | Layers.PROPS)
@@ -140,7 +149,7 @@ func _physics_process(dt: float) -> void:
 	if not h.is_empty(): _try(h, a, drive, v)
 
 ## one candidate contact: the angle tests (B&S CheckAngles, in the blade's own frame), the energy gate, then bite or glance
-func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3) -> bool:
+func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3, pre_solver := true) -> bool:
 	var col: Object = h.collider
 	if col == null or not (col is CollisionObject3D) or col.has_meta("no_pierce") or col.has_meta("avatar") or col.has_meta("ragdoll"): return false
 	var vn := v.dot(drive)
@@ -157,10 +166,19 @@ func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3) -> bool:
 	var cap := max_depth
 	if mode == "edge" and float(m[3]) >= 0.0: cap = minf(cap, float(m[3]))
 	if travel > MAX_TRAVEL_DEG or square > MAX_NORMAL_DEG or float(m[0]) < 0.0 or E <= float(m[0]) * s_tip or cap <= 0.0005:
-		events.append({"type": "glance", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "travel": snappedf(travel, 1), "square": snappedf(square, 1)})
+		var n: Vector3 = h.normal
+		var v_n := maxf(-v.dot(n), 0.0)
+		var v_t := (v - n * v.dot(n)).length()
+		var ev := {"type": "glance", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "travel": snappedf(travel, 1), "square": snappedf(square, 1)}
+		if float(m[0]) < 0.0:                          # a HARD surface: it knocks or skids, and the blade deflects
+			ev["sfx"] = BladeSfx.hit(self, key, "glance", v_n, v_t, h.position, blade.mass, BladeSfx.holding_sides(blade))
+			ev["deflect"] = _deflect(h.position, n, key, pre_solver)
+			_hush()
+		events.append(ev)
 		_cool = 0.1
 		return false
 	var d0: float = minf((E - float(m[0]) * s_tip) / (float(m[1]) * s_tip), cap)
+	_bite_v = vn
 	_embed(col as CollisionObject3D, h.position, drive, a, d0, cap, key, E, hands == 0)
 	return true
 
@@ -208,6 +226,8 @@ func _embed(col: CollisionObject3D, at: Vector3, drive: Vector3, a: Vector3, d0:
 	events.append({"type": "pierce", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "depth": snappedf(d0, 0.001), "cap": snappedf(cap, 0.001),
 		"target": str(col.name), "thrown": was_thrown})
 	if blade.has_method("_on_pierce"): blade.call("_on_pierce", key, d0)
+	_hush()
+	BladeSfx.hit(self, key, "stab" if mode == "point" else "slice", _bite_v, 0.0, at, blade.mass, BladeSfx.holding_sides(blade))
 
 ## which way +Z of the joint moves B (the blade) relative to A — the test ladder measures it; flip if it reads backwards
 static var Z_SIGN := 1.0
@@ -259,6 +279,9 @@ func _while_stuck(dt: float) -> void:
 	slid = moved.dot(ev)
 	_wobble(depth)
 	_drag(rel.dot(dv), rel.dot(ev))
+	_out_v = maxf(-rel.dot(dv), 0.0)
+	if mode == "edge" and absf(rel.dot(ev)) > SLICE_V:             # a drawing cut: the edge sliding through it
+		BladeSfx.hit(self, mat_key, "slice", 0.0, absf(rel.dot(ev)), B * tip_local, blade.mass, BladeSfx.holding_sides(blade))
 	if depth < OUT_EPS and rel.dot(dv) <= 0.0: release("pull_out"); return
 	if mode == "edge" and absf(slid) > edge_len * 0.5: release("slid_off")
 
@@ -267,9 +290,52 @@ func release(why: String) -> void:
 		joint.free()          # NOW, not queued: a joint that survives one more step yanks a re-placed blade (it flew back spinning)
 	joint = null
 	events.append({"type": "out", "why": why, "mode": mode, "mat": mat_key})
+	if why in ["pull_out", "slid_off"] and mat_key != "":
+		BladeSfx.hit(self, mat_key, "pull", _out_v, 0.0, blade.global_transform * tip_local, blade.mass, BladeSfx.holding_sides(blade))
 	target = null; depth = 0.0; slid = 0.0; _lock = 0.0; _prev_tip = null
 	_cool = 0.3 if why in ["pull_out", "slid_off"] else 0.0       # (only a blade just drawn out waits before it can bite again)
 
 func state() -> Dictionary:
 	return {"mode": mode, "stuck": joint != null, "depth": snappedf(depth, 0.001), "mat": mat_key, "target": str(target.name) if target else "",
 		"max_depth": max_depth, "cap": snappedf(float(get_meta("cap", max_depth)), 0.001), "slid": snappedf(slid, 0.001), "events": events.slice(-6)}
+
+## the generic impact sound (impacts.gd: the blade's own material, "metal heavy" for a dagger) must not ALSO fire for a bite or a
+## hard glance — the blade sound is the sound of this contact
+func _hush() -> void:
+	if "prop_id" in blade: Impacts.hush(str(blade.prop_id), 0.15)
+
+## restitution + friction of a blade tip on a surface it can't enter (steel on stone / steel)
+const DEFLECT := {"stone": [0.3, 0.45], "metal": [0.45, 0.4]}
+static var NO_DEFLECT := OS.get_environment("IRIS_BLADE_DEFLECT") == "0"      ## A/B: Jolt's own contact response only
+## A glance off a HARD surface DEFLECTS (bug pass 3). Before the solver sees the contact (pre_solver) the tip's velocity is
+## resolved like a point collision: normal part reversed ×e, tangential part kept minus Coulomb friction μ·(1+e)·|v_n| —
+## applied as ONE impulse at the tip through the blade's effective mass there (so a tip strike also sets it spinning, as a
+## real blade jars). Already bounced by the solver (the swept check) → only the sound. → {e, mu, vn_in, vt_in, J}
+func _deflect(at: Vector3, n: Vector3, key: String, pre_solver: bool) -> Dictionary:
+	if not pre_solver or blade.freeze or NO_DEFLECT: return {}
+	if int(blade.get_meta("deflect_frame", -1)) == Engine.get_physics_frames(): return {}      # (the point AND an edge saw it)
+	blade.set_meta("deflect_frame", Engine.get_physics_frames())
+	# the ray saw the contact up to 1.5 steps ahead: bring the tip TO the surface first (as a bite does), then resolve it
+	var tip: Vector3 = blade.global_transform * tip_local
+	blade.global_position += (at + n * 0.003) - tip
+	at = at + n * 0.003
+	var sm: String = BladeSfx.sound_mat(key)[0]
+	var k: Array = DEFLECT.get(sm, DEFLECT.stone)
+	var e := float(k[0]); var mu := float(k[1])
+	var com: Vector3 = blade.global_transform * blade.center_of_mass
+	var r := at - com
+	var v: Vector3 = blade.linear_velocity + blade.angular_velocity.cross(r)
+	var vn := v.dot(n)
+	if vn >= 0.0: return {}
+	var vt := v - n * vn
+	var vt_len := vt.length()
+	var dvt := minf(vt_len, mu * (1.0 + e) * -vn)
+	var want := -n * vn * (1.0 + e) - (vt / vt_len * dvt if vt_len > 1e-4 else Vector3.ZERO)   # Δv of the tip
+	# effective mass at the tip along that Δv: 1/m + (r×d)·I⁻¹(r×d)
+	var d := want.normalized()
+	var inv_i: Basis = PhysicsServer3D.body_get_direct_state(blade.get_rid()).inverse_inertia_tensor
+	var rxd := r.cross(d)
+	var k_eff := 1.0 / blade.mass + rxd.dot(inv_i * rxd)
+	var J := d * (want.length() / k_eff)
+	blade.apply_impulse(J, r)
+	return {"e": e, "mu": mu, "vn_in": snappedf(-vn, 0.01), "vt_in": snappedf(vt_len, 0.01), "J": snappedf(J.length(), 0.01)}

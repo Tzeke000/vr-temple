@@ -73,6 +73,10 @@ func _ready() -> void:
 func wake(p) -> void:
 	_active[p.prop_id] = p
 
+## (bug pass 3) another system made THIS contact's sound (a blade biting / glancing — blade_sfx.gd): no generic hit for secs
+func hush(id: String, secs: float) -> void:
+	_last[id] = _t + secs - 0.08
+
 ## a prop was moved by hand (respawn, reset): its next velocity change is not a hit
 func forget(id: String) -> void:
 	_prev_v.erase(id); _prev_p.erase(id); _rested.erase(id); _prev2_v.erase(id)

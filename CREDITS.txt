@@ -26,6 +26,13 @@ ENGINE & ADD-ONS
 TEXTURES / SKY / SOUND
 - Poly Haven (CC0), ambientCG (CC0), Kenney (CC0), OpenGameArt contributors (CC0).
 
+BLADE SOUNDS (assets/sfx/blade — stab / slice / pull-out per material, clang + scrape on stone/metal) — added 2026-10-28,
+  per-file manifest assets/sfx/blade/SOURCES.md. All CC0 1.0:
+- Kenney (www.kenney.nl) — "RPG Audio" and "Impact Sounds".
+- OpenGameArt.org: rubberduck "100 CC0 metal and wood SFX"; Vehicle (Jan Schupke) "Fantasy Weapons and Apparel SFX Library";
+  AntumDeluge "Scrapes"; Paul Wortmann "Fresh Meat"; Eldritch Grim "Ripping Into Meat"; StarNinjas "20 Sword Sound Effects
+  (Attacks and Clashes)"; Luckius "Various Paper Sound Effects".
+
 TABLE PROPS (props/mug, pint_glass, wine_glass, beaker, dinner_plate, bowl, apple, banana, orange, wine_bottle) — added 2026-10-26, full manifest props/ASSET_SOURCES.md
 - Mug, pint glass, wine glass, 250 ml beaker — modelled by Iris (Blender), CC0 1.0.
 - Dinner plate from "Tea Set 01" by James Ray Cock, Rico Cilliers, Jurita Burger — Poly Haven (polyhaven.com), CC0 1.0.

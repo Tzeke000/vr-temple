@@ -119,7 +119,8 @@ static func family(id: String) -> String:
 		"foam": return "foam"
 		"element":
 			var v: Dictionary = e.get("visual", {}) if e.get("visual") is Dictionary else {}
-			return "metal" if int(v.get("metallic", 0)) == 1 else "stone"
+			var mt = v.get("metallic")                    # (19 elements — gases etc. — carry metallic: null; int(null) threw, bug pass 3)
+			return "metal" if mt != null and int(mt) == 1 else "stone"
 	return "stone" if bool(e.get("brittle", false)) else "plastic"
 
 ## a PBR material for it (cached): measured albedo, metallic, roughness by finish, glass/clear plastics transmissive

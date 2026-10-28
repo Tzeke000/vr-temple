@@ -382,3 +382,25 @@ func _snap_down(id: String, xf: Transform3D) -> void:
 	var p = _props[id]
 	if p.owner_peer == my_id() and not p.freeze: return         # I simulate it: mine is the truth
 	p.net_reset(xf); Impacts.forget(id)
+
+# ---------- blade sounds (bug pass 3) ----------
+## A blade sound (blade_sfx.gd) happened on the peer that simulates the blade: everyone near hears it (the pierce logic runs
+## only where the blade is simulated, so without this only its holder heard a stab). Server relays; a client plays it.
+const _BladeSfx = preload("res://scripts/blade_sfx.gd")
+func blade_sfx_send(cat: String, at: Vector3, db: float, pitch: float) -> void:
+	if not _online(): return
+	if Net.is_server: for other in Net.names.keys(): _blade_sfx_down.rpc_id(other, cat, at, db, pitch)
+	else: _blade_sfx_up.rpc_id(1, cat, at, db, pitch)
+
+@rpc("any_peer", "unreliable", "call_remote", 2)
+func _blade_sfx_up(cat: String, at: Vector3, db: float, pitch: float) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if not Net.names.has(who) or not (cat in _BladeSfx.CATS) or not Net._xf_ok(Transform3D(Basis(), at)) or not Net._rate_ok(who, "blade"): return
+	_BladeSfx.play_local(cat, at, clampf(db, -40.0, 6.0), clampf(pitch, 0.5, 2.0))
+	for other in Net.names.keys(): if other != who: _blade_sfx_down.rpc_id(other, cat, at, db, pitch)
+
+@rpc("authority", "unreliable", "call_remote", 2)
+func _blade_sfx_down(cat: String, at: Vector3, db: float, pitch: float) -> void:
+	if not (cat in _BladeSfx.CATS): return
+	_BladeSfx.play_local(cat, at, clampf(db, -40.0, 6.0), clampf(pitch, 0.5, 2.0))
