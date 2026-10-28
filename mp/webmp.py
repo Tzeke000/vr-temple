@@ -88,11 +88,19 @@ for rep in range(2):
             if p: errs.append(math.dist(p, o[1:4]))
         if len(errs) > 20 and (best is None or sum(errs) / len(errs) < best[1]):
             se = sorted(errs); best = (d, sum(errs) / len(errs), se[int(len(se) * 0.95)], max(errs), len(errs))
+    lag = [o[5] for o in O if len(o) > 5]
+    if lag: print("swing %d my playback lag behind his newest pose: min %.3f max %.3f s (DELAY 0.1)" % (rep, min(lag), max(lag)))
     res.append(best); print("swing %d vs truth: delay %.3f s, mean err %.3f m, p95 %.3f m, max %.3f m (%d samples)" % ((rep,) + best))
 # (single-frame outliers of ~0.4-0.6 m happen: this headless bot's sample clock (wall time, mid-frame) vs the frame clock the
 #  interpolation runs on, × 20 m/s; under load (a full regress + a VR session on the GPU) p95 reached ~0.35 — hence p95 < 0.5:
 #  25 ms of clock jitter, while any real hitch (a 100 ms stall = 2 m at swing speed) still fails it. Typical: mean 3-10 cm.)
 R["W3d what I saw = where he really was: mean error < 0.2 m, p95 < 0.5 m, delay < 0.25 s (both swings)"] = all(b and b[1] < 0.2 and b[2] < 0.5 and b[0] < 0.25 for b in res)
+# W3e (bug pass 6) the poses I RECEIVE carry his SIMULATION time: at swing speed the apparent speed between consecutive poses
+# (Δpos ÷ Δstamp) changes by < 4.5 % (p90) — what's left is the swing's real acceleration. Measured, 8 swings each: sim-clock
+# stamps 0.035–0.038 (idle and on 2 cores); the old wall-clock stamps 0.046–0.128 (catch-up ticks run back-to-back share a
+# frame's start time) — every old-code run had a swing over 0.045.
+jit = [x.get("push_speed_jitter_p90", -1) for x in tracks]; print("received-pose apparent-speed change p90:", jit, "pairs", [x.get("push_pairs") for x in tracks], "dropped", [x.get("pushes_dropped") for x in tracks])
+R["W3e the poses I receive are stamped on his simulation clock: apparent speed between poses steady (p90 change < 4.5 %, both swings)"] = all(0 <= j < 0.045 for j in jit) and all(x.get("push_pairs", 0) >= 20 for x in tracks)
 ok1 = wait_for('[webtest] CHEAT_FAR', 20); W(1.0); far = webby(t)
 print("after CHEAT_FAR:", far)
 ok2 = wait_for('[webtest] CHEAT_NOPOWER', 20); W(1.0); nop = webby(t)

@@ -66,6 +66,16 @@ print("pole flag slapped (still air): [settle s, |Lz| drop by 5 s, yaw span 5-35
 R["P2 (T2) slapped pole flag: < 0.01 m/s within 5 s, |Lz| down >= 90 % by 5 s, yaw span < 90 deg over the next 30 s (3 of 3)"] = all(
     r[0] is not None and r[0] <= 5.0 and r[1] >= 0.9 and r[2] < 90.0 for r in res)
 R["P3 (T1) the pole's pinned points never move (<= 1 mm, every run)"] = all(r[3] <= 0.001 for r in res)
+# P4 (bug pass 6) 6 MORE slaps (1.6 then 0.7 m/s) on the same flags = 9 per run: each settles within 5 s and STAYS settled
+# (the whole recording after that < 1 cm/s). Measured before the fix: 3 of 9 slaps stirred 2–14 mm/s for 28–35 s+ (Jolt feeds
+# ~0.064 m/s² of spin round the pole; at rest damping 2/s the stir's peaks stayed over 1 cm/s) — 8 of 36 old-code slaps
+# overall (22 %), so 9 per run fails the old code ~9 runs in 10 (NOT deterministic: 2 old-code suite runs passed 12/12).
+sl2 = []
+for v in (1.6, 0.7):
+    for k in range(3): lab(op="slap", name="Pole_%d" % k, v=v, dir="normal", rows="fly"); lab(op="rec", name="Pole_%d" % k, secs=15, every=3)
+    sl2 += [settle_t(wait("Pole_%d" % k)) for k in range(3)]
+print("pole flag slapped again at 1.6 + 0.7 m/s (still air): settles (< 0.01 m/s for good) at", sl2, " (the 1 m/s slaps:", [r[0] for r in res], ")", flush=True)
+R["P4 every slapped pole flag settles within 5 s and stays settled — 9 of 9 slaps (1, 1.6, 0.7 m/s)"] = all(x is not None and x <= 5.0 for x in [r[0] for r in res] + sl2)
 lab(op="clear")
 
 # ---- X3 FAN + BREEZE: the pole flag in a steady 7 m/s jet, then a 0.8 m/s breeze (and a still-air reference) ----
