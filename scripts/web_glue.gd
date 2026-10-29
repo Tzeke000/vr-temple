@@ -86,7 +86,8 @@ func _spawn_ball(origin: Vector3, vel: Vector3, shooter: int, real: bool, shoote
 	if shooter_body is CollisionObject3D: b.ex = [(shooter_body as CollisionObject3D).get_rid()]
 	if not _headless:
 		b.mi = WebLook.make_ball(self); b.mi.global_position = origin
-		b.mi.scale = Vector3.ONE * pow(float(T.size_material[size]), 1.0 / 3.0)
+		b.mi.scale = Vector3.ONE * (pow(float(T.size_material[size]), 1.0 / 3.0) if size < 2 else 2.6)   # (XL = a balled-up NET)
+		b.mi.set_instance_shader_parameter("elastic", 1.0 if mat == "elastic" else 0.0)
 	balls.append(b)
 	if real: stats.balls += 1
 	stats.events.append({"ev": "ball", "v": [snappedf(vel.x, 0.01), snappedf(vel.y, 0.01), snappedf(vel.z, 0.01)], "size": size, "mat": mat, "real": real})
@@ -104,11 +105,11 @@ func _ball_up(origin: Vector3, vel: Vector3, size: int, mat: String) -> void:
 	vel = vel.limit_length(float(T.ball_max_mps) + 45.0)
 	size = clampi(size, 0, 2); if mat != "elastic": mat = "sticky"
 	_spawn_ball(origin, vel, id, true, r.body if r.get("body") is CollisionObject3D else null, size, mat)
-	for other in Net.names.keys(): if other != id: _ball_down.rpc_id(other, origin, vel, size)
+	for other in Net.names.keys(): if other != id: _ball_down.rpc_id(other, origin, vel, size, mat)
 
 @rpc("authority", "reliable")
-func _ball_down(origin: Vector3, vel: Vector3, size: int) -> void:
-	_spawn_ball(origin, vel, 0, false, null, size)
+func _ball_down(origin: Vector3, vel: Vector3, size: int, mat := "sticky") -> void:
+	_spawn_ball(origin, vel, 0, false, null, size, mat)
 
 func _step_balls(dt: float) -> void:
 	if balls.is_empty(): return
@@ -161,7 +162,8 @@ func _splat(col: Object, at: Vector3, n: Vector3, v: Vector3, size := 0, mat := 
 		var space := get_viewport().world_3d.direct_space_state
 		for k in links - 1:
 			var ang := TAU * k / (links - 1)
-			var p := at + (x * cos(ang) + y * sin(ang)) * r * 0.6
+			var ring := 0.6 if (size < 2 or k % 2 == 1) else 0.25          # the XL NET (10-29): an inner + an outer ring of links
+			var p := at + (x * cos(ang) + y * sin(ang)) * r * ring
 			var q := PhysicsRayQueryParameters3D.create(p + n * 0.1, p - n * 0.15, Layers.WORLD | Layers.PROPS)   # the patch lies ON what's there
 			var h := space.intersect_ray(q)
 			if h.is_empty() or _is_person(h.collider) or not _glueable(h.collider): continue
@@ -380,6 +382,8 @@ func _show(bl: Dictionary) -> void:
 	bl.mi = WebLook.make_blob(self)
 	bl.mi.top_level = true
 	if int(bl.get("size", 0)) > 0: bl.mi.scale = Vector3.ONE * (float(T.size_radius_m[int(bl.size)]) / float(T.size_radius_m[0]))
+	bl.mi.set_instance_shader_parameter("elastic", 1.0 if str(bl.get("mat", "sticky")) == "elastic" else 0.0)   # (10-29 looks)
+	bl.mi.set_instance_shader_parameter("net", 1.0 if int(bl.get("size", 0)) == 2 else 0.0)
 	_place(bl)
 
 func _place(bl: Dictionary) -> void:

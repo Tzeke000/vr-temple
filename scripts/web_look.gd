@@ -55,14 +55,35 @@ shader_type spatial;
 render_mode blend_mix, cull_disabled, depth_draw_opaque, shadows_disabled, specular_disabled, ambient_light_disabled;
 uniform vec4 tint : source_color = vec4(0.93, 0.94, 0.98, 1.0);
 instance uniform float fade = 1.0;
+instance uniform float elastic = 0.0;      // 0 STICKY (milky, glossy goo) · 1 ELASTIC (pale-cyan translucent rubber, ring ripples)
+instance uniform float net = 0.0;          // 1 = the EXTRA-LARGE ball's NET: radial spokes + concentric rings, open between
+varying vec3 lp;
+void vertex() { lp = VERTEX; }
 void fragment() {
 	float rim = 1.0 - abs(dot(NORMAL, VIEW));
-	ALBEDO = tint.rgb * (0.8 + 0.2 * COLOR.r);
-	EMISSION = tint.rgb * (0.22 + 0.3 * rim);
-	ALPHA = clamp((0.85 - 0.25 * rim) * fade * COLOR.a, 0.0, 1.0);
+	vec3 sticky = vec3(0.97, 0.96, 0.90);                                   // a warm milky white
+	vec3 rubber = vec3(0.74, 0.92, 1.00);                                   // pale cyan
+	vec3 col = mix(sticky, rubber, elastic) * tint.rgb;
+	float r = length(lp.xy) / max(length(vec2(1.0)), 0.001);
+	float ring = 0.5 + 0.5 * sin(length(lp.xy) * 260.0);                    // elastic: fine concentric ripples (stretched rubber)
+	float gloss = pow(rim, 3.0);                                            // sticky: a wet sheen at the rim
+	float shade = 0.8 + 0.2 * COLOR.r;
+	ALBEDO = col * shade * mix(1.0, 0.85 + 0.15 * ring, elastic);
+	EMISSION = col * (0.22 + 0.3 * rim + gloss * (1.0 - elastic) * 0.5);
+	float a = mix(0.85 - 0.25 * rim, 0.55 + 0.2 * ring, elastic);          // rubber is more see-through
+	if (net > 0.5) {
+		// NET: 16 spokes + rings every ~4 cm (in the unscaled blob's units) — only the threads are drawn
+		float ang = atan(lp.y, lp.x);
+		float spoke = 1.0 - smoothstep(0.0, 0.10, abs(fract(ang / 6.28318 * 16.0) - 0.5) * 2.0 - 0.80);
+		float rr = length(lp.xy) * 40.0;
+		float circ = 1.0 - smoothstep(0.0, 0.12, abs(fract(rr) - 0.5) * 2.0 - 0.78);
+		float thread = max(spoke, circ);
+		if (thread < 0.2) discard;
+		a *= thread;
+	}
+	ALPHA = clamp(a * fade * COLOR.a, 0.0, 1.0);
 }
 """
-
 static func strand_material() -> ShaderMaterial:
 	if _strand_mat == null:
 		var sh := Shader.new(); sh.code = STRAND_SHADER

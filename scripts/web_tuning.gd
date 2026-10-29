@@ -55,9 +55,9 @@ extends Resource
 @export var ball_kg := 0.05              ## a normal ball (large ×2.5, XL ×5 material)
 @export var impact_cap_ns := 2.0         ## the most impulse a normal ball delivers on impact (×size material, ≤ 3×)
 @export var ball_life_s := 3.0
-@export var size_material := [1.0, 2.5, 5.0]   ## material per size: normal, large, extra-large
-@export var size_radius_m := [0.08, 0.13, 0.19] ## patch reach per size
-@export var size_links := [1, 3, 5]      ## adhesive contact links per size (each carries one blob's strength × material/links)
+@export var size_material := [1.0, 2.5, 9.0]   ## material per size: normal, large, extra-large (10-29: the XL NET carries ~2× the old XL)
+@export var size_radius_m := [0.08, 0.13, 0.45] ## patch reach per size (10-29 Zeke: the XL one "should almost be like a NET" — 0.45 m)
+@export var size_links := [1, 3, 9]      ## adhesive contact links per size (each carries one blob's strength × material/links)
 
 # ---------------------------------------------------------------- glue (spec §5, §7)
 @export_group("Glue")

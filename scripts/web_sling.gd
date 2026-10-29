@@ -195,6 +195,11 @@ func _attach(hand: int, hit: Dictionary, body_pos: Vector3) -> void:
 	var col: Node3D = hit.collider as Node3D
 	if _is_loose(col):
 		tug = 0.0                                                         # a prop isn't a perch: no tug
+	if _on_floor:
+		tug = 0.0                                                         # ★ standing (Zeke 10-29: "standing on the ground the web pendulum
+		                                                                  #   wants to pull you in"): a strand shot from the ground attaches
+		                                                                  #   STRAIGHT at the exact distance — zero slack, NO pull; walk toward
+		                                                                  #   it and it sags (one-sided rope), reel to pull
 		Props.claim_now(col)                                              # online: simulate it here so the rope can pull it
 	webs[hand] = {"anchor": hit.pos, "len": L, "tug": tug, "reel": 0.0, "body": col, "local": col.global_transform.affine_inverse() * hit.pos if col else hit.pos,
 		"normal": hit.get("normal", Vector3.ZERO), "arm": NAN, "peak": 0.0, "tension": 0.0, "stroke": false, "damage": 0.0, "strand_id": -1}
@@ -308,7 +313,9 @@ func _dyn_body(w) -> RigidBody3D:
 
 ## One physics step while any web is on. p = the swing point now (chest), v = velocity, g = gravity vector,
 ## steer = desired horizontal direction × [0..1] (stick / WASD). Returns the new velocity (move with it this step).
+var _on_floor := false              ## the rig was on the ground at the last step (attach: no tug from the ground)
 func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floor: bool) -> Vector3:
+	_on_floor = on_floor
 	if dt <= 0.0: return v
 	_follow_anchors()
 	if not any(): return v
@@ -336,7 +343,9 @@ func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floo
 		var a: Vector3 = w["anchor"]
 		# ground clearance: if the bottom of this arc would put my feet under CLEAR_M, ease the rope in
 		var low_ok: float = _ground_y + SWING_H + CLEAR_M
-		if not on_floor and a.y - float(w["len"]) < low_ok and a.y > low_ok + MIN_LEN and v.y < 0.0 and _dyn_body(w) == null:
+		# (not while I'm PAYING OUT to lower myself, nor hanging slowly — Zeke 10-29 "stick down should give me extra web": the
+		#  clearance rule reeled it straight back in at 12 m/s, so letting out never worked near the ground)
+		if not on_floor and r >= 0.0 and spd > 4.0 and a.y - float(w["len"]) < low_ok and a.y > low_ok + MIN_LEN and v.y < 0.0 and _dyn_body(w) == null:
 			w["len"] = max(a.y - low_ok, float(w["len"]) - CLEAR_REEL * dt)
 		# never shorten faster than the rope can pull me in this step (else it would sit stretched)
 		w["len"] = max(float(w["len"]), p.distance_to(a) - MAX_PULL_IN * dt * 0.9)

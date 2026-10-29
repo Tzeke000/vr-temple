@@ -44,6 +44,8 @@ var _dir := Vector3.ZERO                ## low-passed run direction (world XZ)
 var _cur_vel := Vector3.ZERO
 var test_hand_vel = null                ## tests: [Vector3, Vector3] head-relative hand velocities instead of tracking
 
+const SPIDER_SPRINT := 15.0             ## m/s — web-power top run speed (human sprint ≈ 7–10; Usain Bolt's peak 12.4)
+
 func _mode() -> String: return str(Settings.get_value("comfort", "run_mode"))
 
 func physics_movement(delta: float, player_body: XRToolsPlayerBody, disabled: bool):
@@ -54,6 +56,11 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, disabled: bo
 	var head_r := head_f.cross(Vector3.UP)
 	var v_walk := float(Settings.get_value("comfort", "move_speed"))
 	var v_sprint := maxf(float(Settings.get_value("comfort", "sprint_speed")), v_walk)
+	# SPIDER-MAN RUNS FASTER (Zeke 10-29: "as Spider-Man max running speed should be a lot faster than a normal human"):
+	# with the web power on, the sprint ceiling is ×2.2 the human one (≥ SPIDER_SPRINT) and the stick sprint is ×4 the walk
+	var pw = get_node_or_null("/root/Net/Powers")
+	var spider: bool = pw != null and pw.has_method("mine") and pw.mine() == "web"
+	if spider: v_sprint = maxf(v_sprint * 2.2, SPIDER_SPRINT)
 	var mode := _mode()
 	# ---- the stick as movement_direct left it (head frame: x = right, y = forward)
 	var gcv: Vector2 = player_body.ground_control_velocity
@@ -70,7 +77,7 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, disabled: bo
 	# ---- stick sprint (left stick CLICK, held)
 	var v_stick := stick_mag * v_walk
 	if mode != "armswing" and stick_mag > 0.25 and rig.input_state(0).get("stick_click", false) and not locked:
-		v_stick = minf(v_stick * 2.0, v_sprint)
+		v_stick = minf(v_stick * (4.0 if spider else 2.0), v_sprint)
 	if mode == "armswing": v_stick = stick_mag * v_walk          # (the stick still walks; it just doesn't sprint)
 	# ---- choose speed + direction
 	var want_speed := maxf(v_stick, v_swing)

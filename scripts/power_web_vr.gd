@@ -291,7 +291,7 @@ func physics_pre_movement(delta: float, player_body: XRToolsPlayerBody) -> void:
 						_armed[i] = false
 						state[i] = "HOLDING_STRAND"; _src[i] = "trigger"
 						var c := _ctrl(i)
-						var hit := web.fire(i, space, c.global_position, -c.global_basis.z, chest, player_body.velocity)
+						var hit := web.fire(i, space, c.global_position + (-c.global_basis.z) * MUZZLE_M, -c.global_basis.z, chest, player_body.velocity)   # (10-29: the SAME muzzle as the web balls)
 						_buzz(i, "fire")
 						if hit.is_empty(): _log("miss", i)
 			"HOLDING_OBJECT":
@@ -451,10 +451,12 @@ func _size_cycle(i: int) -> void:
 		_log("size", i, {"size": SIZE_NAMES[ball_size[i]], "pulses": ball_size[i] + 1})
 		_pulses(i, ball_size[i] + 1)
 
+## (Zeke 10-29) strands AND web balls leave from ONE muzzle point, along the same wrist-forward line
+const MUZZLE_M := 0.08
 func _fire_ball(i: int, player_body: XRToolsPlayerBody) -> void:
 	var c := _ctrl(i)
 	var dir: Vector3 = -c.global_basis.z                         # wrist-forward, no aim assist (spec §5)
-	var v: Vector3 = Net.powers.glue.fire_ball(c.global_position + dir * 0.08, dir, player_body.velocity, player_body, ball_size[i], ball_mat[i])
+	var v: Vector3 = Net.powers.glue.fire_ball(c.global_position + dir * MUZZLE_M, dir, player_body.velocity, player_body, ball_size[i], ball_mat[i])
 	_log("ball", i, {"from": _v(c.global_position), "v": _v(v), "size": SIZE_NAMES[ball_size[i]], "mat": ball_mat[i]}); _buzz(i, "ball")
 
 ## THUMBSTICK CLICK: tie the held strand off to what the hand touches (surface / prop / my torso); gripping a tied strand:
