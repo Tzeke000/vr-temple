@@ -39,10 +39,24 @@ const TABLE := {
 ## HOW PEOPLE WALK ON IT: shorter steps, slower, flat-footed, stiff (Fong 2005; Cappellini 2010) — because the friction a step
 ## needs grows with how far the leg reaches: at a steady cadence the ground force leans by the leg angle, which scales with step
 ## length, so a walker shortens the step until it needs no more than the ice offers. Speed ∝ step length ⇒ the most you can
-## WALK at is WALK_V·μ/RCOF (wet ice 0.08 → 0.56 m/s, a shuffle). Faster than that only with momentum you brought (it slides
+## WALK at was modelled as WALK_V·μ/RCOF (wet ice 0.56 m/s — superseded by MEASURED data below, bug pass 7). Faster than that only with momentum you brought (it slides
 ## off at μ·g), and every change — speeding up, turning, reversing, stopping — is limited to μ·g (walk_accel_cap).
 ## (A model built from those sources, not a measured ice walking speed — the closest measurement, Fossum & Ryeng 2021, is
 ## ~15 % slower on real winter sidewalks with mixed ice, where boots get far more than 0.08.)
+## (bug pass 7, 10-28) NOW MEASURED — and the linear model was ~40 % too slow. Walkers on known-slippery floors, self-paced:
+##   · Cappellini et al., J Neurophysiol 103:746 (2010): oiled polyethylene walkway, operational μ 0.06 ± 0.01 (shear/normal
+##     in late stance, measured): 2.8 ± 0.5 km/h vs 4.8 ± 0.9 on a normal floor (n = 6, 13 trials each) = 0.58 of normal;
+##     first trial 1.96 km/h (0.41), last 3.15 km/h (0.66) — they got faster with practice. Stride length barely changed
+##     (0.83 → 0.78 m); the CYCLE got longer (1.71 s first trial) — they slowed the cadence, not just the step.
+##   · Fong, Hong & Li, ISBS 2004 (construction walkways, 12 men): DCOF 0.588 → 1.006 m/s, 0.194 → 0.897, 0.140 → 0.794
+##     (0.79 of the slip-resistant pace).
+##   · Larsson et al., IJERPH 16:2451 (2019): on rink ice WITH anti-slip devices (DCOF 0.20–0.54) comfortable 1.22–1.40 m/s vs
+##     1.39 on concrete — at ≥ 0.20 people walk about normally (= WALK_RCOF: no cap there, as before).
+## ⇒ the cap is WALK_V × a piecewise-linear fit of those fractions against the grip as an Earth-equivalent μ (μ·g / g_earth —
+## the horizontal acceleration a step needs at a given speed doesn't depend on g, so the Moon maps by the same grip):
+## (0, 0) · (0.06, 0.58) · (0.14, 0.79) · (0.194, 0.89) · ≥ 0.20 uncapped. Wet ice 0.08 ⇒ 0.63 × 1.4 = 0.88 m/s; stone on
+## the Moon (1.2 m/s² ⇒ 0.122) ⇒ 1.04 m/s. Below 0.06 the line to (0, 0) is an EXTRAPOLATION (no data found).
+const WALK_FRAC := [[0.0, 0.0], [0.06, 0.58], [0.14, 0.79], [0.194, 0.89], [0.20, 0.89]]
 const WALK_RCOF := 0.20
 const WALK_V := 1.4               ## comfortable level walking speed (m/s) — what a step that needs WALK_RCOF carries you at
 
@@ -66,12 +80,19 @@ const G_EARTH := 9.81
 static func walk_accel_cap(collider: Object, g: float) -> float:
 	var grip := walk_mu(collider) * g
 	return INF if grip >= WALK_RCOF * G_EARTH else grip
-## the fastest you can WALK on it (m/s): INF = not limited; below a normal walk's grip the steps shorten in proportion
-## (wet ice 0.56 m/s; stone on the Moon 1.4·1.2/1.96 = 0.86 m/s — about where suited Apollo walkers broke into a lope,
-## Froude 0.36 ± 0.11 ⇒ 0.7 m/s for a 0.9 m leg, Carr & McGee 2009)
+## the fastest you can WALK on it (m/s): INF = not limited; below a normal walk's grip, the MEASURED slippery-floor pace
+## (WALK_FRAC above: wet ice 0.88 m/s; stone on the Moon 1.04 m/s — suited Apollo walkers broke into a lope near 0.7 m/s,
+## Froude 0.36 ± 0.11, Carr & McGee 2009; unsuited parabolic-flight walkers near 1.4, De Witt 2014)
 static func walk_speed_cap(collider: Object, g := G_EARTH) -> float:
-	var grip := walk_mu(collider) * g
-	return INF if grip >= WALK_RCOF * G_EARTH else WALK_V * grip / (WALK_RCOF * G_EARTH)
+	return walk_speed_for_grip(walk_mu(collider) * g)
+static func walk_speed_for_grip(grip: float) -> float:
+	if grip >= WALK_RCOF * G_EARTH: return INF
+	var mu_eq := maxf(grip, 0.0) / G_EARTH
+	for k in range(1, WALK_FRAC.size()):
+		var a: Array = WALK_FRAC[k - 1]; var b: Array = WALK_FRAC[k]
+		if mu_eq <= float(b[0]):
+			return WALK_V * lerpf(float(a[1]), float(b[1]), (mu_eq - float(a[0])) / (float(b[0]) - float(a[0])))
+	return WALK_V * float(WALK_FRAC[-1][1])
 
 ## a PROP as the surface (a ball rolling on a crate / the seesaw): its material's equivalent
 const PROP_AS := {"wood": "wood", "stone": "stone", "metal": "metal", "glass": "glass", "ceramic": "tile", "plastic": "tile",

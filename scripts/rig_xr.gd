@@ -636,6 +636,7 @@ func fbt_targets() -> Dictionary:
 func _palm_pose(i: int) -> Transform3D:
 	var pp: XRController3D = palm_l if i == 0 else palm_r
 	if _hand_on_obj[i] is Transform3D: return _hand_on_obj[i]
+	if not palm_valid(i): return _untracked_palm(i)      # (bug pass 7) never the rig origin (= my FEET) — see _untracked_palm
 	# (10-26, field test P0 "hands penetrate mugs before a delayed response"): the hand you SEE stops where the physics hand
 	# stopped (a table, a mug, a wall) instead of sinking in — offset by how far the collision hand was held back from its
 	# controller (BONELAB). Big gaps (> 30 cm: stuck behind a wall) show the real hand again.
@@ -687,6 +688,44 @@ func palm_valid(i: int) -> bool:
 	if pc == null or g == null: return false
 	return (pc.get_has_tracking_data() and not _palm_from_grip) or g.get_has_tracking_data()
 
+## (bug pass 7, 10-28) A hand with NO valid pose (neither palm nor grip: the first seconds of a slow VR boot before the
+## controllers wake, a controller asleep / out of battery / lost) used to be drawn — on my avatar, in the mirror and for
+## EVERYONE ELSE through get_pose() — wherever its palm node sat: the rig origin, i.e. AT MY FEET (pass 1 fixed only the
+## tracked-grip-but-no-palm case). How others do it: OpenXR says never use a pose without its VALID bit; Unity XRI hides
+## or rests untracked hands (isTracked); VRChat/Rec Room drop an untracked controller's hand to the side. Here: a hand
+## that never tracked rests at the side; one that LOSES tracking holds its last pose (in my body frame, so it walks with
+## me) for 0.3 s — a blink of lost tracking doesn't jump — then glides to the side over 0.4 s.
+## Rest pose (anthropometry, Drillis & Contini 1966 segment ratios of stature H: eye 0.936 H, wrist 0.485 H, fingertip
+## 0.377 H ⇒ palm centre ≈ 0.45 H ≈ 0.48 × eye height below the eyes; palm beside the thigh ≈ 0.11 H out from the midline).
+const REST_DOWN := 0.52            ## × eye height (eyes above the rig floor) — palm centre below the eyes, arm hanging
+const REST_SIDE := 0.115           ## × eye height — out from the midline
+const LOST_HOLD_MS := 300
+const LOST_GLIDE_MS := 400
+var _lost_ms := [-1, -1]           ## when the hand last stopped having a valid pose (-1 = valid now)
+var _last_rel := [null, null]      ## its last valid palm pose in my body frame (null = it never had one)
+func _body_frame() -> Transform3D:
+	var f := -camera.global_basis.z; f.y = 0.0
+	if f.length() < 0.05: f = -global_basis.z; f.y = 0.0
+	if f.length() < 0.05: f = Vector3.FORWARD
+	return Transform3D(Basis.looking_at(f.normalized(), Vector3.UP), camera.global_position)
+func _rest_palm(i: int) -> Transform3D:
+	var eye_h: float = clampf(camera.global_position.y - global_position.y, 0.9, 2.1)    # the rig origin is the floor
+	# palm frame (grip_surface): fingers along −Z (hanging ⇒ Z up), +X out of the LEFT palm / into the right (⇒ both +x)
+	var b := Basis(Vector3.RIGHT, Vector3.FORWARD, Vector3.UP)
+	return _body_frame() * Transform3D(b, Vector3((-1.0 if i == 0 else 1.0) * REST_SIDE * eye_h, -REST_DOWN * eye_h, 0.0))
+func _untracked_palm(i: int) -> Transform3D:
+	var rest := _rest_palm(i)
+	if not (_last_rel[i] is Transform3D): return rest
+	if int(_lost_ms[i]) < 0: _lost_ms[i] = Time.get_ticks_msec()     # asked before _track_validity saw it go (physics-time callers)
+	var w := clampf(float(Time.get_ticks_msec() - int(_lost_ms[i]) - LOST_HOLD_MS) / LOST_GLIDE_MS, 0.0, 1.0)
+	return (_body_frame() * (_last_rel[i] as Transform3D)).interpolate_with(rest, w * w * (3.0 - 2.0 * w))
+func _track_validity() -> void:
+	for i in 2:
+		if palm_valid(i):
+			_lost_ms[i] = -1
+			_last_rel[i] = _body_frame().affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
+		elif int(_lost_ms[i]) < 0: _lost_ms[i] = Time.get_ticks_msec()
+
 var _aim_since_ms := -1
 func _palm_watch(delta: float) -> void:
 	_xr_age += delta
@@ -698,6 +737,7 @@ func _palm_watch(delta: float) -> void:
 		palm_l.pose = "_grip_fallback"; palm_r.pose = "_grip_fallback"      # no such pose ⇒ XR leaves them to me
 		print("[xr] no palm pose from this runtime — avatar hands follow the GRIP pose (rotated onto the palm) instead")
 	_palm_follow_grip()
+	_track_validity()
 	if _xr_age < 60.0 and _xr_age >= _diag_next:      # first minute of every session: what the runtime actually gives us
 		_diag_next += 5.0
 		var lt = XRServer.get_tracker("left_hand"); var rt = XRServer.get_tracker("right_hand")

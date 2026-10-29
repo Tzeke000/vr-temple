@@ -833,7 +833,7 @@ func _apply_velocity_and_control(delta: float):
 		) * XRServer.world_scale
 
 		# (IRIS TEMPLE PATCH 10-28, bug pass 3 ice): on a floor below the walking RCOF you can only WALK as fast as short
-		# steps carry you (Surfaces.walk_speed_cap: 1.4·μ/0.20 — wet ice 0.56 m/s); more speed only from momentum you brought
+		# steps carry you (Surfaces.walk_speed_cap: measured slippery-floor pace — wet ice 0.88 m/s, bug pass 7); more speed only from momentum you brought
 		if on_ground:
 			var vcap := Surfaces.walk_speed_cap(ground_node, gravity.length())
 			if vcap < INF: control_velocity = control_velocity.limit_length(vcap)

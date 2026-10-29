@@ -814,6 +814,13 @@ func _heldpair(ida: String, idb: String) -> void:
 	org.queue_free()
 
 ## a blade's sharp parts (pierce.gd): the point's state at the top level, each edge under its name (tests)
+## (bug pass 7) what Jolt actually uses: COM (body-local) + the principal inverse inertia — a tighter collider must not move them
+func _mass_props(pq) -> Dictionary:
+	var st := PhysicsServer3D.body_get_direct_state(pq.get_rid())
+	if st == null: return {}
+	var ii: Basis = pq.global_basis.inverse() * st.inverse_inertia_tensor * pq.global_basis
+	return {"com_local": _v3(pq.global_basis.inverse() * st.center_of_mass), "inv_inertia_diag": _v3(Vector3(ii.x.x, ii.y.y, ii.z.z)), "mode": pq.center_of_mass_mode, "inertia_prop": _v3(pq.inertia)}
+
 func _pierce_state(p) -> Dictionary:
 	var out := {}
 	for pn in p.get_children():
@@ -1133,7 +1140,7 @@ func _handle(r: Dictionary) -> Dictionary:
 		"propat":                             # OFFLINE TESTS ONLY: one prop's position / velocities / sleep
 			var pq = Props._props.get(str(r.get("prop", "")))
 			if pq == null: return {"ok": false}
-			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass, "up": _v3(pq.global_basis.y), "side": _v3(pq.global_basis.x), "pierce": _pierce_state(pq), "freeze": pq.freeze, "docked": pq.get("docked")}
+			return {"ok": true, "at": _v3(pq.global_position), "v": snappedf(pq.linear_velocity.length(), 0.001), "w": _v3(pq.angular_velocity), "sleeping": pq.sleeping, "kg": pq.mass, "up": _v3(pq.global_basis.y), "side": _v3(pq.global_basis.x), "pierce": _pierce_state(pq), "freeze": pq.freeze, "docked": pq.get("docked"), "mass_props": _mass_props(pq)}
 		"owner_rx_delay":                     # tests (bug pass 5): handle owner_changed {"s"} seconds late here — a slow downlink (mp/claim C4)
 			Props._rx_delay = maxf(float(r.get("s", 0.0)), 0.0)
 			return {"ok": true, "s": Props._rx_delay}
