@@ -42,12 +42,21 @@ def cost():                                      # the true mean µs per physics
     return c({"cmd":"cloth"})["cloth"]["Flag"]["all_cloth_us_per_tick"]
 # T5 FAN (the fan is still ON from C2): streaming angle + flutter frequency of the fly corner, 10 s
 lab(op="cost_reset"); D=recw("Flag",14); tt=np.array(D["t"]); m=tt>4
+json.dump(D,open("/data/projects/vr_iris/harness/run/raw/cloth_t5_last.json","w"))          # (bug pass 7) the fan record, for C5 forensics
 ang=float(np.mean(np.array(D["angle"])[m])); cor=np.array(D["corner"])[m]
 fd=np.array(F["fan_d"]); lat=np.cross(fd,[0,1,0]); lat=lat/np.linalg.norm(lat)
-sig=(cor-cor.mean(0))@lat; sp=np.abs(np.fft.rfft(sig*np.hanning(len(sig)))); fr=np.fft.rfftfreq(len(sig),1/90.0); sp[0]=0; fq=float(fr[sp.argmax()])
+sig=(cor-cor.mean(0))@lat; sp=np.abs(np.fft.rfft(sig*np.hanning(len(sig)))); fr=np.fft.rfftfreq(len(sig),1/90.0); sp[0]=0; fq_argmax=float(fr[sp.argmax()])
+# (bug pass 7) the flutter is BROADBAND (a chaotic flap: a flat hump ~1.2–2.2 Hz plus harmonics), and the argmax of ONE 10 s
+# periodogram hops between bins — 0.90 / 3.60 / 1.80 / 1.20 / 1.50 / 1.40 Hz in 6 runs (0.70 once in pass 6 = the C5 flake).
+# Welch's method (4 s Hann segments, 50 % overlap, averaged) + the POWER-WEIGHTED MEDIAN frequency is the standard low-variance
+# estimate of where a flutter's energy sits (same runs: 1.25 / 2.00 / 1.75 / 1.25 Hz). Band unchanged.
+_n=int(4*90); _P=None; _k=0
+for _i in range(0, len(sig)-_n+1, _n//2):
+    _x=sig[_i:_i+_n]-sig[_i:_i+_n].mean(); _p=np.abs(np.fft.rfft(_x*np.hanning(_n)))**2; _P=_p if _P is None else _P+_p; _k+=1
+_fr=np.fft.rfftfreq(_n,1/90.0); _P[0]=0; _cs=np.cumsum(_P); fq=float(_fr[np.searchsorted(_cs,_cs[-1]/2)])
 cost_fan=cost()
-print("T5 fan flag: free part %.1f deg from straight down (jet tilted 45 deg up; band 45-75 is the research ESTIMATE), fly corner flaps at %.2f Hz (std %.3f m), cloth cost %.0f us/tick" % (ang, fq, sig.std(), cost_fan))
-R["C5 (T5) the fan flag flutters at 0.8-8 Hz in the jet (Taneda f*L/U 0.1-1)"]= 0.8 <= fq <= 8.0 and sig.std() > 0.005
+print("T5 fan flag: free part %.1f deg from straight down (jet tilted 45 deg up; band 45-75 is the research ESTIMATE), fly corner flaps at %.2f Hz (Welch median; single-periodogram argmax %.2f) (std %.3f m), cloth cost %.0f us/tick" % (ang, fq, fq_argmax, sig.std(), cost_fan))
+R["C5 (T5) the fan flag flutters at 0.8-8 Hz in the jet (Taneda f*L/U 0.1-1; Welch median frequency)"]= 0.8 <= fq <= 8.0 and sig.std() > 0.005
 R["C5b (T5) …streaming 45-75 deg from vertical"]= 45.0 <= ang <= 75.0
 # fan OFF again
 c({"cmd":"kick","prop":"ff_fan_lever","at":knob,"j":[-z[0]*4,0,-z[2]*4]}); time.sleep(2.5)
@@ -65,6 +74,7 @@ print("grab/release: held", g.get("held"), "points")
 lab(op="still",name="Flag",on=True); time.sleep(5)
 lab(op="slap",name="Flag",v=1.0,dir="normal",rows="fly")
 D=recw("Flag",35,every=3); tt=np.array(D["t"]); mv=np.array(D["mean_v"]); lz=np.abs(np.array(D["lz"])); yaw=np.unwrap(np.radians(D["yaw"]))
+json.dump(D,open("/data/projects/vr_iris/harness/run/raw/cloth_t2_last.json","w"))          # (bug pass 7) the slap's full record, for C7 forensics
 st=next((tt[i] for i in range(len(mv)) if (mv[i:]<0.01).all()),None); l0=lz[:10].max(); l5=lz[(tt>4.9)&(tt<5.1)].mean(); ys=float(np.degrees(np.ptp(yaw[tt>=5])))
 print("T2 still-air slap: settles (< 0.01 m/s) at %s s, |Lz| %.4f -> %.5f by 5 s (%.1f %% down), yaw span 5-35 s %.1f deg" % (st, l0, l5, 100*(1-l5/l0), ys))
 R["C7 (T2) a slapped flag in still air settles within 5 s, |Lz| down >= 90 % by 5 s, and doesn't go round (< 90 deg over 30 s)"]= st is not None and st <= 5.0 and l5 <= 0.1*l0 and ys < 90.0

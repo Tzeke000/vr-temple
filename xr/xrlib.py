@@ -27,7 +27,7 @@ def check(name, ok, detail=""):
 
 
 class XR:
-    def __init__(self, ctrl="touch", no_palm=True, secs=300, probe=None, args="", boot_timeout=120):
+    def __init__(self, ctrl="touch", no_palm=True, secs=300, probe=None, args="", boot_timeout=120, before_boot=None):
         self.probe = probe or os.path.join(HERE, "run", "probe_%s.jsonl" % ctrl)
         env = dict(os.environ, XR_CTRL=ctrl, XR_NO_PALM="1" if no_palm else "0", XR_SECS=str(secs), XR_PROBE=self.probe,
                    XR_ARGS=args)
@@ -37,6 +37,7 @@ class XR:
             print(out.stderr)
             raise SystemExit("xr_up failed")
         self.r = Remote()
+        if before_boot: before_boot(self.r)          # (bug pass 7) controller state set BEFORE the game's first frame (e.g. one asleep)
         self._ofs = 0
         self.last = None
         self.marks = []

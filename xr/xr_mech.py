@@ -8,10 +8,10 @@
      it arrives — sloppy timing still grabs)
   M  MOON GRAVITY moves the PLAYER too (§6; bug pass 3 real numbers): body gravity 1.62 inside / 9.81 outside (+ the
      boundary); the jump is a ballistic arc (apex g·t²/8) and its hang time 2v/g for the 3.0 m/s take-off (×6.06); grip is μ·g so you can't stop
-     fast (1.2 m/s² on stone) and walk at ≤ 0.86 m/s
+     fast (1.2 m/s² on stone) and walk at ≤ 1.05 m/s (bug pass 7: the MEASURED slippery-floor pace by grip, Surfaces.WALK_FRAC)
   I  ICE (§6 "player walks identically on ice and stone"; bug pass 3 real numbers): full stick for 1 s on the STONE lane vs
-     the ICE lane — stone gets to walking speed and stops dead; on ice (boots on wet ice μ 0.08) short steps cap the walk at
-     1.4·μ/0.2 = 0.56 m/s, you slide v²/2μg to a stop (1.25 m from a 1.4 m/s walk), and turning back takes v/μg
+     the ICE lane — stone gets to walking speed and stops dead; on ice (boots on wet ice μ 0.08) the walk is capped at the
+     MEASURED slippery-floor pace 0.89 m/s (bug pass 7: Cappellini 2010 μ 0.06 → 0.58 of normal, Fong 2004 μ 0.14 → 0.79), you slide v²/2μg to a stop (1.25 m from a 1.4 m/s walk), and turning back takes v/μg
   S  SEESAW (§6 "rotates around unexpected axes when walked on"): stand on one end, walk across the fulcrum — the plank
      only ever turns about its hinge axis, its pivot stays put, it stays within its ±16° stops, the player isn't flung
   L  SLIME LOOK (§6 "linked spheres"): stills at rest and stretched — one smooth body (metaball skin), not beads
@@ -60,6 +60,25 @@ def main():
         xr.close(); return
     check("X1 from the first tracked frame the palms ride the controllers (never left at the feet during the boot hitch)",
           off and max(off) < 0.3, "worst palm→controller %.2f m over %d boot samples" % (max(off) if off else -1, len(off)))
+    # (bug pass 7) X2: a controller that LOSES tracking (asleep, battery, out of view) — its hand used to freeze in mid-air
+    # wherever it was (and, never tracked at all, sat at the rig origin = my FEET, for me, the mirror and everyone else).
+    # Now: it holds its last pose 0.3 s (a blink doesn't jump), then rests beside the body (palm ≈ 0.52 × eye height below
+    # the eyes, ≈ 0.115 × out to the side — Drillis & Contini stature ratios), and snaps back when tracking returns.
+    with R.edit(): R.ctrl[0].pos = [-0.2, 1.35, -0.4]
+    s = xr.fresh(0.8); p_last = s["left"]["palm_pos"]
+    with R.edit(): R.ctrl[0].b["active"] = False
+    s1 = xr.fresh(0.12); s2 = xr.fresh(1.3)
+    with R.edit(): R.ctrl[0].b["active"] = True
+    s3 = xr.fresh(0.6)
+    eye = s2["head"][1] - s2["origin"][1]; pp = s2["left"]["palm_pos"]; hh = pp[1] - s2["origin"][1]
+    side = D([pp[0], 0, pp[2]], [s2["head"][0], 0, s2["head"][2]])
+    print("  X2 lost hand: hold %.3f m from last, rest h %.2f (eye %.2f) side %.2f m, back %.3f m" % (
+        D(s1["left"]["palm_pos"], p_last), hh, eye, side, D(s3["left"]["palm_pos"], s3["left"]["aim_pos"])), flush=True)
+    check("X2 a hand that loses tracking holds its pose a moment, then RESTS at my side (not frozen mid-air), and comes back",
+          not s1["left"]["aim"] and D(s1["left"]["palm_pos"], p_last) < 0.03 and not s2["left"]["aim"]
+          and abs(hh - 0.48 * eye) < 0.12 and 0.10 <= side <= 0.32 and D(s3["left"]["palm_pos"], s3["left"]["aim_pos"]) < 0.05,
+          "hold %.3f m, rest %.2f m up (want %.2f), %.2f m out, back %.3f m" % (D(s1["left"]["palm_pos"], p_last), hh, 0.48 * eye, side,
+                                                                            D(s3["left"]["palm_pos"], s3["left"]["aim_pos"])))
 
     def mark(mk, timeout=5.0, **kw):
         n = len(xr.marks); xr.cmd(**kw); t0 = time.time()
@@ -215,13 +234,13 @@ def main():
         print("moon walk: %.2f m/s, slid %.2f m (decel %.2f m/s², g %.2f) | earth: %.2f m/s, slid %.2f m (decel %.2f)" % (vm, sm, dm, gm, ve, se, de), flush=True)
         check("M5 on the Moon you can't stop fast: grip is μ·g = 0.75·1.62 = 1.2 m/s² (±35 %), vs ≥ 4 m/s² on Earth's stone",
               abs(dm - 1.215) <= 0.35 * 1.215 and de >= 4.0 and gm < 2.0, "Moon %.2f, Earth %.2f m/s²" % (dm, de))
-        check("M6 …and you walk at a lope-ish 1.4·1.2/1.96 = 0.86 m/s at most (Apollo: walk→lope at Froude 0.36 ≈ 0.7 m/s)",
-              0.6 <= vm <= 0.95, "%.2f m/s after 1 s of full stick" % vm)
+        check("M6 …and you walk at the slippery-floor pace for that grip (μ_eq 0.122 ⇒ 1.05 m/s) at most, not Earth's 3 m/s",
+              0.8 <= vm <= 1.15, "%.2f m/s after 1 s of full stick" % vm)
 
 
     def ice():
         MU, G = 0.08, 9.81                                   # Surfaces "ice" walk μ (Hsu et al. 2016: boots on WET ice avg 0.08)
-        VCAP = 1.4 * MU / 0.20                               # short steps: the most you can WALK there (Surfaces.walk_speed_cap)
+        VCAP = 1.4 * (0.58 + (MU - 0.06) / 0.08 * 0.21)     # (bug pass 7) MEASURED pace by μ (Surfaces.WALK_FRAC) = 0.89 m/s
         def lane(i, z0=0.6):
             x = -5.2 + i * -0.8
             a = node_pt("PhysicsPlayground", [x, 0.03, -2.0 + z0])
@@ -246,15 +265,15 @@ def main():
             stick(0.0)
             slide, t_stop = coast(d, p1)
             return {"ground": ground, "v1": v1, "slide": slide, "t_stop": t_stop, "walked": dot(sub(p1, p0), d)}
-        st = lane_run(0); ic = lane_run(1)
+        st = lane_run(0); ic = lane_run(1, secs=2.0)        # (bug pass 7) 2 s: at μ·g = 0.78 m/s² the 0.89 cap takes 1.1 s to reach
         print("lanes: stone %s | ice %s" % (st, ic), flush=True)
         check("I0 the lanes report their surfaces under the player (stone, ice)", st["ground"] == "stone" and ic["ground"] == "ice",
               "%s / %s" % (st["ground"], ic["ground"]))
         dec = lambda r: r["v1"] ** 2 / (2 * max(r["slide"], 1e-3))
         check("I1 stone walks as before: full speed within 1 s (≥ 2.0 m/s), stops ≥ 4× harder than ice (XR Tools' drag)",
               st["v1"] >= 2.0 and dec(st) >= 4 * dec(ic), "v %.2f m/s, slide %.2f m, decel %.1f vs ice %.2f m/s²" % (st["v1"], st["slide"], dec(st), dec(ic)))
-        check("I2 ice: a full stick only SHUFFLES — short steps cap the walk at 1.4·μ/0.20 = %.2f m/s (0.45–0.65 after 1 s; was 0.78 and climbing)" % VCAP,
-              0.45 <= ic["v1"] <= 0.65, "v %.2f m/s" % ic["v1"])
+        check("I2 ice: a full stick walks only at the MEASURED slippery-floor pace %.2f m/s (0.75–1.0 after 2 s; Earth stone 3 m/s)" % VCAP,
+              0.75 <= ic["v1"] <= 1.0, "v %.2f m/s" % ic["v1"])
         exp = ic["v1"] ** 2 / (2 * MU * G)
         check("I3 ice: let go and you SLIDE to a stop over v²/2μg (±30 %% + 3 cm; %.2f m expected)" % exp, abs(ic["slide"] - exp) <= 0.3 * exp + 0.03,
               "slide %.2f m (v²/2μg = %.2f), stopped after %s s" % (ic["slide"], exp, ic["t_stop"]))

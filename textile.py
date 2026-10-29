@@ -12,8 +12,11 @@ def wait(name, secs=0):
     time.sleep(secs)
     while True:
         r = lab(op="rec_get", name=name)
-        if r.get("done"): return r["data"]
+        if r.get("done"):
+            if name.startswith("Pole_"): _POLE_RECS.append(r["data"])      # (bug pass 7) kept for C7/P4 feed forensics
+            return r["data"]
         time.sleep(0.3)
+_POLE_RECS = []
 def settle_t(D, thr=0.01):                       # first time after which the mean point speed stays below thr
     mv = D["mean_v"]
     for i in range(len(mv)):
@@ -76,6 +79,7 @@ for v in (1.6, 0.7):
     sl2 += [settle_t(wait("Pole_%d" % k)) for k in range(3)]
 print("pole flag slapped again at 1.6 + 0.7 m/s (still air): settles (< 0.01 m/s for good) at", sl2, " (the 1 m/s slaps:", [r[0] for r in res], ")", flush=True)
 R["P4 every slapped pole flag settles within 5 s and stays settled — 9 of 9 slaps (1, 1.6, 0.7 m/s)"] = all(x is not None and x <= 5.0 for x in [r[0] for r in res] + sl2)
+json.dump(_POLE_RECS, open("/data/projects/vr_iris/harness/run/raw/textile_pole_last.json", "w"))
 lab(op="clear")
 
 # ---- X3 FAN + BREEZE: the pole flag in a steady 7 m/s jet, then a 0.8 m/s breeze (and a still-air reference) ----

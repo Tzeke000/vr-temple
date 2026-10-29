@@ -27,12 +27,28 @@ def mark_wait(xr, name, n, secs=5):
 
 
 def run():
-    xr = XR(ctrl="touch", no_palm=True, secs=150)
+    def asleep(R):
+        with R.edit(): R.ctrl[1].b["active"] = False
+    xr = XR(ctrl="touch", no_palm=True, secs=150, before_boot=asleep)
     R = xr.r
+    # (bug pass 7) the RIGHT controller sleeps through the boot: a hand that has NEVER tracked used to be drawn at the rig
+    # origin — my FEET — for me, the mirror and everyone else (rig_xr._untracked_palm: it rests at my side instead)
+    with R.edit(): R.ctrl[1].b["active"] = False
     xr.cmd(cmd="set", section="powers", key="power", value="")
-    s = xr.wait(lambda s: s["left"]["aim"] and s["t"] > 4.0, 60)
+    low = []; rtr = [False]
+    def up(s):
+        if s["right"]["aim"]: rtr[0] = True
+        elif not rtr[0]: low.append(s["right"]["palm_pos"][1] - s["origin"][1])
+        return s["left"]["aim"] and s["t"] > 4.0
+    s = xr.wait(up, 60)
     if not check("H0 rig up", s is not None):
         xr.close(); return
+    for _k in range(6): s = xr.fresh(0.1); up(s)
+    check("H0b a controller asleep from the boot: its never-tracked hand rests beside me (≥ 0.5 m up), not at my feet",
+          len(low) >= 3 and min(low) >= 0.5, "%d samples before it ever tracked, lowest %.2f m above the floor%s" % (
+              len(low), min(low) if low else -1, " (it tracked before the sim could put it to sleep)" if not low else ""))
+    with R.edit(): R.ctrl[1].b["active"] = True
+    xr.fresh(0.6)
 
     def hands_to(l, r, steps=24, dt=0.02):
         with R.edit():
@@ -74,8 +90,8 @@ def run():
     a, b = s["chand"]
     wc = s.get("watch", {}); pen = wc.get("pen", -1.0)
     if __import__("os").environ.get("XRHOLD_DBG"):
-        for _k in range(8):
-            s2 = xr.fresh(0.25); w2 = s2.get("watch", {}); print("  H2 dbg pen", w2.get("pen"), "can0 gap/strain/phys", w2["pp_can_0"][5:], "can1", w2["pp_can_1"][5:], "chand", s2["chand"], flush=True)
+        for _k in range(int(__import__("os").environ.get("XRHOLD_N", "8"))):
+            s2 = xr.fresh(0.1); w2 = s2.get("watch", {}); print("  H2 dbg pen", w2.get("pen"), "t", s2.get("t"), "c0", w2["pp_can_0"][0], w2["pp_can_0"][4], w2["pp_can_0"][5], "c1", w2["pp_can_1"][0], w2["pp_can_1"][4], w2["pp_can_1"][5], flush=True)
     cc = math.dist(wc["pp_can_0"][0], wc["pp_can_1"][0]) if "pp_can_1" in wc else -1
     check("H2 two held cans don't pass through each other (their colliders overlap ≤ 5 mm, both still held)",
           0.0 <= pen <= 0.005 and s["held"] == ["pp_can_0", "pp_can_1"],
