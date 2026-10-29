@@ -1,11 +1,11 @@
-xr up: monado (3451154), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+xr up: monado (228905), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
 PASS S0 rig up
-PASS S1 pp_ball_stone (19.5432186126709 kg, spin [0, 0, 25]): not carried away (drift ≤ 0.35 m)  — drift 0.03 m
-PASS S2 pp_ball_stone: not launched (v_up ≤ 1.0 m/s, head rise ≤ 0.25 m)  — v_up 0.00 m/s, rise 0.00 m
-PASS S1 play_football (0.409999996423721 kg, spin [0, 0, 30]): not carried away (drift ≤ 0.35 m)  — drift 0.20 m
-PASS S2 play_football: not launched (v_up ≤ 1.0 m/s, head rise ≤ 0.25 m)  — v_up 0.00 m/s, rise 0.02 m
+PASS S1 pp_ball_stone (19.5432186126709 kg, spin [0, 0, 25]): not carried away (drift ≤ 0.35 m)  — drift 0.07 m
+PASS S2 pp_ball_stone: not launched (v_up ≤ 1.0 m/s, head rise ≤ 0.25 m)  — v_up 0.00 m/s, rise 0.01 m
+PASS S1 play_football (0.409999996423721 kg, spin [0, 0, 30]): not carried away (drift ≤ 0.35 m)  — drift 0.17 m
+PASS S2 play_football: not launched (v_up ≤ 1.0 m/s, head rise ≤ 0.25 m)  — v_up 0.00 m/s, rise 0.01 m
 PASS S1 pp_ball_metal (7.12060785293579 kg, spin [25, 0, 0]): not carried away (drift ≤ 0.35 m)  — drift 0.01 m
 PASS S2 pp_ball_metal: not launched (v_up ≤ 1.0 m/s, head rise ≤ 0.25 m)  — v_up 0.00 m/s, rise 0.00 m
-PASS S1 play_beachball (0.0500000007450581 kg, spin [0, 30, 30]): not carried away (drift ≤ 0.35 m)  — drift 0.02 m
+PASS S1 play_beachball (0.0500000007450581 kg, spin [0, 30, 30]): not carried away (drift ≤ 0.35 m)  — drift 0.00 m
 PASS S2 play_beachball: not launched (v_up ≤ 1.0 m/s, head rise ≤ 0.25 m)  — v_up 0.00 m/s, rise 0.00 m
 9 pass, 0 fail

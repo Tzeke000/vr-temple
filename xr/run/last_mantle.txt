@@ -1,6 +1,6 @@
-xr up: monado (3448905), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+xr up: monado (180535), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
 PASS M0 rig up
-PASS M1 a high hold  — {'at': [15.4169, 4.2961, 3.5874], 'ev': 'mark', 'name': 'hold', 'r': 0.07, 't': 19.163}
+PASS M1 a high hold  — {'at': [15.4169, 4.2961, 3.5874], 'ev': 'mark', 'name': 'hold', 'r': 0.07, 't': 11.779}
   palm [15.3181, 4.2961, 3.6029] hold [15.4169, 4.2961, 3.5874] gap 0.030
   facing [0.988, 0.0, -0.1546] wall dir [0.9879757492848505, 0, -0.1546089222038562]
 PASS M2 hanging on the hold (climbing)  — climbing True, head y 1.64, hold y 4.30, mantle {'active': False, 'last': {}}, held ['', '<null>']

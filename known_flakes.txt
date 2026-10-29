@@ -20,3 +20,4 @@ xr/hold       H2    # ROOT-CAUSED, NOT FIXED (bug pass 7): a REAL transient over
 xr/web W4d  # strand dissolve-timing edge (t_left 0.01 at the read), 1 of 2 runs 10-29 — unrelated to the 10-29 changes
 xr/web W7b  # ball-on-seam glue: failed 1 of 2 runs 10-29 (passed 3/3 on 10-27) — watch
 propfit F1  # robo_claw: its OPEN claw fingers draw wider than the closed-claw collider (1.6x) — known, the only misfit of 176 (10-29)
+mp/claim     C4    # RACE (10-29 regress 1/1 fail, rerun 4/4): re-claim right after a give-back vs the 400 ms ownership downlink — same family as C2, 10-29

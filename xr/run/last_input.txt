@@ -1,4 +1,117 @@
-Traceback (most recent call last):
-  File "/data/projects/vr_iris/harness/xr/xr_input.py", line 205, in <module>
-    run(n, CONFIGS[n])
-KeyError: 'mantle'
+=== touch_steamvr (touch, palm pose absent)
+xr up: monado (164805), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+PASS touch_steamvr T1 controllers tracked (aim pose)
+PASS touch_steamvr T1 profile  — /interaction_profiles/oculus/touch_controller / /interaction_profiles/oculus/touch_controller
+PASS touch_steamvr T2 palm source  — palm_from_grip=True (palm pose absent)
+PASS touch_steamvr T3 left hand follows controller  — palm moved 0.269 m, avatar hand moved 0.255 m, hand↔palm 0.067→0.065 m (overreach 0.013)
+PASS touch_steamvr T3 left fingers along palm −Z  — 1.9°
+PASS touch_steamvr T3 left hand rolls with controller (70°)  — hand bone turned 70.0°
+PASS touch_steamvr T3 right hand follows controller  — palm moved 0.269 m, avatar hand moved 0.258 m, hand↔palm 0.062→0.062 m (overreach 0.005)
+PASS touch_steamvr T3 right fingers along palm −Z  — 2.5°
+PASS touch_steamvr T3 right hand rolls with controller (70°)  — hand bone turned 70.0°
+PASS touch_steamvr T3 grip→palm rotation (Touch −60° about X)  — palm −Z [-0.0, -0.866, -0.5] = 60.0° from grip −Z
+PASS touch_steamvr T4 left ax  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left ax_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left by  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left by_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left trigger_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left stick_click  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left stick_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left thumbrest_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 left menu  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 menu button toggles the settings panel
+PASS touch_steamvr T4 left trigger/grip values  — trigger 0.620 grip 0.710
+PASS touch_steamvr T4 left trigger_click + grip_click at full pull  — trigger_click True grip_click True
+PASS touch_steamvr T4 right ax_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right by  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right by_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right trigger_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right stick_click  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right stick_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right thumbrest_touch  — on=True off=False edges=[True, False]
+PASS touch_steamvr T4 right trigger/grip values  — trigger 0.620 grip 0.710
+PASS touch_steamvr T4 right trigger_click + grip_click at full pull  — trigger_click True grip_click True
+PASS touch_steamvr T5 index finger: off < resting < pulling  — bend 0.0° / 59.9° / 136.2°
+PASS touch_steamvr T5 thumb goes down on a touch  — thumb tip moved 0.029 m
+PASS touch_steamvr T6 left stick forward walks forward  — moved 3.11 m along the head's forward in ~1 s (body vel [0.0, 0.0, -3.0])
+PASS touch_steamvr T6 left stick right strafes right  — moved [2.5, 0.0, -0.0]
+PASS touch_steamvr T6 stick released = stop  — drift 0.026 m
+PASS touch_steamvr T6 right stick snap-turns  — yaw changed -30.0° (expected −30: one right snap)
+PASS touch_steamvr T6 right A jumps  — rose 0.41 m
+=== touch_plus (touch_plus, palm pose present)
+xr up: monado (165029), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch_plus.jsonl
+PASS touch_plus T1 controllers tracked (aim pose)
+PASS touch_plus T1 profile  — /interaction_profiles/meta/touch_plus_controller / /interaction_profiles/meta/touch_plus_controller
+PASS touch_plus T2 palm source  — palm_from_grip=False (palm pose present)
+PASS touch_plus T3 left hand follows controller  — palm moved 0.299 m, avatar hand moved 0.289 m, hand↔palm 0.064→0.059 m (overreach 0.0)
+PASS touch_plus T3 left fingers along palm −Z  — 1.9°
+PASS touch_plus T3 left hand rolls with controller (70°)  — hand bone turned 70.0°
+PASS touch_plus T3 right hand follows controller  — palm moved 0.269 m, avatar hand moved 0.263 m, hand↔palm 0.059→0.055 m (overreach 0.0)
+PASS touch_plus T3 right fingers along palm −Z  — 2.5°
+PASS touch_plus T3 right hand rolls with controller (70°)  — hand bone turned 70.0°
+PASS touch_plus T4 left ax  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left ax_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left by  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left by_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left trigger_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left stick_click  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left stick_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left thumbrest_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 left menu  — on=True off=False edges=[True, False]
+PASS touch_plus T4 menu button toggles the settings panel
+PASS touch_plus T4 left trigger/grip values  — trigger 0.620 grip 0.710
+PASS touch_plus T4 left trigger_click + grip_click at full pull  — trigger_click True grip_click True
+PASS touch_plus T4 right ax_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right by  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right by_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right trigger_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right stick_click  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right stick_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right thumbrest_touch  — on=True off=False edges=[True, False]
+PASS touch_plus T4 right trigger/grip values  — trigger 0.620 grip 0.710
+PASS touch_plus T4 right trigger_click + grip_click at full pull  — trigger_click True grip_click True
+PASS touch_plus T5 index finger: off < resting < pulling  — bend 0.0° / 59.9° / 136.2°
+PASS touch_plus T5 thumb goes down on a touch  — thumb tip moved 0.029 m
+PASS touch_plus T6 left stick forward walks forward  — moved 2.98 m along the head's forward in ~1 s (body vel [0.0, 0.0, -3.0])
+PASS touch_plus T6 left stick right strafes right  — moved [2.5, 0.0, -0.0]
+PASS touch_plus T6 stick released = stop  — drift 0.023 m
+PASS touch_plus T6 right stick snap-turns  — yaw changed -30.0° (expected −30: one right snap)
+PASS touch_plus T6 right A jumps  — rose 0.40 m
+=== index (index, palm pose present)
+xr up: monado (165241), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_index.jsonl
+PASS index T1 controllers tracked (aim pose)
+PASS index T1 profile  — /interaction_profiles/valve/index_controller / /interaction_profiles/valve/index_controller
+PASS index T2 palm source  — palm_from_grip=False (palm pose present)
+PASS index T3 left hand follows controller  — palm moved 0.269 m, avatar hand moved 0.260 m, hand↔palm 0.064→0.059 m (overreach 0.0)
+PASS index T3 left fingers along palm −Z  — 1.9°
+PASS index T3 left hand rolls with controller (70°)  — hand bone turned 70.0°
+PASS index T3 right hand follows controller  — palm moved 0.269 m, avatar hand moved 0.263 m, hand↔palm 0.059→0.055 m (overreach 0.0)
+PASS index T3 right fingers along palm −Z  — 2.5°
+PASS index T3 right hand rolls with controller (70°)  — hand bone turned 70.0°
+PASS index T4 left ax  — on=True off=False edges=[True, False]
+PASS index T4 left ax_touch  — on=True off=False edges=[True, False]
+PASS index T4 left by  — on=True off=False edges=[True, False]
+PASS index T4 left by_touch  — on=True off=False edges=[True, False]
+PASS index T4 left trigger_touch  — on=True off=False edges=[True, False]
+PASS index T4 left stick_click  — on=True off=False edges=[True, False]
+PASS index T4 left stick_touch  — on=True off=False edges=[True, False]
+PASS index T4 left thumbrest_touch  — on=True off=False edges=[True, False]
+PASS index T4 left trigger/grip values  — trigger 0.620 grip 0.710
+PASS index T4 left trigger_click + grip_click at full pull  — trigger_click True grip_click True
+PASS index T4 right ax_touch  — on=True off=False edges=[True, False]
+PASS index T4 right by  — on=True off=False edges=[True, False]
+PASS index T4 right by_touch  — on=True off=False edges=[True, False]
+PASS index T4 right trigger_touch  — on=True off=False edges=[True, False]
+PASS index T4 right stick_click  — on=True off=False edges=[True, False]
+PASS index T4 right stick_touch  — on=True off=False edges=[True, False]
+PASS index T4 right thumbrest_touch  — on=True off=False edges=[True, False]
+PASS index T4 right trigger/grip values  — trigger 0.620 grip 0.710
+PASS index T4 right trigger_click + grip_click at full pull  — trigger_click True grip_click True
+PASS index T5 index finger: off < resting < pulling  — bend 0.0° / 59.9° / 136.2°
+PASS index T5 thumb goes down on a touch  — thumb tip moved 0.029 m
+PASS index T6 left stick forward walks forward  — moved 2.98 m along the head's forward in ~1 s (body vel [0.0, 0.0, -3.0])
+PASS index T6 left stick right strafes right  — moved [2.5, 0.0, -0.0]
+PASS index T6 stick released = stop  — drift 0.022 m
+PASS index T6 right stick snap-turns  — yaw changed -30.0° (expected −30: one right snap)
+PASS index T6 right A jumps  — rose 0.41 m
+110 pass, 0 fail

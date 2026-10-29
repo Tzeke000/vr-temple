@@ -1,11 +1,11 @@
-xr up: monado (3444943), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+xr up: monado (178363), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
 PASS F0 rig + avatar up
 PASS F1 no trackers: nothing live, no FBT in the packet  — []
 PASS F2 all five roles live  — ['waist', 'left_foot', 'right_foot', 'left_knee', 'right_knee']
 PASS F2 avatar feet on the foot trackers (horizontal ≤ 6 cm)  — L 0.000 R 0.000 m
 PASS F3 stepped left foot followed (horizontal ≤ 6 cm) and LIFTED 20 cm (±4), right foot stayed (≤ 3 cm)  — L off 0.000 m, lift 0.200 m, R moved 0.000 m
-PASS F4 hips follow the waist tracker (horizontal ≤ 8 cm)  — hips [0.7992, 1.0459, 9.1069] waist [0.8399, 1.0062, 9.0775] (was [0.5899, 1.0459, 9.1278])
-PASS F5 PosePack carries every tracker target (≤ 2 mm)  — worst 0.0010 m
+PASS F4 hips follow the waist tracker (horizontal ≤ 8 cm)  — hips [0.5916, 1.0459, 9.0465] waist [0.6397, 1.0062, 9.0325] (was [0.3897, 1.0459, 9.0828])
+PASS F5 PosePack carries every tracker target (≤ 2 mm)  — worst 0.0014 m
 PASS F7 turning the waist tracker 50° turns my avatar's body ~50° (head unmoved)  — body 0.0 → 50.0 (50.0°)
 PASS F8 chest tracker: upright when calibrated (≤ 8°), a 30° lean leans my spine 30° (±8) toward the tracker (≤ 10°)  — rest 0.2°, lean 29.6°, vs tracker line 0.4°
 PASS F6 trackers off ⇒ nothing live, legs back to the guessed stance
