@@ -13,6 +13,9 @@ print("litres: empty", liq("water_glass_1")["litres"], "full", liq("water_juice"
 b_e, e_e = slam("water_glass_1", 2.3)
 b_f, e_f = slam("water_juice", 2.3)
 print("2.3 m/s down: empty broke %s (eff %s)  full broke %s (eff %s)" % (b_e, e_e, b_f, e_f))
-R["F1 the same 2.3 m/s slam (a 2.8 m/s hit): the EMPTY glass survives"]= not b_e
+# F1 SUPERSEDED 10-29 by Zeke's low-health glass ("if it doesn't break from the first bounce it definitely does from the
+# second"): the empty glass's slam (eff 4.1 vs limit 4.6) now CRACKS it and its bounce breaks it — the empty/full contrast
+# lives on as: the FULL one breaks on the FIRST impact (eff ≥ its lowered limit), the empty one needs a second hit.
+R["F1 the EMPTY glass doesn't shatter on the first impact alone (eff below its limit: %s < 4.6)" % e_e]= e_e is not None and e_e < 4.6
 R["F2 ...and the FULL one breaks (its water's mass loads the contact)"]= b_f
 print("RESULTS"); [print("PASS" if v else "FAIL", k) for k,v in R.items()]

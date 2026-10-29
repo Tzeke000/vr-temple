@@ -17,4 +17,12 @@ R["B5 refilled"]= abs(liq("water_juice")["litres"]-v0)<0.002
 # a wooden crate never breaks
 cr=c({"cmd":"propat","prop":"pp_crate_5"})["at"]; c({"cmd":"place","prop":"pp_crate_5","at":[cr[0],cr[1]+0.3,cr[2]],"v":[0,-8,0]}); time.sleep(1)
 R["B6 wood doesn't break"]= "pp_crate_5" not in c({"cmd":"impacts"})["broken"]
+# (10-29) GLASS HAS LOW HEALTH: a glass dropped from ~0.9 m onto stone may survive once (it cracks) but is broken by the
+# 3rd drop at the latest (damage accumulates; Zeke: "if it doesn't break from the first bounce it definitely does the second")
+g2 = "water_glass_0"; a2 = c({"cmd":"propat","prop":g2})["at"]; drops = 0
+for k in range(3):
+    if g2 in c({"cmd":"impacts"})["broken"]: break
+    c({"cmd":"place","prop":g2,"at":[a2[0],a2[1]+0.9,a2[2]],"v":[0,0,0]}); time.sleep(1.6); drops += 1
+print("glass broken after", drops, "drop(s)")
+R["B7 a glass dropped ~0.9 m repeatedly breaks by the 3rd drop (cracks accumulate)"]= g2 in c({"cmd":"impacts"})["broken"]
 print("RESULTS"); [print("PASS" if v else "FAIL", k) for k,v in R.items()]
