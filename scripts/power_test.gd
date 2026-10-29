@@ -18,7 +18,7 @@ func run(n, which: String) -> void:
 	Engine.max_fps = 60
 	pl = net.world.player
 	city = net.world.get_node("City")
-	if which == "web": await _offline()
+	if which == "web": await _offline(); await _rescue_desktop()
 	elif which == "webswing": await _online_swing()
 	elif which == "webvr": await _vr_rig()
 	elif which == "webglue": await _glue()
@@ -527,6 +527,7 @@ func _vr_rig() -> void:
 	await _frames(120)
 	T["V16 triggers don't fly you (free for grabbing / menus)"] = rig.body.velocity.length() < 0.3
 	pw.test_input[1].trigger = 0.0; pw.test_input[0].trigger = 0.0
+	await _rescue_vr(rig)
 
 # ================================================================ WEB BALLS + GLUE + THE CAR (--nettest=webglue, offline)
 func _crate(id: String, at: Vector3, sz := 0.3, mat := "wood") -> RigidBody3D:
@@ -936,3 +937,21 @@ func _watch() -> void:
 			net.powers.strands.loose.size(), net.powers.strands.built.size()])
 		await get_tree().create_timer(0.1).timeout
 
+
+func _rescue_desktop() -> void:
+	var r0: int = net.world.rescues
+	await _put(Vector3(30, -40, 30), Vector3(0, -30, 0))
+	await _frames(6)
+	var d: float = pl.global_position.distance_to(net.world.SPAWN)
+	info.append("rescue desktop: rescues %d → %d, now %.2f m from spawn, v %.1f" % [r0, net.world.rescues, d, pl.velocity.length()])
+	T["RS1 falling below the world puts the desktop player back at the temple spawn"] = net.world.rescues == r0 + 1 and d < 1.5
+
+func _rescue_vr(rig) -> void:
+	var keep = net.world.player; net.world.player = rig
+	var r0: int = net.world.rescues
+	rig.body.teleport(Transform3D(Basis(), Vector3(0, -40, -120))); rig.body.velocity = Vector3(0, -30, 0)
+	await _frames(8)
+	var d: float = rig.body.global_position.distance_to(net.world.SPAWN)
+	info.append("rescue vr: rescues %d → %d, body %.2f m from spawn" % [r0, net.world.rescues, d])
+	T["RS2 falling below the world puts the VR rig back at the temple spawn (webs cut)"] = net.world.rescues == r0 + 1 and d < 1.5
+	net.world.player = keep

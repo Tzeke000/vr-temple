@@ -486,8 +486,42 @@ func _build_preview_camera() -> void:
 	cam.look_at(Vector3(0, EYE_HEIGHT, 0))
 	cam.current = true
 
+## OUT-OF-WORLD RESCUE (Zeke 10-29: "I flung myself with the Spider-Man powers and fell into the abyss under the world —
+## if you fall off the map you should get teleported back to the temple"). Below RESCUE_Y (or a NaN position) the LOCAL
+## player is dropped back at the spawn: webs cut, flight off, velocity zeroed. Each peer rescues itself (it owns its body).
+const RESCUE_Y := -25.0
+var rescues := 0                     ## (tests) how many times the local player was rescued
+
+func _player_pos() -> Vector3:
+	if player == null: return Vector3.ZERO
+	var b = player.get("body") if player.get("body") != null else player
+	return (b as Node3D).global_position if b is Node3D else Vector3.ZERO
+
+func rescue_player() -> void:
+	if player == null: return
+	var to := Transform3D(Basis(Vector3.UP, 0.0), SPAWN + Vector3(0, 0.05, 0))
+	if player.get("body") != null:                # the VR rig (XR Tools PlayerBody under the origin)
+		var pw = player.get_node_or_null("PowerWebVR")
+		if pw and pw.has_method("drop_all"): pw.drop_all()
+		if pw and pw.get("fly") != null: pw.fly.flying = false
+		var b = player.get("body")
+		if b:
+			b.velocity = Vector3.ZERO
+			b.teleport(to)
+	else:
+		var w = player.get("_web")
+		if w and w.has_method("release_all"): w.release_all(Vector3.ZERO)
+		var f = player.get("_fly")
+		if f != null: f.flying = false
+		if "velocity" in player: player.velocity = Vector3.ZERO
+		if player is Node3D: player.global_position = to.origin
+	rescues += 1
+	print("[rescue] fell out of the world -> back at the temple spawn")
+
 func _process(delta: float) -> void:
 	_t += delta
+	var _pp := _player_pos()
+	if player and (_pp.y < RESCUE_Y or not _pp.is_finite()): rescue_player()
 	# pedestal comes back only when its spot is empty (never spawn it inside someone)
 	if _pedestal_wanted and _pedestal == null:
 		_pedestal_check -= delta
