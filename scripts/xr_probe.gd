@@ -271,7 +271,8 @@ func _wrist() -> Dictionary:
 	var bt := {}
 	for b in wm._buttons: bt[b.id] = _v(wm.panel.to_global(Vector3(b.pos.x, b.pos.y, 0.0)))
 	var tip = wm._tip()
-	return {"shown": wm.shown, "buttons": bt, "normal": _v(wm.panel.global_basis.z.normalized()),
+	if wm.get("square"): bt["square"] = _v(wm.square.global_position + wm.square.global_basis.z * 0.0125)
+	return {"shown": wm.shown, "expanded": wm.get("expanded"), "square_n": _v(wm.square.global_basis.z.normalized()) if wm.get("square") else null, "buttons": bt, "normal": _v(wm.panel.global_basis.z.normalized()),
 		"tip": _v(tip) if tip != null else null, "x_t": snappedf(wm._x_t, 0.01)}
 
 ## full-body tracking: live roles + where MY avatar's hips/feet/knees actually are (bone world positions) + a PosePack

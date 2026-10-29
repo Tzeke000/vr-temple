@@ -1,8 +1,11 @@
 extends Node3D
 ## QUICK WRIST MENU + "hold X for the menu" (Zeke 10-26: "I couldn't open settings in VR").
 ##
-## • Turn your LEFT palm toward your face (like checking a watch) → a small panel floats above the wrist.
-##   Poke its buttons with your RIGHT index finger: No power / Web / Flight · Menu / Sit / Mic.
+## • Turn your LEFT palm toward your face (like checking a watch) → only a small flat black MENU square shows, lying on
+##   the inside of the wrist (Zeke 10-29: "flipping my palm shouldn't throw a menu over my hand when I turn something I'm
+##   holding"). LASER-point at it with the right hand + pull the trigger (or poke it) → the small panel opens above the
+##   wrist: No power / Web / Flight · Menu / Sit / Mic · Body / Rec. Its buttons take the LASER + trigger too (the poke
+##   hit-boxes sat right/below the drawn buttons on his Quest — the laser is exact), poking still works.
 ## • HOLD left X for 3 s → the full settings menu opens (or closes), with a haptic tick every half second
 ##   and a strong buzz when it opens. A short X TAP stays free (kick, Zeke+Vale spec) → signal x_tap.
 ## • The left menu button still toggles the full menu too.
@@ -23,7 +26,10 @@ const COOLDOWN := 0.35
 
 var rig: Node3D
 var panel: Node3D
-var shown := false
+var shown := false                        ## the wrist is turned to the face: the MENU square is up
+var expanded := false                     ## the panel itself is open (the square was clicked)
+var square: StaticBody3D                  ## the flat MENU square on the inside of the wrist
+const SQUARE := 0.045
 var _look_t := 0.0
 var _buttons: Array = []                  ## {id, node, mat, label, pos: Vector2}
 var _prev_z := {}                         ## button id -> true while the fingertip is armed in front of it
@@ -63,20 +69,36 @@ func _ready() -> void:
 	_hold_label.outline_size = 8; _hold_label.no_depth_test = true; _hold_label.modulate = Color(1, 0.9, 0.55)
 	_hold_label.visible = false
 	add_child(_hold_label)
+	square = StaticBody3D.new(); square.set_script(load("res://scripts/point_button.gd"))
+	square.name = "MenuSquare"; square.set("label_text", "MENU"); square.set("size", Vector2(SQUARE, SQUARE))
+	add_child(square)
+	square.pressed.connect(func(): _toggle_expanded())
+	var sl = square.get("_label")
+	if sl: sl.pixel_size = 0.0005; sl.font_size = 26
 	panel.visible = false
+	_set_hit(false)
 	for n in find_children("*", "MeshInstance3D", true, false): Solid.decor(n)
 
 func _add_button(id: String, text: String, p: Vector2) -> void:
-	var mi := MeshInstance3D.new()
-	var m := BoxMesh.new(); m.size = Vector3(BTN.x, BTN.y, 0.006)
-	mi.mesh = m; mi.position = Vector3(p.x, p.y, -0.003)
-	var mat := StandardMaterial3D.new(); mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mi.material_override = mat
-	panel.add_child(mi)
-	var lb := Label3D.new(); lb.text = text; lb.font_size = 28; lb.pixel_size = 0.00052; lb.outline_size = 6   # (fits a 4.6 cm button — seen in a sim still 10-26)
-	lb.position = Vector3(p.x, p.y, 0.001); lb.no_depth_test = true
-	panel.add_child(lb)
-	_buttons.append({"id": id, "node": mi, "mat": mat, "label": lb, "pos": p})
+	var pb := StaticBody3D.new(); pb.set_script(load("res://scripts/point_button.gd"))
+	pb.set("label_text", text); pb.set("size", BTN)
+	pb.position = Vector3(p.x, p.y, -0.0125)                         # its 2.5 cm box's FRONT face on the panel plane (z 0)
+	panel.add_child(pb)
+	pb.pressed.connect(func(): if expanded and _cool <= 0.0: _cool = COOLDOWN; _press(id))
+	var lb = pb.get("_label")
+	if lb: lb.font_size = 28; lb.pixel_size = 0.00052; lb.no_depth_test = true
+	_buttons.append({"id": id, "node": pb, "mat": pb.get("_mat"), "label": lb, "pos": p})
+
+## laser hit-boxes only while visible (a hidden button must not eat the right hand's laser)
+func _set_hit(on_square: bool) -> void:
+	if square: square.collision_layer = Layers.UI if on_square else 0
+	for b in _buttons: (b.node as StaticBody3D).collision_layer = Layers.UI if (on_square and expanded) else 0
+
+func _toggle_expanded() -> void:
+	if not shown: return
+	expanded = not expanded; panel.visible = expanded; _prev_z.clear()
+	_set_hit(true)
+	rig.haptic("L", 0.2, 0.03)
 
 func _left() -> XRController3D: return rig.left
 func _right() -> XRController3D: return rig.right
@@ -114,6 +136,13 @@ func _process(delta: float) -> void:
 		_look_t = _look_t + delta if (ok and facing > SHOW_DOT) else 0.0
 		if _look_t >= SHOW_DWELL: _set_shown(true)
 	if shown:
+		# the MENU square lies FLAT on the inside of the wrist (its face = the palm normal, label reading toward the fingers)
+		var fingers: Vector3 = -_left().global_transform.basis.z.normalized()
+		var up := (fingers - palm_n * fingers.dot(palm_n)).normalized()
+		if up.length() < 0.5: up = Vector3.UP
+		var sx := up.cross(palm_n).normalized()
+		square.global_transform = Transform3D(Basis(sx, up, palm_n), at + palm_n * 0.014)
+	if shown and expanded:
 		# float just off the inside of the wrist, upright, facing the eyes
 		var pos := at + palm_n * 0.06 + Vector3.UP * 0.03
 		var fwd := cam - pos; fwd.y *= 0.6
@@ -121,9 +150,14 @@ func _process(delta: float) -> void:
 			panel.global_transform = Transform3D(Basis.looking_at(-fwd.normalized(), Vector3.UP), pos)
 		_refresh()
 		_poke()
+	elif shown:
+		_poke_square()
 
 func _set_shown(on: bool) -> void:
-	shown = on; panel.visible = on; _look_t = 0.0; _prev_z.clear()
+	shown = on; _look_t = 0.0; _prev_z.clear()
+	if not on: expanded = false
+	panel.visible = on and expanded; square.visible = on
+	_set_hit(on)
 	if on: rig.haptic("L", 0.15, 0.03)
 
 func _active(id: String) -> bool:
@@ -148,6 +182,18 @@ func _refresh() -> void:
 		if b.id == "mic": b.label.text = "Mic on" if on else "Mic off"
 		if b.id == "body": b.label.text = ("Body %d" % rig.fbt.live.size()) if on else "Body"
 		if b.id == "rec": b.label.text = "Stop" if on else "Rec"
+
+## the square takes a poke too (same armed-then-sink rule; its box front face is +1.25 cm off its centre)
+func _poke_square() -> void:
+	var tip = _tip()
+	if tip == null: return
+	var lp: Vector3 = square.to_local(tip) - Vector3(0, 0, 0.0125)
+	var inside := absf(lp.x) < SQUARE * 0.5 and absf(lp.y) < SQUARE * 0.5
+	if not inside or lp.z < -0.05 or lp.z > 0.08:
+		_prev_z.erase("square"); return
+	if lp.z > PRESS_DEPTH * 0.5: _prev_z["square"] = true
+	elif lp.z <= -PRESS_DEPTH and _prev_z.get("square", false) and _cool <= 0.0:
+		_prev_z.erase("square"); _cool = COOLDOWN; _toggle_expanded()
 
 ## a press = the fingertip ENTERS the button's column from the FRONT (armed), then sinks PRESS_DEPTH past the face.
 ## (v1 needed the crossing inside ONE frame — a slow, careful poke never fired; caught by xr_menu.py 10-26.)
