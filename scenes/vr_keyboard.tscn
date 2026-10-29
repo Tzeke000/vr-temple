@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vr_keyboard.gd" id="1_kb"]
+
+[node name="VRKeyboard" type="Control"]
+offset_right = 792.0
+offset_bottom = 372.0
+script = ExtResource("1_kb")

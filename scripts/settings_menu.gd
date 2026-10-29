@@ -2,8 +2,13 @@ extends PanelContainer
 ## The settings menu — built entirely in code so the SAME Control works as a desktop overlay
 ## (CanvasLayer) and on a floating panel in VR (SubViewport). Every widget writes straight to
 ## the Settings autoload, which applies + saves immediately.
+## (Zeke 10-29, headset: "dropdowns close when I let go of the trigger · long menus must scroll · a keyboard I can type on")
+## ⇒ every page sits in a ScrollContainer and ANYTHING that overflows scrolls under the laser (the page, the credits text, an
+## open dropdown list: VR right stick → scroll_at, trigger-drag → _input, desktop wheel), every choice
+## is an IN-PANEL Dropdown (no popup window), and a focused text field emits text_focus so the VR rig shows its keyboard.
 
 signal close_requested
+signal text_focus(on: bool)               ## a text field gained / lost focus (rig_xr.gd shows the VR keyboard)
 
 const ACCENT := Color(0.72, 0.55, 1.0)
 
@@ -19,12 +24,14 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 8)
 	add_child(v)
 
-	var title := Label.new(); title.text = "Settings"
+	var title := Label.new(); title.text = "Settings"; title.name = "Title"
 	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", ACCENT)
 	v.add_child(title)
-	var tabs := TabContainer.new()
-	tabs.custom_minimum_size = Vector2(0, 330)
+	tabs = TabContainer.new(); tabs.name = "Tabs"
+	tabs.custom_minimum_size = Vector2(0, 300)       # (pages scroll now: 300 keeps title + tabs + Close inside the 600×428 VR layout)
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.tab_changed.connect(func(_i): _close_dd())
 	v.add_child(tabs)
 
 	var p := _page(tabs, "You")
@@ -118,7 +125,7 @@ func _ready() -> void:
 	_powers_page(_page(tabs, "Powers"))
 
 	p = _page(tabs, "Credits")
-	var cr := RichTextLabel.new(); cr.custom_minimum_size = Vector2(500, 280)
+	var cr := RichTextLabel.new(); cr.name = "CreditsText"; cr.custom_minimum_size = Vector2(500, 280)
 	cr.scroll_active = true
 	cr.text = FileAccess.get_file_as_string("res://CREDITS.txt") if FileAccess.file_exists("res://CREDITS.txt") else "Credits file missing."
 	p.add_child(cr)
@@ -127,11 +134,247 @@ func _ready() -> void:
 	close.pressed.connect(func(): close_requested.emit())
 	v.add_child(close)
 
-func _page(tabs: TabContainer, name_: String) -> VBoxContainer:
-	var page := VBoxContainer.new(); page.name = name_
+var tabs: TabContainer
+
+## a tab = a ScrollContainer (named for the tab) holding the page's VBox — long pages scroll instead of growing the
+## panel past its viewport (they were clipped off the bottom in VR)
+func _page(tabs_: TabContainer, name_: String) -> VBoxContainer:
+	var sc := ScrollContainer.new(); sc.name = name_
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.get_v_scroll_bar().custom_minimum_size.x = 14
+	tabs_.add_child(sc)
+	var page := VBoxContainer.new(); page.name = name_ + "Page"
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	page.add_theme_constant_override("separation", 10)
-	tabs.add_child(page)
+	sc.add_child(page)
 	return page
+
+## ---------- scrolling (VR right stick → scroll_at; laser trigger-drag → _input) ----------
+## Every scrollable thing is driven through its vertical ScrollBar (a ScrollContainer's or a RichTextLabel's), so the page,
+## the credits text and anything added later scroll the same way. Under the laser the INNERMOST one that can still move
+## in that direction takes it (at its end the next one out does — like a phone).
+var _acc := {}                                   ## bar instance id → float position (sub-pixel stick steps add up)
+
+static func _can_scroll(b: ScrollBar) -> bool:
+	return b != null and b.max_value - b.page > 0.5
+
+## the scrollbars of everything scrollable under `pos` (viewport coords) in the open tab, innermost first
+func _bars_at(pos: Vector2) -> Array:
+	var out := []
+	var root_c := tabs.get_current_tab_control() if tabs else null
+	if root_c == null: return out
+	var cands: Array = [root_c] + root_c.find_children("*", "ScrollContainer", true, false) + root_c.find_children("*", "RichTextLabel", true, false)
+	var hits := []
+	for c in cands:
+		var cc := c as Control
+		if cc == null or not cc.is_visible_in_tree() or not cc.get_global_rect().has_point(pos): continue
+		var b: ScrollBar = cc.get_v_scroll_bar() if cc.has_method("get_v_scroll_bar") else null
+		if _can_scroll(b): hits.append([cc, b])
+	hits.sort_custom(func(a, b): return a[0].get_path().get_name_count() > b[0].get_path().get_name_count())   # deepest first
+	for h in hits: out.append(h[1])
+	return out
+
+func _bar_set(b: ScrollBar, v: float) -> float:
+	var mx: float = maxf(0.0, b.max_value - b.page)
+	var f := clampf(v, b.min_value, mx)
+	_acc[b.get_instance_id()] = f
+	b.value = roundf(f)
+	return f
+
+func _bar_pos(b: ScrollBar) -> float:
+	var f: float = _acc.get(b.get_instance_id(), b.value)
+	return f if absf(f - b.value) < 1.0 else b.value
+
+## scroll whatever is under `pos` by `px` layout pixels (+ = further down); returns true if something moved
+func scroll_at(pos: Vector2, px: float) -> bool:
+	for b in _bars_at(pos):
+		var before := _bar_pos(b)
+		if absf(_bar_set(b, before + px) - before) > 0.001: return true
+	return false
+
+## (kept for callers without a point) scroll the open tab's page
+func scroll_by(px: float) -> int:
+	var sc := tabs.get_current_tab_control() as ScrollContainer if tabs else null
+	if sc == null: return -1
+	_bar_set(sc.get_v_scroll_bar(), _bar_pos(sc.get_v_scroll_bar()) + px)
+	return sc.scroll_vertical
+
+## close the transient bits (an open dropdown, a text field's focus ⇒ the VR keyboard) — the rig calls this on menu close
+func close_transient() -> void:
+	_close_dd(); end_text()
+
+func end_text() -> void:
+	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if f is LineEdit: f.release_focus()
+
+func _close_dd() -> void:
+	if _open_dd and is_instance_valid(_open_dd): _open_dd.set_open(false)
+	_open_dd = null
+
+const DRAG_START_PX := 20.0                ## viewport px of vertical laser travel (trigger held) before it's a scroll, not a click
+var _open_dd: Dropdown
+var _swallow_t := false                    ## this press closed a dropdown (a click OUTSIDE it): eat its touch …
+var _swallow_m := false                    ## … and its mouse half (XR Tools sends both, touch first)
+var _swallow_next_m := false
+var _drag_bar: ScrollBar                    ## a trigger press on something scrollable: maybe a drag-scroll
+var _drag_from := Vector2.ZERO
+var _drag_y0 := 0.0
+var _dragging := false
+
+## events reach this via the panel's SubViewport (XR Tools pushes a touch AND a mouse event per laser press) or the
+## desktop overlay. Click OUTSIDE an open dropdown = close it (and the click goes nowhere — no accidental pick behind it).
+## Trigger held + laser moved up/down ≥ DRAG_START_PX on a page = drag-scroll; the press under it is cancelled
+## (NOTIFICATION_DRAG_BEGIN clears a BaseButton's press attempt — measured in a bare probe 10-29) so a drag never clicks.
+func _input(e: InputEvent) -> void:
+	if not is_visible_in_tree(): return
+	var st := e as InputEventScreenTouch
+	var mb := e as InputEventMouseButton
+	if mb and mb.button_index != MOUSE_BUTTON_LEFT: mb = null
+	if st and st.index != 0: st = null
+	if st or mb:
+		var down: bool = st.pressed if st else mb.pressed
+		var pos: Vector2 = st.position if st else mb.position
+		if down:
+			if st or not _swallow_next_m:
+				if _open_dd and is_instance_valid(_open_dd) and _open_dd.open and not _open_dd.hit(pos):
+					_close_dd()
+					if st: _swallow_t = true; _swallow_next_m = true
+					else: _swallow_m = true
+					get_viewport().set_input_as_handled(); return
+			elif mb and _swallow_next_m:
+				_swallow_next_m = false; _swallow_m = true
+				get_viewport().set_input_as_handled(); return
+			if mb: _drag_begin(pos)
+		else:
+			if st and _swallow_t:
+				_swallow_t = false; _swallow_next_m = false; get_viewport().set_input_as_handled(); return
+			if mb and _swallow_m:
+				_swallow_m = false; get_viewport().set_input_as_handled(); return
+			if mb: _drag_bar = null; _dragging = false
+		return
+	if _swallow_t or _swallow_m:
+		if e is InputEventMouseMotion or e is InputEventScreenDrag: get_viewport().set_input_as_handled()
+		return
+	var mm := e as InputEventMouseMotion
+	if mm and _drag_bar and is_instance_valid(_drag_bar) and (mm.button_mask & MOUSE_BUTTON_MASK_LEFT):
+		if not _dragging and absf(mm.position.y - _drag_from.y) >= DRAG_START_PX:
+			_dragging = true
+			propagate_notification(NOTIFICATION_DRAG_BEGIN)        # cancel the button / checkbox the press began on
+		if _dragging:
+			var k: float = maxf(0.01, get_global_transform().get_scale().y)
+			_bar_set(_drag_bar, _drag_y0 - (mm.position.y - _drag_from.y) / k)
+
+func _drag_begin(pos: Vector2) -> void:
+	_drag_bar = null; _dragging = false
+	var bars := _bars_at(pos)
+	if bars.is_empty(): return
+	var root_c := tabs.get_current_tab_control()
+	for b in bars: if (b as Control).get_global_rect().has_point(pos): return     # a scrollbar drags itself
+	for sl in root_c.find_children("*", "Slider", true, false):                  # a slider's own drag wins
+		if (sl as Control).is_visible_in_tree() and (sl as Control).get_global_rect().has_point(pos): return
+	_drag_bar = bars[0]; _drag_from = pos; _drag_y0 = _bar_pos(_drag_bar)
+
+func _dd() -> Dropdown:
+	var o := Dropdown.new()
+	o.opened.connect(func():
+		if _open_dd and is_instance_valid(_open_dd) and _open_dd != o: _open_dd.set_open(false)
+		_open_dd = o)
+	return o
+
+## IN-PANEL DROPDOWN — replaces OptionButton (Zeke 10-29, headset: "I have to HOLD the trigger to keep a dropdown open;
+## let go and it closes — I picked an avatar by accident"). Root cause (sim + bare probe 10-29, Godot 4.7.2): an
+## OptionButton opens its PopupMenu (a separate embedded Window) on PRESS, and XR Tools' Viewport2Din3D sends every laser
+## press TWICE — a ScreenTouch then a MouseButton. The touch-down opens the popup, the mouse-down of the SAME pull lands
+## outside it and closes it again, and the popup's release logic keys off the real mouse mask (always 0 for pushed
+## events) — so it lived only as long as the press stream happened to keep it. This one is plain Buttons inside the page
+## (they fire once per pull, on release): click = open, it stays open, click a choice = pick it, click outside = close.
+## Same API the menu used: add_item / selected / select / get_item_text / item_count / item_selected.
+class Dropdown extends Button:
+	signal item_selected(index: int)
+	signal opened
+	var items: Array[String] = []
+	var selected := -1: set = _set_selected
+	var open := false
+	var item_count: int:
+		get: return items.size()
+	var list: PanelContainer                ## shown full-width UNDER this dropdown's row while open
+	var _grid: GridContainer
+
+	func _init() -> void:
+		alignment = HORIZONTAL_ALIGNMENT_LEFT; clip_text = true
+		icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		custom_minimum_size = Vector2(200, 30); size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		list = PanelContainer.new(); list.visible = false
+		var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.12, 0.09, 0.19, 0.98)
+		sb.border_color = ACCENT; sb.set_border_width_all(1); sb.set_corner_radius_all(8); sb.set_content_margin_all(6)
+		list.add_theme_stylebox_override("panel", sb)
+		_grid = GridContainer.new(); _grid.add_theme_constant_override("h_separation", 6); _grid.add_theme_constant_override("v_separation", 4)
+		list.add_child(_grid)
+		pressed.connect(func(): set_open(not open))
+
+	func _ready() -> void:
+		icon = get_theme_icon("arrow", "OptionButton")
+		var row := get_parent()
+		if list.get_parent() == null and row and row.get_parent():        # the list goes right after my row in the page
+			var page := row.get_parent()
+			page.add_child(list); page.move_child(list, row.get_index() + 1)
+
+	func _exit_tree() -> void:
+		if is_queued_for_deletion() and is_instance_valid(list): list.queue_free()
+
+	func add_item(t: String) -> void:
+		var i := items.size(); items.append(t)
+		var b := Button.new(); b.name = "item%d" % i; b.text = t; b.clip_text = true
+		b.custom_minimum_size = Vector2(0, 32); b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): _pick(i))
+		_grid.add_child(b)
+		_grid.columns = 1 if items.size() <= 6 else (2 if items.size() <= 14 else 3)
+		if selected < 0: selected = 0
+		else: _refresh()
+
+	func get_item_text(i: int) -> String: return items[i] if i >= 0 and i < items.size() else ""
+	func select(i: int) -> void: selected = i
+
+	func _set_selected(i: int) -> void:
+		selected = i; _refresh()
+
+	func _refresh() -> void:
+		text = get_item_text(selected)
+		for b in _grid.get_children():
+			var on: bool = b.name == "item%d" % selected
+			if on: b.add_theme_color_override("font_color", ACCENT)
+			else: b.remove_theme_color_override("font_color")
+
+	func _pick(i: int) -> void:
+		selected = i; set_open(false)
+		item_selected.emit(i)
+
+	func set_open(on: bool) -> void:
+		if open == on: return
+		open = on; list.visible = on
+		if on:
+			opened.emit()
+			var sc := get_parent()
+			while sc and not (sc is ScrollContainer): sc = sc.get_parent()
+			if sc: _show_in.call_deferred(sc)
+
+	## scroll so as much of the open list shows as fits — but never past my own head (the button stays in view)
+	func _show_in(sc: ScrollContainer) -> void:
+		await get_tree().process_frame                      # (the list's size exists after one layout pass)
+		if not open or not is_instance_valid(sc) or sc.get_child_count() == 0: return
+		var page := sc.get_child(0) as Control
+		var k: float = maxf(0.01, page.get_global_transform().get_scale().y)
+		var top: float = (get_global_rect().position.y - page.get_global_rect().position.y) / k
+		var bottom: float = (list.get_global_rect().end.y - page.get_global_rect().position.y) / k
+		sc.scroll_vertical = roundi(minf(maxf(sc.scroll_vertical, bottom - sc.size.y + 4.0), top - 4.0))
+
+	## a point (viewport coords) on me or my open list — only the part the page's scroll view actually shows (a click on
+	## the tab bar over my scrolled-away rect is OUTSIDE: it closes me, it doesn't switch tabs behind an open list)
+	func hit(p: Vector2) -> bool:
+		var sc := get_parent()
+		while sc and not (sc is ScrollContainer): sc = sc.get_parent()
+		if sc and not (sc as Control).get_global_rect().has_point(p): return false
+		return get_global_rect().has_point(p) or (list.visible and list.get_global_rect().has_point(p))
 
 func _row(parent: Control, label: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
@@ -158,7 +401,7 @@ func _fmt(x: float, step: float) -> String:
 	return str(int(round(x))) if step >= 1.0 else ("%.2f" % x)
 
 func _check(parent: Control, label: String, s: String, k: String) -> void:
-	var c := CheckBox.new(); c.text = label
+	var c := CheckBox.new(); c.text = label; c.name = "ck_%s_%s" % [s, k]
 	c.button_pressed = bool(Settings.get_value(s, k))
 	c.toggled.connect(func(on: bool): Settings.set_value(s, k, on))
 	parent.add_child(c)
@@ -167,7 +410,7 @@ func _check(parent: Control, label: String, s: String, k: String) -> void:
 ## that's normally "Headset Microphone (Oculus Virtual Audio Device)"); pick one to pin it.
 func _mic_row(parent: Control) -> void:
 	var h := _row(parent, "Microphone")
-	var o := OptionButton.new()
+	var o := _dd(); o.name = "dd_audio_mic_device"
 	var devs := AudioServer.get_input_device_list()
 	for d in devs: o.add_item(d)
 	o.selected = max(devs.find(str(Settings.get_value("audio", "mic_device"))), 0)
@@ -178,7 +421,7 @@ func _mic_row(parent: Control) -> void:
 ## then ON AIR streams it to everyone through the temple speakers. Your voice mic pauses while you're on air.
 func _dj_row(parent: Control) -> void:
 	var h := _row(parent, "DJ line-in")
-	var o := OptionButton.new()
+	var o := _dd(); o.name = "dd_audio_dj_device"
 	var devs := AudioServer.get_input_device_list()
 	for d in devs: o.add_item(d)
 	o.selected = max(devs.find(str(Settings.get_value("audio", "dj_device"))), 0)
@@ -195,7 +438,7 @@ func _dj_row(parent: Control) -> void:
 
 func _option(parent: Control, label: String, s: String, k: String, items: Array, by_index := false) -> void:
 	var h := _row(parent, label)
-	var o := OptionButton.new()
+	var o := _dd(); o.name = "dd_%s_%s" % [s, k]
 	for it in items: o.add_item(str(it))
 	var cur = Settings.get_value(s, k)
 	o.selected = int(cur) if by_index else max(items.find(cur), 0)
@@ -204,10 +447,15 @@ func _option(parent: Control, label: String, s: String, k: String, items: Array,
 
 func _text(parent: Control, label: String, s: String, k: String) -> void:
 	var h := _row(parent, label)
-	var e := LineEdit.new(); e.text = str(Settings.get_value(s, k))
+	var e := LineEdit.new(); e.name = "le_%s_%s" % [s, k]; e.text = str(Settings.get_value(s, k))
 	e.max_length = 24; e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	e.text_submitted.connect(func(t: String): Settings.set_value(s, k, t.strip_edges()))
-	e.focus_exited.connect(func(): Settings.set_value(s, k, e.text.strip_edges()))
+	e.text_submitted.connect(func(t: String):
+		Settings.set_value(s, k, t.strip_edges())
+		e.release_focus.call_deferred())                           # Enter = done (the VR keyboard closes with the focus)
+	e.focus_entered.connect(func(): text_focus.emit(true))
+	e.focus_exited.connect(func():
+		Settings.set_value(s, k, e.text.strip_edges())
+		text_focus.emit(false))
 	h.add_child(e)
 
 ## ---------- Build tab (live building: see build.gd) ----------
@@ -229,7 +477,7 @@ func _build_page(p: VBoxContainer) -> void:
 			if Build.selected_id() != "": Build.op("edit", {"id": Build.selected_id(), "c": hex}))
 		cols.add_child(b)
 	var mrow := _row(p, "Material")
-	var ob := OptionButton.new()
+	var ob := _dd(); ob.name = "dd_build_material"
 	for m in Build.MATERIALS: ob.add_item(m)
 	ob.item_selected.connect(func(i):
 		Build.material = Build.MATERIALS[i]
@@ -316,7 +564,7 @@ func _long_axis() -> Vector3:
 func _powers_page(p: VBoxContainer) -> void:
 	var pw = Net.powers
 	var h := _row(p, "My power")
-	var o := OptionButton.new(); var ids: Array = pw.LIST.keys()
+	var o := _dd(); o.name = "dd_powers_power"; var ids: Array = pw.LIST.keys()
 	for id in ids: o.add_item(pw.label(id))
 	o.selected = max(ids.find(pw.mine()), 0)
 	o.item_selected.connect(func(i: int): pw.pick(ids[i]))

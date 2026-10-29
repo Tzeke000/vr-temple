@@ -55,7 +55,8 @@ func _physics_process(delta: float) -> void:
 		var lz = rig.pointer.get_node_or_null("Laser")
 		var lt = rig.pointer.last_target
 		d["laser"] = {"visible": lz.visible if lz else null, "target": str(lt.name) if lt else "",
-			"dist": snappedf(rig.pointer.global_position.distance_to(rig.pointer.last_collided_at), 0.001) if lt else -1.0}
+			"dist": snappedf(rig.pointer.global_position.distance_to(rig.pointer.last_collided_at), 0.001) if lt else -1.0,
+			"at": _v(rig.pointer.last_collided_at) if lt else null}
 	for side in ["left", "right"]:
 		var c: XRController3D = rig.left if side == "left" else rig.right
 		var pc: XRController3D = rig.palm_l if side == "left" else rig.palm_r
@@ -192,6 +193,8 @@ func _read_cmds() -> void:
 			"quit": get_tree().quit()
 			"shot": _shot(c)
 			"iris": _iris(c)
+			"menu": rig.set_menu(bool(c.get("on", true))); _line({"ev": "ack", "cmd": "menu"})   # (10-29) open/close the settings panel
+			"menu_ui": _menu_ui(c)                        # {"cmd":"menu_ui","names":[..],"tab":i} → settings panel widgets in the world (10-29)
 			"phase":                                     # day/night for stills: {"cmd":"phase","value":0.2|0.74}
 				if Net.world and Net.world.daynight: Net.world.daynight.set_phase(float(c.value))
 				_line({"ev": "ack", "cmd": "phase"})
@@ -607,3 +610,49 @@ func _gest_rt() -> Array:                                 # what everyone else w
 	var p: Dictionary = rig.get_pose()
 	var u := PosePack.unpack(PosePack.pack(p.head, p.left, p.right, 1.0, Vector4.ZERO, p.get("fbt", {}), p.get("gest", [0, 0])))
 	return u[7] if u[0] else []
+
+## a point in a Viewport2Din3D's 2D viewport → the world point on its screen's front face (XR Tools' global_to_viewport inverted)
+static func _vp_world(v3: Node3D, p: Vector2) -> Array:
+	var cs: CollisionShape3D = v3.get_node("StaticBody3D/CollisionShape3D")
+	var ss: Vector2 = v3.screen_size; var vs: Vector2 = v3.viewport_size
+	return _v(cs.global_transform * Vector3((p.x / vs.x - 0.5) * ss.x, (0.5 - p.y / vs.y) * ss.y, 0.01))
+
+## (10-29, Zeke's three menu fixes) the settings panel as the laser sees it: named widgets' world centres, open dropdowns +
+## their items, the page scroll, the focused text field, the VR keyboard + its keys. {"tab":i} switches tab first.
+func _menu_ui(c: Dictionary) -> void:
+	var mp = rig.menu_panel; var root = mp.get("scene_node")
+	if root == null: _line({"ev": "mark", "name": "menu_ui", "error": "no panel"}); return
+	var tabs: TabContainer = root.find_children("*", "TabContainer", true, false)[0]
+	if c.has("tab"): tabs.current_tab = int(c.tab); for k in 3: await get_tree().process_frame
+	var ctl := {}
+	for nm in c.get("names", []):
+		var n = root.find_child(str(nm), true, false)
+		if n is Control:
+			var r: Rect2 = n.get_global_rect()
+			ctl[nm] = {"at": _vp_world(mp, r.get_center()), "vis": n.is_visible_in_tree(), "y": snappedf(r.get_center().y, 0.1),
+				"text": str(n.get("text")) if n.get("text") != null else "", "items": [], "open": bool(n.get("open")) if n.get("open") != null else false}
+			if n.has_method("get_v_scroll_bar"): ctl[nm]["sv"] = n.get_v_scroll_bar().value; ctl[nm]["sv_max"] = n.get_v_scroll_bar().max_value - n.get_v_scroll_bar().page
+			if n.get("open") and n.get("list"):              # an open in-panel dropdown: where each choice is
+				for b in n.list.find_children("item*", "Button", true, false):
+					ctl[nm].items.append({"text": b.text, "at": _vp_world(mp, b.get_global_rect().get_center()), "y": snappedf(b.get_global_rect().get_center().y, 0.1)})
+	var popups := []                                      # any Godot popup window open inside the panel (OptionButton era)
+	for w in root.find_children("*", "PopupMenu", true, false): if w.visible: popups.append(str(w.get_parent().name))
+	var sc = tabs.get_current_tab_control()
+	var fo = root.get_viewport().gui_get_focus_owner()
+	var out := {"ev": "mark", "name": "menu_ui", "ctl": ctl, "popups": popups, "tab": tabs.current_tab, "n": _v(mp.global_basis.z.normalized()),
+		"view": [snappedf(sc.get_global_rect().position.y, 0.1), snappedf(sc.get_global_rect().end.y, 0.1)] if sc is ScrollContainer else [],
+		"scroll": sc.scroll_vertical if sc is ScrollContainer else -1, "scroll_max": (sc.get_v_scroll_bar().max_value - sc.size.y) if sc is ScrollContainer else -1,
+		"focus": str(fo.name) if fo else "", "laser_on_menu": rig.pointer.last_target == mp.get_node("StaticBody3D")}
+	var kb = rig.get("keyboard")
+	if kb and kb.get("scene_node"):
+		var kr = kb.get("scene_node")
+		var keys := {}
+		for b in kr.find_children("*", "Button", true, false):          # every key: its WHOLE hit cell (centre + size, px)
+			if b.has_meta("key"):
+				var r: Rect2 = b.get_global_rect()
+				keys[str(b.get_meta("key"))] = {"at": _vp_world(kb, r.get_center()), "w": r.size.x, "h": r.size.y}
+		var o: Array = _vp_world(kb, Vector2.ZERO); var px: Array = _vp_world(kb, Vector2(1, 0)); var py: Array = _vp_world(kb, Vector2(0, 1))
+		out["kb"] = {"shown": kb.visible, "keys": keys, "n": _v(kb.global_basis.z.normalized()), "layer": kr.get("layer"),
+			"laser_on": rig.pointer.last_target != null and rig.pointer.last_target == kb.get_node_or_null("StaticBody3D"),
+			"ux": [px[0] - o[0], px[1] - o[1], px[2] - o[2]], "uy": [py[0] - o[0], py[1] - o[1], py[2] - o[2]]}
+	_line(out)

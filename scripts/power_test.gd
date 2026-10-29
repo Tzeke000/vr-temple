@@ -110,8 +110,8 @@ func _offline() -> void:
 	var menu: Control = load("res://scenes/settings_menu.tscn").instantiate(); add_child(menu)
 	await get_tree().process_frame
 	var page: Node = menu.find_child("Powers", true, false)
-	var ob: OptionButton = null
-	for c in page.find_children("*", "OptionButton", true, false): ob = c; break
+	var ob = null                                                 # (10-29) the menu's in-panel Dropdown (was an OptionButton)
+	for c in page.find_children("*", "Button", true, false): if c.has_method("get_item_text"): ob = c; break
 	var wi := -1
 	for i in ob.item_count: if ob.get_item_text(i) == "Web slinging": wi = i
 	ob.select(wi); ob.item_selected.emit(wi)

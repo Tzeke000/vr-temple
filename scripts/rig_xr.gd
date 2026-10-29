@@ -104,6 +104,21 @@ func _ready() -> void:
 	menu_panel.enabled = false
 	menu_panel.connect_scene_signal("close_requested", func(): set_menu(false))
 	_scale_menu.call_deferred()
+	# VR KEYBOARD (Zeke 10-29: "a keyboard I can actually type on in VR · hit areas EXACT · numbers, shift, X close"):
+	# vr_keyboard.gd in its own Viewport2Din3D under the panel, up while one of the panel's text fields has focus. Its keys
+	# are pushed ONLY into the panel's SubViewport (the focused LineEdit types; nothing reaches the game). X / Enter = done.
+	keyboard = load(XRT + "objects/viewport_2d_in_3d.tscn").instantiate()
+	keyboard.name = "VRKeyboard"
+	keyboard.screen_size = Vector2(0.64, 0.64 * 372.0 / 792.0)
+	keyboard.viewport_size = Vector2(792, 372)
+	keyboard.input_keyboard = false
+	keyboard.scene = load("res://scenes/vr_keyboard.tscn")
+	add_child(keyboard)
+	keyboard.visible = false; keyboard.enabled = false
+	keyboard.connect_scene_signal("send", _kb_send)
+	keyboard.connect_scene_signal("close_requested", func(): _menu_root_call("end_text"); _on_text_focus(false))
+	keyboard.connect_scene_signal("clicked", func(): haptic("R", 0.25, 0.015))
+	menu_panel.connect_scene_signal("text_focus", _on_text_focus)
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
@@ -163,6 +178,7 @@ func _ready() -> void:
 
 var teleport: Node3D
 var wrist_menu: Node3D
+var keyboard: Node3D                      ## the VR keyboard (vr_keyboard.gd in a Viewport2Din3D), up while a menu text field has focus
 var fbt: Node3D
 var run: Node3D
 var kicker: Node3D
@@ -595,10 +611,52 @@ func _scale_menu() -> void:
 		(root as Control).scale = Vector2(1.4, 1.4)
 		(root as Control).size = Vector2(600, 428)
 
+func _menu_root_call(m: String) -> void:
+	var root = menu_panel.get("scene_node")
+	if root and root.has_method(m): root.call(m)
+
+## a menu text field gained / lost focus → the keyboard comes up under the panel, tilted back toward my eyes / goes away
+func _on_text_focus(on: bool) -> void:
+	if on and menu_panel.visible:
+		if not keyboard.visible:
+			var t: Transform3D = menu_panel.global_transform
+			keyboard.global_transform = Transform3D(t.basis * Basis(Vector3.RIGHT, deg_to_rad(-28.0)), t * Vector3(0, -0.42, 0.12))
+			var kr = keyboard.get("scene_node")
+			if kr and kr.has_method("reset"): kr.reset()
+		keyboard.visible = true; keyboard.enabled = true
+	else:
+		keyboard.visible = false; keyboard.enabled = false
+
+## one VR-keyboard key → the settings panel's SubViewport only (press + release), where the focused LineEdit takes it
+func _kb_send(kc: int, uc: int) -> void:
+	var vp = menu_panel.get_node_or_null("Viewport")
+	if vp == null: return
+	for down in [true, false]:
+		var ev := InputEventKey.new(); ev.keycode = kc; ev.physical_keycode = kc; ev.unicode = uc; ev.pressed = down
+		vp.push_input(ev)
+
+## MENU SCROLL ON THE STICK (Zeke 10-29: "long menus must scroll while I point at them"): while the laser is ON the
+## settings panel the right stick's up/down scrolls whatever overflows under it — and snap/smooth turn (the only thing on that stick)
+## is off meanwhile, staying off until the stick comes back to centre (no snap the moment the laser slides off the panel)
+const MENU_SCROLL_PX_S := 700.0           ## layout px per second at full deflection (a 428-px page ≈ 0.6 s)
+var _menu_stick_block := false
+func _menu_stick(delta: float) -> void:
+	var on: bool = menu_panel.visible and pointer.enabled and pointer.last_target != null and pointer.last_target == menu_panel.get_node_or_null("StaticBody3D")
+	var st: Vector2 = right.get_vector2("primary")
+	var block: bool = on or (_menu_stick_block and st.length() > 0.2)
+	if block != _menu_stick_block:
+		_menu_stick_block = block; turn.enabled = not block
+	if on and absf(st.y) > 0.15:                       # whatever overflows UNDER the laser: the page, an open list, the credits
+		var root = menu_panel.get("scene_node")
+		var at: Vector2 = pointer.last_target.global_to_viewport(pointer.last_collided_at)
+		if root and root.has_method("scroll_at"): root.scroll_at(at, -st.y * MENU_SCROLL_PX_S * delta)
+
 ## Opens the settings panel ~1.0 m in front of the head, upright, facing you.
 func set_menu(on: bool) -> void:
+	if not on: _menu_root_call("close_transient")        # (10-29) an open dropdown / the keyboard don't outlive the panel
 	menu_panel.visible = on
 	menu_panel.enabled = on
+	if not on: _on_text_focus(false)
 	if on:
 		var head := camera.global_transform
 		var fwd := -head.basis.z; fwd.y = 0
@@ -1155,6 +1213,7 @@ func _keep_drawing(delta: float) -> void:
 func _process(delta: float) -> void:
 	_keep_drawing(delta)
 	_laser_reach()
+	_menu_stick(delta)
 	_b_resolve()
 	_palm_watch(delta)
 	if Build.drawing: Build.pen_move(_pen_tip())
