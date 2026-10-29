@@ -202,7 +202,12 @@ func _tick_gaze(delta: float) -> void:
 	var ang := _gaze.angle_to(want)
 	if ang < 1e-4: _gaze = want; _gaze_w = 0.0; return
 	_gaze_w = max(_gaze_w + (GAZE_K * ang - 2.0 * sqrt(GAZE_K) * _gaze_w) * delta, 0.0)
-	_gaze = _gaze.slerp(want, clamp(_gaze_w * delta / ang, 0.0, 1.0)).normalized()
+	var tgt := want
+	if ang > PI - 0.05:                                          # an exact about-face: slerp between opposite vectors is
+		var side := Vector3.UP.cross(_gaze)                      # undefined (10-29: my eye stayed put) — turn via my right
+		tgt = (side.normalized() if side.length() > 0.01 else Vector3.RIGHT)
+		ang = _gaze.angle_to(tgt)
+	_gaze = _gaze.slerp(tgt, clamp(_gaze_w * delta / max(ang, 1e-4), 0.0, 1.0)).normalized()
 
 static func _socket_dir(side: String) -> Vector3:
 	return {"L": Vector3.LEFT, "R": Vector3.RIGHT, "U": Vector3.UP, "D": Vector3.DOWN}[side]
@@ -1655,7 +1660,7 @@ func _state() -> Dictionary:
 	return {"ok": true, "me": [snappedf(me.x, 0.001), snappedf(me.y, 0.001), snappedf(me.z, 0.001)], "online": Net.online(), "admin": Net.is_admin,
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
-		"people": people, "props_near": near.slice(0, 20), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
+		"people": people, "props_near": near.slice(0, 20), "depth": depth_view(), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
 		"iris_thrust_seen": float(Net.iris_remote().get_meta("iris_thrust", 0.0)) if Net.iris_remote() else -1.0,   # (a test player: Iris's thruster as I see it)
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
 			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},
@@ -1664,6 +1669,54 @@ func _state() -> Dictionary:
 			"hand_held_by": _held_by(),
 			"tips": {"L": _v3(body._arms["L"].tip.global_position), "R": _v3(body._arms["R"].tip.global_position), "U": _v3(body._arms["U"].tip.global_position), "D": _v3(body._arms["D"].tip.global_position)} if body and body._arms.has("D") else {},
 			"blocked_by": _last_block.what if Time.get_unix_time_from_system() - float(_last_block.t) < 2.0 else ""}}
+
+## DEPTH SENSE (Zeke 10-29: "a depth sensor for yourself — not one laser, your ENTIRE FOV: you know how far away the
+## ground is, that there's a wall in here and which way, if it's an opening, if you're about to run into a person").
+## A DEPTH_COLS × DEPTH_ROWS grid of rays across my field of view from my eye (world + props + people's bodies; my own
+## body excluded), plus one ray straight down. → grid (metres, SIGHT_M = nothing within range), the nearest return and
+## its direction, what's straight ahead, the floor below me, and the OPEN directions at eye level (≥ OPEN_M clear).
+const DEPTH_COLS := 11
+const DEPTH_ROWS := 7
+const OPEN_M := 4.0
+func depth_view() -> Dictionary:
+	var head: Transform3D = get_pose()["head"]
+	var space := get_world_3d().direct_space_state
+	var ex := []
+	if body: for co in body.find_children("*", "CollisionObject3D", true, false): ex.append((co as CollisionObject3D).get_rid())
+	var mask: int = Layers.WORLD | Layers.PROPS | Layers.HELD | Layers.REMOTE_HAND | Layers.SELF_BODY
+	var grid := []; var yaws := []; var pitches := []
+	var nearest := {"m": SIGHT_M, "yaw": 0.0, "pitch": 0.0}
+	var open := []
+	for r in DEPTH_ROWS:
+		var pitch: float = FOV_V * 0.5 - FOV_V * r / float(DEPTH_ROWS - 1)
+		pitches.append(snappedf(pitch, 0.1))
+		var row := []
+		for c in DEPTH_COLS:
+			var yaw: float = -FOV_H * 0.5 + FOV_H * c / float(DEPTH_COLS - 1)
+			if r == 0: yaws.append(snappedf(yaw, 0.1))
+			var dir: Vector3 = head.basis * (Basis(Vector3.UP, deg_to_rad(-yaw)) * Basis(Vector3.RIGHT, deg_to_rad(pitch)) * Vector3.FORWARD)
+			var q := PhysicsRayQueryParameters3D.create(head.origin, head.origin + dir * SIGHT_M, mask); q.exclude = ex
+			var h := space.intersect_ray(q)
+			var d: float = SIGHT_M if h.is_empty() else head.origin.distance_to(h.position)
+			row.append(snappedf(d, 0.1))
+			if d < float(nearest.m): nearest = {"m": snappedf(d, 0.1), "yaw": snappedf(yaw, 0.1), "pitch": snappedf(pitch, 0.1), "what": _what(h.collider) if not h.is_empty() else ""}
+			if r == DEPTH_ROWS / 2 and d >= OPEN_M: open.append(snappedf(yaw, 0.1))
+		grid.append(row)
+	var qd := PhysicsRayQueryParameters3D.create(head.origin, head.origin + Vector3.DOWN * 60.0, mask); qd.exclude = ex
+	var hd := space.intersect_ray(qd)
+	var mid: Array = grid[DEPTH_ROWS / 2]
+	return {"grid": grid, "yaw_deg": yaws, "pitch_deg": pitches, "ahead_m": mid[DEPTH_COLS / 2], "nearest": nearest,
+		"floor_below_m": snappedf(head.origin.distance_to(hd.position), 0.01) if not hd.is_empty() else null,
+		"open_yaw_deg": open, "note": "yaw + = right, pitch + = up; %d m = nothing that way" % int(SIGHT_M)}
+
+## a short name for what a depth ray hit (a person, a prop id, or the world piece's node name)
+func _what(n) -> String:
+	if n == null: return ""
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		if ra.get("_body") == n or (n is Node and ra.is_ancestor_of(n)): return "person:" + str(ra.display_name)
+	if n.get("prop_id") != null: return "prop:" + str(n.prop_id)
+	return "world:" + str((n as Node).name)
 
 func _v3(v: Vector3) -> Array:
 	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001), snappedf(v.z, 0.001)]
