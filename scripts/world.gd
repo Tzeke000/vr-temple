@@ -648,7 +648,7 @@ func _build_playground() -> void:
 		p.prop_id = "p%d" % n[0]; n[0] += 1
 		p.parts = mug_parts(col); p.color = col
 		p.vis_model = "res://props/mug/mug.glb"; p.vis_xform = Transform3D(Basis(), Vector3(0, -0.05, 0)); p.vis_tint = true   # a real mug (10-26)
-		p.grips = [{"at": Vector3(0.066, 0, 0), "curl": Vector2(0.9, 0.85), "reach": 0.09}]   # fingers through the handle
+		p.grips = [{"at": Vector3(0.066, 0, 0), "curl": Vector2(0.9, 0.85), "reach": 0.2}]   # fingers through the handle — (10-29 Zeke: "grab the mouth of the cup and it goes to the handle, like other VR games") reach covers the whole mug
 		p.position = at; p.rotation.y = yaw
 		add_child(p); Props.register(p)
 	mug.call(Color(0.92, 0.9, 0.86), t + Vector3(-0.5, 0.05, -0.15), 0.4)

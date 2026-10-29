@@ -222,8 +222,10 @@ func _controller(tracker: String) -> XRController3D:
 	ch.add_child(pr)
 	# grab: grip to pick up (any loose object), second hand on it = two-handed; held objects keep
 	# colliding through the collision hand and weigh it down
-	var pick = load(XRT + "functions/function_pickup.tscn").instantiate()
-	pick.grab_distance = 0.12
+	# (10-29) our subclass: picks by the closest point on each candidate's COLLIDER (not its origin) — pickup_surface.gd
+	var pick = Node3D.new(); pick.set_script(load("res://scripts/pickup_surface.gd")); pick.name = "FunctionPickup"
+	pick.grab_collision_mask = 327684                                          # (XR Tools' scene default)
+	pick.grab_distance = PALM_GRAB_M
 	# XR Tools' grab mask is props (L3) + climbables (L19) — NOT the held layer, so the second hand could never even SEE a
 	# held object: two-handed grabs never worked in VR (bug sweep 4). Held + rigid-held are grabbable by the other hand.
 	pick.grab_collision_mask = pick.grab_collision_mask | Layers.HELD | Layers.RIGID_HELD
@@ -913,11 +915,15 @@ func _holding_hand_masks() -> void:
 ## drags it to the hand (smashing whatever is in the way) until the slip rule lets go. FIX: every physics tick drop any
 ## entry that is gone, or not overlapping the grab area AND farther than GRAB_MEMORY_M from the hand (held = kept).
 const GRAB_MEMORY_M := 0.6
+const PALM_GRAB_M := 0.12            ## (10-29) kept at 0.12: the sphere sits on the GRIP point, a few cm from the palm you see — 0.08 there missed a palm-on-the-pistol grab (xr/web W15)
 var grab_memory_pruned := 0                      ## (tests) stale entries removed
 func _prune_grab_memory() -> void:
 	for i in 2:
 		var pk = _pickup(i)
 		if pk == null: continue
+		# (10-29, tried + measured) moving the grab sphere onto the palm POSE broke holding in the sim (xr/hold H3: a held
+		# can sat away from the collision hand — on Quest-over-SteamVR the palm pose is a fallback 60° off the grip). The
+		# sphere stays on the grip; the fix that kept is the SURFACE-distance pick + the 8 cm reach (pickup_surface.gd).
 		var area: Area3D = pk.get("_grab_area")
 		var list: Array = pk._object_in_grab_area
 		for o in list.duplicate():
