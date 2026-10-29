@@ -195,7 +195,7 @@ func _attach(hand: int, hit: Dictionary, body_pos: Vector3) -> void:
 	var col: Node3D = hit.collider as Node3D
 	if _is_loose(col):
 		tug = 0.0                                                         # a prop isn't a perch: no tug
-	if _on_floor:
+	if _on_floor or _rig_on_floor():
 		tug = 0.0                                                         # ★ standing (Zeke 10-29: "standing on the ground the web pendulum
 		                                                                  #   wants to pull you in"): a strand shot from the ground attaches
 		                                                                  #   STRAIGHT at the exact distance — zero slack, NO pull; walk toward
@@ -314,6 +314,12 @@ func _dyn_body(w) -> RigidBody3D:
 ## One physics step while any web is on. p = the swing point now (chest), v = velocity, g = gravity vector,
 ## steer = desired horizontal direction × [0..1] (stick / WASD). Returns the new velocity (move with it this step).
 var _on_floor := false              ## the rig was on the ground at the last step (attach: no tug from the ground)
+func _rig_on_floor() -> bool:
+	if rig == null: return false
+	var b = rig.get("body")
+	if b != null and b.get("on_ground") != null: return bool(b.on_ground)          # VR: XR Tools PlayerBody
+	if rig.has_method("is_on_floor"): return rig.is_on_floor()                      # desktop CharacterBody3D
+	return false
 func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floor: bool) -> Vector3:
 	_on_floor = on_floor
 	if dt <= 0.0: return v

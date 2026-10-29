@@ -18,7 +18,7 @@ func run(n, which: String) -> void:
 	Engine.max_fps = 60
 	pl = net.world.player
 	city = net.world.get_node("City")
-	if which == "web": await _offline(); await _rescue_desktop()
+	if which == "web": await _offline(); await _rescue_desktop(); await _ground_no_tug()
 	elif which == "webswing": await _online_swing()
 	elif which == "webvr": await _vr_rig()
 	elif which == "webglue": await _glue()
@@ -970,3 +970,22 @@ func _grab_memory_vr(rig) -> void:
 	info.append("grab memory: far crate still listed %s, pruned %d" % [stale, rig.grab_memory_pruned])
 	T["GM1 a far object pushed into the left hand's grab list is forgotten (no grab-from-across-the-world)"] = not stale and rig.grab_memory_pruned > 0
 	far.queue_free(); Props.unregister("gm_crate")
+
+## NT (Zeke 10-29 "standing on the ground the web pendulum wants to pull you in"): a strand shot FROM THE GROUND attaches
+## straight at the exact distance — it must not drag a standing player toward the anchor
+func _ground_no_tug() -> void:
+	Settings.set_value("powers", "power", "web")
+	await _put(net.world.SPAWN + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(0, 2.8, 0))
+	await _wait_s(0.6)
+	var p0: Vector3 = pl.global_position
+	var hit: Dictionary = pl.web_shoot(1, (Vector3(0, 2.8, 0) - _cam_pos()).normalized(), true)
+	await _wait_s(1.2)
+	var moved: float = Vector2(pl.global_position.x - p0.x, pl.global_position.z - p0.z).length()
+	var w = pl._web.webs[1]
+	info.append("ground strand: hit %s, attached %s, tug %s, moved %.3f m" % [not hit.is_empty(), w != null, (w.get("tug") if w else null), moved])
+	T["NT1 a strand shot while standing attaches with NO tug and doesn't drag me (<0.15 m in 1.2 s)"] = not hit.is_empty() and w != null and float(w.get("tug", 0.0)) == 0.0 and moved < 0.15
+	pl._web.release_all(Vector3.ZERO)
+
+func _cam_pos() -> Vector3:
+	var c = pl.get("_cam")
+	return (c as Node3D).global_position if c else pl.global_position + Vector3(0, 1.6, 0)
