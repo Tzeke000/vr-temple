@@ -41,6 +41,7 @@ func _ready() -> void:
 	_mats.bridge = _mat(Color(0.3, 0.32, 0.36), 0.5, 0.4)
 	_ground()
 	_build_towers()
+	_downtown()
 	_sky_bridges()
 	_course()
 	_gates()
@@ -106,6 +107,14 @@ func _build_towers() -> void:
 		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = t.s; cs.shape = bs; cs.position = c; sb.add_child(cs)
 	var mmi := MultiMeshInstance3D.new(); mmi.name = "TowerMeshes"; mmi.multimesh = mm
 	mmi.material_override = _window_material(); add_child(mmi); Solid.decor(mmi)
+
+## DOWNTOWN (10-29): slim skyscrapers + narrow alleys + tunnels east of the grid (city_downtown.gd); its towers join
+## `towers` (aim assist, the pose-limit check) after the main MultiMesh is built
+var downtown: Node3D
+func _downtown() -> void:
+	downtown = Node3D.new(); downtown.set_script(load("res://scripts/city_downtown.gd")); add_child(downtown)
+	downtown.build(_window_material())
+	towers.append_array(downtown.towers)
 
 func _tower(rng: RandomNumberGenerator, at: Vector3, foot: Vector2, h: float) -> void:
 	var tint := rng.randf_range(0.0, 1.0)

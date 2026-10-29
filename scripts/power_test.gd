@@ -18,7 +18,7 @@ func run(n, which: String) -> void:
 	Engine.max_fps = 60
 	pl = net.world.player
 	city = net.world.get_node("City")
-	if which == "web": await _offline(); await _rescue_desktop(); await _ground_no_tug()
+	if which == "web": await _offline(); await _rescue_desktop(); await _ground_no_tug(); await _downtown_tests()
 	elif which == "webswing": await _online_swing()
 	elif which == "webvr": await _vr_rig()
 	elif which == "webglue": await _glue()
@@ -989,3 +989,33 @@ func _ground_no_tug() -> void:
 func _cam_pos() -> Vector3:
 	var c = pl.get("_cam")
 	return (c as Node3D).global_position if c else pl.global_position + Vector3(0, 1.6, 0)
+
+## DT (10-29): downtown — narrow alleys between the slim towers, three tunnels you can fly straight through (clear along
+## the axis, solid across the walls), all rooftops inside the pose limit (C2 covers the joined list)
+func _downtown_tests() -> void:
+	var dt = city.get("downtown")
+	if dt == null: T["DT0 downtown exists"] = false; return
+	await _frames(4)
+	var gaps := []
+	for i in dt.towers.size():
+		for j in range(i + 1, dt.towers.size()):
+			var a: Dictionary = dt.towers[i]; var b: Dictionary = dt.towers[j]
+			var dx: float = abs(a.c.x - b.c.x) - (a.s.x + b.s.x) * 0.5; var dz: float = abs(a.c.z - b.c.z) - (a.s.z + b.s.z) * 0.5
+			if (abs(a.c.z - b.c.z) < 0.5 and dx > 0.0 and dx < 6.0) or (abs(a.c.x - b.c.x) < 0.5 and dz > 0.0 and dz < 6.0): gaps.append(snappedf(max(dx, dz), 0.1))
+	var tallest := 0.0
+	for tw in dt.towers: tallest = max(tallest, float(tw.s.y))
+	info.append("downtown: %d towers, tallest %.0f m, alley widths %s" % [dt.towers.size(), tallest, gaps.slice(0, 6)])
+	T["DT1 downtown: ≥15 slim towers with NARROW ALLEYS (2.5–4 m) between them, tallest ≥ 120 m"] = dt.towers.size() >= 15 and not gaps.is_empty() and gaps.all(func(g): return g >= 2.5 and g <= 4.0) and tallest >= 120.0
+	var space: PhysicsDirectSpaceState3D = (city as Node3D).get_world_3d().direct_space_state
+	var ok_all := true
+	for tn in dt.tunnels:
+		var b: Basis = tn.basis; var c: Vector3 = city.to_global(tn.centre)
+		var ax: Vector3 = (city.global_basis * b.z).normalized(); var side: Vector3 = (city.global_basis * b.x).normalized()
+		var half: float = float(tn.length) * 0.5 + 1.0
+		var q := PhysicsRayQueryParameters3D.create(c + ax * half, c - ax * half, Layers.WORLD)
+		var through: bool = space.intersect_ray(q).is_empty()
+		var q2 := PhysicsRayQueryParameters3D.create(c + side * 6.0, c, Layers.WORLD)
+		var wall: bool = not space.intersect_ray(q2).is_empty()
+		info.append("tunnel %s: clear along its axis %s, solid wall %s" % [tn.name, through, wall])
+		ok_all = ok_all and through and wall
+	T["DT2 three tunnels (straight, climbing, yawed+dipping): clear end to end along the axis, solid walls"] = dt.tunnels.size() == 3 and ok_all
