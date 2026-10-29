@@ -522,6 +522,13 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 			if wa2 + wb2 <= 0.0: continue
 			p[i] = (p[i] as Vector3) + c2 * (wa2 / (wa2 + wb2)); p[i + 2] = (p[i + 2] as Vector3) - c2 * (wb2 / (wa2 + wb2))
 		if not _pushers.is_empty(): _push_cable(p, N if free else N - 1, pin_at)
+		# MY OWN EYE IS SOLID TO MY CABLES (Zeke 10-29: "your top tentacle is going through your body"): the top cable, rooted
+		# on top and hanging with gravity, fell straight through the ball — nodes 2 … end are kept outside the eye's sphere
+		var ec: Vector3 = head.origin; var er: float = EYE_SIZE * 0.5 + CABLE_R
+		for i in range(2, N if free else N - 1):
+			if pin_at.has(i): continue
+			var dv: Vector3 = (p[i] as Vector3) - ec; var dd := dv.length()
+			if dd < er: p[i] = ec + (dv / dd if dd > 1e-5 else (p[i] as Vector3 - root).normalized()) * er
 	p[0] = root
 	if not free: p[N - 1] = tip_goal
 	for nd in pin_at: p[nd] = pin_at[nd]

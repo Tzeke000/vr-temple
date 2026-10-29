@@ -1136,7 +1136,24 @@ func _laser_reach() -> void:
 	var want: bool = lt != null and is_instance_valid(lt) and pointer.enabled and pointer.global_position.distance_to(pointer.last_collided_at) >= POKE_REACH
 	if lz.visible != want: lz.visible = want
 
+## MINIMIZED = FRAME TEARS (Zeke 10-29, found it himself: "the tears come from having the game minimized"): Godot skips
+## drawing a window that can't draw (minimized) and the headset's frames starve with it. While in VR, a minimize is turned
+## into a SMALL window in the corner instead — still drawing, out of the way.
+var _min_fix_t := 0.0
+func _keep_drawing(delta: float) -> void:
+	_min_fix_t -= delta
+	if _min_fix_t > 0.0: return
+	_min_fix_t = 0.5
+	var w := get_window()
+	if w and w.mode == Window.MODE_MINIMIZED:
+		w.mode = Window.MODE_WINDOWED
+		w.size = Vector2i(320, 180)
+		var scr := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+		w.position = scr.position + scr.size - Vector2i(340, 220)
+		print("[xr] the game window was minimized — turned into a small corner window so VR keeps drawing")
+
 func _process(delta: float) -> void:
+	_keep_drawing(delta)
 	_laser_reach()
 	_b_resolve()
 	_palm_watch(delta)

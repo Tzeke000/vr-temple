@@ -45,6 +45,8 @@ func _ready() -> void:
 		add_child(cradle); Solid.decor(cradle)
 		var p := _prop("pp_ball_" + b[0], "sphere", b[2], Vector3(b[3], 0, 0), b[5], at, b[4])
 		balls[b[0]] = p
+		if b[0] == "stone":                                       # (10-29 Zeke: "a solid stone ball shouldn't bounce, especially
+			_stone_dead.call_deferred(p)                          #  3 times") — rock on a stone floor: e ≈ 0.15, one small hop
 		var lab := Label3D.new(); lab.font_size = 30; lab.pixel_size = 0.0022; lab.outline_size = 8
 		lab.text = "%s\n%s" % [b[1], _kg(p.mass)]
 		lab.position = RACK + Vector3(-1.0 + i * 0.5, 0.72, 0.27)
@@ -220,3 +222,10 @@ func range_state() -> Dictionary:
 	return {"cans": cans.size(), "cans_home": home, "can_kg": snappedf(cans[0].mass, 0.001) if cans.size() else 0.0, "can_r": CAN_R, "can_h": CAN_H,
 		"balls": throw_balls.size(), "balls_home": bh, "pyramid_w": snappedf((CAN_ROWS - 1) * CAN_PITCH + 2.0 * CAN_R, 0.001),
 		"pyramid_h": snappedf(CAN_ROWS * (CAN_H + 0.002), 0.001)}
+
+## a dead stone ball: Jolt SUMS the two bounces (floors carry +0.34), so the ball gets an ABSORBENT 0.2 ⇒ e ≈ 0.14 on stone
+func _stone_dead(p: RigidBody3D) -> void:
+	if not is_instance_valid(p): return
+	var pm: PhysicsMaterial = (p.physics_material_override.duplicate() if p.physics_material_override else PhysicsMaterial.new())
+	pm.absorbent = true; pm.bounce = 0.2
+	p.physics_material_override = pm

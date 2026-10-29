@@ -441,12 +441,25 @@ func _nearest_person_m(at: Vector3) -> float:
 
 ## someone's hand pressing INTO my eye moves me out of its way (a push, not a grab) — by exactly how far it's in
 ## (a VR controller isn't stopped by my eye on the server or here, so it goes in; a resting hand ON me doesn't move me)
+## (10-29, Zeke: "a tap shouldn't really move you at all — it should take a fair amount of effort to move you"): a hand
+## has to press IN past PUSH_DEADBAND and KEEP pressing for PUSH_HOLD_S before I give way; only the depth past the
+## deadband moves me. Taps, strokes and pats just touch.
+const PUSH_DEADBAND := 0.015
+const PUSH_HOLD_S := 0.25
+var _press_t := 0.0
 func _pushed_by_hands() -> Vector3:
 	var out := Vector3.ZERO
+	var pressing := false
 	for rh in get_tree().get_nodes_in_group("remote_hand"):
 		if rh.get_meta("avatar") == body: continue
 		var c := hand_contact(rh, _pos, EYE_COL_R)
-		if c[0] < 0.0: out += (c[1] as Vector3) * -float(c[0])
+		var depth: float = -float(c[0])
+		if depth > PUSH_DEADBAND:
+			pressing = true
+			out += (c[1] as Vector3) * (depth - PUSH_DEADBAND)
+	var dt := get_physics_process_delta_time()
+	_press_t = _press_t + dt if pressing else 0.0
+	if _press_t < PUSH_HOLD_S: return Vector3.ZERO
 	return out.limit_length(0.05)
 
 ## [gap, normal]: how far a remote hand's REAL collider (its own shape: a VR/desktop hand box, a clamp sphere) is from
