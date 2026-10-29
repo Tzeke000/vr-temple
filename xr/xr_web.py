@@ -456,6 +456,35 @@ def main():
     check("W10d letting go keeps the velocity I had", dot(va, va) >= dot(vb, vb) * 0.9, "before %s after %s" % (vb, va))
     time.sleep(2.0)
 
+    # ================================================================ W10e/f SLACK WEB ON THE GROUND: the LEFT stick still WALKS, A still JUMPS
+    # (Zeke 10-29: with a slack pendulum web he could only walk in real life, never with the joystick — and no jump)
+    trig(1, 0.0)
+    body([7.369 - 0.45, 0.05, -180.0], yaw=-math.pi / 2)
+    with R.edit():
+        R.ctrl[1].pos = [0.12, 1.3, -0.26]
+    s = W.fresh(0.6)
+    aim(1, world_target=[7.369 + 0.05, 20.0, s["hands"][1]["hand"][2]])
+    n = W.mark(); trig(1, 1.0); att = W.wait_ev(n, "attach", 1, 1.5)
+    stick(1, -1.0); time.sleep(0.8); stick(1, 0.0)               # slack: I stand
+    s = W.fresh(0.6); p0 = s["body"]["pos"]
+    stick(0, -1.0); time.sleep(1.5)                              # left stick BACK = walk away from the wall
+    s = W.fresh(0.0); p1 = s["body"]["pos"]; on_w = s["hands"][1]["on"]
+    stick(0, 0.0)
+    walked = math.hypot(p1[0] - p0[0], p1[2] - p0[2])
+    check("W10e slack web on the ground: the LEFT STICK still WALKS me (≥ 1 m in 1.5 s), web still in my hand",
+          att is not None and walked >= 1.0 and on_w, "walked %.2f m, web on %s" % (walked, on_w))
+    s = W.fresh(0.4); y0 = s["body"]["pos"][1]
+    with R.edit():
+        R.ctrl[1].b["a_click"] = True
+    time.sleep(0.08)
+    with R.edit():
+        R.ctrl[1].b["a_click"] = False
+    peak = y0; t0 = time.time()
+    while time.time() - t0 < 1.0:
+        peak = max(peak, W.fresh(0.0)["body"]["pos"][1])
+    check("W10f slack web on the ground: A still JUMPS (≥ 0.2 m)", peak - y0 >= 0.2, "rose %.2f m" % (peak - y0))
+    trig(1, 0.0); time.sleep(0.5)
+
     # ================================================================ W11 TIE-OFF (thumbstick click) + climb a tied strand + click dissolves it
     # stand at the tower wall, web the wall high above, then tie the strand to the wall right where my hand is
     trig(1, 0.0)
