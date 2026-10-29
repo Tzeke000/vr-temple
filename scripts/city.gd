@@ -194,7 +194,7 @@ func _course() -> void:
 		rings.append({"node": holder, "mat": m, "area": ar})
 	_board = Label3D.new(); _board.pixel_size = 0.006; _board.font_size = 64; _board.outline_size = 12
 	_board.position = Vector3(8, 6, 76); _board.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(_board)
-	_clock = Label3D.new(); _clock.pixel_size = 0.01; _clock.font_size = 72; _clock.outline_size = 14
+	_clock = Label3D.new(); _clock.pixel_size = 0.0035; _clock.font_size = 72; _clock.outline_size = 14   # (10-29 Zeke: "the timer is big in the MIDDLE of my screen — put it top-middle, out of the way") ~8° tall
 	_clock.modulate = Color(1, 0.9, 0.5); _clock.visible = false; _clock.no_depth_test = true
 	add_child(_clock)
 	_light_rings()
@@ -246,7 +246,7 @@ func _process(_delta: float) -> void:
 	if me == null: return
 	var head: Transform3D = me.get_pose()["head"]
 	_clock.visible = true
-	_clock.global_transform = Transform3D(head.basis, head * Vector3(0, 0.32, -1.6))
+	_clock.global_transform = Transform3D(head.basis, head * Vector3(0, 0.62, -1.6))      # top-middle of the view (~21° up)
 	_clock.text = "%.1f" % (Time.get_ticks_msec() / 1000.0 - _t0)
 
 func _refresh_board() -> void:
