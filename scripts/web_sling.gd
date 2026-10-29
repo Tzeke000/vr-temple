@@ -40,6 +40,7 @@ const TUG_SPEED := 3.0            ## m/s — …taken in at this rate
 const MAX_PULL_IN := 12.0         ## m/s — the most the rope ever pulls you inward in one step (no spikes)
 const REEL_SPEED := 9.0           ## m/s reel in (desktop wheel); out is the same
 const SWING_G := 1.15             ## gravity × while a web holds you (a touch heavier = snappier arcs; research §numbers)
+var walk_speed := 3.0              ## m/s — joystick walking on the ground while a web is attached (rigs set it from comfort move_speed)
 const AIR_ACCEL := 4.5            ## m/s² steering (pump) along your input while swinging
 const DRAG := 0.004               ## /s air drag on the swing (almost none — momentum is the fun; the cap stops runaway pumping)
 const MAX_SPEED := 42.0           ## m/s hard cap
@@ -327,6 +328,9 @@ func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floo
 	if not any(): return v
 	v += g * (SWING_G if not on_floor else 1.0) * dt
 	if steer.length() > 0.01 and not on_floor: v += steer.limit_length(1.0) * AIR_ACCEL * dt
+	elif steer.length() > 0.01 and on_floor:                       # ON THE GROUND the stick WALKS (Zeke 10-29: with a slack web he could only
+		var want := steer.limit_length(1.0) * walk_speed            #  walk in real life, never with the joystick) — the rope below still pulls when taut
+		v.x = want.x; v.z = want.z
 	v *= 1.0 - DRAG * dt
 	var spd := v.length()
 	_ground_t -= 1

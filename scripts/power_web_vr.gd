@@ -637,6 +637,8 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: b
 		_comfort(delta, player_body, false)
 		return false
 	wallrun = false
+	if player_body.on_ground: _abilities(delta, player_body, power == "web")   # A still JUMPS on the ground with a web attached (Zeke 10-29)
+	wallrun = false
 	var chest := player_body.global_position + player_body.up_player * CHEST_H
 	var v := player_body.velocity
 	for i in 2:                                                   # the hand on the rope: hand-over-hand + (powered) the pull-fling
@@ -647,6 +649,7 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, _disabled: b
 	var cam: Node3D = rig.camera
 	var fwd := -cam.global_basis.z; fwd.y = 0.0; var rt := cam.global_basis.x; rt.y = 0.0
 	var steer := (rt.normalized() * stick.x + fwd.normalized() * stick.y) if fwd.length() > 0.01 else Vector3.ZERO
+	web.walk_speed = float(Settings.get_value("comfort", "move_speed"))
 	v = web.step(chest, v, delta, player_body.gravity, steer, player_body.on_ground)
 	player_body.velocity = player_body.move_player(v)
 	_comfort(delta, player_body, true)
