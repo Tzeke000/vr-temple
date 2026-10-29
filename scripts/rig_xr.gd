@@ -904,7 +904,32 @@ func _holding_hand_masks() -> void:
 		var want: int = (Layers.HAND_MASK & ~HOLDING_DROP) if phys else Layers.HAND_MASK
 		if ch.collision_mask != want: ch.collision_mask = want
 
+## ★ LEFT-HAND "GRAB MEMORY" (Zeke 10-29: "there's some type of memory when I grab things — I grab thin air and an
+## arrow / the bow / the boat comes flying across the temple at me, glasses break, then 'it slipped out'"). ROOT CAUSE:
+## XR Tools' FunctionPickup keeps `_object_in_grab_area` (filled by its grab Area3D's enter/exit) and picks the CLOSEST
+## entry within MAX_GRAB_DISTANCE2 = 1 000 000 m². Four of our paths APPEND objects by hand (the quiver's teleported
+## arrow, the web power's trigger grab, the web catch, chess) — an object that never physically ENTERED the area never
+## EXITS it, so it stays in the list forever; the next grip anywhere "grabs" it from across the world and the hold spring
+## drags it to the hand (smashing whatever is in the way) until the slip rule lets go. FIX: every physics tick drop any
+## entry that is gone, or not overlapping the grab area AND farther than GRAB_MEMORY_M from the hand (held = kept).
+const GRAB_MEMORY_M := 0.6
+var grab_memory_pruned := 0                      ## (tests) stale entries removed
+func _prune_grab_memory() -> void:
+	for i in 2:
+		var pk = _pickup(i)
+		if pk == null: continue
+		var area: Area3D = pk.get("_grab_area")
+		var list: Array = pk._object_in_grab_area
+		for o in list.duplicate():
+			var drop := not is_instance_valid(o)
+			if not drop and o != pk.picked_up_object:
+				var inside := area != null and o is PhysicsBody3D and area.overlaps_body(o)
+				drop = not inside and (o as Node3D).global_position.distance_to(pk.global_position) > GRAB_MEMORY_M
+			if drop:
+				list.erase(o); grab_memory_pruned += 1
+
 func _physics_process(delta: float) -> void:
+	_prune_grab_memory()
 	_holding_hand_masks()
 	_palm_follow_grip()
 	_slime_follow()

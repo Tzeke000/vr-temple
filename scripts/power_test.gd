@@ -528,6 +528,7 @@ func _vr_rig() -> void:
 	T["V16 triggers don't fly you (free for grabbing / menus)"] = rig.body.velocity.length() < 0.3
 	pw.test_input[1].trigger = 0.0; pw.test_input[0].trigger = 0.0
 	await _rescue_vr(rig)
+	await _grab_memory_vr(rig)
 
 # ================================================================ WEB BALLS + GLUE + THE CAR (--nettest=webglue, offline)
 func _crate(id: String, at: Vector3, sz := 0.3, mat := "wood") -> RigidBody3D:
@@ -955,3 +956,17 @@ func _rescue_vr(rig) -> void:
 	info.append("rescue vr: rescues %d → %d, body %.2f m from spawn" % [r0, net.world.rescues, d])
 	T["RS2 falling below the world puts the VR rig back at the temple spawn (webs cut)"] = net.world.rescues == r0 + 1 and d < 1.5
 	net.world.player = keep
+
+## GM: the left-hand "grab memory" (10-29) — an object APPENDED to XR Tools' grab list without entering its area (quiver /
+## trigger-grab / web-catch paths) must not stay grabbable from across the world
+func _grab_memory_vr(rig) -> void:
+	await _frames(4)
+	var far := _crate("gm_crate", rig.body.global_position + Vector3(6, 1, 6))
+	await _frames(3)
+	var pk = rig._pickup(0)
+	pk._object_in_grab_area.append(far)
+	await _frames(3)
+	var stale: bool = pk._object_in_grab_area.has(far)
+	info.append("grab memory: far crate still listed %s, pruned %d" % [stale, rig.grab_memory_pruned])
+	T["GM1 a far object pushed into the left hand's grab list is forgotten (no grab-from-across-the-world)"] = not stale and rig.grab_memory_pruned > 0
+	far.queue_free(); Props.unregister("gm_crate")
