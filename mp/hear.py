@@ -16,9 +16,10 @@ R = {}
 
 def synth(name, text):
     p = f"{VOICE}/hear_{name}.wav"
-    if not os.path.exists(p):
+    if not os.path.exists(p) or os.path.getsize(p) < 1000:   # (10-29: a crash mid-synth cached a 0-byte wav forever → H1 silent)
         req = urllib.request.Request("http://127.0.0.1:8769/synth", data=json.dumps({"text": text, "rate": 48000}).encode(), headers={"Content-Type": "application/json"})
-        open(p, "wb").write(urllib.request.urlopen(req, timeout=60).read())
+        data = urllib.request.urlopen(req, timeout=60).read()
+        open(p + ".tmp", "wb").write(data); os.replace(p + ".tmp", p)
     return p
 S = {"a": "The fountain in the courtyard is running again, and the water looks really blue today.",
      "b1": "Somebody left a wooden ladder leaning against the big stone archway.",
