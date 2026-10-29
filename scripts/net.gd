@@ -205,6 +205,13 @@ func _self_test() -> void:
 					var hy: float = (b.skel.global_transform * b.skel.get_bone_global_pose(b._bone["Hips"])).origin.y
 					print("[nettest] SIT I see %s sitting, their hips at y %.2f, seat y %.2f" % [_remotes[id].display_name, hy, b.seat.origin.y]); return
 			if i >= 999: break
+	if arg("nettest") == "propfit":        # (10-29) every prop: visible shape vs collision shape
+		await get_tree().create_timer(4.0).timeout
+		var rows: Array = load("res://scripts/prop_audit.gd").audit()
+		var bad := rows.filter(func(r): return r.misfit)
+		for r in bad: print("[propfit] MISFIT %s (%s %s) centre %.3f m size ×(%.2f, %.2f, %.2f)" % [r.id, r.kind, r.model.get_file(), r.centre_m, r.ratio.x, r.ratio.y, r.ratio.z])
+		print("[propfit] %s F1 every prop's visible shape = its collision shape — %d checked, %d misfits" % ["PASS" if bad.is_empty() else "FAIL", rows.size(), bad.size()])
+		get_tree().quit(); return
 	if arg("nettest") == "climb":          # walk to the wall, climb to the top
 		var pl = world.player; var pg = world.get_node("PhysicsPlayground")
 		var wall: Vector3 = pg.to_global(Vector3(-0.5, 0, -4.2) + Vector3(0, 0, 1.0))

@@ -44,7 +44,7 @@ var test_x = null                         ## tests: true/false overrides the rea
 const ROWS := [
 	[["power:", "None"], ["power:web", "Web"], ["power:flight", "Flight"]],
 	[["menu", "Menu"], ["sit", "Sit"], ["mic", "Mic"]],
-	[["body", "Body"], ["rec", "Rec"]],                   # re-take the full-body trackers' standing heights (fbt.gd) — stand straight, then poke
+	[["body", "Body"], ["rec", "Rec"], ["calib", "Calib"]],   # (10-29) Calib = height + T-pose arms + the real floor                   # re-take the full-body trackers' standing heights (fbt.gd) — stand straight, then poke
 ]
 
 func _ready() -> void:
@@ -226,6 +226,9 @@ func _press(id: String) -> void:
 			rig.toggle_sit()
 		"rec":
 			if rig.get("mocap"): rig.mocap.toggle()
+		"calib":
+			_set_shown(false)
+			if rig.has_method("body_calibrate"): rig.body_calibrate()
 		"body":
 			if rig.get("fbt") == null or rig.fbt.live.is_empty():
 				rig.show_notice("No body trackers on (SteamVR ▸ Manage Trackers)")

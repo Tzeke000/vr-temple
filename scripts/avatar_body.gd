@@ -60,6 +60,28 @@ var peer_id := 0                  ## whose body this is (Net peer id; my own = m
 static func available() -> PackedStringArray:
 	return AvatarBodyList.ids()
 
+## CALIBRATED ARM LENGTH (Zeke 10-29: "a T-pose for wingspans"): both arms' LowerArm + Hand rest offsets × arm_scale (set
+## before setup; 1 = the model's own proportions). The mesh follows its bones, so the arms lengthen/shorten ±15 %.
+var arm_scale := 1.0
+func _apply_arm_scale(s: float) -> void:
+	if absf(s - 1.0) < 0.001: return
+	for pre in ["Left", "Right"]:
+		for nm in [pre + "LowerArm", pre + "Hand"]:
+			var b: int = _bone.get(nm, -1)
+			if b < 0: continue
+			var r := skel.get_bone_rest(b); r.origin *= s
+			skel.set_bone_rest(b, r); skel.set_bone_pose_position(b, r.origin)
+	skel.force_update_all_bone_transforms()
+
+## the arm_scale that makes MY avatar's palm-to-palm span (arms straight out) equal `palm_span_m` — the T-pose measure
+func arm_scale_for(palm_span_m: float) -> float:
+	if not _shoulder_local.has("L") or not _arm_len.has("L"): return arm_scale
+	var shoulders: float = (_shoulder_local["L"] as Vector3).distance_to(_shoulder_local["R"])
+	var palm_off: float = 0.07 * user_height / 1.74                     # wrist → palm centre
+	var arm_now: float = (float(_arm_len["L"]) + float(_arm_len["R"])) * 0.5
+	var want: float = (palm_span_m - shoulders - 2.0 * palm_off) * 0.5
+	return clampf(arm_scale * want / maxf(arm_now, 0.1), 0.85, 1.15)
+
 func setup(id: String, height_m: float) -> bool:
 	if model: model.queue_free(); model = null; ready_ok = false
 	avatar_id = id; user_height = clamp(height_m, 1.0, 2.3)
@@ -100,6 +122,7 @@ func setup(id: String, height_m: float) -> bool:
 	_hips_rest = skel.get_bone_rest(_bone["Hips"]).origin
 	_scale = (user_height * 0.935) / max(_rest_eye, 0.3)
 	model.scale = Vector3.ONE * _scale
+	_apply_arm_scale(arm_scale)
 	_fit_eye_and_legs()
 	_route_layers()
 	_build_ik()

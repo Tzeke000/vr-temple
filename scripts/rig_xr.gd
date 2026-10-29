@@ -56,6 +56,7 @@ func _ready() -> void:
 	body = load(XRT + "player/player_body.tscn").instantiate()
 	add_child(body)
 	body.owner = self
+	body.player_height_offset = float(Settings.get_value("comfort", "floor_offset_m"))   # (10-29) the floor calibration
 	# STANDING ON PROPS (field test P0, measured xr_stand.py 10-26: a spinning 50 g beach ball under my feet launched me
 	# 42 m up at 31 m/s): Godot's CharacterBody3D adds its FLOOR's contact-point velocity (spin included) and fires it into
 	# the player on leaving ("platform_on_leave = ADD_VELOCITY"). XR Tools already tracks ground velocity itself (patched
@@ -133,7 +134,7 @@ func _ready() -> void:
 	self_body.camera = camera
 	add_child(self_body)
 	_rebuild_own_body()
-	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m"]: _rebuild_own_body())
+	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m", "arm_scale"]: _rebuild_own_body())
 	display_name = Settings.get_value("profile", "name")
 	_apply_settings()
 	Settings.changed.connect(func(_s, _k, _v): _apply_settings())
@@ -1012,6 +1013,7 @@ func _rebuild_own_body() -> void:
 	own_body = Node3D.new(); own_body.set_script(load("res://scripts/avatar_body.gd"))
 	own_body.top_level = true; own_body.is_self = true
 	add_child(own_body)
+	own_body.arm_scale = float(Settings.get_value("profile", "arm_scale"))
 	if own_body.setup(aid, float(Settings.get_value("profile", "height_m"))):
 		self_body.process_mode = Node.PROCESS_MODE_DISABLED; self_body.collision_layer = 0
 		for hb in _hand_boxes: hb.visible = false
@@ -1045,12 +1047,60 @@ func _fade_in_walls(delta: float) -> void:
 func calibrate(mode: String) -> void:
 	match mode:
 		"seated": body.calibrate_player_height(); show_notice("Seated mode — your view is at your standing height")
-		"standing": body.player_height_offset = 0.0; show_notice("Standing — your real height")
+		"standing": body.player_height_offset = float(Settings.get_value("comfort", "floor_offset_m")); show_notice("Standing — your real height")
 		"measure":
 			var h := snappedf(camera.position.y / 0.935, 0.01)
 			if h > 1.0 and h < 2.4:
 				Settings.set_value("profile", "height_m", h); show_notice("Your height: %.2f m" % h)
 			else: show_notice("Stand up straight and try again")
+
+## BODY CALIBRATION (Zeke 10-29: "a calibration thing — T-pose, and putting your hands where the ground is in real life so the
+## VR ground and real ground match, wingspans with the T-pose; see what Bonelab has"). Bonelab asks for measurements
+## (height, wingspan, …; UploadVR 2022); mocap suites take them from a T-pose (Qualisys/Vicon). Here, guided, ~15 s:
+##   1 STAND TALL (3 s)  → height = eye height / 0.935
+##   2 T-POSE (3 s)      → palm-to-palm span → my avatar's arm length (arm_scale, ±15 %) + wingspan shown
+##   3 TOUCH THE FLOOR   → the lowest a controller gets in 8 s vs where a controller lying on a floor sits ⇒ floor offset
+##                          (XR Tools player_height_offset), so the VR floor is the real floor. Saved; applied at start.
+const CTRL_ON_FLOOR_M := 0.05      ## a Touch controller's tracked centre above the floor when its ring touches it
+var cal_busy := false
+var cal_last := {}                 ## (tests) the last calibration's numbers
+func body_calibrate() -> void:
+	if cal_busy: return
+	cal_busy = true
+	show_notice("CALIBRATE 1/3 — stand up straight, look ahead"); haptic("L", 0.3, 0.05); haptic("R", 0.3, 0.05)
+	var eye_max := 0.0
+	var t1 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t1 < 3000:                    # the TALLEST you stood in the window (you may settle late)
+		await get_tree().physics_frame
+		eye_max = maxf(eye_max, camera.position.y)
+	var h := snappedf(eye_max / 0.935, 0.01)
+	show_notice("CALIBRATE 2/3 — T-POSE: arms straight out to the sides"); haptic("L", 0.3, 0.05); haptic("R", 0.3, 0.05)
+	var span := 0.0
+	var t2 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t2 < 4000:                    # the WIDEST palm-to-palm span (controllers held in the palms)
+		await get_tree().physics_frame
+		span = maxf(span, left.global_position.distance_to(right.global_position))
+	show_notice("CALIBRATE 3/3 — touch the REAL floor with a controller"); haptic("L", 0.3, 0.05); haptic("R", 0.3, 0.05)
+	var low := INF
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().physics_frame
+		low = minf(low, minf(left.position.y, right.position.y))
+	var floor_err := low - CTRL_ON_FLOOR_M
+	var msg := []
+	if h > 1.0 and h < 2.4:
+		Settings.set_value("profile", "height_m", h); msg.append("height %.2f m" % h)
+	if span > 1.0 and span < 2.6 and own_body and own_body.has_method("arm_scale_for"):
+		var s: float = own_body.arm_scale_for(span)
+		Settings.set_value("profile", "wingspan_m", snappedf(span + 2.0 * 0.09, 0.01))
+		Settings.set_value("profile", "arm_scale", snappedf(s, 0.001)); msg.append("wingspan %.2f m (arms ×%.2f)" % [span + 0.18, s])
+	if absf(floor_err) < 0.4:
+		var off := snappedf(-floor_err, 0.005)
+		Settings.set_value("comfort", "floor_offset_m", off); body.player_height_offset = off; msg.append("floor %+.0f cm" % (off * 100.0))
+	else: msg.append("floor not changed (touch it next time)")
+	cal_last = {"height": h, "span": span, "low": low, "floor_err": floor_err}
+	show_notice("Calibrated: " + ", ".join(msg)); haptic("L", 0.8, 0.15); haptic("R", 0.8, 0.15)
+	cal_busy = false
 
 ## SITTING in VR: B on the right controller. Your view drops to the seat (VRChat station style), walking
 ## is off until you press B again; your avatar sits for everyone.

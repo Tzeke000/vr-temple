@@ -10,14 +10,14 @@ const BUSES := ["Music", "SFX", "Voice"]
 
 ## section -> key -> default
 const DEFAULTS := {
-	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle", "avatar_public": "base_male", "strength": 1.0, "owned_offered": false, "units": "lb"},   ## units: lb | kg (10-27 spec: the scale defaults to pounds)
+	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle", "avatar_public": "base_male", "strength": 1.0, "owned_offered": false, "units": "lb", "arm_scale": 1.0, "wingspan_m": 0.0},   ## units: lb | kg (10-27 spec: the scale defaults to pounds)
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
 		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05, "mic_device": "Default", "mic_gain": 1.0, "dj_device": "Default", "artnet_in": false},
 	"graphics": {"render_scale": 1.0, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0},
 	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "physics_hold": true,
 		"web_mode": "swing",
-		"run_mode": "both", "run_dir": "blend", "sprint_speed": 6.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
+		"run_mode": "both", "run_dir": "blend", "sprint_speed": 6.0, "floor_offset_m": 0.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
 	"input": {"mouse_sens": 1.0, "invert_y": false},
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},
 	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": ""},
