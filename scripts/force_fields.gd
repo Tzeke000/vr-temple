@@ -205,7 +205,7 @@ func _magnet(stone: Material) -> void:
 		_block(Vector3(0.14, 0.36, 0.14), top + Vector3(sx, 0.32, 0.0), red)
 		_block(Vector3(0.14, 0.08, 0.14), top + Vector3(sx, 0.54, 0.0), steel)
 	_mag_tip = top + Vector3(0, 0.55, 0.0)
-	_label("MAGNETS\nsteel only · like poles repel", MAG_AT + Vector3(0, 2.0, 0))
+	_label("MAGNETS\nevery magnet pulls every magnet · N–S attract, like poles repel · steel sticks", MAG_AT + Vector3(0, 2.0, 0))
 	# two BAR MAGNETS on a little table beside it: N half red, S half blue (moment along their local +X, the red end)
 	_block(Vector3(0.6, 0.8, 0.4), MAG_AT + Vector3(0.75, 0.4, 0.15), stone)
 	for k in 2:
@@ -214,6 +214,7 @@ func _magnet(stone: Material) -> void:
 		b.parts = [{"k": "box", "s": Vector3(0.05, 0.03, 0.03), "c": Color(0.85, 0.12, 0.12), "m": "steel_mild", "o": Transform3D(Basis(), Vector3(0.025, 0, 0))},
 			{"k": "box", "s": Vector3(0.05, 0.03, 0.03), "c": Color(0.15, 0.3, 0.85), "m": "steel_mild", "o": Transform3D(Basis(), Vector3(-0.025, 0, 0))}]
 		b.position = MAG_AT + Vector3(0.6 + 0.3 * k, 0.83, 0.15)
+		b.set_meta("magnet", {"q": BAR_Q, "half": BAR_POLE})              # (10-29) universal-magnet tag (N at local +X)
 		add_child(b); Props.register(b)
 
 # ---------- the forces ----------
@@ -280,25 +281,30 @@ func state() -> Dictionary:
 ## (materials.json: steel, iron, nickel, cobalt) is pulled by the field gradient: F = (χV/2μ0)·∇|B|² (χ ≈ 3, a soft-iron
 ## sphere's demag-limited susceptibility) — always toward stronger field, strong only very close, as real magnets are.
 const MU0 := 1.25663706e-6
-const SOFT := 0.012                      ## m — pole distances softened (no singular snap at contact)
-const BAR_Q := 270.0                     ## A·m — a 10 × 3 × 3 cm ferrite bar (m = Br·V/μ0 ≈ 27 A·m² over 0.1 m)
+const SOFT := 0.02                       ## m — pole distances softened (no singular snap at contact; 10-29: 1.2 → 2 cm, the snap-then-burst)
+const BAR_Q := 700.0                     ## A·m — a 10 × 3 × 3 cm NEODYMIUM bar (10-29 Zeke "super weak": ferrite 270 → NdFeB, Br 1.2 T)
 const BAR_POLE := 0.045                  ## m from the bar's centre to each pole
-const HORSE_Q := 900.0                   ## A·m — the station's big horseshoe (pole tips 36 cm apart)
+const HORSE_Q := 2600.0                  ## A·m — the station's big horseshoe (pole tips 36 cm apart) — 10-29: strong enough to reach the bars
 const CHI := 3.0
 const F_CAP := 60.0                      ## N — the most any magnet pair pushes/pulls (keeps Jolt stable)
 
 ## every pole this peer knows: [{pos, q, body}] (body = the prop it's on, or null for the fixed horseshoe)
+## UNIVERSAL MAGNETS (Zeke 10-29: "one universal magnet thing — every magnet reacts to every other magnet, each with a
+## north and south end"): ANY prop carrying meta "magnet" = {"q": A·m, "half": m} is a bar dipole along its local +X
+## (N at +X). The bars are just the first two; anything built later with that meta joins in automatically.
 func _poles() -> Array:
 	var out := []
 	var tip := to_global(_mag_tip)
 	var sx := global_basis.x.normalized() * 0.18
 	out.append({"pos": tip + sx, "q": HORSE_Q, "body": null}); out.append({"pos": tip - sx, "q": -HORSE_Q, "body": null})
-	for id in ["mag_bar_a", "mag_bar_b"]:
-		var b = Props._props.get(id)
-		if b and is_instance_valid(b) and not b.get_meta("broken", false):
-			var ax: Vector3 = b.global_basis.x.normalized() * BAR_POLE
-			out.append({"pos": b.global_position + ax, "q": BAR_Q, "body": b})        # N: the red end
-			out.append({"pos": b.global_position - ax, "q": -BAR_Q, "body": b})       # S: the blue end
+	for id in Props._props:
+		var b = Props._props[id]
+		if not is_instance_valid(b) or not b.has_meta("magnet") or b.get_meta("broken", false): continue
+		var mg: Dictionary = b.get_meta("magnet")
+		var ax: Vector3 = b.global_basis.x.normalized() * float(mg.get("half", BAR_POLE))
+		var q := float(mg.get("q", BAR_Q))
+		out.append({"pos": b.global_position + ax, "q": q, "body": b})        # N
+		out.append({"pos": b.global_position - ax, "q": -q, "body": b})       # S
 	return out
 
 static func _pole_F(q1: float, p1: Vector3, q2: float, p2: Vector3) -> Vector3:   # force on pole 2 from pole 1
@@ -321,16 +327,24 @@ func _magnetism(p, pos: Vector3) -> void:
 	if _poles_frame != Engine.get_physics_frames():
 		_poles_frame = Engine.get_physics_frames(); _poles_cache = _poles()
 	if p.get("jointed"): return
-	if str(p.get("prop_id")) in ["mag_bar_a", "mag_bar_b"]:
+	if p.has_meta("magnet"):
 		# each of MY poles feels every OTHER magnet's poles; applied AT the pole ⇒ force + torque
+		var closest := INF
 		for mine in _poles_cache:
 			if mine.body != p: continue
 			var f := Vector3.ZERO
 			for other in _poles_cache:
 				if other.body == p: continue
-				if (other.pos as Vector3).distance_to(mine.pos) > 1.2: continue
+				var dd: float = (other.pos as Vector3).distance_to(mine.pos)
+				if dd > 2.0: continue
+				closest = minf(closest, dd)
 				f += _pole_F(other.q, other.pos, mine.q, mine.pos)
 			if f.length() > 1e-4: p.apply_force(f.limit_length(F_CAP), (mine.pos as Vector3) - p.global_position)
+		# (10-29 "they snap together and then bust apart") two magnets at contact: damp the closing speed + spin so the snap
+		# SETTLES instead of rebounding off the solver's penetration push
+		if closest < 0.04:
+			p.apply_central_force(-p.linear_velocity * p.mass * 12.0)
+			p.apply_torque(-p.angular_velocity * p.mass * 0.02)
 		return
 	if not (p.has_method("family") and p.Materials.ferromagnetic(p.material_name)): return
 	var near := false
