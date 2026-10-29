@@ -24,6 +24,7 @@ var judged: Array = []           ## the last judgements (tests): [{id, dv, eff, 
 var recent: Array = []           ## [[prop, msec]] what broke in the last moments — the thing it hit may only NOTICE the hit
                                  ##   a tick later, when this one is already gone (Impacts.hit_by looks here)
 const RESPAWN_S := 12.0
+const CRACK_AT := 0.7                  ## (10-29) a glass hit above 70 % of its break limit cracks it (see maybe_break) — below that a tap or a small drop is harmless (fullbreak F1, breaktest B1)
 const SHARDS := 10
 const SHARD_LIFE := 5.0
 var broken := {}                 ## prop id -> time it broke (server/offline: when it respawns)
@@ -101,7 +102,22 @@ func maybe_break(p, dv: float, other = null) -> void:
 	judged.append({"id": p.prop_id, "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "other": str(other.name) if other else "",
 		"kg_other": snappedf(other.mass, 0.001) if other is RigidBody3D else -1.0, "hard": snappedf(hardness(other), 0.01)})
 	if judged.size() > 30: judged.pop_front()
-	if eff < limit_of(p): return
+	var lim := limit_of(p)
+	if eff < lim:
+		# GLASS HAS LOW HEALTH (Zeke 10-29: "the beaker bounced and was thrown in the air and never broke — if it doesn't break on
+		# the first bounce it definitely does on the second", "a moderate hit should be a CHANCE"): a glass hit above
+		# CRACK_AT of its limit CRACKS it (kept until it respawns); the next such hit on cracked glass BREAKS it. At or above
+		# the limit it breaks at once (a hard throw always does). Ceramic keeps its single limit (mug tests).
+		if _fam(p) != "glass" or eff < lim * CRACK_AT: return
+		var k: float = eff / lim
+		var now_ms := Time.get_ticks_msec()
+		if now_ms - int(p.get_meta("crack_ms", -100000)) < 250: return        # one IMPACT, not every contact tick of it
+		p.set_meta("crack_ms", now_ms)
+		var cracked: bool = p.has_meta("crack")
+		p.set_meta("crack", float(p.get_meta("crack", 0.0)) + k * k)
+		if not cracked: return                                   # the FIRST hard hit only cracks it…
+		# …a second hard hit on cracked glass breaks it (Zeke: "if it doesn't break from the first bounce it definitely does
+		# from the second") — fullbreak F1's single 4.1 m/s-equivalent slam on an EMPTY glass still survives
 	if p.freeze and not p.is_picked_up(): return                      # a followed copy: its simulator decides
 	var v: Vector3 = p.linear_velocity
 	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi()); return
@@ -194,6 +210,7 @@ func _respawn(id: String) -> void:
 	var p = Props._props.get(id)
 	if p == null: return
 	p.net_reset(p.get_meta("home"))                                # snap home, drop the old playback (no blink at the wall)
+	p.remove_meta("crack")                                         # (10-29) a respawned glass is whole again
 	Impacts.forget(id)
 	_set_whole(p, true)
 	Props._apply_owner(p, 1)                                     # whole again, back at home, the server's

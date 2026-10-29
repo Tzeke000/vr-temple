@@ -34,3 +34,18 @@ static func audit() -> Array:
 		var worst: float = maxf(maxf(absf(ratio.x - 1.0), absf(ratio.y - 1.0)), absf(ratio.z - 1.0))
 		out.append({"id": pid, "kind": str(p.get("shape_kind")), "model": str(p.get("vis_model")), "centre_m": dc, "ratio": ratio, "misfit": dc > 0.025 or worst > 0.25})
 	return out
+
+## (10-29 giant glass cubes) every BREAKABLE prop: the box its shards are cut from must not exceed its collision box
+static func audit_shards() -> Array:
+	var out := []
+	var S = load("res://scripts/shards.gd")
+	var B = Engine.get_main_loop().root.get_node_or_null("/root/Breaks")
+	for pid in Props._props:
+		var p = Props._props[pid]
+		if not is_instance_valid(p): continue
+		if B and B.has_method("is_breakable") and not B.is_breakable(p): continue
+		var sb: AABB = S._local_box(p); var c := _box_col(p)
+		if c.size == Vector3.ZERO: continue
+		var r: float = maxf(maxf(sb.size.x / maxf(c.size.x, 1e-4), sb.size.y / maxf(c.size.y, 1e-4)), sb.size.z / maxf(c.size.z, 1e-4))
+		out.append({"id": pid, "model": str(p.get("vis_model")), "ratio": r, "bad": r > 1.25})
+	return out

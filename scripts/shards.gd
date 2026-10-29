@@ -21,14 +21,27 @@ static func count_for(fam: String) -> int:
 
 ## the object's local box (AABB of its meshes in its own frame)
 static func _local_box(p: Node3D) -> AABB:
+	# (10-29, Zeke: "every time you break one of these glasses it spawns GIGANTIC glass cubes") — the box took EVERY mesh under
+	# the prop, hidden stand-ins and big attached effects included (a pour stream / ripple disc on the water-bar glasses), so
+	# the cells were metres wide. Now: VISIBLE meshes only, clipped to the prop's own COLLISION box (+10 %).
 	var box := AABB(); var first := true
 	for mi in p.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
-		if m.mesh == null: continue
+		if m.mesh == null or not m.is_visible_in_tree(): continue
 		var xf: Transform3D = p.global_transform.affine_inverse() * m.global_transform
 		var bb: AABB = xf * m.get_aabb()
 		box = bb if first else box.merge(bb); first = false
-	if first: box = AABB(Vector3(-0.05, -0.05, -0.05), Vector3(0.1, 0.1, 0.1))
+	var cbox := AABB(); var cfirst := true
+	for c in p.get_children():
+		if c is CollisionShape3D and (c as CollisionShape3D).shape != null:
+			var dm := (c as CollisionShape3D).shape.get_debug_mesh()
+			if dm == null: continue
+			var cb: AABB = (c as Node3D).transform * dm.get_aabb()
+			cbox = cb if cfirst else cbox.merge(cb); cfirst = false
+	if not cfirst:
+		var lim := cbox.grow(maxf(cbox.size.length() * 0.05, 0.005))
+		box = lim if first else (box.intersection(lim) if box.intersects(lim) else lim)
+	if first and cfirst: box = AABB(Vector3(-0.05, -0.05, -0.05), Vector3(0.1, 0.1, 0.1))
 	return box
 
 ## split a box into n cells by random planes along its longest axis (seeded)

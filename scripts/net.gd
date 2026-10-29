@@ -211,6 +211,10 @@ func _self_test() -> void:
 		var bad := rows.filter(func(r): return r.misfit)
 		for r in bad: print("[propfit] MISFIT %s (%s %s) centre %.3f m size ×(%.2f, %.2f, %.2f)" % [r.id, r.kind, r.model.get_file(), r.centre_m, r.ratio.x, r.ratio.y, r.ratio.z])
 		print("[propfit] %s F1 every prop's visible shape = its collision shape — %d checked, %d misfits" % ["PASS" if bad.is_empty() else "FAIL", rows.size(), bad.size()])
+		var sh: Array = load("res://scripts/prop_audit.gd").audit_shards()
+		var sbad := sh.filter(func(r): return r.bad)
+		for r in sbad: print("[propfit] SHARDBOX %s (%s) %.2f× its collider" % [r.id, r.model.get_file(), r.ratio])
+		print("[propfit] %s F2 a breakable's shard box never exceeds its collider (no giant shards) — %d breakables, %d too big" % ["PASS" if sbad.is_empty() else "FAIL", sh.size(), sbad.size()])
 		get_tree().quit(); return
 	if arg("nettest") == "climb":          # walk to the wall, climb to the top
 		var pl = world.player; var pg = world.get_node("PhysicsPlayground")
