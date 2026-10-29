@@ -9,6 +9,14 @@ M3 palm-down left hand: nothing · turn the inside of the wrist to the face: ONL
 M8 LASER the square (right hand aimed at it, trigger) → the panel opens; laser a panel button (Web) → power = web
 M4 poke "Flight" with the right fingertip → power = flight; poke "No power" → back to none
 M5 poke "Menu" → full settings panel opens (and the wrist panel hides)
+── the full settings panel by LASER (Zeke 10-29 headset: dropdowns close on trigger release, long menus don't scroll, no keyboard)
+M9  one trigger click opens a dropdown, still open 1 s after release (no popup window); a click on a choice picks it (setting
+    changes, list closes); a click OUTSIDE an open list closes it and changes nothing
+    (M9f: a long open list scrolls under the laser too)
+M11 clicking a text field brings up the VR keyboard; the contextual laser shows on it (hides pointing away); keys lasered NEAR THEIR EDGES type exactly those keys; one-shot SHIFT,
+    SHIFT+1 = !, double-tap = caps, ?123 symbols, space, caret ‹ ›, BKSP (+ held repeat), Enter = done, X closes
+M10 right stick down with the laser on the panel scrolls the page and neither turns nor moves me; trigger-drag scrolls too and
+    the checkbox the drag began on is NOT toggled; the Credits text scrolls under the laser; laser off → the stick turns me
 All assertions read the GAME's state (xr_probe.gd), not the simulator's.
 """
 import math
@@ -44,7 +52,7 @@ def quat_look(d):
 
 def run(name, cfg):
     print("=== %s" % name, flush=True)
-    xr = XR(ctrl=cfg["ctrl"], no_palm=cfg["no_palm"], secs=160)
+    xr = XR(ctrl=cfg["ctrl"], no_palm=cfg["no_palm"], secs=480)
     R = xr.r
     xr.cmd(cmd="set", section="powers", key="power", value="")
     s = xr.wait(lambda s: s["left"]["aim"] and s["right"]["aim"] and s["t"] > 4.0, 60)
@@ -193,7 +201,297 @@ def run(name, cfg):
     st = poke("menu")
     m = xr.wait(lambda s: s["menu"] is True, 2.0)
     check(name + " M5 poke Menu opens the full settings panel", m is not None and m["wrist"].get("shown") is False)
+    panel_checks(xr, name)
     xr.close()
+
+
+def panel_checks(xr, name):
+    """M9–M11: the settings panel driven by the right LASER + trigger (real XR Tools pointer events), stick, keyboard"""
+    R = xr.r
+
+    def ui(**kw):
+        n = len(xr.marks); xr.cmd(cmd="menu_ui", **kw)
+        t0 = time.time()
+        while time.time() - t0 < 5:
+            xr.poll()
+            mm = [m for m in xr.marks[n:] if m.get("name") == "menu_ui"]
+            if mm: return mm[0]
+            time.sleep(0.05)
+        return {}
+
+    def get(sec, key):
+        n = len(xr.marks); xr.cmd(cmd="get", section=sec, key=key)
+        t0 = time.time()
+        while time.time() - t0 < 4:
+            xr.poll()
+            mm = [m for m in xr.marks[n:] if m.get("name") == "get"]
+            if mm: return mm[0].get("value")
+            time.sleep(0.05)
+        return None
+
+    def aim(T, n, dist=0.45):
+        """point the right laser at world point T on a panel with normal n (iterate on the game's own laser hit point)"""
+        with R.edit():
+            R.ctrl[1].rot = quat_look(to_stage([-x for x in n], xr.last["yaw"]))
+        err = 9.0
+        for _ in range(7):
+            st = xr.fresh(0.25)
+            lz = st["laser"]
+            if lz.get("at") and lz["target"]:
+                e = [T[k] - lz["at"][k] for k in range(3)]
+            else:
+                e = [T[k] + n[k] * dist - st["right"]["aim_pos"][k] for k in range(3)]
+            err = math.sqrt(sum(x * x for x in e)) if lz.get("at") else 9.0
+            if err < 0.003: break
+            d = to_stage(e, st["yaw"])
+            with R.edit():
+                R.ctrl[1].pos = [R.ctrl[1].pos[k] + d[k] for k in range(3)]
+        return err
+
+    def trig(on):
+        with R.edit():
+            R.ctrl[1].trigger = 1.0 if on else 0.0; R.ctrl[1].b["trigger_touch"] = on; R.ctrl[1].b["trigger_click"] = on
+
+    def click(T, n, hold=0.25):
+        e = aim(T, n)
+        trig(True); time.sleep(hold); trig(False); time.sleep(0.15)
+        return e
+
+    xr.cmd(cmd="menu", on=True)
+    xr.fresh(0.6)
+    u = ui(names=["dd_profile_units", "Title", "le_profile_name"], tab=0)
+    if not check(name + " M9 settings panel up (units dropdown + name field found)", "dd_profile_units" in u.get("ctl", {}) and "le_profile_name" in u.get("ctl", {}), str(u)[:300]):
+        return
+    nrm = u["n"]
+    # ---- M9 the dropdown: click opens + STAYS open; click a choice picks it; click outside closes
+    units0 = get("profile", "units")
+    e = click(u["ctl"]["dd_profile_units"]["at"], nrm, hold=0.6)         # (a held pull, like his — released after 0.6 s)
+    time.sleep(1.0)
+    u1 = ui(names=["dd_profile_units"])
+    dd = u1["ctl"]["dd_profile_units"]
+    check(name + " M9a one laser click opens the dropdown and it is still open 1 s after release", dd["open"] is True and not u1["popups"] and len(dd["items"]) == 2,
+          "aim err %.4f open=%s items=%s popups=%s" % (e, dd["open"], [i["text"] for i in dd["items"]], u1["popups"]))
+    want = "kg" if units0 == "lb" else "lb"
+    it = [i for i in dd["items"] if i["text"] == want]
+    if it:
+        click(it[0]["at"], nrm)
+        time.sleep(0.4)
+        u2 = ui(names=["dd_profile_units"])
+        check(name + " M9b a click on a choice picks it (setting changes, list closes)", get("profile", "units") == want and u2["ctl"]["dd_profile_units"]["open"] is False,
+              "units %s → %s, open=%s" % (units0, get("profile", "units"), u2["ctl"]["dd_profile_units"]["open"]))
+    else:
+        check(name + " M9b a click on a choice picks it", False, "no '%s' item" % want)
+    click(u["ctl"]["dd_profile_units"]["at"], nrm)
+    time.sleep(0.4)
+    op = ui(names=["dd_profile_units"])["ctl"]["dd_profile_units"]["open"]
+    click(u["ctl"]["Title"]["at"], nrm)                                  # outside the list
+    time.sleep(0.4)
+    u3 = ui(names=["dd_profile_units"])
+    check(name + " M9c a click outside the open list closes it and picks nothing", op is True and u3["ctl"]["dd_profile_units"]["open"] is False and get("profile", "units") == want,
+          "reopened=%s after-outside open=%s units=%s" % (op, u3["ctl"]["dd_profile_units"]["open"], get("profile", "units")))
+    xr.cmd(cmd="set", section="profile", key="units", value=units0)
+    # the LONG list (avatars): opening it scrolls the page so the list shows but its own button stays in view; outside closes
+    av0 = get("profile", "avatar")
+    ua = ui(names=["dd_profile_avatar"])
+    click(ua["ctl"]["dd_profile_avatar"]["at"], nrm)
+    time.sleep(0.6)
+    ub = ui(names=["dd_profile_avatar", "Title"])
+    da = ub["ctl"]["dd_profile_avatar"]; vw = ub.get("view", [0, 0])
+    shown = [i for i in da["items"] if vw[0] < i["y"] < vw[1]]
+    check(name + " M9d the long avatar list opens with its button still in view and most choices showing", da["open"] is True and vw[0] < da["y"] < vw[1] and len(shown) >= 6,
+          "open=%s head y %s view %s, %d/%d choices in view, scroll %s" % (da["open"], da["y"], vw, len(shown), len(da["items"]), ub.get("scroll")))
+    # a long open LIST scrolls too: laser on one of its choices, stick down → its last choice comes into view
+    last = da["items"][-1] if da["items"] else None
+    if shown and last:
+        aim(shown[len(shown) // 2]["at"], nrm)
+        with R.edit():
+            R.ctrl[1].stick = [0.0, -0.9]
+        time.sleep(0.8)
+        with R.edit():
+            R.ctrl[1].stick = [0.0, 0.0]
+        ud = ui(names=["dd_profile_avatar"])
+        dl = ud["ctl"]["dd_profile_avatar"]; vw2 = ud.get("view", [0, 0])
+        ly = dl["items"][-1]["y"] if dl["items"] else -1
+        check(name + " M9f stick down on an open long list scrolls it: its last choice comes into view (and it stays open)", dl["open"] is True and vw2[0] < ly < vw2[1] and not (vw[0] < last["y"] < vw[1]),
+              "last choice %r y %s → %s, view %s, open=%s" % (last["text"], last["y"], ly, vw2, dl["open"]))
+    else:
+        check(name + " M9f long list scroll", False, "no choices reported")
+    click(ub["ctl"]["Title"]["at"], nrm)
+    time.sleep(0.4)
+    uc = ui(names=["dd_profile_avatar"])
+    check(name + " M9e … and a click outside closes it with the avatar unchanged", uc["ctl"]["dd_profile_avatar"]["open"] is False and get("profile", "avatar") == av0,
+          "open=%s avatar %s → %s" % (uc["ctl"]["dd_profile_avatar"]["open"], av0, get("profile", "avatar")))
+    aim(ui(names=["Tabs"])["ctl"]["Tabs"]["at"], nrm)                   # laser on the page (the stick scrolls what's UNDER it)
+    with R.edit():                                                       # back to the top of the page for the keyboard checks
+        R.ctrl[1].stick = [0.0, 0.9]
+    time.sleep(1.0)
+    with R.edit():
+        R.ctrl[1].stick = [0.0, 0.0]
+
+    # ---- M11 the VR keyboard (vr_keyboard.gd)
+    def field():
+        return ui(names=["le_profile_name"])["ctl"]["le_profile_name"]["text"]
+
+    def kbd():
+        return ui(names=[]).get("kb", {})
+
+    def key(k, fx=0.0, fy=0.0, kb=None, hold=0.25):
+        """laser the key `k` at (fx, fy) of its half-size off its centre (0.42 = 42 % of the way to the neighbour), click"""
+        kb = kb or kbd()
+        kk = kb["keys"][k]
+        T = [kk["at"][i] + kb["ux"][i] * fx * kk["w"] * 0.5 + kb["uy"][i] * fy * kk["h"] * 0.5 for i in range(3)]
+        click(T, kb["n"], hold)
+        time.sleep(0.15)
+
+    k0 = ui(names=["le_profile_name"], tab=0)
+    t0 = k0["ctl"]["le_profile_name"]["text"]
+    click(k0["ctl"]["le_profile_name"]["at"], nrm)
+    time.sleep(0.5)
+    k1 = ui(names=["le_profile_name"])
+    kb = k1.get("kb", {})
+    need = ["1", "0", "q", "p", "a", "l", "z", ".", "Bksp", "X", "Enter", "Shift", "Sym", "Space", "Left", "Right", "@", ":"]
+    ok = check(name + " M11a clicking the name field shows the VR keyboard (field focused; numbers, shift, bksp, space, enter, X…)",
+               kb.get("shown") is True and k1["focus"] == "le_profile_name" and all(n in kb.get("keys", {}) for n in need),
+               "kb shown=%s focus=%r missing=%s" % (kb.get("shown"), k1["focus"], [n for n in need if n not in kb.get("keys", {})]))
+    if ok:
+        # the CONTEXTUAL laser (same pointer + rule as the mirror buttons, xr_body L): aimed at the keyboard from ~0.6 m the
+        # beam shows and is ON the keyboard; pointed away (at the floor) it's gone
+        kk = kb["keys"]["g"]
+        aim(kk["at"], kb["n"], dist=0.6)
+        sl = xr.fresh(0.3); kl = kbd()
+        with R.edit():
+            R.ctrl[1].rot = quat_axis_angle((1, 0, 0), -80)
+        sa = xr.fresh(0.5)
+        check(name + " M11k the laser shows on the open keyboard (contextual, like the mirror buttons) and hides pointing away",
+              sl["laser"]["visible"] is True and kl.get("laser_on") is True and sa["laser"]["visible"] is False and sa["laser"]["target"] == "",
+              "on kb: visible=%s on_kb=%s dist=%s · away: visible=%s target=%r" % (sl["laser"]["visible"], kl.get("laser_on"), sl["laser"]["dist"], sa["laser"]["visible"], sa["laser"]["target"]))
+        # EXACT hit areas: each key lasered 42 % of the way toward a neighbour (incl. p next to X, l next to Enter, 1 under-edge
+        # toward q, q's top edge toward 1) must type THAT key
+        plan = [("z", 0.84, 0), ("x", -0.84, 0), ("q", 0, -0.84), ("1", 0, 0.84), ("p", 0.84, 0), ("l", 0.84, 0), ("5", 0, 0), ("a", -0.84, 0.84)]
+        typed = ""
+        for k, fx, fy in plan:
+            key(k, fx, fy, kb); typed += k
+        txt = field()
+        check(name + " M11b EXACT keys: 8 keys lasered near their edges type exactly those keys", txt == t0 + typed and kbd().get("shown") is True,
+              "%r → %r (want %r)" % (t0, txt, t0 + typed))
+        base = field()
+        key("Shift"); key("J"); key("k")                                  # one-shot: J (keys relabel to capitals), then k
+        key("Shift"); key("!")                                            # shift on the number row: the 1 key reads + types !
+        txt = field()
+        check(name + " M11c SHIFT = one capital (then lower again); SHIFT + 1 = '!'", txt == base + "Jk!", "%r" % txt[len(base):])
+        base = txt
+        kb2 = kbd(); sk = kb2["keys"]["Shift"]
+        aim(sk["at"], kb2["n"])                                          # double-tap Shift quickly = CAPS LOCK
+        for _ in range(2):
+            trig(True); time.sleep(0.08); trig(False); time.sleep(0.12)
+        time.sleep(0.2)
+        lay = kbd().get("layer")
+        key("A"); key("B"); key("Shift")
+        txt = field()
+        check(name + " M11d double-tap SHIFT = caps lock (two capitals in a row), Shift again = off", lay == 2 and txt == base + "AB" and kbd().get("layer") == 0,
+              "layer after double tap %s, typed %r, layer now %s" % (lay, txt[len(base):], kbd().get("layer")))
+        base = txt
+        key("Sym"); key("-"); key("Sym"); key("Space")
+        txt = field()
+        check(name + " M11e ?123 symbols page ('-'), back to ABC, Space", txt == base + "- ", "%r" % txt[len(base):])
+        base = txt
+        key("Left"); key("m")                                            # caret one left, then type: m lands before the space
+        txt = field()
+        check(name + " M11f ‹ moves the caret (m typed before the last character)", txt == base[:-1] + "m" + base[-1:], "%r → %r" % (base, txt))
+        base = txt
+        key("Right"); key("Bksp")
+        txt = field()
+        check(name + " M11g BKSP deletes one character", txt == base[:-1], "%r → %r" % (base, txt))
+        base = txt
+        key("Bksp", hold=1.4)                                            # held: repeats
+        txt = field()
+        check(name + " M11h holding BKSP keeps deleting", len(base) - len(txt) >= 5 and base.startswith(txt), "%d deleted (%r → %r)" % (len(base) - len(txt), base, txt))
+        key("Enter"); time.sleep(0.3)
+        k5 = ui(names=["le_profile_name"]); saved = get("profile", "name")
+        check(name + " M11i Enter = done: keyboard hidden, field unfocused, text saved", k5.get("kb", {}).get("shown") is False and k5["focus"] == "" and saved == txt,
+              "kb shown=%s focus=%r saved=%r text=%r" % (k5.get("kb", {}).get("shown"), k5["focus"], saved, txt))
+        click(k5["ctl"]["le_profile_name"]["at"], nrm); time.sleep(0.5)
+        up = kbd().get("shown")
+        key("X"); time.sleep(0.3)
+        k6 = ui(names=["le_profile_name"])
+        check(name + " M11j the X key closes the keyboard (and leaves the field)", up is True and k6.get("kb", {}).get("shown") is False and k6["focus"] == "",
+              "shown before %s, after %s, focus %r" % (up, k6.get("kb", {}).get("shown"), k6["focus"]))
+    xr.cmd(cmd="set", section="profile", key="name", value=t0)
+
+    # ---- M10 scrolling: the Audio tab (the longest page)
+    a0 = ui(names=["Tabs", "ck_audio_mic_on"], tab=3)
+    check(name + " M10 the Audio page is longer than the panel (it needs a scroll)", a0.get("scroll_max", -1) > 50, "scroll %s max %s" % (a0.get("scroll"), a0.get("scroll_max")))
+    aim(a0["ctl"]["Tabs"]["at"], nrm)
+    s0 = xr.fresh(0.3)
+    a1 = ui(names=[])
+    with R.edit():
+        R.ctrl[1].stick = [0.35, -0.9]                                   # down, a little off-axis like a real thumb
+    time.sleep(1.0)
+    s1 = xr.fresh(0.1)
+    a2 = ui(names=[])
+    with R.edit():
+        R.ctrl[1].stick = [0.0, 0.0]
+    dyaw = abs(s1["yaw"] - s0["yaw"])
+    dpos = math.sqrt(sum((s1["body"]["pos"][k] - s0["body"]["pos"][k]) ** 2 for k in (0, 2)))
+    check(name + " M10a stick down with the laser on the panel scrolls the page", a1.get("laser_on_menu") is True and a2["scroll"] - a1["scroll"] > 100,
+          "laser on menu=%s scroll %s → %s" % (a1.get("laser_on_menu"), a1.get("scroll"), a2.get("scroll")))
+    check(name + " M10b … and doesn't turn or move me", dyaw < 0.01 and dpos < 0.03 and s1["turn"] is False, "dyaw %.4f rad, moved %.3f m, turn enabled=%s" % (dyaw, dpos, s1["turn"]))
+    with R.edit():                                                       # stick UP: back to the top
+        R.ctrl[1].stick = [0.0, 0.9]
+    time.sleep(1.3)
+    with R.edit():
+        R.ctrl[1].stick = [0.0, 0.0]
+    a4 = ui(names=[])
+    check(name + " M10b2 stick up scrolls back to the top", a4.get("scroll") == 0, "scroll %s" % a4.get("scroll"))
+    # trigger-drag: start ON the 'Microphone on' checkbox, drag the laser up 7 cm → the page scrolls, the box isn't toggled
+    xr.fresh(0.3)
+    a3 = ui(names=["ck_audio_mic_on"])
+    ck = a3["ctl"].get("ck_audio_mic_on")
+    if ck and ck["vis"] and a3["view"][0] < ck["y"] < a3["view"][1]:
+        mic0 = get("audio", "mic_on")
+        aim(ck["at"], nrm)
+        sc0 = ui(names=[])["scroll"]
+        trig(True); time.sleep(0.15)
+        up = to_stage([0, 0.007, 0], xr.last["yaw"])
+        for _ in range(10):
+            with R.edit():
+                R.ctrl[1].pos = [R.ctrl[1].pos[k] + up[k] for k in range(3)]
+            time.sleep(0.03)
+        time.sleep(0.15)
+        trig(False); time.sleep(0.3)
+        sc1 = ui(names=[])["scroll"]
+        mic1 = get("audio", "mic_on")
+        check(name + " M10c trigger-drag up scrolls the page; the checkbox it began on is NOT toggled", sc1 - sc0 > 25 and mic1 == mic0,
+              "scroll %s → %s, mic_on %s → %s" % (sc0, sc1, mic0, mic1))
+    else:
+        check(name + " M10c trigger-drag", False, "mic checkbox not in view: %s view %s" % (ck, a3.get("view")))
+    # the Credits text (a RichTextLabel with its own scroll) scrolls under the laser too
+    c0 = ui(names=["CreditsText"], tab=7)
+    ct = c0["ctl"].get("CreditsText")
+    if ct and ct.get("sv_max", 0) > 20:
+        aim(ct["at"], nrm)
+        with R.edit():
+            R.ctrl[1].stick = [0.0, -0.9]
+        time.sleep(0.7)
+        with R.edit():
+            R.ctrl[1].stick = [0.0, 0.0]
+        c1 = ui(names=["CreditsText"])["ctl"]["CreditsText"]
+        check(name + " M10e the Credits text (its own scroll) scrolls with the stick under the laser", c1["sv"] - ct["sv"] > 50, "credits scroll %s → %s (max %s)" % (ct["sv"], c1["sv"], ct["sv_max"]))
+    else:
+        check(name + " M10e credits scroll", False, "credits not long enough / not found: %s" % ct)
+    # laser OFF the panel: the right stick turns me again
+    with R.edit():
+        R.ctrl[1].rot = quat_axis_angle((1, 0, 0), -80)                 # pointing at the floor
+    s2 = xr.fresh(0.5)
+    with R.edit():
+        R.ctrl[1].stick = [1.0, 0.0]
+    time.sleep(0.5)
+    with R.edit():
+        R.ctrl[1].stick = [0.0, 0.0]
+    s3 = xr.fresh(0.4)
+    check(name + " M10d laser off the panel → the stick turns me again", s3["turn"] is True and abs(s3["yaw"] - s2["yaw"]) > 0.1,
+          "laser target %r, yaw %.3f → %.3f" % (s2["laser"]["target"], s2["yaw"], s3["yaw"]))
+    xr.cmd(cmd="menu", on=False)
 
 
 if __name__ == "__main__":
