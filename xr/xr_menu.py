@@ -5,7 +5,8 @@
 
 M1 hold left X 3 s opens the full settings panel (not before ~2.9 s); hold again closes it
 M2 a short X tap does NOT open it
-M3 palm-down left hand: no wrist panel · turn the inside of the wrist to the face: panel appears
+M3 palm-down left hand: nothing · turn the inside of the wrist to the face: ONLY the flat MENU square (no panel, 10-29)
+M8 LASER the square (right hand aimed at it, trigger) → the panel opens; laser a panel button (Web) → power = web
 M4 poke "Flight" with the right fingertip → power = flight; poke "No power" → back to none
 M5 poke "Menu" → full settings panel opens (and the wrist panel hides)
 All assertions read the GAME's state (xr_probe.gd), not the simulator's.
@@ -16,6 +17,7 @@ import time
 
 sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
 from xrlib import XR, check, summary, quat_axis_angle  # noqa: E402
+from remote import quat_mul  # noqa: E402
 
 CFG = {"touch_steamvr": dict(ctrl="touch", no_palm=True), "touch_plus": dict(ctrl="touch_plus", no_palm=False)}
 
@@ -24,6 +26,20 @@ def to_stage(v, yaw):
     """world-space delta -> stage-space delta (undo the rig's yaw about Y)"""
     c, s = math.cos(-yaw), math.sin(-yaw)
     return [c * v[0] + s * v[2], v[1], -s * v[0] + c * v[2]]
+
+
+def norm(v):
+    l = math.sqrt(sum(x * x for x in v)) or 1.0
+    return [x / l for x in v]
+
+
+def quat_look(d):
+    """rotation taking (0,0,-1) to d (stage space), no roll"""
+    d = norm(d)
+    yaw = math.atan2(-d[0], -d[2]); pitch = math.asin(max(-1.0, min(1.0, d[1])))
+    qy = (0.0, math.sin(yaw / 2), 0.0, math.cos(yaw / 2))
+    qp = (math.sin(pitch / 2), 0.0, 0.0, math.cos(pitch / 2))
+    return quat_mul(qy, qp)
 
 
 def run(name, cfg):
@@ -93,22 +109,56 @@ def run(name, cfg):
     if sh is None:
         xr.close(); return
 
-    def poke(bid):
+    check(name + " M3b only the MENU square shows (the panel stays shut until it's clicked)", sh["wrist"].get("expanded") is False and "square" in sh["wrist"]["buttons"],
+          "expanded=%s" % sh["wrist"].get("expanded"))
+
+    def laser(bid, nkey="normal", dist=0.32):
+        """aim the right controller's laser at a wrist button from `dist` in front of it, pull + release the trigger"""
+        for _ in range(4):
+            st = xr.fresh(0.35)
+            w = st["wrist"]; n = w[nkey]
+            tgt = [w["buttons"][bid][k] + n[k] * dist for k in range(3)]
+            d = to_stage([tgt[k] - w["tip"][k] for k in range(3)], st["yaw"])
+            with R.edit():
+                R.ctrl[1].pos = [R.ctrl[1].pos[k] + d[k] for k in range(3)]
+                R.ctrl[1].rot = quat_look(to_stage([-x for x in n], st["yaw"]))
+        on = xr.wait(lambda s: s["laser"]["target"] != "", 2.0) or xr.last
+        tgtname = on["laser"]["target"]
+        with R.edit():
+            R.ctrl[1].trigger = 1.0; R.ctrl[1].b["trigger_touch"] = True; R.ctrl[1].b["trigger_click"] = True
+        time.sleep(0.25)
+        with R.edit():
+            R.ctrl[1].trigger = 0.0; R.ctrl[1].b["trigger_touch"] = False; R.ctrl[1].b["trigger_click"] = False
+        return tgtname, xr.fresh(0.5)
+
+    tn, st = laser("square", "square_n")
+    ex = xr.wait(lambda s: s["wrist"].get("expanded") is True, 1.5)
+    check(name + " M8 laser + trigger on the MENU square opens the panel", ex is not None, "laser target=%r expanded=%s" % (tn, st["wrist"].get("expanded")))
+    if ex is not None:
+        tn2, st2 = laser("power:web")
+        xr.cmd(cmd="get", section="powers", key="power")
+        xr.fresh(0.6)
+        pw = [m for m in xr.marks if m.get("name") == "get"]
+        check(name + " M8b laser + trigger on the panel's Web button → power = web", bool(pw) and pw[-1].get("value") == "web", "target=%r power=%s" % (tn2, pw[-1].get("value") if pw else None))
+    with R.edit():
+        R.ctrl[1].rot = (0.0, 0.0, 0.0, 1.0)
+
+    def poke(bid, nkey="normal"):
         """bring the right fingertip 4 cm in front of a button, then push 2.5 cm through its face"""
         for _ in range(4):                                       # aim (the collision hand can trail a little)
             st = xr.fresh(0.35)
             w = st["wrist"]
-            tgt = [w["buttons"][bid][k] + w["normal"][k] * 0.04 for k in range(3)]
+            tgt = [w["buttons"][bid][k] + w[nkey][k] * 0.04 for k in range(3)]
             d = to_stage([tgt[k] - w["tip"][k] for k in range(3)], st["yaw"])
             with R.edit():
                 R.ctrl[1].pos = [R.ctrl[1].pos[k] + d[k] for k in range(3)]
         st = xr.fresh(0.3)
         w = st["wrist"]
         rel = [w["tip"][k] - w["buttons"][bid][k] for k in range(3)]
-        dep = sum(rel[k] * w["normal"][k] for k in range(3))
+        dep = sum(rel[k] * w[nkey][k] for k in range(3))
         lat = math.sqrt(max(0.0, sum(r * r for r in rel) - dep * dep))
         print("  aim %s: depth %.3f lateral %.3f shown %s" % (bid, dep, lat, w["shown"]), flush=True)
-        n = to_stage(w["normal"], st["yaw"])
+        n = to_stage(w[nkey], st["yaw"])
         for k in range(14):                                      # slow push, ~0.45 m/s
             with R.edit():
                 R.ctrl[1].pos = [R.ctrl[1].pos[j] - n[j] * 0.005 for j in range(3)]
@@ -116,7 +166,7 @@ def run(name, cfg):
         st = xr.fresh(0.25)
         w = st["wrist"]
         rel = [w["tip"][k] - w["buttons"][bid][k] for k in range(3)]
-        dep = sum(rel[k] * w["normal"][k] for k in range(3))
+        dep = sum(rel[k] * w[nkey][k] for k in range(3))
         lat = math.sqrt(max(0.0, sum(r * r for r in rel) - dep * dep))
         print("  pushed %s: depth %.3f lateral %.3f shown %s" % (bid, dep, lat, w["shown"]), flush=True)
         with R.edit():                                           # back out
@@ -125,6 +175,9 @@ def run(name, cfg):
 
     with R.edit():
         R.ctrl[1].rot = quat_axis_angle((0, 1, 0), 60)          # right hand turned in toward the left wrist
+    if xr.fresh(0.3)["wrist"].get("expanded") is not True:      # (laser failed above) open it with a poke on the square
+        poke("square", "square_n")
+    check(name + " M3c the panel is open for the pokes", xr.fresh(0.4)["wrist"].get("expanded") is True)
     st = poke("power:flight")
     xr.cmd(cmd="get", section="powers", key="power")
     st = xr.fresh(0.6)
