@@ -28,6 +28,10 @@ rm -f $X/run/monado_comp_ipc
 for i in $(seq 1 40); do ss -ltn | grep -q "127.0.0.1:4242" && [ -S $X/run/monado_comp_ipc ] && break; sleep 0.25; done
 [ -S $X/run/monado_comp_ipc ] || { echo "MONADO FAILED"; tail -20 $X/run/monado.log; exit 1; }
 # 3) the game, in VR (isolated user:// so tests never touch real settings; no --join ⇒ offline)
+# 10-30: suites share this isolated settings.cfg, so a test that fails mid-toggle (W14d: triple-tap mic) used to
+# leave mic_on=false and break the NEXT suite (M7). Every launch starts from the baseline mic_on=true.
+SCFG="$X/data/godot/app_userdata/VR Iris/settings.cfg"
+[ -f "$SCFG" ] && sed -i 's/^mic_on=false$/mic_on=true/' "$SCFG"
 rm -f "${XR_PROBE:-$X/run/probe.jsonl}" "${XR_PROBE:-$X/run/probe.jsonl}.cmd"
 ( cd $P && exec env DISPLAY=:77 XDG_DATA_HOME=$X/data XR_RUNTIME_JSON=$M/share/openxr/1/openxr_monado.json XDG_RUNTIME_DIR=$X/run \
   IRIS_XR_PROBE=${XR_PROBE:-$X/run/probe.jsonl} timeout ${XR_SECS:-240} $G --path . --rendering-driver vulkan -- --vr $XR_ARGS \
