@@ -186,9 +186,9 @@ func step(delta: float) -> Vector3:
 			mode = "direct"; stats.direct += 1; _scan_aim = null
 			_aim = goal
 			var tangent: Vector3 = tp[2] if int(tp[1]) != -2 else Vector3.ZERO
-			# his speed is fed forward along his trail only once I'm near my spot — from far off it would push me sideways
-			# (the trail's direction there isn't the way to the goal) into whatever is beside my straight line
-			# far off: straight at my spot, KP·d + the part of his speed that runs along that line
+			# far off: straight at my spot, KP·d + only the part of his speed that runs along that line. Near my spot: his
+			# full velocity fed forward along his trail. (Fed forward from far off, the trail's direction pushed me SIDEWAYS
+			# into whatever stood beside my straight line — a low building, 10-30 test.)
 			var to_g := goal - me; var dg := to_g.length(); var u := to_g / dg if dg > 1e-3 else Vector3.ZERO
 			var far: Vector3 = u * (KP * dg + max(0.0, tangent.dot(u)) * spd_t)
 			var near: Vector3 = tangent * spd_t + to_g * KP
@@ -206,8 +206,11 @@ func step(delta: float) -> Vector3:
 				mode = "stuck"; stats.stuck += 1
 				var near := _nearest_crumb(me)
 				_aim = near if near != Vector3.INF else goal
-				v_des = (_aim - me).normalized() * clampf(spd_t, 2.0, 6.0) + Vector3.UP * 3.0
-	if mode == "direct" or mode == "trail": v_des = v_des.limit_length(_corner_cap(me, int(tp[1]), spd_t))
+				var climb: float = 3.0 if me.y < max(P.y, goal.y) + 10.0 else 0.0     # over it — but never off into the sky
+				v_des = (_aim - me).normalized() * clampf(spd_t, 2.0, 6.0) + Vector3.UP * climb
+	if mode == "direct" or mode == "trail":
+		var from: int = int(tp[1]) if mode == "direct" else _crumbs.find(_aim)      # bends between where I'm headed and him
+		v_des = v_des.limit_length(_corner_cap(me, from, spd_t))
 	v_des = v_des.limit_length(MAX_MPS)
 	if look:
 		var see_him: bool = rig._can_see(raw) or d_now < dist * 1.6
@@ -229,7 +232,7 @@ func _accel(v_des: Vector3, delta: float) -> Vector3:
 func _corner_cap(me: Vector3, from: int, spd_t: float) -> float:
 	if _fv.length() < 4.0 or _crumbs.size() < 3: return MAX_MPS
 	var dir := _fv.normalized()
-	var i: int = clampi(from if from >= 0 else 0, 0, _crumbs.size() - 2)
+	var i: int = clampi(from if from >= 0 else _crumbs.size() - 41, 0, _crumbs.size() - 2)
 	var cos_t := cos(deg_to_rad(TURN_DEG))
 	var n := 0
 	while i < _crumbs.size() - 1 and n < 120:
