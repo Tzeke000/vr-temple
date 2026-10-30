@@ -9,6 +9,8 @@ const TouchGrade = preload("res://scripts/touch_grade.gd")
 ## · {"cmd":"kick","name":"…"} · {"cmd":"events"} (touches since last call) · {"cmd":"hearing"} (my ears: iris_hearing.gd).
 ## · {"cmd":"gun","op":"deploy|stow|status|targets|aim|fire", …} MY LASER PISTOL (out of the top of my eye — see _gun_cmd)
 ## · {"cmd":"power"} superpowers (powers.gd) · {"cmd":"track","name":…,"on":bool} how smoothly I see someone move (tests).
+## · {"cmd":"follow","name":"Zeke","dist":3} / {"cmd":"follow","on":false} / {"cmd":"follow"} MY FOLLOW MODE (iris_follow.gd)
+## · {"cmd":"comm","to":["zeke"]|"all"|"none"} who gets my voice in-ear when I'm out of their earshot (remote_avatar.gd)
 ## I FLOAT (Zeke: "you float"): no gravity, no walking — I glide toward a target at a calm speed.
 ## MY PHYSICS (Zeke 10-23: "the physics for your own avatar and how you're going to interact with the world —
 ## what should happen and what shouldn't") — the rules, in full → research/iris_body_physics_rules_2026-10-23.md:
@@ -77,6 +79,7 @@ const FOV_H := 110.0
 const FOV_V := 70.0
 const SIGHT_M := 25.0
 var omniscient := false
+var blind := false              ## TESTS ONLY (local worlds): I see nothing — proves what still works without my eyes (follow)
 ## physics (see header)
 const EYE_R := 0.25 + 0.025     # my eye collider is 0.25 (EYE_SIZE 0.50, 10-26) — I STOP 2.5 cm early: Jolt's speculative contacts
                                 # push light things from ~2 cm away, so "touching" must keep that gap
@@ -153,6 +156,8 @@ var _slimed := {}                           # side -> slime my clamp is holding
 var _held_rot := {"L": null, "R": null, "U": null, "D": null}     # a held thing's wanted orientation (Basis) — e.g. tilted to pour
 
 var _vel := Vector3.ZERO
+var follow                      ## IrisFollow (iris_follow.gd) — my follow mode
+var _puppet := []               ## TESTS ONLY (local worlds): a scripted path [[x,y,z,speed], …] I'm dragged along, no physics
 var _self_rids: Array[RID] = []
 var _eye_shape := SphereShape3D.new()
 var _hand_shape := SphereShape3D.new()
@@ -166,6 +171,7 @@ func _ready() -> void:
 	body = Node3D.new(); body.set_script(load("res://scripts/iris_body.gd")); add_child(body)
 	body.pull_source = func() -> Array: return Net.pulls_for(Net.self_id())         # hands on MY cables (bug pass 2 #2)
 	_eye_shape.radius = EYE_R; _hand_shape.radius = HAND_R
+	follow = load("res://scripts/iris_follow.gd").new(self)
 	Net.carry_event.connect(_on_carry)
 	Net.iris_hand_event.connect(_on_hand_hold)
 	for c in body.find_children("*", "CollisionObject3D", true, false): _self_rids.append(c.get_rid())
@@ -253,7 +259,11 @@ func _physics_process(delta: float) -> void:
 	var spd := (PUSH_SPEED * 0.8 if _push else cruise) if near >= SLOW_NEAR_M else lerpf(SLOW_SPEED, SPEED, clamp((near - PERSONAL_M) / (SLOW_NEAR_M - PERSONAL_M), 0.0, 1.0))
 	var step: float = min(to.length(), spd * delta * clamp(to.length() * 2.0, 0.2, 1.0))
 	var motion := to.normalized() * step if to.length() > 0.001 else Vector3.ZERO
-	if _carriers.is_empty(): motion = _polite(_pos, motion)       # MY manners: my own glide stops short of faces
+	var following: bool = follow != null and follow.active and _carriers.is_empty()
+	if following: motion = follow.step(delta)                    # FOLLOW MODE: its own pursuit (thruster speeds), not the glide
+	if not _puppet.is_empty(): motion = _puppet_step(delta)
+	var wanted := motion
+	if _carriers.is_empty() and _puppet.is_empty(): motion = _polite(_pos, motion)       # MY manners: my own glide stops short of faces
 	_tick_thrust((motion.length() / delta) if delta > 0.0 and _carriers.is_empty() else 0.0, delta)
 	motion += _knock_v * delta
 	_knock_v *= exp(-2.5 * delta)
@@ -263,9 +273,13 @@ func _physics_process(delta: float) -> void:
 	var shove := _pushed_by_hands()
 	_target += shove; motion += shove
 	if not _carriers.is_empty(): motion = _carried_motion(delta)
-	_pos = _slide(_pos, motion, _eye_shape, space, _push, [], "eye")
+	if not _puppet.is_empty(): _pos += motion                   # (test puppet: scripted, no collisions)
+	else: _pos = _slide(_pos, motion, _eye_shape, space, _push, [], "eye")
 	if _carriers.is_empty(): _pos = _keep_bubble(_pos, space)
 	else: _target = _pos                                        # wherever they put me is where I stay
+	if following or not _puppet.is_empty():
+		_target = _pos                                          # the glide never fights the follow
+		if following: follow.after_move(wanted, _pos - before, delta)
 	if delta > 0.0: _vel = (_pos - before) / delta
 	if not _look_set and Vector2(to.x, to.z).length() > 0.05: _yaw = lerp_angle(_yaw, atan2(-to.x, -to.z), 1.0 - exp(-4.0 * delta))
 	global_position = Vector3(_pos.x, _pos.y - HOVER, _pos.z)
@@ -1128,6 +1142,7 @@ func _handle(r: Dictionary) -> Dictionary:
 	match str(r.get("cmd", "")):
 		"state": return _state()
 		"move":
+			if follow.active: follow.stop("move")                          # an explicit move ends following
 			var to := _vec(r.get("to"))
 			var g = _ground_y(to, get_world_3d().direct_space_state)
 			if g != null: to.y = max(to.y, g + EYE_R)              # any height — just not through the floor
@@ -1375,8 +1390,10 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "started": true}
 		"warp":                               # OFFLINE TESTS ONLY (no teleporting in a live world)
 			if Net.online(): return {"ok": false, "error": "no warping in a live world"}
+			if follow.active: follow.stop("warp")
 			_pos = _vec(r.get("to")); _target = _pos; _hand_at = {"L": null, "R": null, "U": null, "D": null}; return {"ok": true}
 		"look":
+			if follow.active and follow.look: follow.look = false          # an explicit look wins over the follow's gaze
 			if r.has("at"): _look_at = _vec(r["at"]); _look_set = true
 			else: _look_set = false
 			return {"ok": true}
@@ -1639,6 +1656,27 @@ func _handle(r: Dictionary) -> Dictionary:
 			return {"ok": true, "mine": Net.powers.mine(), "people": who, "open": Net.powers.open}
 		"events":
 			var ev := _events.duplicate(); _events.clear(); return {"ok": true, "events": ev}
+		"follow":                             # MY FOLLOW MODE: {"name","dist"?,"height"?,"look"?} on · {"on":false} off · {} status
+			if r.has("on") and not _truthy(r.on): return follow.stop("asked")
+			if not r.has("name"): return {"ok": true, "follow": follow.status()}
+			if str(r.name).to_lower() == str(Net.names.get(Net.self_id(), display_name)).to_lower(): return {"ok": false, "error": "I can't follow myself"}
+			return follow.start(str(r.name), float(r.get("dist", 3.0)), float(r.get("height", 0.0)), _truthy(r.get("look", true)))
+		"comm":                               # who hears me IN-EAR when I'm out of their earshot: to = [names] | "all" | "none"
+			var tv = r.get("to", null)
+			if tv != null:
+				var lst: Array = (["*"] if tv == "all" else ([] if tv == "none" else [tv])) if tv is String else (tv as Array)
+				Net.iris_comm_to = Net.clean_comm(lst); Net.send_iris_comm(Net.iris_comm_to)
+			return {"ok": true, "comm_to": Net.iris_comm_to, "note": "each listener can also turn it off / set its volume (Settings ▸ Audio)"}
+		"blind":                              # TESTS ONLY (local worlds): my sight off — {"on": bool}
+			if not _test_world(): return {"ok": false, "error": "blind is for local test worlds only"}
+			blind = bool(r.get("on", true)); return {"ok": true, "blind": blind}
+		"puppet":                             # TESTS ONLY (offline or a LOCAL test world — never the live temple): drag me along
+			if not _test_world(): return {"ok": false, "error": "puppet is for local test worlds only"}
+			_puppet = []                      # points [[x,y,z,speed_to_here], …] — scripted motion, no collisions (a stand-in player)
+			for p in r.get("path", []): _puppet.append([Vector3(float(p[0]), float(p[1]), float(p[2])), float(p[3]) if p.size() > 3 else 3.0])
+			_puppet_acc = float(r.get("accel", 0.0))             # m/s² (0 = instant speed changes)
+			if follow.active: follow.stop("puppet")
+			return {"ok": true, "points": _puppet.size()}
 	return {"ok": false, "error": "unknown cmd"}
 
 ## SEEING (semantic): who is where, what's near me, what they're holding, stage state.
@@ -1675,6 +1713,7 @@ func _state() -> Dictionary:
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 20), "depth": depth_view(), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
 		"iris_thrust_seen": float(Net.iris_remote().get_meta("iris_thrust", 0.0)) if Net.iris_remote() else -1.0,   # (a test player: Iris's thruster as I see it)
+		"follow": follow.status() if follow else {"on": false},
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
 			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},
 			"held": {"L": _held["L"].prop_id if _held["L"] else null, "R": _held["R"].prop_id if _held["R"] else null, "U": _held["U"].prop_id if _held["U"] else null, "D": _held["D"].prop_id if _held["D"] else null},
@@ -1736,6 +1775,7 @@ func _v3(v: Vector3) -> Array:
 
 ## In my field of view, in range, and not hidden behind walls/columns (props/people don't block).
 func _can_see(at: Vector3) -> bool:
+	if blind: return false
 	if omniscient: return true
 	var head: Transform3D = get_pose()["head"]
 	var to := at - head.origin
@@ -2184,3 +2224,35 @@ func _shape_probe(r: Dictionary) -> Dictionary:
 		"uncovered_eg": worst, "fat": (float(fat) / ns) if ns > 0 else -1.0, "fat_eg": fat_eg, "at": [p.global_position.x, p.global_position.y, p.global_position.z],
 		"exposed": n_exp, "coverage_exp": (float(cov_exp) / n_exp) if n_exp > 0 else -1.0, "fat_exp": (float(fat_exp) / n_exp) if n_exp > 0 else -1.0,
 		"fat_exp_eg": fat_exp_eg, "fat_depth_mm": fat_depth, "fat_mesh": fat_mesh, "exp_mesh": exp_mesh}
+
+
+## (tests) is this a local test world? offline, or joined to a server on this machine (the harness's :7801) — never the temple
+func _test_world() -> bool:
+	return not Net.online() or Net.arg("join").begins_with("127.0.0.1:")
+
+## (tests) the puppet: straight to the next point at that leg's speed (eased by `accel` if given); reported like my own motion
+var _puppet_acc := 0.0
+var _puppet_v := 0.0
+func _puppet_step(delta: float) -> Vector3:
+	var left := 0.0
+	var at := _pos; var m := Vector3.ZERO
+	if not _puppet.is_empty():
+		var vw: float = max(float(_puppet[0][1]), 0.01)
+		_puppet_v = vw if _puppet_acc <= 0.0 else move_toward(_puppet_v, vw, _puppet_acc * delta)
+	while not _puppet.is_empty():
+		var p: Vector3 = _puppet[0][0]; var v: float = max(_puppet_v, 0.01)
+		var budget: float = v * delta - left
+		var d := at.distance_to(p)
+		if d > budget:
+			m += (p - at).normalized() * budget; break
+		m += p - at; at = p; left += d
+		_puppet.pop_front()
+		if _puppet.is_empty():
+			_events.append({"type": "puppet_done", "t": Time.get_unix_time_from_system()}); break
+	if Vector2(m.x, m.z).length() > 0.01 and not _look_set: _yaw = atan2(-m.x, -m.z)
+	return m
+
+## a tool param that may arrive as a bool, a number or a string ("false" must be false)
+static func _truthy(v) -> bool:
+	if v is String: return v.strip_edges().to_lower() in ["1", "true", "yes", "on"]
+	return bool(v)

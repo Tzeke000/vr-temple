@@ -101,6 +101,8 @@ func _ready() -> void:
 	_slider(p, "Music", "audio", "music", 0, 1, 0.05)
 	_slider(p, "Effects", "audio", "sfx", 0, 1, 0.05)
 	_slider(p, "Voices", "audio", "voice", 0, 1, 0.05)
+	_check(p, "Iris in-ear comm (hear her quietly when she's out of earshot)", "audio", "iris_comm")
+	_slider(p, "Comm volume (dB)", "audio", "iris_comm_db", -30.0, -6.0, 1.0)
 	_check(p, "Microphone on", "audio", "mic_on")
 	_check(p, "Show speech bubbles", "social", "speech_bubbles")
 	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])

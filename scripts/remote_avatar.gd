@@ -277,6 +277,7 @@ var pushes_dropped := 0         ## poses refused as out of order (a stamp not af
 var curl := Vector4(0.15, 0.15, 0.15, 0.15)
 var _fbt_rel := {}               ## their full-body trackers, relative to their head (posepack FBT block); {} = none
 var gest := [0, 0]
+var last_push_local := -1.0      ## (10-30, iris_follow.gd) MY clock when their newest pose landed — how stale it is
 func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15), fbt := {}, g := [0, 0]) -> void:
 	curl = c
 	gest = g
@@ -289,6 +290,7 @@ func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Ve
 	var now := Time.get_ticks_msec() / 1000.0
 	if not _buf.is_empty() and t <= _buf.back()[0]: pushes_dropped += 1; return    # out of order
 	_buf.append([t, h, l, r])
+	last_push_local = now
 	if log_pushes: pushes.append([t, h.origin])
 	if _log_samples: samples.append([t, h.origin.x, now])
 	while _buf.size() > 24: _buf.pop_front()
@@ -479,10 +481,56 @@ func _aim_voice(delta: float) -> void:
 	var facing: float = (-_head.global_transform.basis.z).dot(to_me.normalized())     # 1 = they face me
 	var want: float = lerpf(-9.0, 0.0, (facing + 1.0) * 0.5) + vol_db
 	if _muted or blocked: voice.volume_db = -80.0; return
-	voice.volume_db = lerpf(voice.volume_db, want, clamp(delta * 8.0, 0.0, 1.0))
+	_comm_update(to_me.length())
+	if comm_on: want = comm_db() + vol_db
+	# the switch itself is instant: her falloff turns off/on in the same frame, so a lerped volume would blip +14 dB
+	voice.volume_db = want if comm_on != _comm_was else lerpf(voice.volume_db, want, clamp(delta * 8.0, 0.0, 1.0))
+	_comm_was = comm_on
 	# talking indicator on the nameplate
 	var t := voice_level() > 0.02
 	if t != _talking: _talking = t; _refresh_tag()
 	# PERSONAL SPACE (Settings ▸ Online): someone inside my bubble fades out for me
 	var hide: bool = bool(Settings.get_value("social", "personal_space")) and to_me.length() < 0.75
 	if hide != _bubble_hidden: _bubble_hidden = hide; _apply_visible()
+
+## IRIS'S IN-EAR COMM (Zeke 10-29, in the city: he came back down because he couldn't hear me far away — "a radio … not too
+## loud"). Iris only. Near her: her normal spatial voice, untouched. Out of earshot: the SAME player (one decoder, one stream
+## — it can never play twice) turns non-spatial (no falloff, no panning, no emission cone, no far-air muffle, no reverb
+## zones) at a fixed QUIET level, Settings ▸ Audio "Iris in-ear comm" (default on) + "Comm volume" (default −14 dB).
+## Where: the distance at which her spatial voice falls to the comm level (−14 dB ⇒ ~10.2 m; −24 ⇒ ~19 m; see
+## comm_switch_m), with ±COMM_HYST so walking along the line doesn't flap. Coming in or going out, the level
+## at the switch is the same — the voice just stops getting quieter. Iris can narrow who hears it (Net.iris_comm_to).
+const COMM_HYST := 1.5
+var comm_on := false
+var _comm_was := false
+var _spatial_saved := {}
+func is_iris() -> bool: return iris != null or bool(get("_look_iris"))
+static func comm_db() -> float: return clampf(float(Settings.get_value("audio", "iris_comm_db")), -40.0, 0.0)
+## where her spatial voice falls to the comm level. Godot 4's 3D gain is inverse distance × a linear fade to max_distance:
+## g(d) = (unit/d)·(1 − d/max) (measured 10-30 on the Voice bus: 12 m −15.2 dB re 3 m, 24 m −29.2 — matches); solve g = comm
+static func comm_switch_m() -> float:
+	var want := db_to_linear(comm_db()); var M := Voice.MAX_HEAR_M
+	var lo := 3.0; var hi := M - 0.01
+	for i in 30:
+		var mid := (lo + hi) * 0.5
+		if (3.0 / mid) * (1.0 - mid / M) > want: lo = mid
+		else: hi = mid
+	return clampf(lo, 6.0, M)
+func comm_wanted(d: float) -> bool:
+	if not is_iris() or not bool(Settings.get_value("audio", "iris_comm")) or not Net.iris_comm_for_me(): return false
+	var sw := comm_switch_m()
+	return d > sw - COMM_HYST if comm_on else d > sw + COMM_HYST
+func _comm_update(d: float) -> void:
+	var on := comm_wanted(d)
+	if on == comm_on or voice == null: return
+	comm_on = on
+	if on:
+		_spatial_saved = {"att": voice.attenuation_model, "pan": voice.panning_strength, "emit": voice.emission_angle_enabled,
+			"max": voice.max_distance, "fdb": voice.attenuation_filter_db, "area": voice.area_mask}
+		voice.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		voice.panning_strength = 0.0; voice.emission_angle_enabled = false
+		voice.max_distance = 0.0; voice.attenuation_filter_db = 0.0; voice.area_mask = 0
+	elif not _spatial_saved.is_empty():
+		voice.attenuation_model = _spatial_saved.att; voice.panning_strength = _spatial_saved.pan
+		voice.emission_angle_enabled = _spatial_saved.emit; voice.max_distance = _spatial_saved.max
+		voice.attenuation_filter_db = _spatial_saved.fdb; voice.area_mask = _spatial_saved.area

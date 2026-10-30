@@ -95,6 +95,9 @@ func _self_test() -> void:
 	if arg("nettest").begins_with("web"):     # POWERS: web slinging + the city (power_test.gd)
 		var wt := Node.new(); wt.set_script(load("res://scripts/power_test.gd")); add_child(wt)
 		await wt.run(self, arg("nettest"))
+	if arg("nettest") == "comm":             # (10-30) Iris's in-ear comm: levels at a list of spots (comm_test.gd, mp/comm.py)
+		var ctn := Node.new(); ctn.set_script(load("res://scripts/comm_test.gd")); add_child(ctn)
+		await ctn.run(self)
 	if arg("nettest") == "listen":
 		if arg("at") != "":
 			var a := arg("at").split(","); world.player.global_position = Vector3(float(a[0]), float(a[1]), float(a[2]))
@@ -648,6 +651,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	powers.send_all_to(id)             # who has which superpower + webs that are on right now (powers.gd)
 	if iris_gun_on: iris_gun_down.rpc_id(id, iris_peer(), true)
 	if iris_thrust > 0.0: iris_thrust_down.rpc_id(id, iris_peer(), iris_thrust)
+	if iris_comm_to != ["*"]: iris_comm_down.rpc_id(id, iris_comm_to)
 	for other in names.keys():
 		if other != id: player_joined.rpc_id(other, id, name_, looks[id])
 	roster_changed.emit()
@@ -930,6 +934,36 @@ func _show_iris_thrust(id: int, level: float) -> void:      # (bots + the server
 	_remotes[id].set_meta("iris_thrust", level)
 	if _remotes[id].iris: _remotes[id].iris.set_thrust(level)
 
+## ---------- Iris's IN-EAR COMM (10-30, Zeke: "a radio … not too loud") ----------
+## Each listener's client turns her voice into a quiet non-spatial in-ear line once she's out of earshot (remote_avatar.gd
+## comm mode, Settings ▸ Audio). Her bot can narrow WHO gets it: names (lower case) or ["*"] = everyone (the default; reset
+## when her body leaves). Server-checked: only the peer whose invite is "Iris" may set it.
+var iris_comm_to: Array = ["*"]
+func send_iris_comm(to: Array) -> void:
+	if _accepted: iris_comm_up.rpc_id(1, to)
+
+@rpc("any_peer", "reliable")
+func iris_comm_up(to: Array) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if str(names.get(id, "")) != "Iris" or not _rate_ok(id, "thrust") or to.size() > 32: return
+	iris_comm_to = clean_comm(to)
+	for other in names.keys(): if other != id: iris_comm_down.rpc_id(other, iris_comm_to)
+
+@rpc("authority", "reliable")
+func iris_comm_down(to: Array) -> void:
+	iris_comm_to = clean_comm(to)
+
+static func clean_comm(to: Array) -> Array:
+	var out := []
+	for x in to.slice(0, 32): out.append(str(x).to_lower().strip_edges().left(32))
+	return out
+
+## does MY copy of Iris's voice go in-ear when she's far? (the listener side of the roster)
+func iris_comm_for_me() -> bool:
+	if "*" in iris_comm_to: return true
+	return str(names.get(self_id(), "")).to_lower() in iris_comm_to
+
 ## the Iris remote nearest a point (clients: to grab her)
 func iris_remote():
 	for id in _remotes:
@@ -1139,7 +1173,9 @@ func _on_peer_connected(id: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	if is_server and names.has(id):
 		print("[net] %s left" % names[id])
-		if str(names[id]) == "Iris": iris_gun_on = false
+		if str(names[id]) == "Iris":
+			iris_gun_on = false
+			if iris_comm_to != ["*"]: iris_comm_to = ["*"]; iris_comm_down.rpc(iris_comm_to)   # her next body starts open again
 		names.erase(id)
 		looks.erase(id)
 		admins.erase(id)
