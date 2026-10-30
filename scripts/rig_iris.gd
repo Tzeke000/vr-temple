@@ -56,7 +56,7 @@ var _color_override_until := 0.0            ## cable arms: strong enough for a c
 const SPEED := 1.6           # m/s glide (near things / people)
 const THRUST_SPEED := 5.0    # m/s when the trip is long (my thruster); {"cmd":"move","speed":N} up to MAX_SPEED
 const MAX_SPEED := 9.0
-const HOVER := 1.75          # default eye height above the floor
+const HOVER := 1.62          # default eye height above the floor (10-30: his eye level; Zeke: my height is my call, I can hover anywhere)
 var body: Node3D             # IrisBody (local copy: physics + touch sensing)
 var _pos := Vector3.ZERO
 var _target := Vector3.ZERO
