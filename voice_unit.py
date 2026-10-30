@@ -13,7 +13,7 @@ try: import av, scipy                     # vr.sh runs suites with the system py
 except ImportError: os.execv("/home/iris/venvs/iris-v100/bin/python", ["/home/iris/venvs/iris-v100/bin/python", os.path.abspath(__file__)])
 import numpy as np
 sys.path.insert(0, "/home/iris/IRIS/scripts/vr")
-P = "/data/projects/vr_iris/project"; G = "/home/iris/.local/bin/godot"
+P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = "/home/iris/.local/bin/godot"
 T = "/tmp/vtest"; OUT = T + "/out"; WAVS = T + "/wavs"
 REF = "/home/iris/IRIS/state/voice_refs/refA_32s.wav"
 os.makedirs(WAVS, exist_ok=True)

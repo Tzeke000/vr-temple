@@ -2,7 +2,7 @@
 export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots must never write my REAL hearing log (a test gesture woke me once)
 # local MP test: server :7801, me (bot, ctl 7795), Tester (bot, ctl 7796)
 # my ears spool to $MP_HEAR_DIR (default mp/hear_spool) — NEVER the live /tmp/iris_vr_hear (the live transcriber reads that)
-B=/tmp/iris_phys/mp; G=/home/iris/.local/bin/godot; P=/data/projects/vr_iris/project
+B=/tmp/iris_phys/mp; G=/home/iris/.local/bin/godot; P=${VR_PROJECT:-/data/projects/vr_iris/project}
 for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q "port=7801\|7801 \|ctl-port=779[56]" && kill $pid; done; sleep 1
 IV="$B/xs/godot/app_userdata/VR Iris/invites"
 cd $P

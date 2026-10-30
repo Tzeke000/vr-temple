@@ -5,7 +5,7 @@
 # on a light crate brings the crate to you but a web on the car pulls you to it; a swing line snaps past its strength.
 # vr.sh: no-bot
 import subprocess, os, shutil
-P = '/data/projects/vr_iris/project'; G = os.path.expanduser('~/.local/bin/godot')
+P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser('~/.local/bin/godot')
 X = '/tmp/web_glue_user'
 shutil.rmtree(X, ignore_errors=True); os.makedirs(X)
 try:

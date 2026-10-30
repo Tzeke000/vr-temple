@@ -6,7 +6,7 @@
 # avatar-room button, Bee's first visit wears it, desktop E grab, my own wings flutter when I jump.
 # vr.sh: no-bot   (doesn't need the control-socket bot — vr.sh skips booting it)
 import subprocess, os, shutil
-P = '/data/projects/vr_iris/project'; G = os.path.expanduser('~/.local/bin/godot')
+P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser('~/.local/bin/godot')
 X = '/tmp/bee_test_user'
 shutil.rmtree(X, ignore_errors=True); os.makedirs(X)
 r = subprocess.run([G, '--headless', '--path', P, '--', '--nettest=bee'], env=dict(os.environ, XDG_DATA_HOME=X),
