@@ -10,7 +10,7 @@
 #   Webby and Watcher see it at the same place (≤ 5 cm)     G5 the server refuses a client's claim on the glued car
 #   G6 a late joiner gets the blobs        G7 RESET CAR: back home, blobs gone (both see it)
 import subprocess, os, shutil, time, threading
-B = '/tmp/iris_phys/mp'; P = '/data/projects/vr_iris/project'; G = os.path.expanduser('~/.local/bin/godot')
+B = '/tmp/iris_phys/mp'; P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser('~/.local/bin/godot')
 IV = B + '/xs/godot/app_userdata/VR Iris/invites'
 
 

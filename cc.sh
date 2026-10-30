@@ -1,6 +1,6 @@
 #!/bin/bash
 # COMPILE every game script (the bot/server never load rig_xr.gd / player_flat.gd — a parse error there hid for hours, 10-23)
-cd /data/projects/vr_iris/project
+cd ${VR_PROJECT:-/data/projects/vr_iris/project}
 { echo 'extends SceneTree'; echo 'func _initialize() -> void:'; echo '	var bad := 0'
   for f in scripts/*.gd; do echo "	if not (load(\"res://$f\") as Script).can_instantiate(): print(\"CC FAIL $f\"); bad += 1"; done
   echo '	print("CC done, failures: ", bad)'; echo '	quit()'; } > _cc.gd

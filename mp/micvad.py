@@ -34,7 +34,7 @@ def talk(tag, wav, level, extra=(), secs=None):
     gain = level - LV[wav][0]
     before = set(glob.glob(SPOOL + "/*.json"))
     dur = secs or (LV[wav][1] + 24)            # ~10 s world load + 9 s lead-in + the speech + the close
-    cmd = ["timeout", str(int(dur + 25)), "/home/iris/.local/bin/godot", "--headless", "--path", "/data/projects/vr_iris/project", "--", "--desktop",
+    cmd = ["timeout", str(int(dur + 25)), "/home/iris/.local/bin/godot", "--headless", "--path", os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"), "--", "--desktop",
            "--join=127.0.0.1:7801", "--code=" + open(IV).read().strip(), "--at=0,0,6", "--yaw=0",
            f"--mictest={T}/{wav}.wav", f"--mictest-gain-db={gain:.1f}", "--mictest-at=9", "--voice-diag=3", *extra]
     p = subprocess.Popen(cmd, env=dict(os.environ, XDG_DATA_HOME=B + "/xl"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
