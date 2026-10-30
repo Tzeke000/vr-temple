@@ -4,7 +4,7 @@
 #   "Grab" (--nettest=beegrab): sees Bee as the bee, E on his antenna (server confirms), it follows Grab's hand,
 #          springs back on release, then sees Bee's wings flutter when he jumps (synced through the server)
 import subprocess, os, shutil, time
-B = '/tmp/iris_phys/mp'; P = '/data/projects/vr_iris/project'; G = os.path.expanduser('~/.local/bin/godot')
+B = '/tmp/iris_phys/mp'; P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser('~/.local/bin/godot')
 IV = B + '/xs/godot/app_userdata/VR Iris/invites'
 for who in ('Bee', 'Grab'):
     if not os.path.exists('%s/%s/invite.txt' % (IV, who.lower())):

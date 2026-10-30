@@ -11,7 +11,7 @@ export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26
 # commands from $XR_PROBE.cmd. Stop everything with xr_down.sh.
 X=/data/projects/vr_iris/harness/xr
 M=/data/projects/vr_iris/tools/monado-inst
-P=/data/projects/vr_iris/project
+P=${VR_PROJECT:-/data/projects/vr_iris/project}
 G=$HOME/.local/bin/godot
 mkdir -p $X/run $X/data; chmod 700 $X/run
 bash $X/xr_down.sh

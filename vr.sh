@@ -68,11 +68,20 @@
 #   vr.sh xr palmgrab             PHYSICS HAND ON THE VISIBLE PALM (10-30, "grab 4 in beside the cube"): grab point + collision
 #                                 hand ON the palm you see (< 2 cm), a ball 4.4 in off NOT grabbed, a ball on the palm grabbed + held
 #                                 flush — under TWO aim-pose models (aim on the grip; XR Tools' Touch table via REMOTE_AIM_OFS) (~2 min)
+# ── added 10-30 (Zeke 10-29 city: follow me + hear me far away) ──
+#   vr.sh mp follow               MY FOLLOW MODE: a puppet player flies a web-swing route through the old city core (walk,
+#                                 12–16 m/s swing, a 90° corner, a 30 m/s fling round a tower block with my sight OFF, stop);
+#                                 gap kept, thruster lit (seen by the other player), never through a building, no warping,
+#                                 holds when he stops, off/nobody (~75 s; in mp all)
+#   vr.sh mp comm                 MY IN-EAR COMM: a listener client measures my tone at 3–60 m — the same near (no double
+#                                 voice), silent far with it off, −14 dB non-spatial far with it on, no falloff, smooth switch,
+#                                 volume setting, my roster (~2 min; in mp all)
+#   VR_PROJECT=<worktree> [VR_HARNESS=<harness worktree>] vr.sh …   run any suite / regress against a git worktree
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
-H=/data/projects/vr_iris/harness
+H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
 export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots' gesture matches must never wake the REAL me
-P=/data/projects/vr_iris/project
+P=${VR_PROJECT:-/data/projects/vr_iris/project}; export VR_PROJECT=$P   # (10-30) VR_PROJECT=<a worktree> runs every suite against it
 G=$HOME/.local/bin/godot
 [ -e /tmp/iris_phys ] || ln -s $H /tmp/iris_phys
 [ -e /tmp/iris_vr_music ] || ln -s $H/assets /tmp/iris_vr_music      # test music (kick128.wav, sections.wav) for the DJ/director suites
@@ -81,7 +90,7 @@ cd $H
 RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
-MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
+MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm"
 REGRESS_XR="body mech hold menu web remount calib webground palmgrab"
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
@@ -142,7 +151,7 @@ mpkill() { for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | g
 
 case "$1" in
   cc) bash $H/cc.sh ;;
-  parse) (cd $H/../project && timeout 300 ~/.local/bin/godot --headless --path . res://tools/parse_all.tscn 2>&1 | grep -E "PARSE FAIL|parse_all\]|Parse Error") ;;   # every script compiles (10-26: --quit misses unbooted scripts)
+  parse) (cd $P && timeout 300 ~/.local/bin/godot --headless --path . res://tools/parse_all.tscn 2>&1 | grep -E "PARSE FAIL|parse_all\]|Parse Error") ;;   # every script compiles (10-26: --quit misses unbooted scripts)
   up) bash $H/run.sh ${2:-600} && echo "bot up on :7795" ;;
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
@@ -232,7 +241,7 @@ PY
     if [ -n "$p$o" ]; then echo "✗ local: suite run active (${p:+bg pid $p }$o)"; bad=1; else echo "✓ local: no regress/suite running"; fi
     exit $bad ;;
   unit)
-    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
+    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
   deploy)
     bash "$SELF" safe || { [ "$FORCE" = 1 ] && echo "⚠ FORCE=1 — deploying anyway" || { echo "deploy ABORTED (fix the ✗ above, or FORCE=1)"; exit 1; }; }
     bash $H/deploy_all.sh ;;

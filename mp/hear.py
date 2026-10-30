@@ -32,7 +32,7 @@ WAV = {k: synth(k, v) for k, v in S.items()}
 
 # the 2nd talker
 IV = B + "/xs/godot/app_userdata/VR Iris/invites/listener/invite.txt"
-lst = subprocess.Popen(["timeout", "300", "/home/iris/.local/bin/godot", "--headless", "--path", "/data/projects/vr_iris/project", "--", "--bot",
+lst = subprocess.Popen(["timeout", "300", "/home/iris/.local/bin/godot", "--headless", "--path", os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"), "--", "--bot",
                         "--join=127.0.0.1:7801", "--code=" + open(IV).read().strip(), "--ctl-port=7797"],
                        env=dict(os.environ, XDG_DATA_HOME=B + "/xl"), stdout=open(B + "/listener_bot.log", "w"), stderr=subprocess.STDOUT)
 # the transcriber, on the test spool

@@ -6,7 +6,7 @@
 #   W4 the server refuses a web to a point out of reach, and a web from someone without the power (cheating client)
 import subprocess, os, shutil, time, threading, json
 exec(open("/tmp/iris_phys/mp/m.py").read().split("# place")[0])
-B = '/tmp/iris_phys/mp'; P = '/data/projects/vr_iris/project'; G = os.path.expanduser('~/.local/bin/godot')
+B = '/tmp/iris_phys/mp'; P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser('~/.local/bin/godot')
 IV = B + '/xs/godot/app_userdata/VR Iris/invites'
 if not os.path.exists(IV + '/webby/invite.txt'):
     subprocess.run([G, '--headless', '--path', P, '--', '--make-invite=Webby'], env=dict(os.environ, XDG_DATA_HOME=B + '/xs'), capture_output=True, timeout=90)
