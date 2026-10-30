@@ -108,12 +108,10 @@ func setup(id: String, height_m: float) -> bool:
 	var rh := _rest_global(_bone["RightHand"]).origin
 	var lh := _rest_global(_bone["LeftHand"]).origin
 	if rh.x < lh.x: model.rotation.y = PI
-	var look := model.find_child("LookOffset", true, false) as Node3D
-	if look:
-		var look_pos := look.global_position
-		# a glTF avatar's LookOffset hangs off a BoneAttachment3D that hasn't followed its bone yet: use the bone's rest
-		var ba := look.get_parent() as BoneAttachment3D
-		if ba and ba.bone_idx >= 0: look_pos = skel.global_transform * (skel.get_bone_global_rest(ba.bone_idx) * look.transform).origin
+	var eyes: Array = _locate_eyes()          # [world point at rest, source] — see _locate_eyes (10-30, "eyes in the NECK")
+	eye_source = str(eyes[1])
+	if eyes[0] != null:
+		var look_pos: Vector3 = eyes[0]
 		_eye_up = max((look_pos - (skel.global_transform * _rest_global(_bone["Head"])).origin).y / max(model.scale.y, 0.01), 0.02)
 		_eye_vec = skel.global_transform.affine_inverse() * look_pos - _rest_global(_bone["Head"]).origin   # skeleton space, rest
 	_rest_eye = _rest_global(_bone["Head"]).origin.y + _eye_up
@@ -130,6 +128,9 @@ func setup(id: String, height_m: float) -> bool:
 	_calibrate_hands()
 	_find_face()
 	_find_fingers()
+	_idx_bones = [[skel.find_bone("LeftIndexIntermediate"), skel.find_bone("LeftIndexDistal")], [skel.find_bone("RightIndexIntermediate"), skel.find_bone("RightIndexDistal")]]
+	index_tip = [null, null]
+	if not skel.skeleton_updated.is_connected(_read_tips): skel.skeleton_updated.connect(_read_tips)
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
 	add_child(physique)
 	physique.fit(skel, model, is_self)
@@ -163,14 +164,122 @@ var _lean_len := 0.4                    ## rest: Spine bone → Head bone height
 var _lean := 0.0                        ## this frame's trunk lean (rad)
 var crouch := {}                        ## tests: this frame's crouch numbers
 
+## ---------- WHERE THIS MODEL'S EYES ARE (10-30, Zeke in the Bee: "my eyes are inside its NECK") ----------
+## The camera sits wherever this point lands (drive() puts it on the headset) and the avatar is SCALED by it (eyes at
+## height × 0.935), so a wrong eye point = you look out of the neck AND the avatar comes out too tall. Measured on every
+## bundled avatar (harness/unit/avatar_eyes_unit.gd): the old rule — LookOffset height, forward only if 2–12 cm ahead of
+## the head bone — put the camera AT THE HEAD BONE (the top of the neck) on 9 of 13: 100Avatars/most VRMs leave the
+## LookOffset on the head bone, and godot-vrm's eye bones were used for depth only. Eyes 6.6–37 cm above the camera
+## (kyle 11, olivia 13, jimmy 17, jennifer 37 cm) ⇒ those avatars stood 9–37 cm taller than the player. The Bee's
+## LookOffset (put between its compound eyes by the build) was RIGHT but 15 cm ahead of its head bone ⇒ thrown away for
+## the 7 cm fallback ⇒ camera 8 cm behind its eyes, where the head meets the fur collar.
+## Evidence, best first (each is a point ON this model, not a rule of thumb):
+##   lids         an eyes-closed blend shape: the eyelid vertices' travel midpoint (≈ the eye's centre line), 1.2 cm
+##                in (the eyeball centre sits ~12 mm behind the lid surface)
+##   eye_bones    LeftEye/RightEye midpoint (VRoid puts these deep — only when there's no blink shape)
+##   look_offset  a LookOffset that is OFF the head bone and inside the head's own geometry
+##   mouth        a mouth-open shape's moved vertices + EYE_ABOVE_MOUTH up, EYE_BEHIND_MOUTH in (fitted on the avatars
+##                that have both lids and a mouth: see the unit suite)
+##   (else)       the old LookOffset/fallback rule ("look_raw" / "none")
+const LID_IN := 0.012
+const EYE_ABOVE_MOUTH := 0.065
+const EYE_BEHIND_MOUTH := 0.02
+var eye_source := ""
+static var _eye_cache := {}            ## bundled avatar id → [skeleton-space eye point, source] (the meshes never change)
+
+func _locate_eyes() -> Array:
+	var key := avatar_id if not (AvatarBodyList.is_private(avatar_id) or AvatarShare.is_shared(avatar_id)) else ""
+	if key != "" and _eye_cache.has(key):
+		var c: Array = _eye_cache[key]
+		return [skel.global_transform * (c[0] as Vector3) if c[0] != null else null, c[1]]
+	var f: Vector3 = (global_transform.basis * Vector3.FORWARD).normalized()
+	var res: Array = [null, "none"]
+	var lids = _shape_centroid(func(n: String) -> bool:
+		return n.ends_with("fcl_eye_close") or n.ends_with("vrc_blink") or n.ends_with("v_blink") or n == "eye_close" or n.ends_with("_blink") or n == "blink")
+	var le := skel.find_bone("LeftEye"); var re := skel.find_bone("RightEye")
+	if lids != null:
+		res = [(lids as Vector3) - f * LID_IN, "lids"]
+	elif le >= 0 and re >= 0:
+		res = [skel.global_transform * ((_rest_global(le).origin + _rest_global(re).origin) * 0.5), "eye_bones"]
+	else:
+		var look := model.find_child("LookOffset", true, false) as Node3D
+		var lp = null
+		if look:
+			lp = look.global_position
+			# a glTF avatar's LookOffset hangs off a BoneAttachment3D that hasn't followed its bone yet: use the bone's rest
+			var ba := look.get_parent() as BoneAttachment3D
+			if ba and ba.bone_idx >= 0: lp = skel.global_transform * (skel.get_bone_global_rest(ba.bone_idx) * look.transform).origin
+		var hb: Vector3 = skel.global_transform * _rest_global(_bone["Head"]).origin
+		if lp != null and (lp as Vector3).distance_to(hb) > 0.01 and _inside_head(lp, f):
+			res = [lp, "look_offset"]
+		else:
+			var mouth = _shape_centroid(func(n: String) -> bool:
+				return n.ends_with("mth_a") or n.ends_with("v_aa") or n.ends_with("mouth_wide") or n.ends_with("mouth_a") or n.ends_with("_a"))
+			if mouth != null: res = [(mouth as Vector3) + Vector3.UP * EYE_ABOVE_MOUTH - f * EYE_BEHIND_MOUTH, "mouth"]
+			elif lp != null: res = [lp, "look_raw"]
+	if key != "": _eye_cache[key] = [skel.global_transform.affine_inverse() * (res[0] as Vector3) if res[0] != null else null, res[1]]
+	return res
+
+## world centroid of the vertices a blend shape moves (> 1 mm), at the MIDDLE of their travel; null if no such shape
+func _shape_centroid(want: Callable) -> Variant:
+	var sum := Vector3.ZERO; var n := 0
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi.name)
+		if not (mi.mesh is ArrayMesh) or nm.ends_with("(Shadow)") or nm.ends_with("(Headless)"): continue
+		var am: ArrayMesh = mi.mesh
+		for bi in am.get_blend_shape_count():
+			if not want.call(str(am.get_blend_shape_name(bi)).to_lower()): continue
+			for s in am.get_surface_count():
+				var bsa: Array = am.surface_get_blend_shape_arrays(s)
+				if bi >= bsa.size(): continue
+				var base: PackedVector3Array = am.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+				var bv: PackedVector3Array = bsa[bi][Mesh.ARRAY_VERTEX]
+				for k in mini(base.size(), bv.size()):
+					if base[k].distance_squared_to(bv[k]) > 1e-6:
+						sum += mi.global_transform * ((base[k] + bv[k]) * 0.5); n += 1
+			break
+	return sum / float(n) if n >= 6 else null
+
+## a point is inside this avatar's head: between the head's lowest and highest vertex and no further forward than its
+## front (vertices skinned mostly to the Head bone or its children — antennae, eyes, jaw)
+func _inside_head(p: Vector3, f: Vector3) -> bool:
+	var head: int = _bone["Head"]
+	var lo := INF; var hi := -INF; var front := -INF
+	var hb: Vector3 = skel.global_transform * _rest_global(head).origin
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var nm := str(mi.name)
+		if mi.mesh == null or mi.skin == null or nm.ends_with("(Shadow)") or nm.ends_with("(Headless)"): continue
+		var sk: Skin = mi.skin
+		var in_head := {}
+		for bi in sk.get_bind_count():
+			var b := sk.get_bind_bone(bi)
+			if b < 0: b = skel.find_bone(sk.get_bind_name(bi))
+			var p2 := b
+			while p2 >= 0 and p2 != head: p2 = skel.get_bone_parent(p2)
+			if p2 == head: in_head[bi] = true
+		if in_head.is_empty(): continue
+		for s in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(s)
+			var V: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var B = arr[Mesh.ARRAY_BONES]; var W = arr[Mesh.ARRAY_WEIGHTS]
+			if B == null or W == null or V.is_empty(): continue
+			var per: int = (B as PackedInt32Array).size() / V.size()
+			for i in range(0, V.size(), maxi(1, V.size() / 4000)):
+				var best := 0; var bw := -1.0
+				for k in per:
+					if W[i * per + k] > bw: bw = W[i * per + k]; best = B[i * per + k]
+				if not in_head.has(best): continue
+				var w: Vector3 = mi.global_transform * V[i]
+				lo = minf(lo, w.y); hi = maxf(hi, w.y); front = maxf(front, (w - hb).dot(f))
+	return p.y > lo and p.y < hi and (p - hb).dot(f) < front
+
 func _fit_eye_and_legs() -> void:
 	var sb := skel.global_transform.basis.orthonormalized().inverse()
 	var f: Vector3 = (sb * (global_transform.basis * Vector3.FORWARD)).normalized()       # body forward, skeleton space
 	var u: Vector3 = (sb * Vector3.UP).normalized()
 	var fw: float = EYE_FWD_FALLBACK / max(_scale, 0.01)
-	var le := skel.find_bone("LeftEye"); var re := skel.find_bone("RightEye")
-	if le >= 0 and re >= 0:
-		fw = ((_rest_global(le).origin + _rest_global(re).origin) * 0.5 - _rest_global(_bone["Head"]).origin).dot(f)
+	if eye_source in ["lids", "eye_bones", "look_offset", "mouth"]:
+		fw = (_eye_vec as Vector3).dot(f)                       # measured on THIS model (_locate_eyes): keep it whole
 	elif _eye_vec != null and (_eye_vec as Vector3).dot(f) * _scale >= 0.02 and (_eye_vec as Vector3).dot(f) * _scale <= 0.12:
 		fw = (_eye_vec as Vector3).dot(f)                       # a plausible LookOffset: keep it
 	var ev: Vector3 = _eye_vec if _eye_vec != null else u * _eye_up
@@ -424,6 +533,19 @@ func _aim_eyes(head: Transform3D, S: Basis) -> void:
 ## FINGERS (research #2): curl follows the controller — trigger bends the index finger, grip the other three,
 ## both together close the thumb. The curl axis per bone comes from the rest pose (finger direction × palm
 ## normal, palms face −Y in the T-pose), so it works for any humanoid rig.
+## THE FINGERTIP YOU SEE (10-30, Zeke: the wrist-menu buttons are "off"): each index finger's tip after IK + finger curl, read
+## in skeleton_updated (the only time the posed bones exist) — the distal joint + its phalanx, extrapolated from the middle one
+## (distal ≈ 0.75 × middle phalanx: Buryanov & Kotiuk 2010 phalanx ratios). null until the first update / without the bones.
+var index_tip := [null, null]              ## [left, right] world Vector3
+var _idx_bones := [[-1, -1], [-1, -1]]
+func _read_tips() -> void:
+	var g := skel.global_transform
+	for i in 2:
+		var mb: int = _idx_bones[i][0]; var db: int = _idx_bones[i][1]
+		if mb < 0 or db < 0: index_tip[i] = null; continue
+		var pd := g * skel.get_bone_global_pose(db).origin; var pm := g * skel.get_bone_global_pose(mb).origin
+		index_tip[i] = pd + (pd - pm) * 0.75 + (pd - pm).normalized() * 0.004 * _scale   # + the fingertip pad
+
 func _find_fingers() -> void:
 	_fingers.clear()
 	var angles := {"Metacarpal": 25.0, "Proximal": 70.0, "Intermediate": 95.0, "Distal": 65.0}

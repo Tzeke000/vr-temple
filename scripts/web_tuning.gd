@@ -18,7 +18,14 @@ extends Resource
 @export var grip_on := 0.8
 @export var grip_off := 0.5
 @export var double_tap_s := 0.4          ## the window for grip / B / Y double taps
-@export var size_cycle_s := 0.6          ## double-grip-and-HOLD: normal → large → XL every this long (release = select only)
+@export var size_cycle_s := 0.8          ## double-grip-and-HOLD: normal → large → XL every this long (release = select only)
+## SIZE BUZZES (Zeke 10-29: "too quick to tell apart"): normal / large / XL = 1 / 2 / 3 pulses. They were 30 ms buzzes 60 ms
+## apart — under ~100 ms the controller's buzzes run together into one "brrt". Now each pulse is long enough to feel
+## (60 ms), the gaps clearly empty (120 ms), each size a step stronger, and the hold cycle 0.8 s so an XL train (0.42 s)
+## is followed by ≥ 3 gaps' worth of silence before the next size starts — the trains never read as one.
+@export var size_pulse_s := 0.06
+@export var size_gap_s := 0.12
+@export var size_amp: Array[float] = [0.45, 0.6, 0.8]
 @export var grab_guard_m := 0.16         ## anything grabbable this close to the palm = you're grabbing (no web, no ball)
 @export var cling_r_m := 0.13            ## palm this close to a solid surface: grip clings
 @export var tie_r_m := 0.3               ## thumbstick click ties the held strand to a target this close to the hand

@@ -76,7 +76,7 @@ func _ready() -> void:
 	Settings.changed.connect(_on_setting)
 	Net.notice.connect(show_notice)
 	_rebuild_own_body()
-	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m"]: _rebuild_own_body())
+	Settings.changed.connect(func(s, k, _v): if s == "profile" and k in ["avatar", "height_m", "arm_scale"]: _rebuild_own_body())
 	_web_setup()
 
 func _capture(on: bool) -> void:
@@ -391,7 +391,7 @@ func get_pose() -> Dictionary:
 			var xf := Transform3D(Basis(fx.normalized(), fz.cross(fx.normalized()), fz), sh + to.normalized() * 0.62)
 			if h == 0: l = xf
 			else: r = xf
-	return {"head": head, "left": l, "right": r}
+	return {"head": head, "left": l, "right": r, "floor": global_position.y}
 
 # ---------- desktop grab: E picks up what you look at, E drops, left-click throws ----------
 ## The held object stays a real rigid body pulled toward a point in front of you, so it still
@@ -617,6 +617,7 @@ func _rebuild_own_body() -> void:
 	own_body = Node3D.new(); own_body.set_script(load("res://scripts/avatar_body.gd"))
 	own_body.top_level = true; own_body.is_self = true
 	add_child(own_body)
+	own_body.arm_scale = float(Settings.get_value("profile", "arm_scale"))   # the same arms everyone else sees (10-30 parity)
 	if not own_body.setup(aid, float(Settings.get_value("profile", "height_m"))):
 		own_body.queue_free(); own_body = null
 

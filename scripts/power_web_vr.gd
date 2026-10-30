@@ -129,11 +129,18 @@ func _buzz(h: int, kind: String, scale := 1.0) -> void:
 	_log("buzz", h, {"kind": kind, "amp": snappedf(float(hp[0]) * scale, 0.01), "secs": hp[1]})
 	if rig and rig.has_method("haptic"): rig.haptic("L" if h == 0 else "R", clamp(float(hp[0]) * scale, 0.0, 1.0), float(hp[1]))
 
-## n short pulses (ball sizes: 1 / 2 / 3)
+## n distinct pulses (ball sizes: 1 / 2 / 3) — web_tuning size_pulse_s / size_gap_s / size_amp; a newer train cancels an
+## older one on that hand (they never interleave)
+var _pulse_gen := [0, 0]
 func _pulses(h: int, n: int) -> void:
+	_pulse_gen[h] += 1
+	var gen: int = _pulse_gen[h]
+	var amp: float = float(T.size_amp[clampi(n - 1, 0, T.size_amp.size() - 1)])
 	for k in n:
-		_buzz(h, "size")
-		await get_tree().create_timer(0.09).timeout
+		if _pulse_gen[h] != gen: return
+		_log("buzz", h, {"kind": "size", "amp": snappedf(amp, 0.01), "secs": T.size_pulse_s, "n": k + 1, "of": n})
+		if rig and rig.has_method("haptic"): rig.haptic("L" if h == 0 else "R", amp, float(T.size_pulse_s))
+		if k < n - 1: await get_tree().create_timer(float(T.size_pulse_s) + float(T.size_gap_s)).timeout
 
 func _log(ev: String, h := -1, extra := {}) -> void:
 	var d := {"ev": ev, "hand": h, "t": snappedf(Time.get_ticks_msec() / 1000.0, 0.001)}

@@ -111,7 +111,7 @@ var iris: Node3D = null            ## IrisBody when this remote is ME (the eye)
 static func _draws() -> bool:
 	return not (Net.is_server or Net._rig_kind() == "bot" or DisplayServer.get_name() == "headless" and Net.arg("nettest") == "load")
 
-func set_look(avatar: String, height_m: float) -> void:
+func set_look(avatar: String, height_m: float, arm := 1.0) -> void:
 	if not _draws():
 		_look_iris = avatar.begins_with("iris_eye")
 		if _look_iris:
@@ -146,7 +146,7 @@ func set_look(avatar: String, height_m: float) -> void:
 		var pr := AvatarShare.parse(avatar)
 		if pr[0] == "" or not AvatarShare.has_blob(pr[0]):
 			if pr[0] != "":
-				_shared_wait = avatar; _shared_h = height_m
+				_shared_wait = avatar; _shared_h = height_m; _shared_arm = arm
 				if not AvatarShare.blob_ready.is_connected(_on_blob_ready): AvatarShare.blob_ready.connect(_on_blob_ready)
 				AvatarShare.want(pr[0])
 			avatar = pr[1]                                  # their fallback until the download lands
@@ -154,11 +154,12 @@ func set_look(avatar: String, height_m: float) -> void:
 				if body: body.queue_free(); body = null
 				for p in _prims: p.visible = true
 				return
-	if body and body.avatar_id == avatar and is_equal_approx(body.user_height, clamp(height_m, 1.0, 2.3)): return
+	if body and body.avatar_id == avatar and is_equal_approx(body.user_height, clamp(height_m, 1.0, 2.3)) and is_equal_approx(body.arm_scale, arm): return
 	if not body:
 		body = Node3D.new(); body.set_script(load("res://scripts/avatar_body.gd")); body.top_level = true
 		add_child(body)
 	body.peer_id = peer_id
+	body.arm_scale = arm             # their T-pose arm calibration: the SAME arms they see on themselves (10-30 parity)
 	if body.setup(avatar, height_m):
 		body.set_air(_air)
 		if blocked or _bubble_hidden: body.visible = false
@@ -193,8 +194,9 @@ func set_seat(on: bool, xf: Transform3D) -> void:
 var _look_iris := false
 var _shared_wait := ""
 var _shared_h := 1.74
+var _shared_arm := 1.0
 func _on_blob_ready(hash: String) -> void:
-	if _shared_wait != "" and AvatarShare.parse(_shared_wait)[0] == hash: set_look(_shared_wait, _shared_h)
+	if _shared_wait != "" and AvatarShare.parse(_shared_wait)[0] == hash: set_look(_shared_wait, _shared_h, _shared_arm)
 
 var last_header := {}
 var last_frame_i := -1
@@ -269,7 +271,7 @@ var _hop_frame := -10           ## physics frame of the last ghost hop (solid ag
 var _no_interp := Net.arg("nointerp") != ""
 var _log_samples := Net.arg("nettest") == "watchmove"
 var samples := []
-var _buf := []                  ## [[sender_t, head, left, right], …] oldest first
+var _buf := []                  ## [[sender_t, head, left, right, floor_h], …] oldest first
 var _play_t := -1.0             ## my playback clock, in the SENDER's time, kept DELAY behind their newest pose
 var log_pushes := false         ## (tests, rig_iris "track") every accepted pose: [sender stamp, head position]
 var pushes := []
@@ -278,7 +280,8 @@ var curl := Vector4(0.15, 0.15, 0.15, 0.15)
 var _fbt_rel := {}               ## their full-body trackers, relative to their head (posepack FBT block); {} = none
 var gest := [0, 0]
 var last_push_local := -1.0      ## (10-30, iris_follow.gd) MY clock when their newest pose landed — how stale it is
-func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15), fbt := {}, g := [0, 0]) -> void:
+var _floor_rel := -1.0          ## (10-30 parity) their head's height above the floor THEIR avatar stands on (posepack); −1 = ray it
+func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Vector4(0.15, 0.15, 0.15, 0.15), fbt := {}, g := [0, 0], floor_h := -1.0) -> void:
 	curl = c
 	gest = g
 	_fbt_rel = {}
@@ -289,12 +292,13 @@ func push_pose(t: float, h: Transform3D, l: Transform3D, r: Transform3D, c := Ve
 		else: _fbt_rel[k] = v
 	var now := Time.get_ticks_msec() / 1000.0
 	if not _buf.is_empty() and t <= _buf.back()[0]: pushes_dropped += 1; return    # out of order
-	_buf.append([t, h, l, r])
+	_buf.append([t, h, l, r, floor_h])
 	last_push_local = now
 	if log_pushes: pushes.append([t, h.origin])
 	if _log_samples: samples.append([t, h.origin.x, now])
 	while _buf.size() > 24: _buf.pop_front()
 	set_target(h, l, r)
+	_floor_rel = floor_h
 
 func _playback() -> bool:
 	if _buf.size() < 2 or _no_interp: return false
@@ -322,6 +326,7 @@ func _playback() -> bool:
 		if f <= 1.0: x = A.interpolate_with(B, f)
 		else: x = Transform3D(B.basis, B.origin + (B.origin - A.origin) * min(f - 1.0, 1.0))
 		[_head, _hands[0], _hands[1]][i].global_transform = x
+	if a.size() > 4 and float(a[4]) >= 0.0 and float(b[4]) >= 0.0: _floor_rel = lerpf(float(a[4]), float(b[4]), clampf(f, 0.0, 1.0))   # with the head it rides
 	return true
 
 func _process(delta: float) -> void:
@@ -380,7 +385,9 @@ func _process(delta: float) -> void:
 	# their VRM avatar: find the floor under them now and then, then drive head + hands + legs
 	if body and body.ready_ok:
 		_floor_t -= delta
-		if _floor_t <= 0.0:
+		if _floor_rel >= 0.0:
+			_floor_y = _head.global_position.y - _floor_rel           # the floor THEY stand on (same as their own view)
+		elif _floor_t <= 0.0:
 			_floor_t = 0.15
 			var q := PhysicsRayQueryParameters3D.create(_head.global_position, _head.global_position + Vector3(0, -3.0, 0), Layers.WORLD | Layers.PROPS)
 			q.exclude = [_body.get_rid()]

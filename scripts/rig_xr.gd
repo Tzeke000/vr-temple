@@ -701,7 +701,7 @@ func _apply_settings() -> void:
 
 func get_pose() -> Dictionary:
 	return {"head": camera.global_transform, "left": _palm_pose(0), "right": _palm_pose(1), "curl": curl(), "fbt": fbt_targets(),
-		"gest": gestures.shown if gestures else [0, 0]}
+		"gest": gestures.shown if gestures else [0, 0], "floor": global_position.y}   # floor = what MY avatar stands on (10-30 parity)
 
 ## the trackers' targets for my avatar (+ the waist tracker's standing height, for hip scaling); {} when none are on
 func fbt_targets() -> Dictionary:
