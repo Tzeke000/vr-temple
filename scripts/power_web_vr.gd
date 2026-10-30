@@ -291,7 +291,7 @@ func physics_pre_movement(delta: float, player_body: XRToolsPlayerBody) -> void:
 						_armed[i] = false
 						state[i] = "HOLDING_STRAND"; _src[i] = "trigger"
 						var c := _ctrl(i)
-						var hit := web.fire(i, space, c.global_position + (-c.global_basis.z) * MUZZLE_M, -c.global_basis.z, chest, player_body.velocity)   # (10-29: the SAME muzzle as the web balls)
+						var hit := web.fire(i, space, c.global_position + (-c.global_basis.z) * MUZZLE_M, -c.global_basis.z, chest, player_body.velocity, chest)   # (10-29: the SAME muzzle as the web balls; 10-30: chest = safe_from — a hand in/under the floor still hits it)
 						_buzz(i, "fire")
 						if hit.is_empty(): _log("miss", i)
 			"HOLDING_OBJECT":
@@ -515,6 +515,12 @@ func _try_cling(i: int) -> bool:
 	if info.is_empty(): return false
 	var col = instance_from_id(int(info.collider_id))
 	if col == null or not (col is StaticBody3D or col is CSGShape3D) or WebSling.is_person(col): return false
+	# (10-30, Zeke 10-29 "peeling it [a web] off the ground is ALL STICKY"): a grip on the FLOOR I'm standing on clung to it
+	# like a wall — a climbing hold at my feet, so the hand reaching down to peel a web dragged me by the floor. A floor
+	# isn't a wall: no cling on an upward-facing surface within knee height of my feet while I stand (ledges still cling)
+	var nrm: Vector3 = info.get("normal", Vector3.ZERO)
+	if rig.body.on_ground and nrm.y > 0.7 and (info.point as Vector3).y - rig.body.global_position.y < 0.35:
+		return false
 	if not _hold_point(i, info.point, "wall", col): return false
 	state[i] = "CLIMBING"
 	_log("cling", i, {"at": _v(info.point), "on": str(col.name)}); _buzz(i, "cling")
@@ -840,14 +846,16 @@ func _web_probe(pb: XRToolsPlayerBody) -> void:
 			"len": snappedf(web.rope_len(i), 0.001), "trig": snappedf(float(st.get("trigger", 0.0)), 0.01), "grip": snappedf(float(st.get("grip", 0.0)), 0.01),
 			"holding": _holding_object(i), "held": held, "cling": _cling[i] != null, "cling_kind": _cling_kind[i], "hand": _v(_ctrl(i).global_position),
 			"palm": _v(_palm(i)), "hvel": _v(_hand_vel[i]), "fwd": _v(-_ctrl(i).global_basis.z), "size": ball_size[i], "mat": ball_mat[i],
-			"reel": snappedf(float(web.webs[i]["reel"]), 0.01) if web.is_on(i) else 0.0, "damage": snappedf(float(web.webs[i].get("damage", 0.0)), 0.001) if web.is_on(i) else 0.0})
+			"reel": snappedf(float(web.webs[i]["reel"]), 0.01) if web.is_on(i) else 0.0, "damage": snappedf(float(web.webs[i].get("damage", 0.0)), 0.001) if web.is_on(i) else 0.0,
+			"low": snappedf(float(web.drawn_low[i]), 0.001) if web.is_on(i) and is_finite(float(web.drawn_low[i])) else null,
+			"normal": _v(web.webs[i].get("normal", Vector3.ZERO)) if web.is_on(i) else null})
 	var climbing := false
 	for p in pb._movement_providers: if p is XRToolsMovementClimb and p.is_active: climbing = true
 	var gun = Props._props.get("train_laser")
 	_probe.store_line(JSON.stringify({"ev": "web", "t": snappedf(Time.get_ticks_msec() / 1000.0, 0.001), "power": Net.powers.mine(),
 		"body": {"pos": _v(pb.global_position), "vel": _v(pb.velocity), "on_ground": pb.on_ground}, "climbing": climbing,
 		"flying": fly.flying, "hands": hs, "fades": web.fading_count(), "balls": Net.powers.glue.balls.size(), "blobs": Net.powers.glue.describe(),
-		"strands": Net.powers.strands.describe(), "torso": web.is_on(web.TORSO), "wallrun": wallrun, "wall_jumps": _wall_jumps, "jump_down": _jump_down, "last_impact": snappedf(float(Net.powers.glue.stats.get("last_impact", 0.0)), 0.001),
+		"strands": Net.powers.strands.describe(), "ground_dissolved": int(web.stats.get("ground_dissolved", 0)), "snaps": int(web.stats.get("snaps", 0)), "torso": web.is_on(web.TORSO), "wallrun": wallrun, "wall_jumps": _wall_jumps, "jump_down": _jump_down, "last_impact": snappedf(float(Net.powers.glue.stats.get("last_impact", 0.0)), 0.001),
 		"yaw": snappedf(rig.global_rotation.y, 0.0001), "origin": _v(rig.global_position), "head": _v(rig.camera.global_position),
 		"car": _v(Props._props["city_car"].global_position) if Props._props.has("city_car") else null, "xt": _xt_props(),
 		"gun": {"shots": int(gun.get("shots")), "at": _v(gun.global_position), "held": gun.is_picked_up()} if gun != null and gun.get("shots") != null else null}))

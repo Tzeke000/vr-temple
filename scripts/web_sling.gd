@@ -60,7 +60,7 @@ const PLAYER_KG := 80.0           ## default body mass (rigs set player_kg from 
 const TORSO := 2                  ## slot 2: a strand tied to my own torso (thumbstick-click tie-off, hands-free)
 var webs := [null, null, null]    ## per slot, ATTACHED: {anchor, len, tug, reel, body, local, normal, arm, peak, tension, damage}
 var shots := [null, null, null]   ## per slot, IN FLIGHT: {from, to, dir, dist, travelled, hit, hold}
-var stats := {"max_stretch": 0.0, "steps_taut": 0, "shots": 0, "assisted": 0, "missed_release": 0, "snaps": 0, "max_tension": 0.0, "flings": [], "max_damage": 0.0}   ## tests read these
+var stats := {"max_stretch": 0.0, "steps_taut": 0, "shots": 0, "assisted": 0, "missed_release": 0, "snaps": 0, "max_tension": 0.0, "flings": [], "max_damage": 0.0, "ground_dissolved": 0}   ## tests read these
 var rig: Node                     ## the player rig (for excludes + the world)
 var exclude: Array[RID] = []
 var pull_mode := false            ## Settings comfort/web_mode == "pull"
@@ -88,8 +88,19 @@ static func fling_speed(pull_mps: float) -> float:
 	return WebTuning.get_tuning().fling_speed(pull_mps)
 
 ## Find where a web shot from `origin` toward `dir` would stick. → {pos, assisted, collider, normal} or {}
-func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos := Vector3.INF, vel := Vector3.ZERO) -> Dictionary:
+## safe_from (10-30): a point known to be on MY side of every surface (the chest — the body capsule stands on the floor).
+## Zeke 10-29 01:46: "shooting it at the floor it goes THROUGH the ground" — a hand at the floor puts the muzzle (8 cm out
+## along the aim) INSIDE or UNDER the floor slab, and a ray that starts inside a solid or below its top face never sees
+## it: the strand flew its whole 55 m through the ground. Now: if the reach chest → muzzle crosses a surface, the web
+## sticks right there (the hand is in it), and a muzzle inside a solid hits it at once (hit_from_inside).
+func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos := Vector3.INF, vel := Vector3.ZERO, safe_from := Vector3.INF) -> Dictionary:
 	dir = dir.normalized()
+	if safe_from.is_finite() and safe_from.distance_to(origin) > 0.01:
+		var qs := PhysicsRayQueryParameters3D.create(safe_from, origin, Layers.WORLD | Layers.PROPS)
+		qs.exclude = exclude; qs.hit_back_faces = false
+		var hs := space.intersect_ray(qs)
+		if not hs.is_empty() and not is_person(hs.collider):
+			return {"pos": hs.position, "assisted": false, "collider": hs.collider, "normal": hs.normal, "through": true}
 	var direct := _ray(space, origin, dir)
 	if not direct.is_empty(): return {"pos": direct.position, "assisted": false, "collider": direct.collider, "normal": direct.normal}
 	var ref := body_pos if body_pos.is_finite() else origin
@@ -116,10 +127,13 @@ func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3
 func _ray(space: PhysicsDirectSpaceState3D, origin: Vector3, d: Vector3) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(origin, origin + d * RANGE, Layers.WORLD | Layers.PROPS)
 	q.exclude = exclude; q.hit_back_faces = false
+	q.hit_from_inside = true                                  # (10-30) a muzzle inside the floor slab hits the floor, not the void under it
 	for _i in 4:                                              # skip people (their bodies are WORLD) — look past them
 		var h := space.intersect_ray(q)
 		if h.is_empty(): return {}
-		if not is_person(h.collider): return h
+		if not is_person(h.collider):
+			if (h.normal as Vector3).length() < 0.5: h["normal"] = -d.normalized()     # (inside: Jolt reports no normal)
+			return h
 		var ex: Array[RID] = q.exclude.duplicate(); ex.append(h.collider.get_rid()); q.exclude = ex
 	return {}
 
@@ -136,9 +150,9 @@ static func is_person(c) -> bool:
 
 ## FIRE a strand from `origin` along `dir`: it flies out and sticks on arrival IF still held (hold(hand, false) before
 ## then = it never catches). body_pos = the swing point (chest). → the predicted stick point ({} = it will miss).
-func fire(hand: int, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos: Vector3, vel := Vector3.ZERO) -> Dictionary:
+func fire(hand: int, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos: Vector3, vel := Vector3.ZERO, safe_from := Vector3.INF) -> Dictionary:
 	if webs[hand] != null: _detach(hand)
-	var hit := find_anchor(space, origin, dir, body_pos, vel)
+	var hit := find_anchor(space, origin, dir, body_pos, vel, safe_from)
 	stats.shots += 1
 	if not hit.is_empty() and hit.assisted: stats.assisted += 1
 	var to: Vector3 = hit.pos if not hit.is_empty() else origin + dir.normalized() * RANGE
@@ -170,7 +184,9 @@ func step_shots(dt: float, hand_pos: Array, body_pos: Vector3) -> void:
 				_fade_out(h, s["from"], s["to"], 1.5)                    # flew out its whole length: nothing there
 			elif not s["hold"]:                                          # let go before it landed: it sticks to the world, not to me —
 				stats.missed_release += 1                                  # a loose strand hanging from where it landed (10 s)
-				landed_loose.emit(h, {"anchor": s["to"], "body": col, "local": s["local"], "len": d_now, "from": s["from"], "vel": Vector3.ZERO})
+				if can_hang(s["to"], s.hit.get("normal", Vector3.ZERO), s["from"]):
+					landed_loose.emit(h, {"anchor": s["to"], "body": col, "local": s["local"], "len": d_now, "from": s["from"], "vel": Vector3.ZERO})
+				else: stats.ground_dissolved += 1; _fade_out(h, s["from"], s["to"], 0.7, (s["to"] as Vector3).y + 0.005)      # (10-30) on the floor: nothing to hang from
 			else:
 				var hit: Dictionary = s.hit.duplicate(); hit["pos"] = s["to"]
 				_attach(h, hit, body_pos)
@@ -222,8 +238,12 @@ func release(hand: int, v: Vector3, hand_pos := Vector3.INF) -> Vector3:
 	var w = webs[hand]
 	webs[hand] = null
 	if _lines[hand] != null: _lines[hand].visible = false
-	released.emit(hand, {"anchor": w["anchor"], "body": w["body"], "local": w["local"], "len": float(w["len"]),
-		"from": hand_pos if hand_pos.is_finite() else _line_from[hand], "vel": v, "strand_id": int(w.get("strand_id", -1)), "damage": float(w.get("damage", 0.0))})
+	var from: Vector3 = hand_pos if hand_pos.is_finite() else _line_from[hand]
+	if can_hang(w["anchor"], w.get("normal", Vector3.ZERO), from):
+		released.emit(hand, {"anchor": w["anchor"], "body": w["body"], "local": w["local"], "len": float(w["len"]),
+			"from": from, "vel": v, "strand_id": int(w.get("strand_id", -1)), "damage": float(w.get("damage", 0.0)), "normal": w.get("normal", Vector3.ZERO)})
+	else:
+		stats.ground_dissolved += 1; _fade_out(hand, from, w["anchor"], 0.7, floor_of(w))
 	detached.emit(hand)
 	if any() or v.length() < 4.0: return v
 	var fwd := v.normalized()
@@ -237,12 +257,20 @@ func release_all(v: Vector3) -> Vector3:
 		if webs[h] != null: v = release(h, v)
 	return v
 
+## (10-30, Zeke 10-29 01:46: "peeling it off [the ground] it's ALL STICKY") a let-go strand HANGS from its anchor for 10 s
+## and any grip within 14 cm grabs it again (spec §4/§7) — but one stuck to a FLOOR (an upward-facing surface, below the
+## hand that lets go) can't hang: it lay across the ground at his feet and every reach down to peel it re-caught his hand.
+## Those dissolve instead. (normal ZERO = unknown, e.g. a grabbed hanging strand: it hangs again as before.)
+static func can_hang(anchor: Vector3, normal: Vector3, from: Vector3) -> bool:
+	if normal.length() < 0.5 or not from.is_finite(): return true
+	return not (normal.normalized().y > 0.7 and from.y > anchor.y - 0.5)     # (a hand just under it = through the floor: still the floor)
+
 ## drop a web with no fling (a gate teleport, a power change, a snap)
 func _detach(hand: int) -> void:
 	var w = webs[hand]
 	if w == null: return
 	webs[hand] = null
-	if _lines[hand] != null and _lines[hand].visible: _fade_out(hand, _line_from[hand], w["anchor"], 0.7)
+	if _lines[hand] != null and _lines[hand].visible: _fade_out(hand, _line_from[hand], w["anchor"], 0.7, floor_of(w))
 	detached.emit(hand)
 
 ## reel: rate −1 (out) … +1 (in) × REEL_SPEED (desktop wheel / tests)
@@ -495,7 +523,9 @@ func draw(hand_pos: Array, delta := 0.0) -> void:
 			var a: Vector3 = webs[h]["anchor"]
 			# slack = rope (from the hand) longer than the gap: chest-rope length minus the chest→hand reach
 			var slack: float = max(0.0, float(webs[h]["len"]) - (_body_p.distance_to(a) if _body_p.is_finite() else from.distance_to(a)))
-			WebLook.update_strand(_lines[h], from, a, slack, 1.0)
+			var fy := floor_of(webs[h])
+			WebLook.update_strand(_lines[h], from, a, slack, 1.0, 0.0, fy)
+			drawn_low[h] = WebLook.lowest_y(from, a, slack, fy)
 		elif shots[h] != null:
 			if _lines[h] == null: _lines[h] = WebLook.make_strand(self)
 			WebLook.update_strand(_lines[h], from, _tip(shots[h]), 0.0, 0.9)
@@ -510,14 +540,22 @@ func draw(hand_pos: Array, delta := 0.0) -> void:
 		if f.has("recoil"):                                                       # a snapped end whips back to its anchor
 			WebLook.update_strand(f.mi, f.recoil, (f.to as Vector3).lerp(f.recoil, k), 0.3 * k, 1.0 - k, _t * 6.0)
 			continue
+		var fy: float = float(f.get("floor", -INF))
 		var to: Vector3 = (f.to as Vector3) + Vector3.DOWN * 2.0 * k * k        # the loose end drops…
-		WebLook.update_strand(f.mi, f.from, to, (f.from as Vector3).distance_to(f.to) * 0.25 * k, 0.9 * (1.0 - k), _t * 3.0)   # …goes slack + fades
+		if to.y < fy: to.y = fy                                                  # (…onto the floor, not through it — 10-30)
+		WebLook.update_strand(f.mi, f.from, to, (f.from as Vector3).distance_to(f.to) * 0.25 * k, 0.9 * (1.0 - k), _t * 3.0, fy)   # …goes slack + fades
 var _body_p := Vector3.INF                ## the swing point (rigs set it each frame — draws the slack right)
 func set_body_point(p: Vector3) -> void: _body_p = p
 
-func _fade_out(_h: int, from: Vector3, to: Vector3, life: float) -> void:
+func _fade_out(_h: int, from: Vector3, to: Vector3, life: float, floor_y := -INF) -> void:
 	if _headless or not is_inside_tree(): return
-	_fades.append({"mi": WebLook.make_strand(self), "from": from, "to": to, "t": 0.0, "life": life})
+	_fades.append({"mi": WebLook.make_strand(self), "from": from, "to": to, "t": 0.0, "life": life, "floor": floor_y})
+
+## (10-30) the floor a strand's slack lies on: its anchor's height when it's stuck to an upward-facing surface, else none
+var drawn_low := [INF, INF, INF]          ## (tests) the lowest point of each attached strand as drawn last frame
+static func floor_of(w: Dictionary) -> float:
+	var n: Vector3 = w.get("normal", Vector3.ZERO)
+	return (w["anchor"] as Vector3).y + 0.005 if n.length() > 0.5 and n.normalized().y > 0.7 else -INF
 
 func fading_count() -> int: return _fades.size()
 

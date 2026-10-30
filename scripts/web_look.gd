@@ -109,8 +109,23 @@ static func make_strand(parent: Node) -> MeshInstance3D:
 	return mi
 
 ## from → to; slack = how much longer the rope is than the gap (m, 0 = taut); alpha 0..1; twist0 = phase (animates a
-## fading strand). The sag hangs along gravity (perpendicular to the line).
-static func update_strand(mi: MeshInstance3D, from: Vector3, to: Vector3, slack := 0.0, alpha := 1.0, twist0 := 0.0) -> void:
+## fading strand). The sag hangs along gravity (perpendicular to the line). floor_y (10-30): slack rope LIES on a floor at
+## that height instead of sagging through it (a web stuck to the ground, Zeke 10-29 "it goes through the ground").
+## the lowest point of the strand's centre line update_strand draws (tests: does it go under the floor?)
+static func lowest_y(from: Vector3, to: Vector3, slack := 0.0, floor_y := -INF) -> float:
+	var span := from.distance_to(to)
+	if span < 0.02: return minf(from.y, to.y)
+	var dir := (to - from) / span
+	var down := Vector3.DOWN - dir * Vector3.DOWN.dot(dir)
+	down = down.normalized() if down.length() > 0.05 else Vector3.ZERO
+	var sag: float = minf(sqrt(3.0 * span * max(slack, 0.0) / 8.0) + span * 0.0025, span * 0.6)
+	var lo := INF
+	for k in 41:
+		var t := k / 40.0
+		lo = minf(lo, maxf((from.lerp(to, t) + down * (4.0 * sag * t * (1.0 - t))).y, floor_y))
+	return lo
+
+static func update_strand(mi: MeshInstance3D, from: Vector3, to: Vector3, slack := 0.0, alpha := 1.0, twist0 := 0.0, floor_y := -INF) -> void:
 	var im: ImmediateMesh = mi.mesh
 	im.clear_surfaces()
 	var span := from.distance_to(to)
@@ -133,6 +148,7 @@ static func update_strand(mi: MeshInstance3D, from: Vector3, to: Vector3, slack 
 		for k in n_seg + 1:
 			var t := float(k) / n_seg
 			var c: Vector3 = from.lerp(to, t) + down * (4.0 * sag * t * (1.0 - t))
+			if c.y < floor_y: c.y = floor_y
 			var ph: float = ph0 + TAU * TWIST_PER_M * span * t
 			var off: Vector3 = (side * cos(ph) + up * sin(ph)) * BUNDLE_R * (0.35 + 0.65 * sin(PI * clamp(t * 6.0, 0.0, 1.0)))   # fibres meet at the ends
 			var ring := []
