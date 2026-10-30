@@ -10,6 +10,7 @@
 #   vr.sh regress                 cc + all offline + all MP — run BEFORE any deploy that touched physics/net
 #   vr.sh deploy                  cc gate → export LinuxServer+Windows → temple server → my body → tower pck (if game closed)
 #   vr.sh probe FILE.gd           run a SceneTree script in a BARE Jolt project (repro engine behaviour away from the game)
+#                                 GAME_PHYS=1 ⇒ with the game's [physics] settings (90 Hz, slop 0.002, speculative 0.005)
 #   vr.sh perf [secs]             CPU% of the offline bot over N s (A/B with env, e.g. IRIS_NO_CLOTH=1 vr.sh perf)
 #   vr.sh cmd '{"cmd":"state"}'   one control-socket command to the offline bot (any rig_iris.gd command)
 #   vr.sh xr [touch_steamvr|touch_plus|index|all]   VR INPUT suite vs a SIMULATED HEADSET (Monado, null compositor,
@@ -68,11 +69,17 @@
 #   vr.sh xr palmgrab             PHYSICS HAND ON THE VISIBLE PALM (10-30, "grab 4 in beside the cube"): grab point + collision
 #                                 hand ON the palm you see (< 2 cm), a ball 4.4 in off NOT grabbed, a ball on the palm grabbed + held
 #                                 flush — under TWO aim-pose models (aim on the grip; XR Tools' Touch table via REMOTE_AIM_OFS) (~2 min)
+# ── added 10-30 (Zeke 10-29 small fixes) ──
+#   vr.sh xr wristfit             WATCH-MENU HIT AREAS: the poke point = the fingertip you see (≤ 1 cm), the visible fingertip on
+#                                 every button (centre + ¼ in from each edge) presses exactly it, ¼ outside presses nothing,
+#                                 laser hover drawn lit — real Touch aim offset AND aim == grip (~6 min; in regress)
+#   vr.sh unit                    + unit/avatar_parity_unit.gd (my body = what others see, bone by bone) + avatar_body E1–E6
+#                                 (camera at the avatar's real eyes)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
-H=/data/projects/vr_iris/harness
+H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
 export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26) test bots' gesture matches must never wake the REAL me
-P=/data/projects/vr_iris/project
+P=${VR_PROJECT:-/data/projects/vr_iris/project}; export VR_PROJECT=$P   # (10-30) VR_PROJECT=<a worktree> runs every suite against it
 G=$HOME/.local/bin/godot
 [ -e /tmp/iris_phys ] || ln -s $H /tmp/iris_phys
 [ -e /tmp/iris_vr_music ] || ln -s $H/assets /tmp/iris_vr_music      # test music (kick128.wav, sections.wav) for the DJ/director suites
@@ -82,7 +89,7 @@ RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
 MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
-REGRESS_XR="body mech hold menu web remount calib webground palmgrab"
+REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit"
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
   /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }
@@ -99,7 +106,14 @@ bgpid() { local p; p=$(cat $RUN/bg.pid 2>/dev/null); alive "$p" && echo "$p"; }
 suite_procs() { local pid a; for pid in $(pgrep -f 'vr\.sh' 2>/dev/null); do [ "$pid" = $$ ] && continue
     mapfile -t a < <(tr '\0' '\n' 2>/dev/null < /proc/$pid/cmdline || true) 2>/dev/null
     [ "${a[1]##*/}" = vr.sh ] && [[ " regress test mp xr unit flaky _bgrun " == *" ${a[2]:-} "* ]] && echo "$pid:${a[2]}"; done; }
+export VR_SUITE_OWNER=${VR_SUITE_OWNER:-$$}   # (10-30) every vr.sh this one starts (sub-calls, bg children) shares it
 guard() {   # refuse a suite while a DETACHED run owns the bot ports (its own children set VR_BG=1)
+  # (10-30) …or while ANY other vr.sh suite is running — another harness worktree too (two helpers in parallel share the
+  # ports 7795/7801/Monado: a `test` booting its bot killed the other's `flaky mp/follow` bot). Ours carry VR_SUITE_OWNER.
+  local q own; for q in $(suite_procs); do
+    own=$(tr '\0' '\n' < /proc/${q%%:*}/environ 2>/dev/null | sed -n 's/^VR_SUITE_OWNER=//p')
+    [ "$own" = "$VR_SUITE_OWNER" ] || { echo "✗ another vr.sh suite is running (pid ${q%%:*}: ${q#*:} — $(readlink -f /proc/${q%%:*}/cwd 2>/dev/null)) — wait for it"; exit 1; }
+  done
   [ "$VR_BG" = 1 ] && return 0; local p; p=$(bgpid) || return 0
   echo "✗ a background run is active (pid $p) — \`vr.sh status\` / \`vr.sh wait\`"; exit 1; }
 hms() { local t=$1; [ $t -ge 3600 ] && printf '%dh%02dm' $((t/3600)) $((t%3600/60)) || printf '%dm%02ds' $((t/60)) $((t%60)); }
@@ -142,7 +156,7 @@ mpkill() { for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | g
 
 case "$1" in
   cc) bash $H/cc.sh ;;
-  parse) (cd $H/../project && timeout 300 ~/.local/bin/godot --headless --path . res://tools/parse_all.tscn 2>&1 | grep -E "PARSE FAIL|parse_all\]|Parse Error") ;;   # every script compiles (10-26: --quit misses unbooted scripts)
+  parse) (cd $P && timeout 300 ~/.local/bin/godot --headless --path . res://tools/parse_all.tscn 2>&1 | grep -E "PARSE FAIL|parse_all\]|Parse Error") ;;   # every script compiles (10-26: --quit misses unbooted scripts)
   up) bash $H/run.sh ${2:-600} && echo "bot up on :7795" ;;
   kill) bash $H/kill.sh; mpkill; echo killed ;;
   test)
@@ -232,7 +246,7 @@ PY
     if [ -n "$p$o" ]; then echo "✗ local: suite run active (${p:+bg pid $p }$o)"; bad=1; else echo "✓ local: no regress/suite running"; fi
     exit $bad ;;
   unit)
-    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $H/../project && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
+    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
   deploy)
     bash "$SELF" safe || { [ "$FORCE" = 1 ] && echo "⚠ FORCE=1 — deploying anyway" || { echo "deploy ABORTED (fix the ✗ above, or FORCE=1)"; exit 1; }; }
     bash $H/deploy_all.sh ;;
@@ -240,6 +254,8 @@ PY
     [ -f "$2" ] || { echo "usage: vr.sh probe file.gd  (extends SceneTree; quit() at the end)"; exit 1; }
     B=/tmp/godot_bare; mkdir -p $B
     printf 'config_version=5\n[physics]\n3d/physics_engine="Jolt Physics"\n[threading]\nworker_pool/max_threads=4\n' > $B/project.godot
+    # (10-30) GAME_PHYS=1: the GAME's [physics] section (tick rate, Jolt slop + speculative distance) instead of Jolt defaults
+    [ "$GAME_PHYS" = 1 ] && { printf 'config_version=5\n[threading]\nworker_pool/max_threads=4\n'; sed -n '/^\[physics\]/,/^\[/p' $P/project.godot | sed '$d'; } > $B/project.godot
     cp "$2" $B/_probe.gd; timeout ${3:-120} $G --headless --path $B -s _probe.gd 2>&1 | grep -v "^Godot Engine\|^$" ;;
   perf)
     bash $H/run.sh $(( ${2:-10} + 60 )) >/dev/null; sleep 8

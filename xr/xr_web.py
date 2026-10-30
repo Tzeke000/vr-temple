@@ -558,13 +558,23 @@ def main():
     W.fresh(0.5)
     n = W.mark()
     grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0)
-    time.sleep(1.45)                                              # two steps: large, then extra-large
+    time.sleep(1.85)                                              # two steps (size_cycle_s 0.8, 10-30): large, then extra-large
     grip(1, 0.0)
-    s = W.fresh(0.5)
+    s = W.fresh(0.7)
     sz = W.since(n, "size", 1); pul = [e for e in W.since(n, "buzz", 1) if e["kind"] == "size"]
     check("W13 double grip + hold cycles normal → large → XL with 1/2/3 pulses; letting go SELECTS (no ball)",
           [e["size"] for e in sz] == ["large", "extra-large"] and len(pul) == 5 and bool(W.since(n, "size_selected", 1)) and not W.since(n, "ball", 1) and s["hands"][1]["size"] == 2,
           "sizes %s, pulses %d, balls %d" % ([e["size"] for e in sz], len(pul), len(W.since(n, "ball", 1))))
+    # W13c (Zeke 10-29: the size buzzes were "too quick to tell apart" — 30 ms buzzes 60 ms apart): each pulse ≥ 50 ms, the
+    # gaps inside a train ≥ 100 ms of silence, ≥ 2× that between one size's train and the next, and each size stronger
+    tr = {}
+    for e in pul: tr.setdefault(e.get("of"), []).append(e)
+    gaps = [round(b["t"] - a["t"] - a["secs"], 3) for k in tr for a, b in zip(tr[k], tr[k][1:])]
+    between = round(tr[3][0]["t"] - tr[2][-1]["t"] - tr[2][-1]["secs"], 3) if 2 in tr and 3 in tr else -1
+    check("W13c the size buzzes are DISTINCT: 2 then 3 pulses ≥ 50 ms, gaps ≥ 100 ms, ≥ 2× the gap between sizes, XL stronger",
+          sorted(tr) == [2, 3] and len(tr[2]) == 2 and len(tr[3]) == 3 and all(e["secs"] >= 0.05 for e in pul) and gaps and min(gaps) >= 0.1
+          and between >= 2 * max(gaps) and tr[3][0]["amp"] > tr[2][0]["amp"],
+          "pulse s %s · gaps %s · between sizes %.3f s · amps %s" % (sorted({e["secs"] for e in pul}), gaps, between, [tr[k][0]["amp"] for k in sorted(tr)]))
     n = W.mark()
     grip(1, 1.0); W.fresh(0.08); grip(1, 0.0); W.fresh(0.08); grip(1, 1.0); W.fresh(0.08); grip(1, 0.0)
     be = W.wait_ev(n, "ball", 1, 1.0)
