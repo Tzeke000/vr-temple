@@ -161,10 +161,11 @@ def seg_hits(p, q, box):
 cross = [(S[i - 1]["me"], S[i]["me"]) for i in range(1, len(S)) for bx in BOXES if seg_hits(S[i - 1]["me"], S[i]["me"], bx)]
 print("F5 segments through a tower:", len(cross), cross[:3])
 R["F5 never through a building (0 of my path segments cross a tower)"] = len(cross) == 0
-sp = [D(S[i - 3]["me"], S[i]["me"]) / max(S[i]["t"] - S[i - 3]["t"], 1e-3) for i in range(3, len(S))]   # over ~0.3 s (one-sample jitter is ±20 %)
+K = 12                                                                                  # over ~1 s (a 0.1 s sample's clock jitter is ±20 %)
+sp = [D(S[i - K]["me"], S[i]["me"]) / max(S[i]["t"] - S[i - K]["t"], 1e-3) for i in range(K, len(S))]
 fs = me.c({"cmd": "follow"})["follow"]; st_ = fs.get("stats", {})
-print("F6 max sampled speed (0.3 s windows) %.1f m/s, per-tick max %.2f, controller max %.2f" % (max(sp), st_.get("max_actual_mps", -1), st_.get("max_mps", -1)))
-R["F6 no warping: every physics tick <= 24.5 m/s (and 0.3 s windows <= 25)"] = max(sp) <= 25.0 and 0 < st_.get("max_actual_mps", 99) <= 24.5
+print("F6 max sampled speed (1 s windows) %.1f m/s, per-tick max %.2f, controller max %.2f" % (max(sp), st_.get("max_actual_mps", -1), st_.get("max_mps", -1)))
+R["F6 no warping: every physics tick <= 24.5 m/s (and 1 s windows <= 24.5)"] = max(sp) <= 24.5 and 0 < st_.get("max_actual_mps", 99) <= 24.5
 sl0 = leg("slow")[0]
 cu = [s for s in S if sl0 <= s["t"] <= sl0 + 5.0 and s["gap"] <= DIST + 2.0]
 print("F7 caught up after the fling:", ("at +%.1f s" % (cu[0]["t"] - sl0)) if cu else "NO", "gap at fling end %.1f" % min([s["gap"] for s in S if abs(s["t"] - sl0) < 0.15] or [99]))
