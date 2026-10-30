@@ -5,6 +5,8 @@ export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26
 #   present Oculus Touch / Meta Touch Plus / Index controllers, optionally without a palm pose like SteamVR) → godot --vr
 # env: XR_CTRL=touch|touch_plus|index (default touch)  XR_NO_PALM=1|0 (default 1 = SteamVR-like)  XR_SECS (default 240)
 #      XR_FPS (null compositor rate, default 72 = Quest 3)  XR_ARGS (extra game args)
+#      XR_AIM_OFS="x,y,z,deg" (10-30) real-hardware AIM pose = grip × (rotX(deg), rotX(deg)·(±x,y,z)); unset = aim == grip
+#        (the stock remote driver). Quest Touch per XR Tools' table: "0.02,0.05,-0.10,-60" (xrlib.TOUCH_AIM)
 # Probe output: the game writes JSON lines to $XR_PROBE (rig_xr.gd, env IRIS_XR_PROBE) and reads one-line JSON
 # commands from $XR_PROBE.cmd. Stop everything with xr_down.sh.
 X=/data/projects/vr_iris/harness/xr
@@ -21,7 +23,7 @@ fi
 # 2) Monado: null compositor, remote driver on 127.0.0.1:4242
 rm -f $X/run/monado_comp_ipc
 ( cd $X && exec env XRT_NO_STDIN=1 XDG_CONFIG_HOME=$X/cfg XDG_RUNTIME_DIR=$X/run XRT_COMPOSITOR_NULL=1 XRT_COMPOSITOR_NULL_FPS=${XR_FPS:-72} \
-  REMOTE_CONTROLLER=${XR_CTRL:-touch} REMOTE_NO_PALM=${XR_NO_PALM:-1} XRT_LOG=${XRT_LOG:-info} \
+  REMOTE_CONTROLLER=${XR_CTRL:-touch} REMOTE_NO_PALM=${XR_NO_PALM:-1} REMOTE_AIM_OFS=${XR_AIM_OFS:-} XRT_LOG=${XRT_LOG:-info} \
   $M/bin/monado-service ) < /dev/null > $X/run/monado.log 2>&1 &
 for i in $(seq 1 40); do ss -ltn | grep -q "127.0.0.1:4242" && [ -S $X/run/monado_comp_ipc ] && break; sleep 0.25; done
 [ -S $X/run/monado_comp_ipc ] || { echo "MONADO FAILED"; tail -20 $X/run/monado.log; exit 1; }

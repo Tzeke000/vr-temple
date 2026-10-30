@@ -1,0 +1,179 @@
+diff --git a/src/xrt/drivers/remote/r_device.c b/src/xrt/drivers/remote/r_device.c
+index 72c05d9..f0a90f0 100644
+--- a/src/xrt/drivers/remote/r_device.c
++++ b/src/xrt/drivers/remote/r_device.c
+@@ -22,6 +22,11 @@
+ #include "util/u_hand_simulation.h"
+ 
+ #include <stdio.h>
++#include <string.h>
++
++DEBUG_GET_ONCE_OPTION(remote_controller, "REMOTE_CONTROLLER", NULL)
++DEBUG_GET_ONCE_BOOL_OPTION(remote_no_palm, "REMOTE_NO_PALM", false)
++DEBUG_GET_ONCE_OPTION(remote_aim_ofs, "REMOTE_AIM_OFS", NULL)
+ 
+ 
+ /*
+@@ -72,6 +77,23 @@ r_device_update_inputs(struct xrt_device *xdev)
+ 		xdev->inputs[i].timestamp = now;
+ 	}
+ 
++	if (rd->kind != 0) {
++		// Touch / Touch Plus layout (see r_device_create): trackpad_touch carries THUMBREST touch
++		xdev->inputs[0].value.boolean = latest->a_click;   // X (left) / A (right)
++		xdev->inputs[1].value.boolean = latest->a_touch;
++		xdev->inputs[2].value.boolean = latest->b_click;   // Y / B
++		xdev->inputs[3].value.boolean = latest->b_touch;
++		xdev->inputs[4].value.boolean = latest->system_click; // MENU (left) / SYSTEM (right)
++		xdev->inputs[5].value.vec1 = latest->squeeze_value;
++		xdev->inputs[6].value.boolean = latest->trigger_touch;
++		xdev->inputs[7].value.vec1 = latest->trigger_value;
++		xdev->inputs[8].value.boolean = latest->thumbstick_click;
++		xdev->inputs[9].value.boolean = latest->thumbstick_touch;
++		xdev->inputs[10].value.vec2 = latest->thumbstick;
++		xdev->inputs[11].value.boolean = latest->trackpad_touch;
++		return XRT_SUCCESS;
++	}
++
+ 	// clang-format off
+ 	xdev->inputs[0].value.boolean  = latest->system_click;
+ 	xdev->inputs[1].value.boolean  = latest->system_touch;
+@@ -104,8 +126,8 @@ r_device_get_tracked_pose(struct xrt_device *xdev,
+ 	struct r_device *rd = r_device(xdev);
+ 	struct r_hub *r = rd->r;
+ 
+-	if (name != XRT_INPUT_INDEX_AIM_POSE && name != XRT_INPUT_INDEX_GRIP_POSE &&
+-	    name != XRT_INPUT_GENERIC_PALM_POSE) {
++	if (name != rd->aim_name && name != rd->grip_name &&
++	    (rd->no_palm || name != XRT_INPUT_GENERIC_PALM_POSE)) {
+ 		U_LOG_XDEV_UNSUPPORTED_INPUT(&rd->base, u_log_get_global_level(), name);
+ 		return XRT_ERROR_INPUT_UNSUPPORTED;
+ 	}
+@@ -122,6 +144,17 @@ r_device_get_tracked_pose(struct xrt_device *xdev,
+ 
+ 	out_relation->pose = latest->pose;
+ 	out_relation->linear_velocity = latest->linear_velocity;
++	if (rd->aim_ofs && name == rd->aim_name) {
++		// iris: aim = grip x offset (see r_internal.h); the offset point also moves with the angular velocity
++		math_pose_transform(&latest->pose, &rd->aim_in_grip, &out_relation->pose);
++		struct xrt_vec3 r_w = {out_relation->pose.position.x - latest->pose.position.x,
++		                       out_relation->pose.position.y - latest->pose.position.y,
++		                       out_relation->pose.position.z - latest->pose.position.z};
++		struct xrt_vec3 w = out_relation->angular_velocity;
++		out_relation->linear_velocity.x += w.y * r_w.z - w.z * r_w.y;
++		out_relation->linear_velocity.y += w.z * r_w.x - w.x * r_w.z;
++		out_relation->linear_velocity.z += w.x * r_w.y - w.y * r_w.x;
++	}
+ 
+ 	if (latest->active) {
+ 		out_relation->relation_flags = (enum xrt_space_relation_flags)(
+@@ -202,12 +235,64 @@ r_device_create(struct r_hub *r, bool is_left)
+ 	rd->r = r;
+ 	rd->is_left = is_left;
+ 
++	rd->grip_name = XRT_INPUT_INDEX_GRIP_POSE;
++	rd->aim_name = XRT_INPUT_INDEX_AIM_POSE;
++	rd->no_palm = debug_get_bool_option_remote_no_palm();
++	{
++		const char *ao = debug_get_option_remote_aim_ofs();
++		float x = 0, y = 0, z = 0, deg = 0;
++		rd->aim_ofs = ao && sscanf(ao, "%f,%f,%f,%f", &x, &y, &z, &deg) == 4;
++		if (rd->aim_ofs) {
++			struct xrt_vec3 ax = {1, 0, 0};
++			struct xrt_vec3 o = {is_left ? x : -x, y, z};
++			math_quat_from_angle_vector(deg * 3.14159265f / 180.0f, &ax, &rd->aim_in_grip.orientation);
++			math_quat_rotate_vec3(&rd->aim_in_grip.orientation, &o, &rd->aim_in_grip.position);
++			U_LOG_I("remote: %s aim = grip x (rotX %.1f deg, %.3f %.3f %.3f)", is_left ? "left" : "right", deg,
++			        rd->aim_in_grip.position.x, rd->aim_in_grip.position.y, rd->aim_in_grip.position.z);
++		}
++	}
++	{
++		const char *k = debug_get_option_remote_controller();
++		rd->kind = (k && strcmp(k, "touch") == 0) ? 1 : (k && strcmp(k, "touch_plus") == 0) ? 2 : 0;
++	}
++
+ 	// Print name.
+ 	snprintf(rd->base.str, sizeof(rd->base.str), "Remote %s Controller", is_left ? "Left" : "Right");
+ 	snprintf(rd->base.serial, sizeof(rd->base.str), "Remote %s Controller", is_left ? "Left" : "Right");
+ 
+ 
+ 
++	if (rd->kind != 0) {
++		const bool p = rd->kind == 2;
++#define TI(a, b) (p ? XRT_INPUT_TOUCH_PLUS_##b : XRT_INPUT_TOUCH_##a)
++		rd->base.name = p ? XRT_DEVICE_TOUCH_PLUS_CONTROLLER : XRT_DEVICE_TOUCH_CONTROLLER;
++		rd->base.supported.hand_tracking = false;
++		rd->base.get_hand_tracking = NULL;
++		rd->base.inputs[0].name = is_left ? TI(X_CLICK, X_CLICK) : TI(A_CLICK, A_CLICK);
++		rd->base.inputs[1].name = is_left ? TI(X_TOUCH, X_TOUCH) : TI(A_TOUCH, A_TOUCH);
++		rd->base.inputs[2].name = is_left ? TI(Y_CLICK, Y_CLICK) : TI(B_CLICK, B_CLICK);
++		rd->base.inputs[3].name = is_left ? TI(Y_TOUCH, Y_TOUCH) : TI(B_TOUCH, B_TOUCH);
++		rd->base.inputs[4].name = is_left ? TI(MENU_CLICK, MENU_CLICK) : TI(SYSTEM_CLICK, SYSTEM_CLICK);
++		rd->base.inputs[5].name = TI(SQUEEZE_VALUE, SQUEEZE_VALUE);
++		rd->base.inputs[6].name = TI(TRIGGER_TOUCH, TRIGGER_TOUCH);
++		rd->base.inputs[7].name = TI(TRIGGER_VALUE, TRIGGER_VALUE);
++		rd->base.inputs[8].name = TI(THUMBSTICK_CLICK, THUMBSTICK_CLICK);
++		rd->base.inputs[9].name = TI(THUMBSTICK_TOUCH, THUMBSTICK_TOUCH);
++		rd->base.inputs[10].name = TI(THUMBSTICK, THUMBSTICK);
++		rd->base.inputs[11].name = TI(THUMBREST_TOUCH, THUMBREST_TOUCH);
++		rd->grip_name = TI(GRIP_POSE, GRIP_POSE);
++		rd->aim_name = TI(AIM_POSE, AIM_POSE);
++		rd->base.inputs[12].name = rd->grip_name;
++		rd->base.inputs[13].name = rd->aim_name;
++		rd->base.inputs[14].name = XRT_INPUT_GENERIC_PALM_POSE;
++		rd->base.input_count = rd->no_palm ? 14 : 15;
++		rd->base.outputs[0].name = p ? XRT_OUTPUT_NAME_TOUCH_PLUS_HAPTIC : XRT_OUTPUT_NAME_TOUCH_HAPTIC;
++#undef TI
++		rd->base.device_type = is_left ? XRT_DEVICE_TYPE_LEFT_HAND_CONTROLLER : XRT_DEVICE_TYPE_RIGHT_HAND_CONTROLLER;
++		u_var_add_root(rd, rd->base.str, true);
++		return &rd->base;
++	}
++
+ 	// Inputs and outputs.
+ 	rd->base.inputs[0].name = XRT_INPUT_INDEX_SYSTEM_CLICK;
+ 	rd->base.inputs[1].name = XRT_INPUT_INDEX_SYSTEM_TOUCH;
+@@ -234,6 +319,9 @@ r_device_create(struct r_hub *r, bool is_left)
+ 		rd->base.inputs[19].name = XRT_INPUT_HT_CONFORMING_RIGHT;
+ 	}
+ 	rd->base.inputs[20].name = XRT_INPUT_GENERIC_PALM_POSE;
++	if (rd->no_palm) {
++		rd->base.input_count = 20;
++	}
+ 
+ 	rd->base.outputs[0].name = XRT_OUTPUT_NAME_INDEX_HAPTIC;
+ 
+diff --git a/src/xrt/drivers/remote/r_hub.c b/src/xrt/drivers/remote/r_hub.c
+index 91f7aee..71dd59f 100644
+--- a/src/xrt/drivers/remote/r_hub.c
++++ b/src/xrt/drivers/remote/r_hub.c
+@@ -187,7 +187,7 @@ setup_accept_fd(struct r_hub *r)
+ 	}
+ 
+ 	server_address.sin_family = AF_INET;
+-	server_address.sin_addr.s_addr = htonl(INADDR_ANY);
++	server_address.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // iris: loopback only
+ 	server_address.sin_port = htons(r->port);
+ 
+ 	ret = bind(r->accept_fd, (struct sockaddr *)&server_address, sizeof(server_address));
+diff --git a/src/xrt/drivers/remote/r_internal.h b/src/xrt/drivers/remote/r_internal.h
+index 9a2656e..2862db0 100644
+--- a/src/xrt/drivers/remote/r_internal.h
++++ b/src/xrt/drivers/remote/r_internal.h
+@@ -96,6 +96,17 @@ struct r_device
+ 	struct u_hand_tracking hand_tracking;
+ 
+ 	bool is_left;
++
++	//! 0 = Valve Index (stock), 1 = Oculus Touch, 2 = Meta Touch Plus (env REMOTE_CONTROLLER=index|touch|touch_plus)
++	int kind;
++	//! No palm/grip_surface pose (env REMOTE_NO_PALM=1) — mimics SteamVR
++	bool no_palm;
++	enum xrt_input_name grip_name, aim_name;
++	//! (iris 10-30) env REMOTE_AIM_OFS="x,y,z,deg": the AIM pose = grip × (rotX(deg), rotX(deg)·(±x,y,z)) — x mirrored
++	//! for the right hand. Real controllers have aim ≠ grip (Touch: aim ~11 cm ahead of the palm); the stock remote
++	//! driver reports the SAME pose for both, which hid every grip/aim/palm offset bug from the harness.
++	bool aim_ofs;
++	struct xrt_pose aim_in_grip;
+ };
+ 
+ 

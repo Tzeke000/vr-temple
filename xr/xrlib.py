@@ -18,6 +18,9 @@ sys.path.insert(0, HERE)
 from remote import Remote, quat_axis_angle, quat_mul  # noqa: E402
 
 RESULTS = []
+# (10-30) Quest Touch's AIM pose relative to its GRIP pose (XR Tools' measured table: grip rotation −60°, palm = aim +
+# (∓0.02, −0.05, +0.10) m) — pass XR(aim_ofs=TOUCH_AIM) to simulate real controllers, where aim ≠ grip
+TOUCH_AIM = "0.02,0.05,-0.10,-60"
 
 
 def check(name, ok, detail=""):
@@ -27,10 +30,10 @@ def check(name, ok, detail=""):
 
 
 class XR:
-    def __init__(self, ctrl="touch", no_palm=True, secs=300, probe=None, args="", boot_timeout=120, before_boot=None):
+    def __init__(self, ctrl="touch", no_palm=True, secs=300, probe=None, args="", boot_timeout=120, before_boot=None, aim_ofs=""):
         self.probe = probe or os.path.join(HERE, "run", "probe_%s.jsonl" % ctrl)
         env = dict(os.environ, XR_CTRL=ctrl, XR_NO_PALM="1" if no_palm else "0", XR_SECS=str(secs), XR_PROBE=self.probe,
-                   XR_ARGS=args)
+                   XR_ARGS=args, XR_AIM_OFS=aim_ofs or os.environ.get("XR_AIM_OFS", ""))
         out = subprocess.run(["bash", os.path.join(HERE, "xr_up.sh")], env=env, capture_output=True, text=True)
         print(out.stdout.strip(), flush=True)
         if out.returncode != 0:

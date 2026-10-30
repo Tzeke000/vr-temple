@@ -65,6 +65,9 @@
 #   vr.sh xr webground            WEB ON THE GROUND (temple / old city / big city): sticks on the floor even with the hand at or
 #                                 under it, slack drawn on the floor not through it, let go = gone, a grip at the floor catches
 #                                 nothing (~3 min; in regress)
+#   vr.sh xr palmgrab             PHYSICS HAND ON THE VISIBLE PALM (10-30, "grab 4 in beside the cube"): grab point + collision
+#                                 hand ON the palm you see (< 2 cm), a ball 4.4 in off NOT grabbed, a ball on the palm grabbed + held
+#                                 flush — under TWO aim-pose models (aim on the grip; XR Tools' Touch table via REMOTE_AIM_OFS) (~2 min)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -79,7 +82,7 @@ RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
 MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
-REGRESS_XR="body mech hold menu web remount calib webground"
+REGRESS_XR="body mech hold menu web remount calib webground palmgrab"
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
   /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }
