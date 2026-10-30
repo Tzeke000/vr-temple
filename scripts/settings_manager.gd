@@ -97,5 +97,5 @@ func _apply(section: String, key: String, v: Variant) -> void:
 		"profile":
 			if key == "height_m" and has_node("/root/XRToolsUserSettings"):
 				get_node("/root/XRToolsUserSettings").player_height = float(v)
-			if key in ["avatar", "height_m", "avatar_public"] and has_node("/root/Net"):
+			if key in ["avatar", "height_m", "avatar_public", "arm_scale"] and has_node("/root/Net"):
 				get_node("/root/Net").send_look()

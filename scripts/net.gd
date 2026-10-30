@@ -42,7 +42,8 @@ var powers: Node                ## POWERS (powers.gd, 10-25): /root/Net/Powers �
 var is_server := false
 var status := "offline"
 var names := {}                 ## peer_id -> display name (accepted players only)
-var looks := {}                 ## peer_id -> [avatar_id, height_m]  (what everyone sees of them)
+var looks := {}                 ## peer_id -> [avatar_id, height_m, arm_scale]  (what everyone sees of them — the SAME body
+                                ## they see themselves in: arm_scale = their T-pose arm calibration, 10-30 parity)
 var sits := {}                  ## peer_id -> seat Transform3D (who is sitting where)
 var stage_on := false
 var stage_xf := Transform3D()
@@ -564,7 +565,7 @@ func online() -> bool:
 
 func _on_connected() -> void:
 	_set_status("connected — saying hello…")
-	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")), _public_avatar(), float(Settings.get_value("profile", "height_m")))
+	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")), _public_avatar(), float(Settings.get_value("profile", "height_m")), _my_arm_scale())
 
 func _on_connect_failed() -> void:
 	_set_status("couldn't reach the server")
@@ -600,7 +601,7 @@ func _rig_kind() -> String:
 
 ## ---------- RPCs ----------
 @rpc("any_peer", "reliable")
-func hello(name_: String, code: String, kind: String, admin_code: String, avatar: String, height_m: float) -> void:
+func hello(name_: String, code: String, kind: String, admin_code: String, avatar: String, height_m: float, arm := 1.0) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if names.has(id) or not _rate_ok(id, "hello"): return
@@ -628,7 +629,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
-	looks[id] = _clean_look(avatar, height_m, id)
+	looks[id] = _clean_look(avatar, height_m, id, arm)
 	var admin := invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code)
 	if admin: admins[id] = true
 	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
@@ -699,7 +700,7 @@ func pose(pk: PackedByteArray) -> void:
 	if not names.has(id) or not _rate_ok(id, "pose"): return
 	var u := PosePack.unpack(pk)
 	if not u[0] or not (_xf_ok(u[1]) and _xf_ok(u[2]) and _xf_ok(u[3])): return
-	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5], u[6], u[7])   # the server keeps a copy too
+	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5], u[6], u[7], u[8])   # the server keeps a copy too
 	for other in names.keys():
 		if other != id: peer_pose.rpc_id(other, id, pk)
 
@@ -707,7 +708,7 @@ func pose(pk: PackedByteArray) -> void:
 func peer_pose(id: int, pk: PackedByteArray) -> void:
 	if not _remotes.has(id): return
 	var u := PosePack.unpack(pk)
-	if u[0]: _remotes[id].push_pose(u[4], u[1], u[2], u[3], u[5], u[6], u[7])
+	if u[0]: _remotes[id].push_pose(u[4], u[1], u[2], u[3], u[5], u[6], u[7], u[8])
 
 @rpc("any_peer", "reliable")
 func request_action(action: String, data: Dictionary) -> void:
@@ -972,27 +973,36 @@ func peer_voice_ctrl(id: int, packet: PackedByteArray) -> void:
 	if _remotes.has(id): _remotes[id].hear(packet)
 
 ## ---------- looks (avatar + height) ----------
-func _clean_look(avatar: String, h: float, id := 0) -> Array:
+func _clean_look(avatar: String, h: float, id := 0, arm := 1.0) -> Array:
 	# "iris_eye" is MY body — only the peer whose INVITE name is Iris may wear it
 	if avatar.begins_with("iris_eye"):
 		var me_ok: bool = id != 0 and str(names.get(id, "")) == "Iris"
 		var col := avatar.trim_prefix("iris_eye").trim_prefix(":")
 		if col != "" and not (col.length() == 7 and col.begins_with("#") and Color.html_is_valid(col)): col = ""
-		return [("iris_eye" + (":" + col if col != "" else "")) if me_ok else "", 1.7]
+		return [("iris_eye" + (":" + col if col != "" else "")) if me_ok else "", 1.7, 1.0]
 	h = clamp(h if is_finite(h) else 1.7, 1.0, 2.3)
+	arm = clampf(arm if is_finite(arm) else 1.0, 0.85, 1.15)          # = AvatarBody.arm_scale_for's range
 	if AvatarShare.is_shared(avatar):
 		# someone's own avatar, shared VRChat-style (avatar_share.gd): only its uploader may wear it
 		var pr := AvatarShare.parse(avatar)
 		var fb: String = pr[1] if pr[1] in AvatarBodyList.ids() else ""
-		if pr[0] == "": return [fb, h]
-		if is_server and id != 0 and not AvatarShare.server_on_look(id, avatar, str(names.get(id, ""))): return [fb, h]
-		return ["u:%s:%s" % [pr[0], fb], h]
+		if pr[0] == "": return [fb, h, arm]
+		if is_server and id != 0 and not AvatarShare.server_on_look(id, avatar, str(names.get(id, ""))): return [fb, h, arm]
+		return ["u:%s:%s" % [pr[0], fb], h, arm]
 	var ok := avatar in AvatarBodyList.ids()
-	return [avatar if ok else "", h]
+	return [avatar if ok else "", h, arm]
 
 ## Changed avatar/height in Settings while online.
 func send_look() -> void:
-	if _accepted: update_look.rpc_id(1, _public_avatar(), float(Settings.get_value("profile", "height_m")))
+	if _accepted: update_look.rpc_id(1, _public_avatar(), float(Settings.get_value("profile", "height_m")), _my_arm_scale())
+
+func _my_arm_scale() -> float:
+	var v = Settings.get_value("profile", "arm_scale")
+	return float(v) if v != null else 1.0
+
+## a look onto a remote ([avatar, height] from an older server, [avatar, height, arm_scale] now)
+static func apply_look(ra: Node, look: Array) -> void:
+	ra.set_look(look[0], look[1], float(look[2]) if look.size() > 2 else 1.0)
 
 ## Private (bought) avatars: shared VRChat-style through the server (memory-only on friends' PCs,
 ## see avatar_share.gd) unless social/share_avatar is off — then others get my public fallback.
@@ -1002,19 +1012,19 @@ func _public_avatar() -> String:
 	return AvatarBodyList.public_for(mine, fb)
 
 @rpc("any_peer", "reliable")
-func update_look(avatar: String, height_m: float) -> void:
+func update_look(avatar: String, height_m: float, arm := 1.0) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "action") or avatar.length() > 128: return
-	looks[id] = _clean_look(avatar, height_m, id)
-	if _remotes.has(id): _remotes[id].set_look(looks[id][0], looks[id][1])
+	looks[id] = _clean_look(avatar, height_m, id, arm)
+	if _remotes.has(id): apply_look(_remotes[id], looks[id])
 	for other in names.keys():
 		if other != id: look_changed.rpc_id(other, id, looks[id])
 
 @rpc("authority", "reliable")
 func look_changed(id: int, look: Array) -> void:
 	looks[id] = look
-	if _remotes.has(id): _remotes[id].set_look(look[0], look[1])
+	if _remotes.has(id): apply_look(_remotes[id], look)
 
 ## ---------- sitting (seats.gd) ----------
 func send_sit(on: bool, xf: Transform3D) -> void:
@@ -1164,7 +1174,7 @@ func _ensure_remote(id: int, name_: String) -> Node3D:
 	a.peer_id = id
 	(world if world else self).add_child(a)
 	_remotes[id] = a
-	if looks.has(id): a.set_look(looks[id][0], looks[id][1])
+	if looks.has(id): apply_look(a, looks[id])
 	if sits.has(id): a.set_seat(true, sits[id])
 	if is_muted(id): a.set_muted(true)
 	a.vol_db = get_volume(id)
@@ -1192,7 +1202,8 @@ func _physics_process(delta: float) -> void:
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
-	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], sim_t, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {}), p.get("gest", [0, 0])))
+	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], sim_t, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {}), p.get("gest", [0, 0]),
+		(p["head"].origin.y - float(p["floor"])) if p.has("floor") else -1.0))
 
 func _set_status(t: String) -> void:
 	status = t
