@@ -1,6 +1,6 @@
 # POWERS: WEB SLINGING + THE CITY (10-25): runs the game's own --nettest=web (an offline desktop client in a throwaway
 # user dir) and turns its [webtest] lines into PASS/FAIL. Covers: the power gate (no power = no web; picking it in the
-# menu's path gives it), the city (skyline size, every rooftop inside the 300 m pose limit), a real swing under a sky
+# menu's path gives it), the city (skyline size, every rooftop inside the pose limit, PosePack.MAX_RANGE), a real swing under a sky
 # bridge (sticks, rope never stretches, energy kept, clears the street, release keeps speed + flings, lands further than
 # a plain fall), aim assist (near miss caught, open sky = no web), reel in, slack rope, two webs, the right-mouse / Space
 # input path, the CITY gate, the ring course timed with the real body; FLIGHT (jump + Space in the air, hover, up,

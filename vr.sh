@@ -51,6 +51,12 @@
 #   vr.sh safe                    deploy pre-check: temple players (via my bot :7790), VRIris.exe on the tower, local suite
 #                                 run — ✓/✗; `vr.sh deploy` aborts unless all ✓ (FORCE=1 overrides)
 #   known_flakes.txt              `suite check  # note, date` — FAIL lines on these print "(known)"; regress ends "NEW failures: N"
+# ── added 10-29 (the big city ×8) ──
+#   vr.sh test city_big           THE BIG CITY: districts + colliders, donut hole, arches/keyholes, the moving crane's loop + a web
+#                                 riding its hook, a reactive crane (hard vs gentle swing), the train loop, rescue, ground contact
+#   vr.sh xr cityperf             render cost at 16 vantages in VR (GPU/CPU ms, draws, prims → xr/run/cityperf_last.json; with
+#                                 CITYPERF_BASE=xr/run/cityperf_base.json: CP1–CP3 vs the old city). IRIS_NO_BIG_CITY=1 = old city
+#   vr.sh xr cityshots            stills of the districts → /tmp/cityshots/*.png (DOWNSCALE before looking)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -63,7 +69,7 @@ cd $H
 
 RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
-OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets"
+OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
 MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
 REGRESS_XR="body mech hold menu web"
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
