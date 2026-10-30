@@ -128,6 +128,9 @@ func setup(id: String, height_m: float) -> bool:
 	_calibrate_hands()
 	_find_face()
 	_find_fingers()
+	_idx_bones = [[skel.find_bone("LeftIndexIntermediate"), skel.find_bone("LeftIndexDistal")], [skel.find_bone("RightIndexIntermediate"), skel.find_bone("RightIndexDistal")]]
+	index_tip = [null, null]
+	if not skel.skeleton_updated.is_connected(_read_tips): skel.skeleton_updated.connect(_read_tips)
 	physique = Node3D.new(); physique.name = "Physique"; physique.set_script(load("res://scripts/avatar_physique.gd"))
 	add_child(physique)
 	physique.fit(skel, model, is_self)
@@ -530,6 +533,19 @@ func _aim_eyes(head: Transform3D, S: Basis) -> void:
 ## FINGERS (research #2): curl follows the controller — trigger bends the index finger, grip the other three,
 ## both together close the thumb. The curl axis per bone comes from the rest pose (finger direction × palm
 ## normal, palms face −Y in the T-pose), so it works for any humanoid rig.
+## THE FINGERTIP YOU SEE (10-30, Zeke: the wrist-menu buttons are "off"): each index finger's tip after IK + finger curl, read
+## in skeleton_updated (the only time the posed bones exist) — the distal joint + its phalanx, extrapolated from the middle one
+## (distal ≈ 0.75 × middle phalanx: Buryanov & Kotiuk 2010 phalanx ratios). null until the first update / without the bones.
+var index_tip := [null, null]              ## [left, right] world Vector3
+var _idx_bones := [[-1, -1], [-1, -1]]
+func _read_tips() -> void:
+	var g := skel.global_transform
+	for i in 2:
+		var mb: int = _idx_bones[i][0]; var db: int = _idx_bones[i][1]
+		if mb < 0 or db < 0: index_tip[i] = null; continue
+		var pd := g * skel.get_bone_global_pose(db).origin; var pm := g * skel.get_bone_global_pose(mb).origin
+		index_tip[i] = pd + (pd - pm) * 0.75 + (pd - pm).normalized() * 0.004 * _scale   # + the fingertip pad
+
 func _find_fingers() -> void:
 	_fingers.clear()
 	var angles := {"Metacarpal": 25.0, "Proximal": 70.0, "Intermediate": 95.0, "Distal": 65.0}

@@ -40,6 +40,8 @@ var _x_tick := 0
 var _hold_label: Label3D
 var test_tip = null                       ## tests: a Vector3 fingertip that overrides the real one
 var test_x = null                         ## tests: true/false overrides the real X button
+var test_dry := OS.get_environment("IRIS_WRIST_DRY") == "1"   ## tests: a press is only RECORDED (no menu / calib / sit)
+var presses: Array = []                   ## tests: [id, …] every button press, in order
 
 const ROWS := [
 	[["power:", "None"], ["power:web", "Web"], ["power:flight", "Flight"]],
@@ -103,14 +105,21 @@ func _toggle_expanded() -> void:
 func _left() -> XRController3D: return rig.left
 func _right() -> XRController3D: return rig.right
 
-## the right index fingertip, from the RAW controller (not the collision hand): a UI poke must never be blocked by
-## physics — the collision hand meets the left hand / my own body when reaching across (measured in xr_menu.py)
-const TIP := Vector3(0, -0.01, -0.10)
+## the right index fingertip = THE ONE YOU SEE (10-30, Zeke: the watch buttons are "off … those buttons can't be off").
+## It used to be aim × (0, −0.01, −0.10): on a real Quest Touch the aim pose sits ~10 cm ahead of + 5 cm above the palm
+## (XR Tools' table), and the poke point landed 8–10 cm from the visible fingertip (xr_wristfit.py WF1, both controller
+## models) — no press anywhere on the drawn buttons (WF2 0/45). Now: my avatar's own index tip after IK + finger curl
+## (AvatarBody.index_tip), else the drawn palm 9.5 cm out along the fingers (hand_presser.FINGER_M, the world buttons' rule).
+const TIP_FINGER := 0.095
 func _tip():
 	if test_tip != null: return test_tip
 	var r := _right()
 	if r == null or not r.get_has_tracking_data(): return null
-	return r.global_transform * TIP
+	var ob = rig.get("own_body")
+	if ob and ob.get("ready_ok") and ob.visible:
+		var it = ob.index_tip[1]
+		if it is Vector3 and (it as Vector3).distance_to(r.global_position) < 0.45: return it
+	return rig._palm_pose(1) * Vector3(0, 0, -TIP_FINGER) if rig.has_method("_palm_pose") else r.global_transform * Vector3(0, -0.01, -0.10)
 
 ## where the wrist is + which way the inside of the wrist faces (left Touch: palm faces the controller's +X)
 func _wrist() -> Array:
@@ -172,11 +181,20 @@ func _active(id: String) -> bool:
 		"rec": return rig.get("mocap") != null and rig.mocap.recording
 	return false
 
+var lit: Array = []                       ## tests: the buttons drawn lit (laser / fingertip on them) this frame
 func _refresh() -> void:
+	lit.clear()
+	var tip = _tip()
+	var lp: Vector3 = panel.to_local(tip) if tip != null else Vector3(0, 0, 1)
 	for b in _buttons:
 		var on: bool = _active(b.id)
 		var col := Color(0.15, 0.55, 0.95) if on else Color(0.22, 0.24, 0.3)
 		if b.id == "mic" and not on: col = Color(0.6, 0.15, 0.15)
+		# (10-30) LIGHT UP under the laser or the fingertip: this repaint used to wipe point_button's hover every frame, and the
+		# laser beam itself is hidden this close (rig_xr POKE_REACH) — you couldn't see which button you were on
+		var p: Vector2 = b.pos
+		var over := absf(lp.x - p.x) < BTN.x * 0.5 and absf(lp.y - p.y) < BTN.y * 0.5 and lp.z > -0.01 and lp.z < 0.03
+		if b.node.get("_hover") or over: col = col.lightened(0.35); lit.append(b.id)
 		b.mat.albedo_color = col
 		if b.id == "sit": b.label.text = "Stand" if on else "Sit"
 		if b.id == "mic": b.label.text = "Mic on" if on else "Mic off"
@@ -214,6 +232,8 @@ func _poke() -> void:
 
 func _press(id: String) -> void:
 	rig.haptic("R", 0.45, 0.04)
+	presses.append(id)
+	if test_dry: return
 	if id.begins_with("power:"):
 		var pw = get_node_or_null("/root/Net/Powers")
 		if pw: pw.pick(id.substr(6))

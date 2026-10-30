@@ -153,6 +153,10 @@ func _read_cmds() -> void:
 				else: rig.global_position = np
 				_line({"ev": "ack", "cmd": ln})
 			"mark": _line({"ev": "mark", "name": c.get("name", "")})
+			"wrist_toggle":                              # (10-30) open/shut the wrist panel directly (xr_wristfit, when no poke can)
+				var wm = rig.get("wrist_menu")
+				if wm and wm.shown: wm._toggle_expanded()
+				_line({"ev": "ack", "cmd": ln})
 			"fbt":                                       # {"cmd":"fbt","poses":{role:[x,y,z]}} origin-local fake trackers ({} = off)
 				var tp := {}
 				for r in c.get("poses", {}):
@@ -322,7 +326,31 @@ func _wrist() -> Dictionary:
 	var tip = wm._tip()
 	if wm.get("square"): bt["square"] = _v(wm.square.global_position + wm.square.global_basis.z * 0.0125)
 	return {"shown": wm.shown, "expanded": wm.get("expanded"), "square_n": _v(wm.square.global_basis.z.normalized()) if wm.get("square") else null, "buttons": bt, "normal": _v(wm.panel.global_basis.z.normalized()),
-		"tip": _v(tip) if tip != null else null, "x_t": snappedf(wm._x_t, 0.01)}
+		"tip": _v(tip) if tip != null else null, "x_t": snappedf(wm._x_t, 0.01),
+		"tip_seen": _seen_tip(), "tip_palm": _palm_tip(), "panel_xf": _xf(wm.panel.global_transform), "btn": [wm.BTN.x, wm.BTN.y], "pos": _btn_pos(wm), "presses": wm.presses.slice(-12), "hover": _hovered(wm), "lit": wm.lit.duplicate()}
+
+## (10-30) the fingertip I SEE: my avatar's right index finger after IK (the skeleton_updated snapshot: distal joint + its
+## phalanx, ≈ 0.45 × the proximal→distal-joint span), else the palm pose 9.5 cm out along the fingers (hand_presser.FINGER_M)
+func _seen_tip():
+	var bones: Dictionary = _snap.get("right", {})
+	if bones.has("IndexDistal") and bones.has("IndexProximal"):
+		var d: Array = bones.IndexDistal.pos; var p: Array = bones.IndexProximal.pos
+		var vd := Vector3(d[0], d[1], d[2]); var vp := Vector3(p[0], p[1], p[2])
+		return _v(vd + (vd - vp) * 0.45)
+	var pr = rig.get("palm_r")
+	return _v(pr.global_transform * Vector3(0, 0, -0.095)) if pr else null
+## the palm-pose fingertip (what hand_presser + the wrist menu's poke use) — for comparing with the avatar's
+func _palm_tip():
+	return _v(rig._palm_pose(1) * Vector3(0, 0, -0.095))
+func _hovered(wm) -> Array:
+	var out := []
+	for b in wm._buttons: if b.node.get("_hover"): out.append(b.id)
+	return out
+func _xf(t: Transform3D) -> Array: return [_v(t.origin), _v(t.basis.x), _v(t.basis.y), _v(t.basis.z)]
+func _btn_pos(wm) -> Dictionary:
+	var d := {}
+	for b in wm._buttons: d[b.id] = [b.pos.x, b.pos.y]
+	return d
 
 ## full-body tracking: live roles + where MY avatar's hips/feet/knees actually are (bone world positions) + a PosePack
 ## round trip of the FBT block (what everyone else would receive)
