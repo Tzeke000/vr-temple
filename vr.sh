@@ -57,6 +57,14 @@
 #   vr.sh xr cityperf             render cost at 16 vantages in VR (GPU/CPU ms, draws, prims → xr/run/cityperf_last.json; with
 #                                 CITYPERF_BASE=xr/run/cityperf_base.json: CP1–CP3 vs the old city). IRIS_NO_BIG_CITY=1 = old city
 #   vr.sh xr cityshots            stills of the districts → /tmp/cityshots/*.png (DOWNSCALE before looking)
+# ── added 10-30 (Zeke 10-29 01:45 headset bugs) ──
+#   vr.sh xr remount              HEADSET OFF → ON: standing height + view restored after a re-mount (floor came back 30 cm off,
+#                                 recentre while in his hands, a tracking jump), a real squat stays a squat, sitting left alone,
+#                                 Settings "I'm standing" re-baselines (~2 min; in regress)
+#   vr.sh xr calib                the guided body calibration (height now = eyes above the REAL floor; in regress)
+#   vr.sh xr webground            WEB ON THE GROUND (temple / old city / big city): sticks on the floor even with the hand at or
+#                                 under it, slack drawn on the floor not through it, let go = gone, a grip at the floor catches
+#                                 nothing (~3 min; in regress)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=/data/projects/vr_iris/harness
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -71,7 +79,7 @@ RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
 MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp"
-REGRESS_XR="body mech hold menu web"
+REGRESS_XR="body mech hold menu web remount calib webground"
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
   /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }

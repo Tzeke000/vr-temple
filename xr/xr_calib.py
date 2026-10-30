@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """xr_calib.py — BODY CALIBRATION (Zeke 10-29: T-pose wingspan + touch the real floor so VR ground = real ground) vs a
-simulated headset. C1 height from a 1.68 m eye (→ 1.80 m), C2 a T-pose 1.62 m palm-to-palm → arm_scale ≠ 1 + wingspan,
+simulated headset. C1 height from a 1.68 m tracked eye over a floor 12 cm above tracking zero (→ 1.67 m), C2 a T-pose 1.62 m palm-to-palm → arm_scale ≠ 1 + wingspan,
 C3 a controller touching the floor 12 cm "above" tracking zero → floor offset −0.07 m, live on the PlayerBody,
 C4 the avatar rebuilds with the new arm length (its _arm_len changes)."""
 import sys, time, os
@@ -41,14 +41,17 @@ def run():
     m = cal_mark(xr)
     print("before", before, "\nafter", m, flush=True)
     if not m: check("C1 calibration reported", False); xr.close(); return
-    check("C1 height from the eyes: 1.68 / 0.935 ≈ 1.80 m", abs(float(m["height"]) - 1.80) < 0.02, str(m["height"]))
+    # (10-30) the height is the eyes above the REAL floor: tracked 1.68 with the floor found 12 cm above tracking zero ⇒
+    # 1.56 m eyes ⇒ 1.67 m (it was 1.68/0.935 = 1.80 — the floor error baked into "your height")
+    check("C1 height from the eyes above the real floor: (1.68 − 0.12) / 0.935 ≈ 1.67 m", abs(float(m["height"]) - 1.668) < 0.02, str(m["height"]))
     check("C2 T-pose span → wingspan ≈ 1.80 m and an arm scale (0.85–1.15, ≠ 1)", abs(float(m["wingspan"]) - 1.80) < 0.06 and 0.85 <= float(m["arm_scale"]) <= 1.15 and abs(float(m["arm_scale"]) - 1.0) > 0.005, "wingspan %s arm ×%s" % (m["wingspan"], m["arm_scale"]))
     check("C3 floor touched 12 cm above tracking zero → offset −0.12 m, live on the body", abs(float(m["floor"]) + 0.12) < 0.02 and abs(float(m["offset_live"]) + 0.12) < 0.02, "floor %s live %s" % (m["floor"], m["offset_live"]))
     al0 = (before or {}).get("arm_len", {}); al1 = m.get("arm_len", {})
     check("C4 my avatar rebuilt with the new arm length", bool(al0) and bool(al1) and abs(float(al1.get("L", 0)) - float(al0.get("L", 0))) > 0.005, "%s → %s" % (al0, al1))
     xr.cmd(cmd="set", section="comfort", key="floor_offset_m", value=0.0); xr.cmd(cmd="set", section="profile", key="arm_scale", value=1.0)
     xr.cmd(cmd="set", section="profile", key="height_m", value=1.74)
-    xr.close()
+    time.sleep(1.5)        # (10-30) let the game READ these before it's killed: xr/data persists, and a calib run left the floor
+    xr.close()             # −0.12 m / arms ×1.15 / height 1.67 saved for every later xr suite (xr/web W11 tied to my torso)
 
 if __name__ == "__main__":
     run(); sys.exit(1 if summary() else 0)
