@@ -89,6 +89,9 @@ func _self_test() -> void:
 	if arg("nettest").begins_with("bee"):     # the Bee warrior avatar + secondary motion (avatar_fx_test.gd)
 		var bt := Node.new(); bt.set_script(load("res://scripts/avatar_fx_test.gd")); add_child(bt)
 		await bt.run(self, arg("nettest"))
+	if arg("nettest") == "citybig":          # THE BIG CITY (10-29): districts, donut, cranes, train (city_big_test.gd)
+		var ct := Node.new(); ct.set_script(load("res://scripts/city_big_test.gd")); add_child(ct)
+		await ct.run(self, arg("nettest"))
 	if arg("nettest").begins_with("web"):     # POWERS: web slinging + the city (power_test.gd)
 		var wt := Node.new(); wt.set_script(load("res://scripts/power_test.gd")); add_child(wt)
 		await wt.run(self, arg("nettest"))
@@ -468,7 +471,7 @@ func _rate_ok(id: int, kind: String) -> bool:
 
 static func _xf_ok(t: Transform3D) -> bool:
 	return t.origin.is_finite() and t.basis.x.is_finite() and t.basis.y.is_finite() and t.basis.z.is_finite() \
-		and t.origin.length() < 300.0 and abs(t.basis.determinant()) > 0.01
+		and t.origin.length() < PosePack.MAX_RANGE and abs(t.basis.determinant()) > 0.01
 
 ## --make-cert: create the server key (user://, server-only) + the public cert (res://net/).
 func make_cert() -> void:

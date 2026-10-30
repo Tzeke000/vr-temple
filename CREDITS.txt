@@ -16,6 +16,18 @@ RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy
 CITY CAR (props/car_sedan)
 - "sedan" from the Car Kit by Kenney (www.kenney.nl), CC0 1.0.
 
+THE BIG CITY (scripts/city_big.gd, Zeke 2026-10-29) — street cars (props/city_cars), converted for VR by Iris (Blender: colours
+  baked to vertex colours, decimated to 2.4–4.2k triangles; world_objects/city_cars/build_cars.py). All CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), downloaded from Sketchfab (free, licence checked), changes made:
+- "realistic sports car" by Blend_GUY — https://sketchfab.com/3d-models/realistic-sports-car-df14049903224e5b892c53be1bdd6ae7
+- "Ford Police Car" by Blend_GUY — https://sketchfab.com/3d-models/ford-police-car-7dad4c43b222404daead1b9797b8d472
+- "Dodge Charger Police NYPD" by David_Holiday — https://sketchfab.com/3d-models/dodge-charger-police-nypd-578e2bfb9c8f415d932527a938e2fc64
+- "Generic passenger car pack" (sedan, hatchback, SUV, pickup) by comrade1280 — https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+- "Generic civil service vehicles pack" (taxi) by comrade1280 — https://sketchfab.com/3d-models/generic-civil-service-vehicles-pack-8ff2a13f30914932a70c7950cfa58465
+- "LCT 3000 '07- Low poly model" (box truck) by DanielZhabotinsky — https://sketchfab.com/3d-models/lct-3000-07-low-poly-model-3be03b6a43aa41898c9ca806b8787052
+- Districts inspired by Iris's music videos "Be My One" (the neon rooftop city) and the police chase. Every building, crane,
+  bridge, the ferris wheel and the train are generated in code (no other third-party assets; no map data).
+
 ENGINE & ADD-ONS
 - Godot Engine (MIT) — godotengine.org
 - Godot XR Tools (MIT) — GodotVR

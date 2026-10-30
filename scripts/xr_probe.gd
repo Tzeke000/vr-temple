@@ -198,6 +198,42 @@ func _read_cmds() -> void:
 			"phase":                                     # day/night for stills: {"cmd":"phase","value":0.2|0.74}
 				if Net.world and Net.world.daynight: Net.world.daynight.set_phase(float(c.value))
 				_line({"ev": "ack", "cmd": "phase"})
+			"perf": _perf(c)                              # {"cmd":"perf","tag":"x","pos":[..],"yaw":r,"frames":N} render cost at a vantage (10-29)
+
+## RENDER COST at a vantage (10-29, the big city): hold ME at `pos` facing `yaw` (re-teleported every frame so a high
+## vantage doesn't fall), warm up, then over `frames` rendered frames: the viewport's measured GPU + CPU render time,
+## the process/physics step times, and what the frame drew (draw calls, objects, primitives — the GPU-independent
+## part: the tower renders the real headset view, the V100 only stands in for it) → one "perf" line
+func _perf(c: Dictionary) -> void:
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var a: Array = c.get("pos", [0, 0, 0]); var at := Vector3(a[0], a[1], a[2]); var yaw := float(c.get("yaw", 0.0))
+	var hold := func():
+		if rig.get("body") and rig.body.has_method("teleport"):
+			rig.body.teleport(Transform3D(Basis(Vector3.UP, yaw), at)); rig.body.velocity = Vector3.ZERO
+	var n := int(c.get("frames", 240))
+	for i in int(c.get("warm", 90)): hold.call(); await get_tree().process_frame
+	var acc := {"gpu": [], "cpu": [], "proc": [], "phys": [], "dt": [], "draws": [], "objs": [], "prims": []}
+	var t0 := Time.get_ticks_usec()
+	for i in n:
+		hold.call()
+		await get_tree().process_frame
+		acc.gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
+		acc.cpu.append(RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu())
+		acc.proc.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+		acc.phys.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0)
+		acc.dt.append(get_process_delta_time() * 1000.0)
+		acc.draws.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
+		acc.objs.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
+		acc.prims.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+	var secs := (Time.get_ticks_usec() - t0) / 1e6
+	var out := {"ev": "mark", "name": "perf", "tag": c.get("tag", ""), "frames": n, "fps": snappedf(n / max(secs, 1e-6), 0.1)}
+	for k in acc:
+		var xs: Array = acc[k]; xs.sort()
+		var mean := 0.0
+		for x in xs: mean += float(x)
+		out[k] = [snappedf(mean / max(xs.size(), 1), 0.01), snappedf(float(xs[int(xs.size() * 0.95)]) if xs.size() else 0.0, 0.01), snappedf(float(xs[-1]) if xs.size() else 0.0, 0.01)]   # mean, p95, max
+	_line(out)
 
 ## the mirror's MEDIUM button `dist` m straight ahead of my right controller (rig faces the panel; the test sets the
 ## controller's height to btn_y); acks a mark with where the button is

@@ -4,7 +4,7 @@ extends Node3D
 ## CC0 skyscraper set matched the city's look (the only CC0 packs were stylised low-poly kits), so the city grows itself.
 ## A child of City (local frame = City's: +Z toward the temple). East of the main grid, across a 10 m service street:
 ##   · a 3 × 6 grid of SLIM towers (10 m footprints) with 3 m ALLEYS between every one — 60–150 m tall, the core tallest
-##     (heights kept inside the net's 300 m pose limit: rooftop + 25 m of swinging < 295 m from the world origin)
+##     (heights were kept inside the net's old 300 m pose limit; it's PosePack.MAX_RANGE since the big city, 10-29)
 ##   · TUNNELS (5 m × 5 m inside, open ends with glowing rims so you can line up a shot): T1 STRAIGHT along the service
 ##     street at 20 m, T2 CLIMBING (pitched 12°) above it, T3 YAWED + DIPPING on the city's west side
 ## Same window shader + the same ONE-MultiMesh / ONE-StaticBody pattern as city.gd (one draw call for every tower).

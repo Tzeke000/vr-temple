@@ -121,7 +121,7 @@ func _offline() -> void:
 	var d: Dictionary = city.describe()
 	info.append("city: %s" % d)
 	T["C1 a real skyline (≥30 towers, tallest ≥50 m)"] = d.towers >= 30 and d.tallest_m >= 50.0
-	T["C2 every rooftop (+25 m of swinging) inside the 300 m pose limit"] = d.farthest_reach_m < 295.0
+	T["C2 every rooftop (+25 m of swinging) inside the pose limit (PosePack.MAX_RANGE %.0f m)" % PosePack.MAX_RANGE] = d.farthest_reach_m < PosePack.MAX_RANGE - 5.0
 	# ---- E1 a pure pendulum (research §5.6): a 20 m rope from horizontal under sky bridge 2 (40 m up) — speed at the
 	# bottom ≈ √(2·g·1.15·20) and back up to (nearly) the start height on the far side
 	var b2: Vector3 = city.to_global(Vector3(0, 38.8, -16))

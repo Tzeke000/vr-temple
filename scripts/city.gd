@@ -5,7 +5,8 @@ extends Node3D
 ## shader (lit windows from world position — no textures), collision = one StaticBody with a box per tower.
 ## Local frame: +Z toward the temple. A central AVENUE (x ≈ 0) runs −Z between two walls of skyscrapers (the swing
 ## canyon) with SKY BRIDGES over it (anchors straight overhead); cross streets every block. The near row is low so the
-## skyline steps up from the temple. Everything stays inside the net's 300 m pose limit (posepack.gd) — asserted below.
+## skyline steps up from the temple. Everything stays inside the net's pose limit (PosePack.MAX_RANGE) — asserted below.
+## THE BIG CITY (Zeke 10-29: "about 8× bigger", varied shapes, cranes, a train) grows round this core: city_big.gd.
 ## THE COURSE: glowing rings down the avenue then east along a cross street. Fly through ring 1 to start the clock,
 ## the rings in order (the next one glows), the last one stops it. Each player times themself; best times on the board.
 
@@ -42,6 +43,7 @@ func _ready() -> void:
 	_ground()
 	_build_towers()
 	_downtown()
+	_big_city.call_deferred()
 	_sky_bridges()
 	_course()
 	_gates()
@@ -115,6 +117,16 @@ func _downtown() -> void:
 	downtown = Node3D.new(); downtown.set_script(load("res://scripts/city_downtown.gd")); add_child(downtown)
 	downtown.build(_window_material())
 	towers.append_array(downtown.towers)
+
+## THE BIG CITY (10-29): every district round the core (city_big.gd); its towers join `towers` too. Built (deferred)
+## AFTER the rest of the world: its ~40 bodies made first shifted every later prop's Jolt body id → the solver's contact
+## order → the table glasses settled 2 cm apart and fullbreak's slam hit a neighbour (10-29 regress, A/B 7/10 vs 10/10)
+var big: Node3D
+func _big_city() -> void:
+	if OS.get_environment("IRIS_NO_BIG_CITY") == "1": return        # (A/B perf: the old city alone)
+	big = Node3D.new(); big.set_script(load("res://scripts/city_big.gd")); add_child(big)
+	await big.build()
+	towers.append_array(big.towers)
 
 func _tower(rng: RandomNumberGenerator, at: Vector3, foot: Vector2, h: float) -> void:
 	var tint := rng.randf_range(0.0, 1.0)

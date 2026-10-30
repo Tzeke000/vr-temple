@@ -293,12 +293,16 @@ func _fling(hand: int, target: float, p: Vector3, v: Vector3) -> Vector3:
 	var a: Vector3 = w["anchor"]
 	var u := (a - p).normalized()
 	var b = _dyn_body(w)
-	var vo: Vector3 = b.linear_velocity if b else Vector3.ZERO
+	var vo: Vector3 = _anchor_vel(w, b)
 	var closing := (v - vo).dot(u)
-	if b: target = min(target, PROP_FLING_MAX * (1.0 + b.mass / player_kg))
+	if b and not b.has_meta("slew_axis"): target = min(target, PROP_FLING_MAX * (1.0 + b.mass / player_kg))
 	if closing >= target: return v
 	var dv := target - closing
-	if b:
+	if b and b.has_meta("slew_axis"):
+		var ms := _slew_mass(b, a, u)
+		v += u * dv * (ms / (ms + player_kg))
+		_slew_kick(b, a, -u * dv * (ms / (ms + player_kg)) * player_kg)     # the rope pulls the jib toward me
+	elif b:
 		var mo: float = b.mass
 		v += u * dv * (mo / (mo + player_kg))
 		b.linear_velocity -= u * dv * (player_kg / (mo + player_kg))
@@ -401,7 +405,7 @@ func _constrain(h: int, p: Vector3, v: Vector3, dt: float) -> Vector3:
 	var w = webs[h]
 	var a: Vector3 = w["anchor"]; var L: float = float(w["len"])
 	var b := _dyn_body(w)
-	var vo: Vector3 = b.linear_velocity if b else Vector3.ZERO
+	var vo: Vector3 = _anchor_vel(w, b)
 	var r := p - a; var d := r.length()
 	if d < 0.001: return v
 	var n := r / d
@@ -422,6 +426,12 @@ func _constrain(h: int, p: Vector3, v: Vector3, dt: float) -> Vector3:
 	if b == null: return vr_new + vo
 	# two bodies: the change splits by mass (momentum kept) — only the radial part reaches the prop
 	var dvr := vr_new - vr
+	if b.has_meta("slew_axis"):                             # a slewing crane: its point mass is I/lever², the kick is a TURN
+		var ms := _slew_mass(b, a, n)
+		var sm: float = ms / (ms + player_kg)
+		var dvn := n * dvr.dot(n)
+		_slew_kick(b, a, -dvn * sm * player_kg)
+		return v + (dvr - dvn) + dvn * sm
 	var mo: float = b.mass
 	var share_me: float = mo / (mo + player_kg)
 	var dv_rad := n * dvr.dot(n)
@@ -429,16 +439,46 @@ func _constrain(h: int, p: Vector3, v: Vector3, dt: float) -> Vector3:
 	b.sleeping = false
 	return v + (dvr - dv_rad) + dv_rad * share_me
 
-## webs on something that moves (a door, a lift, a prop): the anchor rides it
+## webs on something that moves (a door, a lift, a prop, a CRANE HOOK, the TRAIN): the anchor rides it.
+## (Zeke 10-29 big city: the moving crane / train / ferris wheel are AnimatableBody3D — a StaticBody3D subclass, so the
+##  old `not StaticBody3D` test froze the anchor in the air while the hook moved on. A kinematic anchor's own velocity
+##  (finite difference) is kept in w.avel: the rope works RELATIVE to it, so the hook carries you instead of only
+##  dragging you at the pull-in cap.)
 func _follow_anchors() -> void:
+	var dt := get_physics_process_delta_time()
 	for h in webs.size():
 		var w = webs[h]
 		if w == null: continue
 		var b = w["body"]
-		if b != null and is_instance_valid(b) and not (b is StaticBody3D):
-			w["anchor"] = (b as Node3D).global_transform * (w["local"] as Vector3)
+		if b != null and is_instance_valid(b) and (not (b is StaticBody3D) or b is AnimatableBody3D):
+			var bx: Transform3D = b.get_meta("cmd_xf") if b.has_meta("cmd_xf") else (b as Node3D).global_transform   # (a mover's commanded pose, city_kit.kin_move)
+			var na: Vector3 = bx * (w["local"] as Vector3)
+			if b is AnimatableBody3D and dt > 0.0: w["avel"] = (na - (w["anchor"] as Vector3)) / dt
+			w["anchor"] = na
 		elif b != null and not is_instance_valid(b):
 			_detach(h)                                       # what it was stuck to is gone
+
+## the anchor's velocity: a loose prop's (two-body rope), a kinematic mover's (avel), a SLEWING body's point velocity
+## (ω × r about its pivot — the reactive cranes, city_movers.gd SlewJib), else still
+func _anchor_vel(w, b: RigidBody3D) -> Vector3:
+	if b != null:
+		if b.has_meta("slew_axis"): return b.angular_velocity.cross((w["anchor"] as Vector3) - (b.get_meta("slew_pivot") as Vector3))
+		return b.linear_velocity
+	return w.get("avel", Vector3.ZERO)
+
+## a SLEWING body (a crane jib on a vertical hinge): its effective mass along n at the anchor = I_axis / lever²
+func _slew_mass(b: RigidBody3D, a: Vector3, n: Vector3) -> float:
+	var axis: Vector3 = b.get_meta("slew_axis"); var r: Vector3 = a - (b.get_meta("slew_pivot") as Vector3)
+	var lever: float = r.cross(n).dot(axis)
+	return float(b.get_meta("slew_inertia")) / max(lever * lever, 1e-4)
+
+## give a slewing body the rope's impulse J (world, at the anchor) as a turn about its axis
+func _slew_kick(b: RigidBody3D, a: Vector3, J: Vector3) -> void:
+	var axis: Vector3 = b.get_meta("slew_axis"); var r: Vector3 = a - (b.get_meta("slew_pivot") as Vector3)
+	var dw: float = r.cross(J).dot(axis) / float(b.get_meta("slew_inertia"))
+	b.angular_velocity += axis * dw
+	b.sleeping = false
+	if b.has_method("web_kick"): b.web_kick(dw)
 
 ## ---------- looks: braided, sagging strands from the hand (web_look.gd) ----------
 var _line_from := [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]

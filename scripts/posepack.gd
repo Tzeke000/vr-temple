@@ -2,6 +2,9 @@ class_name PosePack
 ## Compact pose packets (load test 10-23: poses were ~90 % of the server's upload). 56 bytes instead of ~190:
 ##   t f32 · head pos f32×3 · head quat i16×4 · per hand: pos rel. head i16×3 (mm) + quat i16×4 · curl u8×4
 const SIZE := 56
+## the farthest a head/prop may be from the world origin (a sanity gate on every pose/prop packet). 300 m until the
+## city grew ×8 (Zeke 10-29): its far districts reach ~850 m (+ rooftops) — floats are still ~0.1 mm there
+const MAX_RANGE := 1200.0
 ## + an OPTIONAL full-body-tracking block (10-26, fbt.gd): mask u8, then per set bit (FBT_KEYS order) the position rel.
 ## head i16×3 (mm); the waist adds its yaw i16 (×1e4 rad) + its standing height u16 (mm). Old 56-byte packets still parse.
 const FBT_KEYS := ["waist", "l_foot", "r_foot", "l_knee", "r_knee", "chest", "l_elbow", "r_elbow"]
@@ -55,7 +58,7 @@ static func unpack(b: PackedByteArray) -> Array:
 	if b.size() < SIZE or b.size() > SIZE + 2 + 6 * FBT_KEYS.size() + 4: return [false]   # (mask is one byte: ≤ 8 keys)
 	var t := b.decode_float(0)
 	var hp := Vector3(b.decode_float(4), b.decode_float(8), b.decode_float(12))
-	if not is_finite(t) or not hp.is_finite() or hp.length() > 300.0: return [false]
+	if not is_finite(t) or not hp.is_finite() or hp.length() > MAX_RANGE: return [false]
 	var h := Transform3D(Basis(_uq(b, 16)), hp)
 	var hands := []
 	var at := 24
