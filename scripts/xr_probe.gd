@@ -23,6 +23,9 @@ func _ready() -> void:
 	_f = FileAccess.open(path, FileAccess.WRITE)
 	process_physics_priority = 1000          # after the rig + XR Tools have moved this step
 	_line({"ev": "probe_up", "path": path})
+	# (10-30) the headset re-mount watcher's JUMP detector re-anchors on a one-tick head teleport — which no human head makes
+	# but most scripted suites do (squats, turns set in one packet). Off for them; xr_remount.py turns it on.
+	if rig.get("headset"): rig.headset.jump_detect = false
 	rig.xr_input.connect(func(side: String, nm: String, on: bool): _line({"ev": "input", "side": side, "name": nm, "on": on}))
 
 func _line(d: Dictionary) -> void:
@@ -186,6 +189,7 @@ func _read_cmds() -> void:
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
 			"mocap": (rig.mocap.start() if c.get("on", true) else rig.mocap.stop()); _line({"ev": "ack", "cmd": "mocap"})
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
+			"headset": _headset(c)                        # (10-30) {"cmd":"headset","worn":false|true | "recenter":true | "stand":true | "jump_detect":b}
 			"calib": rig.body_calibrate(); _line({"ev": "ack", "cmd": "calib"})     # (10-29) start the guided body calibration
 			"calib_state": _line({"ev": "mark", "name": "calib", "busy": rig.cal_busy, "last": _jsonable(rig.cal_last), "height": Settings.get_value("profile", "height_m"),
 				"arm_scale": Settings.get_value("profile", "arm_scale"), "wingspan": Settings.get_value("profile", "wingspan_m"), "floor": Settings.get_value("comfort", "floor_offset_m"),
@@ -692,3 +696,18 @@ func _menu_ui(c: Dictionary) -> void:
 			"laser_on": rig.pointer.last_target != null and rig.pointer.last_target == kb.get_node_or_null("StaticBody3D"),
 			"ux": [px[0] - o[0], px[1] - o[1], px[2] - o[2]], "uy": [py[0] - o[0], py[1] - o[1], py[2] - o[2]]}
 	_line(out)
+
+## HEADSET OFF/ON (10-30, xr_remount.py): drive the SAME paths the runtime would — user presence + pose_recentered are
+## emitted on the OpenXR interface itself (xr_session.gd's connections fire), so the test exercises the real wiring
+func _headset(c: Dictionary) -> void:
+	var hw = rig.get("headset")
+	var xr := XRServer.find_interface("OpenXR")
+	if c.has("jump_detect") and hw: hw.jump_detect = bool(c.jump_detect)
+	if c.has("worn"):
+		if xr and xr.has_signal("user_presence_changed"): xr.emit_signal("user_presence_changed", bool(c.worn))
+		elif hw: hw.presence(bool(c.worn))
+	if c.get("recenter", false):
+		if xr: xr.emit_signal("pose_recentered")
+	if c.get("stand", false): rig.calibrate("standing")
+	_line({"ev": "mark", "name": "headset", "worn": hw.worn if hw else null, "last": _jsonable(hw.last) if hw else {},
+		"offset": rig.body.player_height_offset, "stand_eye": hw.stand_eye() if hw else null})

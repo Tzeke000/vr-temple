@@ -5,6 +5,7 @@ class_name XrSession
 ##  · VSync OFF in VR: OpenXR paces frames; a 60 Hz desktop mirror would otherwise throttle the headset
 ##  · foveated rendering actually ON: Mobile/Forward+ need viewport.vrs_mode = VRS_XR, and glow disables it
 ##  · headset off / app hidden ⇒ pause my mic (NOT for a system menu — Voice.xr_should_pause); recenter ⇒ re-centre
+##    (deferred to headset_watch.gd's re-anchor since 10-30)
 
 static func setup(rig: Node3D) -> void:
 	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
@@ -21,9 +22,15 @@ static func setup(rig: Node3D) -> void:
 	# resume — but OpenXR fires session_visible for FOCUSED→VISIBLE on every dashboard/overlay, cutting lines mid-word
 	for sig in ["session_visible", "session_focussed", "session_synchronized", "session_stopping", "session_loss_pending"]:
 		xr.connect(sig, func(): Voice.xr_update())
-	if xr.has_signal("user_presence_changed"): xr.connect("user_presence_changed", func(p: bool): Voice.xr_presence(p))
+	if xr.has_signal("user_presence_changed"):
+		xr.connect("user_presence_changed", func(p: bool): Voice.xr_presence(p))
+		if rig.get("headset"): xr.connect("user_presence_changed", func(p: bool): rig.headset.presence(p))
 	Voice.watch_xr(xr)
-	xr.pose_recentered.connect(func(): XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true))
+	# recentre ⇒ re-centre — but NOT here and now (10-30, Zeke 10-29 "turned away" after a re-mount): center_on_hmd uses
+	# the HMD pose of THIS instant, and a re-mount's recentre arrives with the headset still in his hands. headset_watch
+	# applies it once the headset is on his head and still (and restores his view + height).
+	if rig.get("headset"): xr.pose_recentered.connect(func(): rig.headset.recentered())
+	else: xr.pose_recentered.connect(func(): XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true))
 	print("[xr] foveation via VRS_XR, vsync off, glow off; refresh %s" % xr.display_refresh_rate)
 
 static func _match_refresh(xr: OpenXRInterface) -> void:

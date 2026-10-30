@@ -57,6 +57,11 @@ func _ready() -> void:
 	add_child(body)
 	body.owner = self
 	body.player_height_offset = float(Settings.get_value("comfort", "floor_offset_m"))   # (10-29) the floor calibration
+	# (10-30) XR Tools' PlayerBody "calibrates" on its FIRST physics frame (player_calibrate_height, default true):
+	# offset = XRToolsUserSettings.player_height − wherever the headset reads at that instant — it silently overwrote the
+	# floor calibration above (measured in harness/xr: standing eyes 1.62 read 1.687), and a game started with the headset
+	# on the desk would float. Height is ours: the saved floor offset, "I'm sitting", Calib, the re-mount fix (headset_watch).
+	body.player_calibrate_height = false
 	# STANDING ON PROPS (field test P0, measured xr_stand.py 10-26: a spinning 50 g beach ball under my feet launched me
 	# 42 m up at 31 m/s): Godot's CharacterBody3D adds its FLOOR's contact-point velocity (spin included) and fires it into
 	# the player on leaving ("platform_on_leave = ADD_VELOCITY"). XR Tools already tracks ground velocity itself (patched
@@ -120,6 +125,9 @@ func _ready() -> void:
 	keyboard.connect_scene_signal("clicked", func(): haptic("R", 0.25, 0.015))
 	menu_panel.connect_scene_signal("text_focus", _on_text_focus)
 	# QUICK WRIST MENU + hold-left-X-3-s for this panel (Zeke 10-26: "couldn't open settings in VR") — wrist_menu.gd
+	# HEADSET OFF → ON (Zeke 10-29 01:45: "crouched forever + turned away" after a re-mount) — headset_watch.gd
+	headset = Node.new(); headset.set_script(load("res://scripts/headset_watch.gd")); headset.name = "HeadsetWatch"; headset.rig = self
+	add_child(headset)
 	wrist_menu = Node3D.new(); wrist_menu.set_script(load("res://scripts/wrist_menu.gd")); wrist_menu.rig = self
 	add_child(wrist_menu)
 	# MANTLE (field test P0 10-26): climb up and over any ledge (movement_mantle.gd, order 14 — before XR Tools' climb)
@@ -178,6 +186,7 @@ func _ready() -> void:
 
 var teleport: Node3D
 var wrist_menu: Node3D
+var headset: Node                          ## headset_watch.gd: re-anchors height + view after the headset comes off and goes back on
 var keyboard: Node3D                      ## the VR keyboard (vr_keyboard.gd in a Viewport2Din3D), up while a menu text field has focus
 var fbt: Node3D
 var run: Node3D
@@ -1105,7 +1114,17 @@ func _fade_in_walls(delta: float) -> void:
 func calibrate(mode: String) -> void:
 	match mode:
 		"seated": body.calibrate_player_height(); show_notice("Seated mode — your view is at your standing height")
-		"standing": body.player_height_offset = float(Settings.get_value("comfort", "floor_offset_m")); show_notice("Standing — your real height")
+		"standing":
+			# (10-30, Zeke 10-29: crouched forever after a re-mount) "I'm standing" = I am standing up straight RIGHT NOW:
+			# the saved floor calibration if it agrees with that (±8 cm), else re-baseline the view to my standing eye height
+			# (a floor the runtime brought back wrong after the headset came off). Session-only — Calib saves a new floor.
+			var fo := float(Settings.get_value("comfort", "floor_offset_m"))
+			var want: float = headset.stand_eye() if headset else float(Settings.get_value("profile", "height_m")) * 0.935
+			if absf(camera.position.y + fo - want) <= 0.08:
+				body.player_height_offset = fo; show_notice("Standing — your real height")
+			else:
+				body.player_height_offset = want - camera.position.y
+				show_notice("Standing — view reset to your standing height (%+.0f cm)" % ((body.player_height_offset - fo) * 100.0))
 		"measure":
 			var h := snappedf(camera.position.y / 0.935, 0.01)
 			if h > 1.0 and h < 2.4:
@@ -1146,6 +1165,11 @@ func body_calibrate() -> void:
 		low = minf(low, minf(left.position.y, right.position.y))
 	var floor_err := low - CTRL_ON_FLOOR_M
 	var msg := []
+	# (10-30) the height is the eyes above the REAL floor: tracked eye + the floor offset this calibration ends with (the
+	# one it measures in step 3, else the live one) — it used the tracked eye alone, so a floor the runtime had shifted
+	# (a headset re-mount) or a floor correction got baked into "your height" as well
+	var off_end: float = snappedf(-floor_err, 0.005) if absf(floor_err) < 0.4 else float(body.player_height_offset)
+	h = snappedf((eye_max + off_end) / 0.935, 0.01)
 	if h > 1.0 and h < 2.4:
 		Settings.set_value("profile", "height_m", h); msg.append("height %.2f m" % h)
 	if span > 1.0 and span < 2.6 and own_body and own_body.has_method("arm_scale_for"):
