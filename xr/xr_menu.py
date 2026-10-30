@@ -126,7 +126,9 @@ def run(name, cfg):
             st = xr.fresh(0.35)
             w = st["wrist"]; n = w[nkey]
             tgt = [w["buttons"][bid][k] + n[k] * dist for k in range(3)]
-            d = to_stage([tgt[k] - w["tip"][k] for k in range(3)], st["yaw"])
+            # (10-30) from the controller's AIM point — the laser's origin. w["tip"] is the wrist menu's POKE point, which is
+            # now the visible fingertip (no longer ≈ the aim origin), so aiming from it put the ray beside the square
+            d = to_stage([tgt[k] - st["right"]["aim_pos"][k] for k in range(3)], st["yaw"])
             with R.edit():
                 R.ctrl[1].pos = [R.ctrl[1].pos[k] + d[k] for k in range(3)]
                 R.ctrl[1].rot = quat_look(to_stage([-x for x in n], st["yaw"]))

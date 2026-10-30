@@ -110,8 +110,13 @@ export VR_SUITE_OWNER=${VR_SUITE_OWNER:-$$}   # (10-30) every vr.sh this one sta
 guard() {   # refuse a suite while a DETACHED run owns the bot ports (its own children set VR_BG=1)
   # (10-30) …or while ANY other vr.sh suite is running — another harness worktree too (two helpers in parallel share the
   # ports 7795/7801/Monado: a `test` booting its bot killed the other's `flaky mp/follow` bot). Ours carry VR_SUITE_OWNER.
-  local q own; for q in $(suite_procs); do
+  local q own anc=" " x=$$; while [ -n "$x" ] && [ "$x" -gt 1 ]; do anc+="$x "; x=$(sed 's/.*) //' /proc/$x/stat 2>/dev/null | awk '{print $2}'); done
+  for q in $(suite_procs); do
+    [[ "$anc" == *" ${q%%:*} "* ]] && continue                      # my own parent (flaky / regress → its sub-calls): environ
+                                                                     # shows exec-time env only, so it can't carry the marker
+    [ -r /proc/${q%%:*}/environ ] || continue                       # (gone already: a short-lived sub-call)
     own=$(tr '\0' '\n' < /proc/${q%%:*}/environ 2>/dev/null | sed -n 's/^VR_SUITE_OWNER=//p')
+    [ -d /proc/${q%%:*} ] || continue
     [ "$own" = "$VR_SUITE_OWNER" ] || { echo "✗ another vr.sh suite is running (pid ${q%%:*}: ${q#*:} — $(readlink -f /proc/${q%%:*}/cwd 2>/dev/null)) — wait for it"; exit 1; }
   done
   [ "$VR_BG" = 1 ] && return 0; local p; p=$(bgpid) || return 0
