@@ -49,6 +49,8 @@ func _ready() -> void:
 		add_child(gc)                                  # the GRIP pose: palm fallback source (see _palm_watch)
 		if side == "left_hand": palm_l = pc; grip_l = gc
 		else: palm_r = pc; grip_r = gc
+		var pt := Node3D.new(); pt.name = "PalmTarget"; gc.add_child(pt)     # where my collision hand + grab zone go (see _hand_targets)
+		_palm_tgt[0 if side == "left_hand" else 1] = pt
 	for pr in find_children("*", "Node3D", true, false):       # press volumes follow the PALM (fingertip-accurate buttons)
 		if pr.is_in_group("hand_presser") or pr.get_script() == load("res://scripts/hand_presser.gd"):
 			pr.palm = palm_l if str(pr.get_meta("side", "")) == "left_hand" else palm_r
@@ -238,6 +240,11 @@ func _controller(tracker: String) -> XRController3D:
 	if palm_cs:
 		var bx := BoxShape3D.new(); bx.size = Vector3(0.03, 0.085, 0.09)
 		palm_cs.shape = bx
+		# (10-30 PHYSICS HAND ON THE VISIBLE PALM) the collision hand now rides the PALM pose (_hand_targets), not the aim
+		# pose: XR Tools' (0, −0.05, 0.11) was its guess at "the palm, seen from the aim point". In the palm frame (OpenXR
+		# grip_surface) the origin is ON the palm surface, +X points out of the LEFT palm / into the RIGHT one ⇒ the 3 cm
+		# of hand sit behind the surface: centre at x = ∓1.5 cm, so whatever the palm touches meets the palm itself.
+		palm_cs.transform = Transform3D(Basis(), Vector3(-0.015 if tracker == "left_hand" else 0.015, 0, 0))
 	ch.add_child(m)
 	Solid.decor(m)
 	_hand_boxes.append(m)
@@ -252,6 +259,9 @@ func _controller(tracker: String) -> XRController3D:
 	var pick = Node3D.new(); pick.set_script(load("res://scripts/pickup_surface.gd")); pick.name = "FunctionPickup"
 	pick.grab_collision_mask = 327684                                          # (XR Tools' scene default)
 	pick.grab_distance = PALM_GRAB_M
+	# (10-30) FunctionPickup IS an XRToolsHandPalmOffset: on an aim-pose controller it shifted itself by XR Tools' fixed
+	# palm-from-aim guess (∓2, −5, +10) cm. It rides the palm already (the collision hand is ON it) ⇒ no guess at all.
+	pick.hand_offset_mode = 4
 	# XR Tools' grab mask is props (L3) + climbables (L19) — NOT the held layer, so the second hand could never even SEE a
 	# held object: two-handed grabs never worked in VR (bug sweep 4). Held + rigid-held are grabbable by the other hand.
 	pick.grab_collision_mask = pick.grab_collision_mask | Layers.HELD | Layers.RIGID_HELD
@@ -262,6 +272,7 @@ func _controller(tracker: String) -> XRController3D:
 	pick.ranged_enable = true
 	pick.ranged_distance = 3.0
 	ch.add_child(pick)
+	pick.transform = Transform3D()
 	pick.owner = self                 # XR Tools' finders only see owned nodes (climbing needs to find it)
 	var sd := "L" if tracker == "left_hand" else "R"
 	pick.has_picked_up.connect(func(what): Haptics.grab(sd, what.mass if what is RigidBody3D else 2.0))
@@ -713,7 +724,7 @@ func _palm_pose(i: int) -> Transform3D:
 	var c: XRController3D = left if i == 0 else right
 	var ch = c.get_node_or_null("CollisionHand") if c else null
 	if ch:
-		var gap: Vector3 = (ch as Node3D).global_position - c.global_position
+		var gap: Vector3 = (ch as Node3D).global_position - hand_target(i).global_position
 		if gap.length() > 0.004 and gap.length() < 0.3:
 			var t := pp.global_transform
 			return Transform3D(t.basis, t.origin + gap)
@@ -742,6 +753,7 @@ static func grip_to_palm(left_hand: bool, profile: String) -> Transform3D:
 ## for many seconds, and trigger grabs searched there. OpenXR's rule (XR_SPACE_LOCATION_*_VALID_BIT; Unity XRI
 ## isTracked, SteamVR bPoseIsValid): never use a pose the runtime hasn't marked valid.
 func _palm_follow_grip() -> void:
+	_hand_targets()
 	for i in 2:
 		var pc: XRController3D = palm_l if i == 0 else palm_r
 		if not _palm_from_grip and pc.get_has_tracking_data(): continue
@@ -749,6 +761,49 @@ func _palm_follow_grip() -> void:
 		if not g.get_has_tracking_data() and not _palm_from_grip: continue
 		var tr = XRServer.get_tracker(g.tracker)
 		pc.transform = g.transform * grip_to_palm(i == 0, str(tr.profile) if tr else "")
+
+## ★ PHYSICS HAND ON THE VISIBLE PALM (10-30, Zeke 10-29: "I grab ~4 INCHES away from the cube and it floats in my hand
+## at that gap", "the ball's grab zone is NOT WHERE THE BALL IS", "grabbing the actual ball grabs NOTHING"). ROOT CAUSE:
+## the controller node that carries XR Tools' CollisionHand tracks the AIM pose (pose = "aim", for the laser); every hand
+## anyone SEES is drawn at the PALM pose. Everything physical was placed from the aim point by FIXED guesses: the collision
+## hand's origin AT the aim point, its palm box at aim × (0, −5, +11) cm, and the grab sphere at aim × (∓2, −5, +10) cm
+## (FunctionPickup is an XRToolsHandPalmOffset — XR Tools' 2020 Oculus-runtime table, "fairly unreliable now for many
+## headsets"). Where the aim point sits relative to the hand is the RUNTIME's choice — so on a runtime whose aim isn't that
+## table, the grab sphere sits ~11 cm (4.4 in) off the palm: things there are grabbed + held at that gap, things touching
+## the palm are not (harness xr_palmgrab A: exactly that, measured). The [xr] boot diag now logs this runtime's aim-from-grip.
+## (The harness never saw it: its simulated controllers reported aim == grip, and suites were tuned to that — Monado's
+## remote driver now takes REMOTE_AIM_OFS to model other runtimes; xr_palmgrab runs both.) FIX (BONELAB / Hurricane VR:
+## one physics hand on the tracked hand pose — the grab origin, the colliders and the drawn hand are the same object): the collision hand — and
+## with it the grab sphere, the press/touch volumes and held objects — targets PalmTarget, a child of the GRIP controller
+## held at grip→palm (grip_to_palm in fallback mode, the runtime's own grip⁻¹·palm otherwise; a RIGID offset, so it is
+## never a frame late). It's XR Tools' lowest-priority target override: climbing handles (0) and grab-point snaps (100)
+## still win. A hand with no valid pose keeps following the aim controller as before (offline bots + tests drive that).
+const PALM_TARGET_PRIORITY := -1000
+var _palm_tgt := [null, null]
+var _palm_tgt_on := [false, false]
+## where hand i's collision hand sits when nothing blocks it (the palm target, or the aim controller when that's off)
+func hand_target(i: int) -> Node3D:
+	if _palm_tgt_on[i] and _palm_tgt[i] and is_instance_valid(_palm_tgt[i]): return _palm_tgt[i]
+	return left if i == 0 else right
+
+func _hand_targets() -> void:
+	for i in 2:
+		var t: Node3D = _palm_tgt[i]
+		var c: XRController3D = left if i == 0 else right
+		var ch = c.get_node_or_null("CollisionHand") if c else null
+		if t == null or ch == null: continue
+		var g: XRController3D = grip_l if i == 0 else grip_r
+		var pc: XRController3D = palm_l if i == 0 else palm_r
+		if not _palm_from_grip and pc.get_has_tracking_data() and g.get_has_tracking_data():
+			t.transform = g.transform.affine_inverse() * pc.transform        # the runtime's own palm, held rigidly on the grip
+		else:
+			var tr = XRServer.get_tracker(g.tracker)
+			t.transform = grip_to_palm(i == 0, str(tr.profile) if tr else "")
+		var on: bool = g.get_has_tracking_data()
+		if on == _palm_tgt_on[i]: continue
+		_palm_tgt_on[i] = on
+		if on: ch.add_target_override(t, PALM_TARGET_PRIORITY)
+		else: ch.remove_target_override(t)
 
 ## a hand whose palm pose can be trusted: its own palm pose, or the grip pose it falls back on, is tracked. A hand with
 ## neither is NOWHERE (its nodes sit at the rig origin) — nothing may be grabbed, carried or pulled from there.
@@ -815,6 +870,13 @@ func _palm_watch(delta: float) -> void:
 			_xr_age, left.get_has_tracking_data(), right.get_has_tracking_data(), palm_l.get_has_tracking_data(), palm_r.get_has_tracking_data(),
 			_palm_from_grip, lt.profile if lt else "-", left.get_vector2("primary"), right.get_vector2("primary"),
 			move.enabled, body.enabled, body.on_ground, right.get_float("trigger"), right.get_float("grip")])
+		if right.get_has_tracking_data() and grip_r.get_has_tracking_data():
+			# (10-30) THIS runtime's aim pose seen from its grip pose — the number the old aim-pose hand depended on
+			# (XR Tools' Touch table ≈ aim at (−2, −6, −9) cm, 60°; harness xr_palmgrab A/B covers both ends)
+			var ag: Transform3D = grip_r.transform.affine_inverse() * right.transform
+			print("[xr] aim-from-grip R: (%.1f, %.1f, %.1f) cm, %.0f° | grab point ↔ visible palm %.1f cm" % [ag.origin.x * 100,
+				ag.origin.y * 100, ag.origin.z * 100, rad_to_deg(ag.basis.get_rotation_quaternion().get_angle()),
+				_pickup(1).global_position.distance_to(_palm_pose(1).origin) * 100 if _pickup(1) else -1.0])
 
 ## ---------- FULL TOUCH INPUT (10-25) — the ONE API gameplay/superpowers read ----------
 ## input_state("left"|"right"|0|1) -> Dictionary, every value the controller gives (Quest Touch / Touch Plus / Pro,
@@ -921,9 +983,9 @@ func _hold_visuals(delta: float) -> void:
 		_ghosts[i].visible = apart                                          # (also with an avatar: its hand goes onto the object, #10)
 		# where the controller WOULD be if the hand were on the object at its grip, then my palm relative to that controller
 		# (the CollisionHand is TOP-LEVEL: compose with GLOBAL poses — bug sweep 4 #1: a local-frame mix threw the hand to the origin)
-		# virtual palm = (pickup on the object) × (pickup→controller when unblocked: the collision hand sits ON the controller)
-		#                × (controller→palm, both live) — not via the blocked collision hand (sweep 5 #9)
-		var palm_rel: Transform3D = h.global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
+		# virtual palm = (pickup on the object) × (pickup→hand target when unblocked: the collision hand sits ON its target —
+		#                the palm since 10-30) × (target→palm, both live; ≈ identity) — not via the blocked collision hand (sweep 5 #9)
+		var palm_rel: Transform3D = hand_target(i).global_transform.affine_inverse() * (palm_l if i == 0 else palm_r).global_transform
 		_hand_on_obj[i] = (obj.hand_pose_for(pk) * pk.transform.affine_inverse() * palm_rel) if apart else null
 		var strain: float = obj.strain if obj != null and obj.get("strain") != null else 0.0
 		_strain_t[i] -= delta
@@ -983,15 +1045,14 @@ func _holding_hand_masks() -> void:
 ## drags it to the hand (smashing whatever is in the way) until the slip rule lets go. FIX: every physics tick drop any
 ## entry that is gone, or not overlapping the grab area AND farther than GRAB_MEMORY_M from the hand (held = kept).
 const GRAB_MEMORY_M := 0.6
-const PALM_GRAB_M := 0.12            ## (10-29) kept at 0.12: the sphere sits on the GRIP point, a few cm from the palm you see — 0.08 there missed a palm-on-the-pistol grab (xr/web W15)
+const PALM_GRAB_M := 0.12            ## grab sphere radius around the PALM (10-30: the sphere now sits ON the palm you see — _hand_targets)
 var grab_memory_pruned := 0                      ## (tests) stale entries removed
 func _prune_grab_memory() -> void:
 	for i in 2:
 		var pk = _pickup(i)
 		if pk == null: continue
-		# (10-29, tried + measured) moving the grab sphere onto the palm POSE broke holding in the sim (xr/hold H3: a held
-		# can sat away from the collision hand — on Quest-over-SteamVR the palm pose is a fallback 60° off the grip). The
-		# sphere stays on the grip; the fix that kept is the SURFACE-distance pick + the 8 cm reach (pickup_surface.gd).
+		# (10-29 tried moving ONLY the grab sphere onto the palm: a held can then sat away from the collision hand, xr/hold
+		# H3. 10-30: the collision hand moves WITH it — the whole hand rides the palm pose, see _hand_targets.)
 		var area: Area3D = pk.get("_grab_area")
 		var list: Array = pk._object_in_grab_area
 		for o in list.duplicate():
@@ -1002,8 +1063,31 @@ func _prune_grab_memory() -> void:
 			if drop:
 				list.erase(o); grab_memory_pruned += 1
 
+## (10-30) IRIS GIVES WAY TO A HAND — her bot moves herself (rig_iris/iris_body: "touching never shoves, pushing does",
+## measured against MY hand's pose as it reaches her). Since my collision hand rides the palm, her eye + clamps (solid
+## REMOTE_HAND bodies to me, infinite mass) would stop my hand AT her surface, the palm I report would stop there too, and
+## she could never be pushed at all (harness xr/touch E2/P1). So my collision hands pass into HER bodies (only hers —
+## other players' hands + bodies stay solid) and she does the giving way, as she did before.
+func _iris_hand_exceptions() -> void:
+	var ir = Net.iris_remote() if Net.has_method("iris_remote") else null
+	if ir == null or not is_instance_valid(ir) or ir.get("iris") == null: return
+	var ib = ir.iris
+	var bodies := []
+	for g in ["touch_target", "remote_hand"]:
+		for b in get_tree().get_nodes_in_group(g):
+			var av = b.get_meta("avatar", null)
+			if b is PhysicsBody3D and (av == ib or av == ir): bodies.append(b)        # her eye + clamps (iris_body) + her copy's hand bodies
+	var ec = ir.get("_iris_eye_col")
+	if ec is PhysicsBody3D and is_instance_valid(ec): bodies.append(ec)                   # (remote_avatar's solid copy of her eye)
+	for h in [left, right]:
+		var ch = h.get_node_or_null("CollisionHand")
+		if ch == null: continue
+		var ex: Array = ch.get_collision_exceptions()
+		for b in bodies: if not ex.has(b): ch.add_collision_exception_with(b)
+
 func _physics_process(delta: float) -> void:
 	_prune_grab_memory()
+	_iris_hand_exceptions()
 	_holding_hand_masks()
 	_palm_follow_grip()
 	_slime_follow()
@@ -1037,13 +1121,17 @@ func _physics_process(delta: float) -> void:
 		for rh in get_tree().get_nodes_in_group("remote_hand") + get_tree().get_nodes_in_group("touch_target"):
 			var key: int = rh.get_instance_id() * 2 + hi
 			var rr: float = float(rh.get_meta("touch_r", 0.0))
-			var d: float = p.distance_to(rh.global_position) - rr
-			var on_d: float = 0.14 if rr == 0.0 else 0.05            # (hand↔hand: centres; hand↔eye: palm centre to the surface)
+			# (10-30) a SURFACE (Iris's eye / clamps, touch_r > 0) is touched where my palm COLLIDER meets it, not where the
+			# palm centre is: since the collision hand rides the palm, an edge-first tap is stopped by the hand's edge ~5 cm
+			# before the palm centre gets there (harness xr/body T1). Hand↔hand stays centre to centre.
+			var q: Vector3 = _palm_box_closest(ch, rh.global_position) if rr > 0.0 else p
+			var d: float = q.distance_to(rh.global_position) - rr
+			var on_d: float = 0.14 if rr == 0.0 else 0.015           # (hand↔hand: centres; hand↔surface: my palm collider to it)
 			var rv: Vector3 = Vector3.ZERO
 			var av = rh.get_meta("avatar", null)
 			if av and rh.has_meta("index") and "hand_vel" in av: rv = av.hand_vel[int(rh.get_meta("index"))]
 			var vrel: Vector3 = _hand_vel.get(h, Vector3.ZERO) - rv
-			var n: Vector3 = (rh.global_position - p).normalized()
+			var n: Vector3 = (rh.global_position - q).normalized()
 			var vn: float = vrel.dot(n); var vt: float = (vrel - n * vn).length()
 			var mid: Vector3 = (p + rh.global_position) * 0.5 if rr == 0.0 else rh.global_position - n * rr
 			if d < on_d and not _contacts.has(key):
@@ -1058,6 +1146,19 @@ func _physics_process(delta: float) -> void:
 					c.t = float(c.t) + delta; c.next = float(c.next) - delta
 					if TouchGrade.is_caress(vt, vn, float(c.t)) and float(c.next) <= 0.0:
 						c.next = 0.35; _touch_fx(hi, "caress", vt, mid, "palm")
+
+## the point of hand `ch`'s palm collider (its box, in the collision hand) nearest `pt` — the hand's own surface
+var _palm_cs := {}
+func _palm_box_closest(ch: Node3D, pt: Vector3) -> Vector3:
+	var cs: CollisionShape3D = _palm_cs.get(ch)
+	if cs == null or not is_instance_valid(cs):
+		for n in ch.get_children(true): if n is CollisionShape3D and n.name == "Palm": cs = n
+		_palm_cs[ch] = cs
+	if cs == null or not (cs.shape is BoxShape3D): return ch.global_position
+	var t: Transform3D = cs.global_transform
+	var l: Vector3 = t.affine_inverse() * pt
+	var he: Vector3 = (cs.shape as BoxShape3D).size * 0.5
+	return t * Vector3(clampf(l.x, -he.x, he.x), clampf(l.y, -he.y, he.y), clampf(l.z, -he.z, he.z))
 
 var touch_log: Array = []           ## tests + me: the last graded touches {grade, v, area}
 func _touch_fx(hi: int, grade: String, v: float, at: Vector3, area: String) -> void:

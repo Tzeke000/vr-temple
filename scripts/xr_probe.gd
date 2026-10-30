@@ -187,6 +187,8 @@ func _read_cmds() -> void:
 			"cloth": _cloth(c)                            # {"cmd":"cloth","name":"Flag","near":[x,y,z]} → its centre + nearest point (10-27)
 			"watch": _watch = c.get("props", []); _watch_contacts = bool(c.get("contacts", false))
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
+			"put": _put(c)                                # (10-30) {"cmd":"put","prop":id,"at":[x,y,z],"float_s":2.5} a prop at a world point, floating, still
+			"palmgrab": _palmgrab(c)                      # (10-30) {"cmd":"palmgrab","prop":id} visible palm vs grab point / collision hand / aim (+ the prop's surface)
 			"mocap": (rig.mocap.start() if c.get("on", true) else rig.mocap.stop()); _line({"ev": "ack", "cmd": "mocap"})
 			"get": _line({"ev": "mark", "name": "get", "value": Settings.get_value(c.section, c.key)})
 			"headset": _headset(c)                        # (10-30) {"cmd":"headset","worn":false|true | "recenter":true | "stand":true | "jump_detect":b}
@@ -504,6 +506,40 @@ func grab_debug() -> Array:
 		out.append({"near": near, "grip": c.get_float("grip"), "enabled": pk.enabled, "mask": ga.collision_mask if ga else -1,
 			"area_at": _v(ga.global_position) if ga else null, "mon": ga.monitoring if ga else null})
 	return out
+
+## (10-30, PHYSICS HAND ON THE VISIBLE PALM — harness xr/xr_palmgrab) per hand: the palm everyone SEES (_palm_pose), its
+## outward normal, the grab sphere's centre, the collision hand, its palm collider, the aim point; with "prop": the
+## distance from the visible palm to that prop's nearest collider surface (0 = touching / inside)
+func _palmgrab(c: Dictionary) -> void:
+	var out := {"ev": "mark", "name": "palmgrab"}
+	for i in 2:
+		var ctl: XRController3D = rig.left if i == 0 else rig.right
+		var pp: Transform3D = rig._palm_pose(i)
+		var pk = ctl.find_child("FunctionPickup", true, false)
+		var ch = ctl.get_node_or_null("CollisionHand")
+		var palm_cs: Node3D = null
+		if ch: for n in ch.get_children(true): if n is CollisionShape3D and n.name == "Palm": palm_cs = n
+		var row := {"palm": _v(pp.origin), "out": _v(pp.basis.x.normalized() * (1.0 if i == 0 else -1.0)),
+			"grab": _v(pk.global_position) if pk else null, "area": _v(pk.get("_grab_area").global_position) if pk and pk.get("_grab_area") else null,
+			"ch": _v(ch.global_position) if ch else null, "palm_box": _v(palm_cs.global_position) if palm_cs else null,
+			"aim": _v(ctl.global_position), "aim_guess": _v(ctl.global_transform * Vector3(-0.02 if i == 0 else 0.02, -0.05, 0.10)), "held": str(pk.picked_up_object.get("prop_id")) if pk and is_instance_valid(pk.picked_up_object) else ""}
+		var p = Props._props.get(str(c.get("prop", "")))
+		if p:
+			row["surf"] = snappedf(load("res://scripts/pickup_surface.gd").surface_dist(p, pp.origin), 0.0001)
+			row["prop_at"] = _v(p.global_position)
+		out["L" if i == 0 else "R"] = row
+	_line(out)
+
+func _put(c: Dictionary) -> void:
+	var p = Props._props.get(str(c.get("prop", "")))
+	if p == null: _line({"ev": "mark", "name": "put", "error": "no prop"}); return
+	var a: Array = c.at
+	p.freeze = false; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
+	p.global_transform = Transform3D(Basis(), Vector3(a[0], a[1], a[2]))
+	var gs: float = p.gravity_scale
+	p.gravity_scale = 0.0
+	get_tree().create_timer(float(c.get("float_s", 2.5))).timeout.connect(func(): if is_instance_valid(p): p.gravity_scale = gs)
+	_line({"ev": "mark", "name": "put", "prop": str(c.prop)})
 
 func _place(c: Dictionary) -> void:
 	var p = Props._props.get(str(c.get("prop", "")))

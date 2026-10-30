@@ -115,7 +115,7 @@ func _get_grab_point(by : Node3D) -> Node3D:
 	return point
 
 
-## (IRIS TEMPLE PATCH 10-26) where the controller's aim point must be so the PALM rests on this hold's surface; null = keep
+## (IRIS TEMPLE PATCH 10-26) where the collision hand's target must be so the PALM rests on this hold's surface; null = keep
 func _palm_on_surface(by: Node3D):
 	var ctl := XRHelpers.get_xr_controller(by)
 	var rig = by.owner
@@ -137,4 +137,7 @@ func _palm_on_surface(by: Node3D):
 	if h.is_empty() or not (h.collider == self or is_ancestor_of(h.collider)): return null
 	var contact: Vector3 = h.position
 	if contact.distance_to(pp) > 0.2: return null               # (a grab that far off: leave XR Tools' anchor)
-	return ctl.global_position + (contact - pp)
+	# (10-30) the handle is where the collision hand's UNBLOCKED target must go — since the physics hand rides the palm
+	# (rig_xr.hand_target) that is ≈ the contact itself; on the aim controller it was aim + (contact − palm)
+	var base: Node3D = rig.hand_target(0 if ctl.tracker == &"left_hand" else 1) if rig.has_method("hand_target") else ctl
+	return base.global_position + (contact - pp)

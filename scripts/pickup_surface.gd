@@ -7,8 +7,25 @@ extends XRToolsFunctionPickup
 ##   · the candidate is chosen by the CLOSEST POINT ON ITS COLLIDER (XRI's volume/surface mode), not by the distance to
 ##     its origin — XR Tools picked the nearest ORIGIN inside a 12 cm sphere around the grip, so a ball whose centre was
 ##     closer won over the cube the hand was actually touching, and a 12 cm reach made a 4-inch gap a valid grab
-## rig_xr.gd keeps this node on the visible palm every physics tick (palm_target) and sets grab_distance 0.08.
-var palm_target: Node3D                 ## (optional) where the grab sphere should sit — rig_xr moves us itself
+## (10-30) this node now rides the collision hand ON THE VISIBLE PALM (rig_xr._hand_targets) — the grab sphere's centre is
+## the palm surface you see. Before, it sat at aim × XR Tools' fixed palm guess — 11 cm off the palm on a runtime whose
+## aim pose differs from that table (the "4 inches beside the cube"; harness xr/xr_palmgrab).
+## RANGED grabs (pointing at something up to ranged_distance away) still aim like the laser: along the AIM pose.
+
+func _physics_process(_delta: float) -> void:
+	if _ranged_area and is_instance_valid(_controller):
+		_ranged_area.global_transform = _controller.global_transform
+
+func _get_closest_ranged() -> Node3D:
+	if not is_instance_valid(_controller): return super._get_closest_ranged()
+	var best: Node3D = null
+	var best_dp := cos(deg_to_rad(ranged_angle))
+	var fwd := -_controller.global_basis.z
+	for o in _object_in_ranged_area:
+		if not o.can_pick_up(self): continue
+		var dp := fwd.dot((o.global_position - _controller.global_position).normalized())
+		if dp > best_dp: best = o; best_dp = dp
+	return best
 
 func _get_closest_grab() -> Node3D:
 	var best: Node3D = null
