@@ -71,6 +71,13 @@ static func auto_vantages(d: Dictionary) -> Dictionary:
 		var c := Vector2.ZERO
 		for p in b.p: c += Vector2(p[0], p[1])
 		c /= b.p.size()
+		var buried := false                                 # (a part under a taller part: the camera would be inside it)
+		for o in d.buildings:
+			if o.h <= b.h + 1.0: continue
+			var r := PackedVector2Array()
+			for p in o.p: r.append(Vector2(p[0], p[1]))
+			if Geometry2D.is_point_in_polygon(c, r): buried = true; break
+		if buried: continue
 		if best == null or c.length() < best.c.length(): best = {"c": c, "h": b.h}
 	if best: V["rooftop"] = [Vector3(best.c.x, best.h + 3.0, best.c.y), Vector3(-best.c.x * 0.5, best.h * 0.5, -best.c.y * 0.5 + 1.0)]
 	V["overview"] = [Vector3(S * 0.85, S * 0.75, S * 1.1), Vector3(0, 0, 0)]
