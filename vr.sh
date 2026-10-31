@@ -93,6 +93,14 @@
 #                                 laser hover drawn lit — real Touch aim offset AND aim == grip (~6 min; in regress)
 #   vr.sh unit                    + unit/avatar_parity_unit.gd (my body = what others see, bone by bone) + avatar_body E1–E6
 #                                 (camera at the avatar's real eyes)
+# ── added 10-31 (Zeke + Vale field-test spec pass, branch valespec-1031) ──
+#   vr.sh xr A B C                several xr suites in one call (was: only the first ran)
+#   vr.sh xr tablecling           a grip that misses a thing on a table doesn't cling + MANTLE you onto it (in regress)
+#   vr.sh xr quiver               a quiver arrow comes out by its NOCK, shaft along the fingers (in regress)
+#   vr.sh xr ripplestill          stills of a splash by the tub wall → /tmp/iris_ripple_*.png (informational, not in regress)
+#   vr.sh mp slimeback            slime/putty don't teleport back after a carry + hand-back (in mp all)
+#   vr.sh test button             things ON a button: a beaker rests on the REFILL cap (not through) and its weight presses it (in test all)
+#   + xr mirror/slap/run now in regress; unit/ripple_clip_unit + unit/fracture_unit (vr.sh unit)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -105,9 +113,9 @@ cd $H
 
 RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
-OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
-MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own"
-REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit"
+OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big button"
+MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback"
+REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling quiver touch"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
   /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }
@@ -294,6 +302,8 @@ import socket,json,sys
 s=socket.create_connection(('127.0.0.1',7795),timeout=20); f=s.makefile()
 s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
   xr)
+    # (10-31) several suites in one call: `vr.sh xr slap stand mirror` (it used to run only the FIRST name, silently)
+    if [ $# -gt 2 ] && [ "$2" != down ] && [ "$2" != up ]; then shift; for x in "$@"; do bash "$SELF" xr "$x"; done; exit 0; fi
     [ "$2" = down ] || guard
     case "$2" in
       up) bash $H/xr/xr_up.sh ;;
