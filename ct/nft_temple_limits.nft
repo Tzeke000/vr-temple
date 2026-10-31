@@ -1,0 +1,37 @@
+#!/usr/sbin/nft -f
+# (audit M2, 10-31) Per-source limits on NEW UDP 7777 flows into the temple CT — a script can't cycle half-open
+# connections to hold every ENet slot or make the 2-core box do an RSA/DTLS handshake per packet.
+# A SEPARATE table: it only ever DROPS, never accepts — /etc/nftables.conf's own filter still decides everything
+# else (a packet must pass every base chain on the hook). Remove it with:  nft delete table inet temple_limits
+#
+#   NEW flows per source address : ≤ 10 per minute (burst 5)     — a real client makes 1 per join (+1 per reconnect)
+#   live flows per source address: ≤ 3 at once                     — conntrack keeps a UDP flow ~30 s after it goes
+#                                                                    quiet (120 s once both sides talked), so a crash +
+#                                                                    rejoin is 2; two players behind ONE home router = 2–4
+#                                                                    ⇒ raise CONC to 5 if friends share a connection
+# IPv6 is limited per /64 (one home = one /64), IPv4 per address. No addresses live in this file: an optional
+# exempt set (the home LAN) is filled at apply time from ~/.iris_private.env — see ct/nft_temple_limits.md.
+define TEMPLE_PORT = 7777
+
+table inet temple_limits {
+	set exempt4 { type ipv4_addr; flags interval; }                           # filled at apply time (may stay empty)
+	set rate4  { type ipv4_addr; flags dynamic, timeout; timeout 2m; size 65536; }
+	set rate6  { type ipv6_addr; flags dynamic, timeout; timeout 2m; size 65536; }
+	set conc4  { type ipv4_addr; flags dynamic; size 65536; }
+	set conc6  { type ipv6_addr; flags dynamic; size 65536; }
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+		udp dport != $TEMPLE_PORT accept
+		ct state != new accept
+		ip saddr @exempt4 accept
+		# too many new flows this minute from one source
+		meta nfproto ipv4 add @rate4 { ip saddr limit rate over 10/minute burst 5 packets } counter name temple_rate_drop drop
+		meta nfproto ipv6 add @rate6 { ip6 saddr and ffff:ffff:ffff:ffff:: limit rate over 10/minute burst 5 packets } counter name temple_rate_drop drop
+		# too many live flows at once from one source
+		meta nfproto ipv4 add @conc4 { ip saddr ct count over 3 } counter name temple_conc_drop drop
+		meta nfproto ipv6 add @conc6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 3 } counter name temple_conc_drop drop
+	}
+	counter temple_rate_drop { }
+	counter temple_conc_drop { }
+}

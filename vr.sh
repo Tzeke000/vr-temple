@@ -78,6 +78,15 @@
 #                                 voice), silent far with it off, −14 dB non-spatial far with it on, no falloff, smooth switch,
 #                                 volume setting, my roster (~2 min; in mp all)
 #   VR_PROJECT=<worktree> [VR_HARNESS=<harness worktree>] vr.sh …   run any suite / regress against a git worktree
+# ── added 10-31 (security audit M2/M3/L1/L2/L3 — harden-1031) ──
+#   vr.sh mp authgate             JOIN = THE ENGINE'S AUTH STEP: 20 cycling half-open connections never authenticate yet a real
+#                                 client joins; each is dropped ≤ 4 s; a no-auth client's RPCs never reach a handler (in mp all)
+#   vr.sh mp revoke               --make-invite refuses hostile names + prints 4 chars of the key; one session per invite;
+#                                 a bad key is told why; --revoke-invite drops the live session in ≤ 1.5 s (in mp all)
+#   vr.sh mp own                  grief guards: builds belong to their maker (host overrides), host takes over the DJ decks,
+#                                 a prop grab from > 6 m is refused (in mp all)
+#   vr.sh ct [nft]                deploy_temple_server.sh name guard (also in `unit`); `nft` = ct/nft_temple_limits.nft proven
+#                                 in a throwaway netns (sudo; not in regress)
 # ── added 10-30 (Zeke 10-29 small fixes) ──
 #   vr.sh xr wristfit             WATCH-MENU HIT AREAS: the poke point = the fingertip you see (≤ 1 cm), the visible fingertip on
 #                                 every button (centre + ¼ in from each edge) presses exactly it, ¼ outside presses nothing,
@@ -97,7 +106,7 @@ cd $H
 RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big"
-MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm"
+MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own"
 REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit"
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
@@ -114,7 +123,7 @@ bgpid() { local p; p=$(cat $RUN/bg.pid 2>/dev/null); alive "$p" && echo "$p"; }
 # other vr.sh processes running a suite (argv = bash …/vr.sh CMD — wrapper shells that merely MENTION vr.sh don't count)
 suite_procs() { local pid a; for pid in $(pgrep -f 'vr\.sh' 2>/dev/null); do [ "$pid" = $$ ] && continue
     mapfile -t a < <(tr '\0' '\n' 2>/dev/null < /proc/$pid/cmdline || true) 2>/dev/null
-    [ "${a[1]##*/}" = vr.sh ] && [[ " regress test mp xr unit flaky _bgrun " == *" ${a[2]:-} "* ]] && echo "$pid:${a[2]}"; done; }
+    [ "${a[1]##*/}" = vr.sh ] && [[ " regress test mp xr unit ct flaky _bgrun " == *" ${a[2]:-} "* ]] && echo "$pid:${a[2]}"; done; }
 export VR_SUITE_OWNER=${VR_SUITE_OWNER:-$$}   # (10-30) every vr.sh this one starts (sub-calls, bg children) shares it
 guard() {   # refuse a suite while a DETACHED run owns the bot ports (its own children set VR_BG=1)
   # (10-30) …or while ANY other vr.sh suite is running — another harness worktree too (two helpers in parallel share the
@@ -134,10 +143,10 @@ hms() { local t=$1; [ $t -ge 3600 ] && printf '%dh%02dm' $((t/3600)) $((t%3600/6
 est_total() {   # suites a command will summarise (for "done/total")
   local c=$1; shift; local n=$*
   case $c in
-    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + $(wc -w <<<"$REGRESS_XR") )) ;;
+    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + 1 + $(wc -w <<<"$REGRESS_XR") )) ;;
     test) [ "$n" = all ] && wc -w <<<"$OFFLINE_ALL" || wc -w <<<"$n" ;;
     mp) [ "$n" = all ] && wc -w <<<"$MP_ALL" || wc -w <<<"$n" ;;
-    unit) ls $H/unit/*.gd | wc -l ;;
+    unit) echo $(( $(ls $H/unit/*.gd | wc -l) + 1 )) ;;
     *) echo 1 ;;
   esac; }
 newfails() { local a b; a=$(grep '^FAIL' "$1" | grep -vc '(known)$'); b=$(grep -c ': CRASHED$\|BOT FAILED TO BOOT' "$1"); echo $((a + b)); }
@@ -260,7 +269,11 @@ PY
     if [ -n "$p$o" ]; then echo "✗ local: suite run active (${p:+bg pid $p }$o)"; bad=1; else echo "✓ local: no regress/suite running"; fi
     exit $bad ;;
   unit)
-    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done ;;
+    guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done
+    summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)" ;;   # (10-31) the CT deploy script's name guard
+  ct)    # (10-31) the CT-side tools: deploy script name guard (no CT needed) + `vr.sh ct nft` = the nftables limits in a netns (sudo)
+    guard; summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)"
+    [ "$2" = nft ] && summary "ct/nft_limits" "$(timeout 300 bash $H/ct/test_nft_limits.sh 2>&1)" ;;
   deploy)
     bash "$SELF" safe || { [ "$FORCE" = 1 ] && echo "⚠ FORCE=1 — deploying anyway" || { echo "deploy ABORTED (fix the ✗ above, or FORCE=1)"; exit 1; }; }
     bash $H/deploy_all.sh ;;
