@@ -222,10 +222,11 @@ func _shards(p, at: Vector3, v: Vector3, seed: int) -> void:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = minf(mat.albedo_color.a, 0.55)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED                 # (a shard's hull seen from any side)
 	var ts := Time.get_ticks_usec()
-	var made: Array = Shards.spawn(p, at, v * 0.6, seed, _fam(p), mat)   # (part of the speed went into the hit)
-	_PP.add("shards.spawn", Time.get_ticks_usec() - ts); _PP.count("shards", made.size())
-	if Shards.last_mode == "mesh": _PP.add("shards.cut", int(Shards.last_ms * 1000.0))
-	last_shards = made.size()
+	# (10-31 puddle lag) the cut runs on a worker thread; the pieces appear when it's done (shards.gd spawn_async)
+	Shards.spawn_async(p, at, v * 0.6, seed, _fam(p), mat, func(made: Array):   # (part of the speed went into the hit)
+		last_shards = made.size(); _PP.count("shards", made.size())
+		if Shards.last_mode == "mesh": _PP.add("shards.cut_thread", int(Shards.last_ms * 1000.0)))
+	_PP.add("shards.spawn", Time.get_ticks_usec() - ts)
 
 var last_shards := 0
 
