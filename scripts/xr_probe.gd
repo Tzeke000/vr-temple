@@ -166,6 +166,7 @@ func _read_cmds() -> void:
 				if c.get("calibrate", false): rig.fbt.calibrate()
 				_line({"ev": "ack", "cmd": "fbt"})
 			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
+			"mirror_vis": _mirror_vis(c)                  # {"cmd":"mirror_vis","stand":0.35} (stand = place me first) — does it render when I can see it?
 			"face_panel": _face_panel(c)                  # {"cmd":"face_panel","dist":1.5} my right controller `dist` in front of the mirror's MEDIUM button
 			"mirror_q":                                   # {"cmd":"mirror_q","press":"LOW"} press a quality on the panel (as a pointer click would)
 				var mq = Net.world.get_node_or_null("Mirror") if Net.world else null
@@ -421,6 +422,38 @@ func _mirror_check(c: Dictionary) -> void:
 			var img: Image = [m._vp, m._vp_r][i].get_texture().get_image()
 			if img: img.resize(320, int(320.0 * img.get_height() / img.get_width())); img.save_png(str(c.path) + ("_L.png" if i == 0 else "_R.png"))
 	_line(out)
+
+## MIRROR FREEZE (Zeke 10-28/29 "at a specific angle it freezes into a still picture"): place me `stand` m in front of the
+## glass (optional), wait a few frames, then report the mirror's own decision (rendering? which material?) against the
+## TRUTH = any of a 15×15 grid of points on the glass inside either eye's real projection, and what the OLD test (5 points
+## vs the camera's nominal frustum) would have said.
+func _mirror_vis(c: Dictionary) -> void:
+	var m = Net.world.get_node_or_null("Mirror") if Net.world else null
+	if m == null: _line({"ev": "mark", "name": "mirror_vis", "error": "no mirror"}); return
+	if m.mode == m.Mode.OFF: m.set_mode(m.Mode.EVERYTHING)
+	var n: Vector3 = m.global_transform.basis.z.normalized()
+	var g: MeshInstance3D = m._glass
+	var cam: Camera3D = rig.camera
+	if c.has("stand"):
+		var want: Vector3 = g.global_position + n * float(c.stand)
+		rig.global_position += Vector3(want.x - cam.global_position.x, 0, want.z - cam.global_position.z)
+		rig.global_rotation.y = atan2(n.x, n.z)
+	for k in 6: await get_tree().process_frame
+	var truth := false
+	for v in m.view_projections(cam):
+		var inv: Transform3D = (v[1] as Transform3D).affine_inverse()
+		for i in 15:
+			for j in 15:
+				var w: Vector3 = g.global_transform * Vector3((i / 14.0 - 0.5) * m.W, (j / 14.0 - 0.5) * m.H, 0.0)
+				var vp: Vector3 = inv * w
+				var q: Vector4 = (v[0] as Projection) * Vector4(vp.x, vp.y, vp.z, 1.0)
+				if q.w > 0.0 and absf(q.x) <= q.w and absf(q.y) <= q.w and q.z >= -q.w and q.z <= q.w: truth = true
+	var old5 := false
+	for corner in [Vector3(-m.W, -m.H, 0), Vector3(m.W, -m.H, 0), Vector3(-m.W, m.H, 0), Vector3(m.W, m.H, 0), Vector3.ZERO]:
+		if cam.is_position_in_frustum(g.global_transform * (corner * 0.5)): old5 = true
+	_line({"ev": "mark", "name": "mirror_vis", "active": m._active, "truth": truth, "old5": old5,
+		"live_mat": g.material_override == m._mat, "updating": m._vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
+		"d": snappedf((cam.global_position - g.global_position).dot(n), 0.001), "head_fwd": _v(-cam.global_basis.z)})
 
 ## STANDING ON PROPS (field test P0): put a prop right under my feet (me on top of it), spin it, then report — the suite
 ## watches my origin + body velocity drift while I stand there

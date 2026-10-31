@@ -159,17 +159,63 @@ func _process(_d: float) -> void:
 	var c := viewer.global_position if viewer else Vector3.ZERO
 	var d := (c - p0).dot(n) if viewer else -1.0
 	if active and (d < 0.05 or c.distance_to(p0) > 14.0): active = false   # behind it or far away: don't render
-	if active:                                                # looking away from it: don't render either
-		var seen := false
-		for corner in [Vector3(-W, -H, 0), Vector3(W, -H, 0), Vector3(-W, H, 0), Vector3(W, H, 0), Vector3.ZERO]:
-			if viewer.is_position_in_frustum(_glass.global_transform * (corner * 0.5)): seen = true; break
-		active = seen
+	if active: active = glass_in_view(viewer)                 # looking away from it: don't render either
 	var stereo := active and viewer is XRCamera3D
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	_vp_r.render_target_update_mode = SubViewport.UPDATE_ALWAYS if stereo else SubViewport.UPDATE_DISABLED
 	_mat.set_shader_parameter("view_r", _vp_r.get_texture() if stereo else _vp.get_texture())
+	# (10-31, Zeke 10-28/29 "at a specific angle the mirror FREEZES into a still picture"): a viewport that isn't updating
+	# keeps its LAST image, so whenever the mirror isn't rendering the glass shows plain dark glass — never a stale picture
+	if mode != Mode.OFF: _glass.material_override = _mat if active else _dark
 	_active = active
 	if active: _pose_cameras()                               # (again in frame_pre_draw with the freshest head pose)
+
+## is any of the glass inside what the viewer's EYES can see? (10-31) The old test sampled 5 points (4 corners + centre)
+## against the Camera3D's own nominal frustum: close up, looking at a stretch of glass holding none of those 5 points — or
+## with the glass in the headset's wider real FOV but outside the camera's 75° — it said "not seen", the viewport stopped
+## updating and the glass FROZE on its last frame (Zeke 10-28 23:37 + 10-29). Now: the glass RECTANGLE vs each eye's real
+## projection (OpenXR's per-view FOV) in clip space — hidden only if all 4 corners are outside ONE of the 6 frustum planes
+## (conservative: an edge case renders a frame it didn't need to, never freezes one it did).
+func glass_in_view(viewer: Camera3D) -> bool:
+	var corners := []
+	for k in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		var w: Vector3 = _glass.global_transform * Vector3(k.x * W * 0.5, k.y * H * 0.5, 0.0)
+		corners.append(Vector4(w.x, w.y, w.z, 1.0))
+	for v in view_projections(viewer):
+		if rect_in_clip(corners, v[0], v[1]): return true
+	return false
+
+## [[Projection, eye→world Transform3D], …] — both eyes in VR (the runtime's FOV), the camera itself on a flat screen
+func view_projections(viewer: Camera3D) -> Array:
+	var xi := XRServer.primary_interface
+	if viewer is XRCamera3D and xi and xi.is_initialized() and xi.get_view_count() >= 1:
+		var org := viewer.get_parent() as Node3D
+		var ot: Transform3D = org.global_transform if org else Transform3D()
+		var out := []
+		var asp := 1.0
+		var vs := get_viewport().get_visible_rect().size
+		if vs.y > 0: asp = vs.x / vs.y
+		for i in xi.get_view_count():
+			out.append([xi.get_projection_for_view(i, asp, viewer.near, viewer.far), xi.get_transform_for_view(i, ot)])
+		return out
+	return [[viewer.get_camera_projection(), viewer.global_transform]]
+
+## a convex polygon (world Vector4 points, w = 1) vs one view frustum, Cohen–Sutherland in homogeneous clip space
+static func rect_in_clip(pts: Array, proj: Projection, eye: Transform3D) -> bool:
+	var inv := eye.affine_inverse()
+	var outs := 0x3F
+	for p in pts:
+		var vp: Vector3 = inv * Vector3(p.x, p.y, p.z)
+		var q: Vector4 = proj * Vector4(vp.x, vp.y, vp.z, 1.0)
+		var code := 0
+		if q.x < -q.w: code |= 1
+		if q.x > q.w: code |= 2
+		if q.y < -q.w: code |= 4
+		if q.y > q.w: code |= 8
+		if q.z < -q.w: code |= 16          # (Godot's Projection is OpenGL-style: z in −w…w)
+		if q.z > q.w: code |= 32
+		outs &= code
+	return outs == 0                       # no single plane has every corner outside ⇒ (possibly) visible
 
 func _pose_cameras() -> void:
 	if not _active or not is_inside_tree(): return
