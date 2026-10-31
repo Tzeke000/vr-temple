@@ -39,5 +39,22 @@ func _init() -> void:
 	t("S9 lb default: 30.7 kg reads 67.7 lb (kg underneath)", a[0] == "67.7 lb" and a[1] == "30.7 kg")
 	t("S10 kg setting: 30.7 kg (lb underneath)", b[0] == "30.7 kg" and b[1] == "67.7 lb")
 	t("S11 the setting defaults to lb", str(Settings.DEFAULTS.profile.get("units", "")) == "lb")
+	# (10-31, Zeke 10-29: "it reads my avatar at 220 lb but I'm 155") — YOUR weight setting wins over the avatar physique
+	var St = load("res://scripts/strength.gd")
+	var heavy := _fake("extends Node3D\nvar rig_kind := \"vr\"\nvar own_body = null")
+	root.add_child(heavy)
+	var phys := _fake("extends Node3D\nvar physique = null")
+	var ph := _fake("extends Node3D\nvar total_mass := 100.0")
+	phys.physique = ph; heavy.own_body = phys
+	var SM = root.get_node("Settings")
+	var prev = SM.get_value("profile", "weight_kg")
+	SM.set_value("profile", "weight_kg", 0.0)
+	t("S12 weight 0 (default) = the avatar's physique (100 kg)", absf(St.body_kg(heavy) - 100.0) < 1e-3 and float(SM.DEFAULTS.profile.get("weight_kg", -1.0)) == 0.0)
+	SM.set_value("profile", "weight_kg", 70.3)
+	t("S13 Your weight 70.3 kg wins: body 70.3 kg — the scale reads %s" % S.fmt(St.body_kg(heavy), "lb")[0], absf(St.body_kg(heavy) - 70.3) < 1e-3 and S.fmt(St.body_kg(heavy), "lb")[0] == "155.0 lb")
+	var bot := _fake("extends Node3D\nvar rig_kind := \"bot\"\nvar own_body = null")
+	root.add_child(bot); bot.own_body = phys
+	t("S14 …only for YOU: a bot keeps its own mass", absf(St.body_kg(bot) - 100.0) < 1e-3)
+	SM.set_value("profile", "weight_kg", prev if prev != null else 0.0)
 	print("RESULTS %d fail" % fails)
 	quit(1 if fails else 0)
