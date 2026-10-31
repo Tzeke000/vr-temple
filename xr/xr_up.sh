@@ -34,7 +34,11 @@ SCFG="$X/data/godot/app_userdata/VR Iris/settings.cfg"
 [ -f "$SCFG" ] && sed -i 's/^mic_on=false$/mic_on=true/' "$SCFG"
 # 10-30: same for the BODY baseline — a calib run killed before its cleanup left height_m=1.8 here and xr/body C3 (the
 # 0.95 m crouch, measured for a 1.74 m player) failed in the next regress with byte-identical numbers (reproduced).
-[ -f "$SCFG" ] && sed -i -e 's/^height_m=.*/height_m=1.74/' -e 's/^arm_scale=.*/arm_scale=1.0/' -e 's/^floor_offset_m=.*/floor_offset_m=0.0/' "$SCFG"
+[ -f "$SCFG" ] && sed -i -e 's/^height_m=.*/height_m=1.74/' -e 's/^arm_scale=.*/arm_scale=1.0/' -e 's/^floor_offset_m=.*/floor_offset_m=0.0/' -e 's/^wingspan_m=.*/wingspan_m=0.0/' "$SCFG"
+# 10-31: …and the per-player calibration STORE (9075508). xr/calib saves "zeke" = floor −0.12 / arms ×1.15 there, and every
+# later suite's boot RESTORED it over the baseline above (xr/web W11–W11c "tie to the wall at my hand" tied to the torso
+# from then on — the 'pre-existing on main' W11). Every launch starts with no saved calibration.
+rm -f "$X/data/godot/app_userdata/VR Iris/calibration.cfg"
 rm -f "${XR_PROBE:-$X/run/probe.jsonl}" "${XR_PROBE:-$X/run/probe.jsonl}.cmd"
 ( cd $P && exec env DISPLAY=:77 XDG_DATA_HOME=$X/data XR_RUNTIME_JSON=$M/share/openxr/1/openxr_monado.json XDG_RUNTIME_DIR=$X/run \
   IRIS_XR_PROBE=${XR_PROBE:-$X/run/probe.jsonl} timeout ${XR_SECS:-240} $G --path . --rendering-driver vulkan -- --vr $XR_ARGS \
