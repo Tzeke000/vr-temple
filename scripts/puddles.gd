@@ -19,6 +19,7 @@ const IDLE := 10.0
 const FADE := 6.0
 const MAX := 12
 const SPREAD_T := 0.3
+const _PP = preload("res://scripts/perf_probe.gd")
 var list: Array = []             # {at, n, vol, vol0, r, r_ok, edge, dye, conc, idle, fading, mi, mat}
 var _t := 0.0
 
@@ -51,6 +52,7 @@ func add(at: Vector3, n: Vector3, dv: float, dye: Color, conc: float, _depth := 
 	for p in list:
 		if absf((p.at as Vector3).y - at.y) < 0.03 and Vector2(p.at.x - at.x, p.at.z - at.z).length() < float(p.r) + 0.02:
 			_feed(p, dv, dye, conc); return
+	_PP.count("puddles.new")
 	if list.size() >= MAX:                       # full: the oldest one goes (its resources with it)
 		_free(list[0]); list.remove_at(0)
 	var p := {"at": at, "n": n.normalized(), "vol": 0.0, "vol0": 0.0, "r": 0.0, "r_ok": 0.0, "edge": INF, "dye": dye, "conc": 0.0,
@@ -91,6 +93,11 @@ func disturb(p: Dictionary) -> void:
 
 func _physics_process(delta: float) -> void:
 	if list.is_empty(): return
+	var t0 := Time.get_ticks_usec()
+	_tick(delta)
+	_PP.add("puddles", Time.get_ticks_usec() - t0)
+
+func _tick(delta: float) -> void:
 	_t += delta
 	var slow := _t >= 0.25                         # disturbance + merging checks at 4 Hz
 	if slow: _t = 0.0
@@ -125,6 +132,7 @@ func _physics_process(delta: float) -> void:
 ## puddle's plane; a surface that RISES is a wall it laps against — its volume used to vanish there, bug pass 1). The
 ## edge is then the last radius that was all surface
 func _probe(p: Dictionary, r: float) -> void:
+	_PP.count("puddles.probe")
 	var space := get_world_3d().direct_space_state
 	var at: Vector3 = p.at
 	for k in 8:
@@ -199,6 +207,7 @@ func _merge() -> void:
 func _draw(p: Dictionary) -> void:
 	if DisplayServer.get_name() == "headless": return
 	if p.mi == null:
+		_PP.count("puddles.new_mesh")
 		var mi := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(2, 2); qm.orientation = PlaneMesh.FACE_Y
 		mi.mesh = qm; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var sh := Shader.new(); sh.code = SHADER; var m := ShaderMaterial.new(); m.shader = sh

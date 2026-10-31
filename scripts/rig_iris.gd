@@ -1268,6 +1268,13 @@ func _handle(r: Dictionary) -> Dictionary:
 			if r.get("stats", false): return {"ok": true, "stats": PhysDebug.stats()}
 			var want = null if not r.has("on") else bool(r.on)
 			return {"ok": true, "on": PhysDebug.toggle(want)}
+		"perfprobe":                          # OFFLINE TESTS ONLY (10-31 puddle lag): {"on": true} starts the frame probe, {"on": false} returns
+			if Net.online(): return {"ok": false}  #   its summary (frame ms p50/p95/max, per-system µs per frame, counters) — perf_probe.gd
+			var pp := get_node_or_null("/root/_PerfProbe")
+			if pp == null:
+				pp = Node.new(); pp.set_script(load("res://scripts/perf_probe.gd")); pp.name = "_PerfProbe"; get_tree().root.add_child(pp)
+			if bool(r.get("on", false)): pp.start(); return {"ok": true}
+			return {"ok": true, "probe": pp.stop(bool(r.get("frames", false)))}
 		"perf":                               # frame costs (ms) — physics tick / process, props awake, objects
 			var awake := 0
 			for pid in Props._props: if not Props._props[pid].sleeping: awake += 1

@@ -31,6 +31,7 @@ extends Node3D
 ##  · AUTHORITY: the peer that simulates the container works out its pour/fill; volumes are synced through Water (server)
 
 const RHO := 1000.0
+const _PP = preload("res://scripts/perf_probe.gd")
 const CLEAR := Color(0.55, 0.78, 0.95, 0.5)     ## plain water's look (dye concentration 0)
 const DYE_K := 5.0                               ## Beer–Lambert steepness: 5 % of a dye → ~21 % of its tint, 20 % → ~64 %
 var shape := "cylinder"                          # "cylinder" (radius) | "box" (half)
@@ -265,6 +266,11 @@ var _last_up := Vector3.ZERO
 var _last_v := -1.0
 var _last_wob := 1.0
 func _physics_process(delta: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_tick(delta)
+	if _PP.on: _PP.add("liquid", Time.get_ticks_usec() - t0); if pouring > 0.0: _PP.count("pouring")
+
+func _tick(delta: float) -> void:
 	_slosh(delta)
 	# at rest, nothing to do (bug sweep 10-23: 5 cups did the full integral + shader updates every tick)
 	var b: Basis = global_transform.basis
@@ -289,15 +295,24 @@ func _physics_process(delta: float) -> void:
 			q = minf(q, 2e-3)
 			var dv: float = min(q * delta, excess, volume)
 			pouring = dv / delta
+			var tp := Time.get_ticks_usec()
 			path = _stream_path(H)
+			_PP.add("liquid.path", Time.get_ticks_usec() - tp)
 			if not path.is_empty(): lands = path.back()
 			lip_r = clampf(sqrt(pouring / (PI * maxf(float(_path_v[0]), 0.1))), 0.0015, 0.014)   # continuity: Q = π r² v
+			var tc := Time.get_ticks_usec()
 			var dst = _catcher(path)
+			_PP.add("liquid.catcher", Time.get_ticks_usec() - tc)
 			if dst: poured_into = dst.id; land_kind = "vessel"
 			if is_mine(): Water.transfer(self, dst, dv)
 			# a stream that hits a table / the floor makes a PUDDLE there (every peer draws its own — looks only)
-			if dst == null and land_kind == "surface" and _hit_static: Water.puddles.add(lands, _hit_n, dv, dye, conc)
+			if dst == null and land_kind == "surface" and _hit_static:
+				var ta := Time.get_ticks_usec()
+				Water.puddles.add(lands, _hit_n, dv, dye, conc)
+				_PP.add("puddles.add", Time.get_ticks_usec() - ta)
+	var t1 := Time.get_ticks_usec()
 	_draw_stream(path)
+	_PP.add("liquid.stream_mesh", Time.get_ticks_usec() - t1)
 	_show(tl, cols)
 	if prop and is_mine(): prop.mass = shell_kg + RHO * volume; prop.set_meta("shell_kg", shell_kg)
 

@@ -24,6 +24,7 @@ var judged: Array = []           ## the last judgements (tests): [{id, dv, eff, 
 var recent: Array = []           ## [[prop, msec]] what broke in the last moments — the thing it hit may only NOTICE the hit
                                  ##   a tick later, when this one is already gone (Impacts.hit_by looks here)
 const RESPAWN_S := 12.0
+const _PP = preload("res://scripts/perf_probe.gd")
 const CRACK_AT := 0.7                  ## (10-29) a glass hit above 70 % of its break limit cracks it (see maybe_break) — below that a tap or a small drop is harmless (fullbreak F1, breaktest B1)
 const SHARDS := 10
 const SHARD_LIFE := 5.0
@@ -168,8 +169,14 @@ func _break_down(id: String, at: Vector3, v: Vector3, seed: int, silent := false
 	_do_break(id, at, v, seed, silent)
 
 func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
+	var t0 := Time.get_ticks_usec()
+	_do_break_now(id, at, v, seed, silent)
+	_PP.add("break", Time.get_ticks_usec() - t0)
+
+func _do_break_now(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
 	var p = Props._props.get(id)
 	if p == null or broken.has(id): return
+	_PP.count("break")
 	broken[id] = Time.get_ticks_msec() / 1000.0
 	count += 1
 	recent.append([p, Time.get_ticks_msec()])
@@ -214,7 +221,10 @@ func _shards(p, at: Vector3, v: Vector3, seed: int) -> void:
 	if _fam(p) == "glass":
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = minf(mat.albedo_color.a, 0.55)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED                 # (a shard's hull seen from any side)
+	var ts := Time.get_ticks_usec()
 	var made: Array = Shards.spawn(p, at, v * 0.6, seed, _fam(p), mat)   # (part of the speed went into the hit)
+	_PP.add("shards.spawn", Time.get_ticks_usec() - ts); _PP.count("shards", made.size())
+	if Shards.last_mode == "mesh": _PP.add("shards.cut", int(Shards.last_ms * 1000.0))
 	last_shards = made.size()
 
 var last_shards := 0
