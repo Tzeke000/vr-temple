@@ -150,6 +150,12 @@ func near(pos: Vector3, r := 0.09) -> bool:
 func _physics_process(delta: float) -> void:
 	if is_mine():
 		if _awake > 0.0 or not handles.is_empty(): _step(delta)
+		# (10-31, Zeke 10-28 23:55 "it TELEPORTS BACK to an earlier spot … keeps snapping back to where it landed once";
+		# spec §6 P0 putty "pieces move toward old held position"): _net_target — what a NON-owner glides toward — was
+		# only written while I wasn't simulating it, so after I carried a blob and it settled + went back to the server,
+		# my copy glided back to wherever it was before I grabbed it (the server doesn't stream a blob at rest). While I
+		# simulate it, the target is where it IS: a hand-back leaves it there until fresh network state says otherwise.
+		_net_target = x.duplicate()
 		_send_t += delta
 		if Net.online() and _send_t > 0.05 and (_awake > 0.0 or not handles.is_empty()):
 			_send_t = 0.0; Slimes.stream(self)
