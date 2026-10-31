@@ -96,13 +96,26 @@ func _break_hit_up(id: String, hitter_id: String, at: Vector3, v: Vector3) -> vo
 	_break_down.rpc(id, at, v, seed)
 
 ## called by Impacts on the peer that simulates the prop; `other` = what it hit (null = unknown → judged like a wall)
-func maybe_break(p, dv: float, other = null) -> void:
+## PER-CONTACT BREAK LOG (10-31, Zeke+Vale spec §3 P1: "log collision relative speed, impulse, material and break threshold
+## per contact; check whether horizontal velocity contributes to impact severity"). Every judged hit lands in `judged` (the
+## bot's `impacts` command returns it) and, with env IRIS_BREAK_LOG=1 or Settings debug ▸ break_log, as one console line.
+## The ANSWER to the horizontal question: severity is |Δv| — the CHANGE of velocity across the hit (gravity's own tick
+## removed), not the speed. Horizontal speed counts exactly as much as the hit takes away: a glass sliding 5 m/s across a
+## table and grazing a wall loses little (small Δv, survives); thrown flat into the refill pillar it loses all of it
+## (Δv ≈ 5 m/s, all horizontal). The log shows the split (dv_h / dv_v) and the speed it came in with (v_in).
+static var _log_on := OS.get_environment("IRIS_BREAK_LOG") != ""
+func maybe_break(p, dv: float, other = null, dvv := Vector3.ZERO, v_in := Vector3.ZERO) -> void:
 	if not is_breakable(p) or broken.has(p.prop_id): return
 	var eff := equivalent_dv(p, dv, other)
-	judged.append({"id": p.prop_id, "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "other": str(other.name) if other else "",
-		"kg_other": snappedf(other.mass, 0.001) if other is RigidBody3D else -1.0, "hard": snappedf(hardness(other), 0.01)})
-	if judged.size() > 30: judged.pop_front()
 	var lim := limit_of(p)
+	var j := {"id": p.prop_id, "mat": _fam(p), "kg": snappedf(p.mass, 0.001), "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "lim": snappedf(lim, 0.01),
+		"dv_h": snappedf(Vector2(dvv.x, dvv.z).length(), 0.01), "dv_v": snappedf(dvv.y, 0.01), "v_in": snappedf(v_in.length(), 0.01),
+		"v_in_h": snappedf(Vector2(v_in.x, v_in.z).length(), 0.01), "impulse_ns": snappedf(p.mass * dv, 0.001),
+		"other": str(other.name) if other else "", "other_mat": _other_mat(other),
+		"kg_other": snappedf(other.mass, 0.001) if other is RigidBody3D else -1.0, "hard": snappedf(hardness(other), 0.01), "outcome": "survived"}
+	judged.append(j)
+	if judged.size() > 30: judged.pop_front()
+	_judge_log(j)
 	if eff < lim:
 		# GLASS HAS LOW HEALTH (Zeke 10-29: "the beaker bounced and was thrown in the air and never broke — if it doesn't break on
 		# the first bounce it definitely does on the second", "a moderate hit should be a CHANCE"): a glass hit above
@@ -115,14 +128,27 @@ func maybe_break(p, dv: float, other = null) -> void:
 		p.set_meta("crack_ms", now_ms)
 		var cracked: bool = p.has_meta("crack")
 		p.set_meta("crack", float(p.get_meta("crack", 0.0)) + k * k)
-		if not cracked: return                                   # the FIRST hard hit only cracks it…
+		if not cracked: j.outcome = "cracked"; _judge_log(j, true); return   # the FIRST hard hit only cracks it…
 		# …a second hard hit on cracked glass breaks it (Zeke: "if it doesn't break from the first bounce it definitely does
 		# from the second") — fullbreak F1's single 4.1 m/s-equivalent slam on an EMPTY glass still survives
-	if p.freeze and not p.is_picked_up(): return                      # a followed copy: its simulator decides
+	if p.freeze and not p.is_picked_up(): j.outcome = "copy"; return  # a followed copy: its simulator decides
+	j.outcome = "broke"; _judge_log(j, true)
 	var v: Vector3 = p.linear_velocity
 	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi()); return
 	if Net.is_server: _do_break(p.prop_id, p.global_position, v, randi()); _break_down.rpc(p.prop_id, p.global_position, v, randi()); return
 	_break_up.rpc_id(1, p.prop_id, p.global_position, v)
+
+static func _other_mat(o) -> String:
+	if o == null or not is_instance_valid(o): return ""
+	if o.has_meta("surface"): return str(o.get_meta("surface"))
+	if o.get("material_name") != null: return str(o.material_name)
+	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.OWN_ARMS)) != 0: return "flesh"
+	return "?"
+
+func _judge_log(j: Dictionary, update := false) -> void:
+	if not (_log_on or Settings.get_value("debug", "break_log") == true): return
+	print("[breaks] %s%s %s %.3f kg: dv %.2f (h %.2f, v %.2f) from %.2f m/s (h %.2f) · %.3f N·s vs %s %s (%.2f, %s kg) → eff %.2f / limit %.2f ⇒ %s" % [
+		"  " if update else "", j.id, j.mat, j.kg, j.dv, j.dv_h, j.dv_v, j.v_in, j.v_in_h, j.impulse_ns, j.other, j.other_mat, j.hard, j.kg_other, j.eff, j.lim, j.outcome])
 
 @rpc("any_peer", "reliable")
 func _break_up(id: String, at: Vector3, v: Vector3) -> void:

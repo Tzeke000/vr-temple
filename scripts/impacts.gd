@@ -190,12 +190,12 @@ func _physics_process_body(delta: float) -> void:
 				if (not p.freeze or p.is_picked_up()) and Breaks.is_breakable(p):     # only the peer simulating it decides
 					var dvv2: Vector3 = (v - pv2) - g * 2.0
 					if held and p.get("_hold_dv") != null: dvv2 -= p._hold_dv
-					to_judge.append([p, max(dv, dvv2.length()), hit_by(p, dvv)])   # judged AFTER every hit this tick is
+					to_judge.append([p, max(dv, dvv2.length()), hit_by(p, dvv), dvv, pv])   # judged AFTER every hit this tick is
 					                                                                  # known: a mug that breaks first vanishes,
 					                                                                  # and the one it hit would see only the floor
 		# (rolling resistance + spin friction now live in prop._integrate_forces, at the velocity level — bug pass 2)
 	for jb in to_judge:
-		if is_instance_valid(jb[0]): Breaks.maybe_break(jb[0], jb[1], jb[2])
+		if is_instance_valid(jb[0]): Breaks.maybe_break(jb[0], jb[1], jb[2], jb[3], jb[4])
 	for px in proxies:
 		if is_instance_valid(px[0]) and is_instance_valid(px[2]): Breaks.maybe_break_proxy(px[0], px[1], px[2])
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear(); _prev2_v.clear()
