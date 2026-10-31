@@ -1259,36 +1259,88 @@ func calibrate(mode: String) -> void:
 
 ## BODY CALIBRATION (Zeke 10-29: "a calibration thing — T-pose, and putting your hands where the ground is in real life so the
 ## VR ground and real ground match, wingspans with the T-pose; see what Bonelab has"). Bonelab asks for measurements
-## (height, wingspan, …; UploadVR 2022); mocap suites take them from a T-pose (Qualisys/Vicon). Here, guided, ~15 s:
-##   1 STAND TALL (3 s)  → height = eye height / 0.935
-##   2 T-POSE (3 s)      → palm-to-palm span → my avatar's arm length (arm_scale, ±15 %) + wingspan shown
-##   3 TOUCH THE FLOOR   → the lowest a controller gets in 8 s vs where a controller lying on a floor sits ⇒ floor offset
+## (height, wingspan, …; UploadVR 2022); mocap suites take them from a T-pose (Qualisys/Vicon). Here, guided, 3 × 10 s:
+##   1 STAND TALL        → height = eye height / 0.935
+##   2 T-POSE            → palm-to-palm span → my avatar's arm length (arm_scale, ±15 %) + wingspan shown
+##   3 TOUCH THE FLOOR   → the lowest a controller gets vs where a controller lying on a floor sits ⇒ floor offset
 ##                          (XR Tools player_height_offset), so the VR floor is the real floor. Saved; applied at start.
+## (10-31, Zeke 10-29 "it works done properly — I just didn't T-pose in time … make each step 10 s, with COUNTDOWN BEEPS on
+## the last 3 seconds right before it measures"): every step is CAL_STEP_S long, the notice counts down, and 3 beeps (+ a
+## buzz in both hands) mark the last 3 s — the MEASURING window (hold the pose through the beeps); a higher beep = done.
+## And it was "too easy to hit by accident": Calib now ARMS on the first press and starts only on a second press within
+## CAL_ARM_S; a press while it's running cancels it (nothing saved).
 const CTRL_ON_FLOOR_M := 0.05      ## a Touch controller's tracked centre above the floor when its ring touches it
+const CAL_STEP_S := 10.0           ## each calibration step (Zeke's spec)
+const CAL_MEASURE_S := 3.0         ## …of which the last 3 s (the beeps) are measured
+const CAL_ARM_S := 4.0             ## a second Calib press within this starts it
 var cal_busy := false
 var cal_last := {}                 ## (tests) the last calibration's numbers
+var cal_beeps := 0                 ## (tests) countdown beeps played (the last run)
+var cal_armed_ms := -1
+var _cal_cancel := false
+var _beep_lo: AudioStreamWAV = null
+var _beep_hi: AudioStreamWAV = null
+## the wrist menu's Calib button: arm → start; while running → cancel
+func calib_press() -> String:
+	if cal_busy:
+		_cal_cancel = true; return "cancel"
+	var now := Time.get_ticks_msec()
+	if cal_armed_ms >= 0 and now - cal_armed_ms <= int(CAL_ARM_S * 1000.0):
+		cal_armed_ms = -1; body_calibrate(); return "start"
+	cal_armed_ms = now
+	show_notice("Body calibration — press Calib again to start (3 steps × 10 s)"); haptic("L", 0.2, 0.03); haptic("R", 0.2, 0.03)
+	return "armed"
+
+func _cal_beep(hi: bool) -> void:
+	if _beep_lo == null:
+		for k in 2:
+			var rate := 22050; var f := 880.0 if k == 0 else 1320.0; var n := int(rate * (0.12 if k == 0 else 0.3))
+			var data := PackedByteArray(); data.resize(n * 2)
+			for j in n:
+				var env := minf(1.0, minf(j / 200.0, (n - j) / 600.0))
+				data.encode_s16(j * 2, int(sin(TAU * f * j / rate) * env * 9000.0))
+			var w := AudioStreamWAV.new(); w.format = AudioStreamWAV.FORMAT_16_BITS; w.mix_rate = rate; w.stereo = false; w.data = data
+			if k == 0: _beep_lo = w
+			else: _beep_hi = w
+	var pl := AudioStreamPlayer.new(); pl.stream = _beep_hi if hi else _beep_lo; pl.bus = "SFX"; pl.volume_db = -8.0
+	add_child(pl); pl.play(); pl.finished.connect(pl.queue_free)
+	haptic("L", 0.5 if hi else 0.3, 0.12 if hi else 0.05); haptic("R", 0.5 if hi else 0.3, 0.12 if hi else 0.05)
+	if not hi: cal_beeps += 1
+
+## one step: CAL_STEP_S with a counting-down notice; `sample` runs every physics frame of the last CAL_MEASURE_S. false = cancelled
+func _cal_step(title: String, sample: Callable) -> bool:
+	var t0 := Time.get_ticks_msec(); var shown := -1; var beeped := 0
+	while true:
+		await get_tree().physics_frame
+		if _cal_cancel: return false
+		var t := (Time.get_ticks_msec() - t0) / 1000.0
+		if t >= CAL_STEP_S: break
+		var left_s := int(ceil(CAL_STEP_S - t))
+		if left_s != shown:
+			shown = left_s
+			show_notice("%s — %s" % [title, ("measuring… hold it  %d" % left_s) if t >= CAL_STEP_S - CAL_MEASURE_S else ("measuring in %d s" % int(ceil(CAL_STEP_S - CAL_MEASURE_S - t)))])
+		var due := int(floor(t - (CAL_STEP_S - CAL_MEASURE_S))) + 1      # beeps at 7, 8, 9 s
+		if due > beeped and beeped < int(CAL_MEASURE_S):
+			beeped += 1; _cal_beep(false)
+		if t >= CAL_STEP_S - CAL_MEASURE_S: sample.call()
+	_cal_beep(true)
+	return true
+
 func body_calibrate() -> void:
 	if cal_busy: return
-	cal_busy = true
-	show_notice("CALIBRATE 1/3 — stand up straight, look ahead"); haptic("L", 0.3, 0.05); haptic("R", 0.3, 0.05)
-	var eye_max := 0.0
-	var t1 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t1 < 3000:                    # the TALLEST you stood in the window (you may settle late)
-		await get_tree().physics_frame
-		eye_max = maxf(eye_max, camera.position.y)
+	cal_busy = true; _cal_cancel = false; cal_beeps = 0
+	var acc := {"eye": 0.0, "span": 0.0, "low": INF}
+	var ok: bool = await _cal_step("CALIBRATE 1/3: stand up straight, look ahead", func(): acc["eye"] = maxf(acc["eye"], camera.position.y))
+	if ok: ok = await _cal_step("CALIBRATE 2/3: T-POSE, arms straight out to the sides",     # the WIDEST palm-to-palm span (controllers in the palms)
+		func(): acc["span"] = maxf(acc["span"], left.global_position.distance_to(right.global_position)))
+	if ok: ok = await _cal_step("CALIBRATE 3/3: touch the REAL floor with a controller",
+		func(): acc["low"] = minf(acc["low"], minf(left.position.y, right.position.y)))
+	if not ok:
+		cal_busy = false; _cal_cancel = false; show_notice("Calibration cancelled — nothing changed"); return
+	var eye_max: float = acc["eye"]
+	var span: float = acc["span"]
+	var low: float = acc["low"]
 	var h := snappedf(eye_max / 0.935, 0.01)
-	show_notice("CALIBRATE 2/3 — T-POSE: arms straight out to the sides"); haptic("L", 0.3, 0.05); haptic("R", 0.3, 0.05)
-	var span := 0.0
-	var t2 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t2 < 4000:                    # the WIDEST palm-to-palm span (controllers held in the palms)
-		await get_tree().physics_frame
-		span = maxf(span, left.global_position.distance_to(right.global_position))
-	show_notice("CALIBRATE 3/3 — touch the REAL floor with a controller"); haptic("L", 0.3, 0.05); haptic("R", 0.3, 0.05)
-	var low := INF
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 8000:
-		await get_tree().physics_frame
-		low = minf(low, minf(left.position.y, right.position.y))
 	var floor_err := low - CTRL_ON_FLOOR_M
 	var msg := []
 	# (10-30) the height is the eyes above the REAL floor: tracked eye + the floor offset this calibration ends with (the

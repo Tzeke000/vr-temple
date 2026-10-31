@@ -247,8 +247,8 @@ func _press(id: String) -> void:
 		"rec":
 			if rig.get("mocap"): rig.mocap.toggle()
 		"calib":
-			_set_shown(false)
-			if rig.has_method("body_calibrate"): rig.body_calibrate()
+			# (10-31) arm, then a second press starts it (the panel stays up for that press; it hides once it runs)
+			if rig.has_method("calib_press") and rig.calib_press() == "start": _set_shown(false)
 		"body":
 			if rig.get("fbt") == null or rig.fbt.live.is_empty():
 				rig.show_notice("No body trackers on (SteamVR ▸ Manage Trackers)")
