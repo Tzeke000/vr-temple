@@ -168,6 +168,12 @@ func _read_cmds() -> void:
 				_line({"ev": "ack", "cmd": "fbt"})
 			"mirror": _mirror_check(c)                    # {"cmd":"mirror","stand":2.0,"path":"/tmp/m"} — optics check (+ eye PNGs)
 			"mirror_vis": _mirror_vis(c)                  # {"cmd":"mirror_vis","stand":0.35} (stand = place me first) — does it render when I can see it?
+			"splash":                                     # {"cmd":"splash","node":"WaterBar/Tub","local":[x,y,z],"speed":8,"size":0.1} (10-31 ripple clip still)
+				var tb = Net.world.get_node_or_null(str(c.get("node", "WaterBar/Tub"))) if Net.world else null
+				if tb and tb.has_method("splash"):
+					var l: Array = c.get("local", [0.47, 0.32, 0.0])
+					tb.splash(tb.to_global(Vector3(l[0], l[1], l[2])), float(c.get("speed", 8.0)), float(c.get("size", 0.1)))
+				_line({"ev": "mark", "name": "splash", "ok": tb != null, "at": _v(tb.global_position) if tb else null})
 			"face_panel": _face_panel(c)                  # {"cmd":"face_panel","dist":1.5} my right controller `dist` in front of the mirror's MEDIUM button
 			"mirror_q":                                   # {"cmd":"mirror_q","press":"LOW"} press a quality on the panel (as a pointer click would)
 				var mq = Net.world.get_node_or_null("Mirror") if Net.world else null
