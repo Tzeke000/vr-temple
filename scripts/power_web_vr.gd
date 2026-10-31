@@ -528,6 +528,12 @@ func _try_cling(i: int) -> bool:
 	var nrm: Vector3 = info.get("normal", Vector3.ZERO)
 	if rig.body.on_ground and nrm.y > 0.7 and (info.point as Vector3).y - rig.body.global_position.y < 0.35:
 		return false
+	# (10-31, Zeke 10-29 "reaching to grab the small beaker on my table grabbed the TABLE and MANTLED me"): nor is a TABLE.
+	# Standing, a grip over an upward-facing top below my shoulders is a hand reaching for something ON it — it clung, the
+	# cling counted as climbing, and the mantle lifted me onto the table (harness xr/tablecling: 0.805 m on the old code).
+	# Ledges above my shoulders still cling (start a climb), and in the air every surface still does.
+	if rig.body.on_ground and nrm.y > 0.7 and (info.point as Vector3).y < rig.camera.global_position.y - 0.35:
+		return false
 	if not _hold_point(i, info.point, "wall", col): return false
 	state[i] = "CLIMBING"
 	_log("cling", i, {"at": _v(info.point), "on": str(col.name)}); _buzz(i, "cling")

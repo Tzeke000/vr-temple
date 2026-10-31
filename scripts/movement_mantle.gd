@@ -10,7 +10,10 @@ extends XRToolsMovementProvider
 @export var order : int = 14
 
 const AHEAD_STEPS := [0.3, 0.45, 0.6, 0.75, 0.9]   ## where to look for the top, metres ahead of my eyes
-const PRESS_BELOW_EYES := 0.30
+const PRESS_BELOW_EYES := 0.45   ## (10-31, Zeke 10-29 "mantling is surprising — make it like B&S: you pull yourself almost ALL
+                                 ## the way up before it lifts you over"): the pushing hand at chest level (was 0.30 = chin)
+const FLOOR_LEDGE_MIN := 1.0     ## (10-31) standing on the floor, a top lower than this above my feet is a table/bench: walk/step
+                                 ## onto it, never mantle (Zeke 10-29 "it's trying to mantle me" at his table)
 const UP_S := 0.28
 const FWD_S := 0.2
 
@@ -54,6 +57,10 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, disabled: bo
 		if not h.is_empty() and (h.normal as Vector3).y >= 0.7: top = h.position; break
 	if not top.is_finite(): return
 	if top.y < cam.origin.y - 0.8 or top.y > cam.origin.y + 0.1: return
+	if player_body.on_ground and top.y - player_body.global_position.y < FLOOR_LEDGE_MIN: return
+	for c in [rig.left, rig.right]:                               # a hand holding a THING (not a hold) isn't climbing up
+		var hp = (c as Node).find_child("FunctionPickup", true, false)
+		if hp and is_instance_valid(hp.picked_up_object) and not (hp.picked_up_object is XRToolsClimbable): return
 	# the press: a gripping hand well below my eyes (pushing up onto it), or I'm already above the lip
 	var pressed := false
 	for c in [rig.left, rig.right]:
