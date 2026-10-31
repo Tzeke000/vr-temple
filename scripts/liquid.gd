@@ -59,7 +59,9 @@ var prop: RigidBody3D
 var _liq: MeshInstance3D
 var _mat: ShaderMaterial
 var _stream: MeshInstance3D
-var _sim: ImmediateMesh
+var _sim: ArrayMesh
+var _stream_pts: Array = []          # the stream to draw (physics leaves it here; _process builds the tube once per frame)
+var _stream_dirty := false
 var _smat: ShaderMaterial
 var _wob := Vector2.ZERO             # surface tilt from sloshing (spring)
 var _wob_v := Vector2.ZERO
@@ -162,7 +164,7 @@ func _ready() -> void:
 	_mat = ShaderMaterial.new(); _mat.shader = sh
 	_liq.material_override = _mat; _liq.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_liq); Solid.decor(_liq)
-	_sim = ImmediateMesh.new(); _stream = MeshInstance3D.new(); _stream.mesh = _sim; _stream.top_level = true
+	_sim = ArrayMesh.new(); _stream = MeshInstance3D.new(); _stream.mesh = _sim; _stream.top_level = true
 	var ssh := Shader.new(); ssh.code = STREAM_SHADER
 	_smat = ShaderMaterial.new(); _smat.shader = ssh; _stream.material_override = _smat
 	_stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -310,9 +312,8 @@ func _tick(delta: float) -> void:
 				var ta := Time.get_ticks_usec()
 				Water.puddles.add(lands, _hit_n, dv, dye, conc)
 				_PP.add("puddles.add", Time.get_ticks_usec() - ta)
-	var t1 := Time.get_ticks_usec()
-	_draw_stream(path)
-	_PP.add("liquid.stream_mesh", Time.get_ticks_usec() - t1)
+	if _sim != null and (not path.is_empty() or not _stream_pts.is_empty()):
+		_stream_pts = path if pouring > 0.0 else []; _stream_dirty = true
 	_show(tl, cols)
 	if prop and is_mine(): prop.mass = shell_kg + RHO * volume; prop.set_meta("shell_kg", shell_kg)
 
@@ -419,34 +420,44 @@ func _show(tl: Array, cols: PackedVector2Array) -> void:
 
 ## the stream as a TUBE (spec §5 P1 "the pour stream looks flat/2D" — it was a camera-facing ribbon, which reads as a
 ## flat strip in stereo). Radius from continuity: r = √(Q / (π v)).
+## (10-31 puddle lag) built once per DRAWN frame, not every physics tick (a frame that catches up 12 ticks rebuilt it 12×), as
+## shared ring vertices + an index list in packed arrays — the same tube, ~1/10 of the per-vertex script calls
+const SIDES := 6
+func _process(_d: float) -> void:
+	if not _stream_dirty: return
+	_stream_dirty = false
+	var t1 := Time.get_ticks_usec()
+	_draw_stream(_stream_pts)
+	_PP.add("liquid.stream_mesh", Time.get_ticks_usec() - t1)
+
 func _draw_stream(pts: Array) -> void:
 	if _sim == null: return
 	_sim.clear_surfaces()
 	if pts.size() < 2 or pouring <= 0.0: return
 	_smat.set_shader_parameter("tint", Color(color.r, color.g, color.b, clampf(color.a + 0.15, 0.45, 0.9)))
-	var SIDES := 6
-	var rings := []
-	for i in pts.size():
+	var n := pts.size(); var row := SIDES + 1                  # (a ring repeats its first vertex: the seam gets u = 1)
+	var vs := PackedVector3Array(); vs.resize(n * row)
+	var ns := PackedVector3Array(); ns.resize(n * row)
+	var uv := PackedVector2Array(); uv.resize(n * row)
+	var last := float(n - 1)
+	for i in n:
 		var p: Vector3 = pts[i]
-		var tg: Vector3 = ((pts[min(i + 1, pts.size() - 1)] as Vector3) - (pts[max(i - 1, 0)] as Vector3)).normalized()
+		var tg: Vector3 = ((pts[min(i + 1, n - 1)] as Vector3) - (pts[max(i - 1, 0)] as Vector3)).normalized()
 		if tg.length() < 0.5: tg = Vector3.DOWN
 		var sp: float = float(_path_v[i]) if i < _path_v.size() else 1.0
 		var r: float = clampf(sqrt(pouring / (PI * maxf(sp, 0.1))), 0.0015, 0.014)
 		var ax1 := tg.cross(Vector3.UP if absf(tg.y) < 0.95 else Vector3.RIGHT).normalized()
 		var ax2 := tg.cross(ax1).normalized()
-		var ring := []
-		for k in SIDES:
+		for k in row:
 			var a := TAU * k / SIDES
 			var nrm := ax1 * cos(a) + ax2 * sin(a)
-			ring.append([p + nrm * r, nrm])
-		rings.append(ring)
-	_sim.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	var last := float(rings.size() - 1)
-	for i in rings.size() - 1:
+			vs[i * row + k] = p + nrm * r; ns[i * row + k] = nrm; uv[i * row + k] = Vector2(float(k) / SIDES, float(i) / last)
+	var idx := PackedInt32Array(); idx.resize((n - 1) * SIDES * 6)
+	var w := 0
+	for i in n - 1:
 		for k in SIDES:
-			var k2 := (k + 1) % SIDES
-			var a0 = rings[i][k]; var a1 = rings[i][k2]; var b0 = rings[i + 1][k]; var b1 = rings[i + 1][k2]
-			for vtx in [[a0, i, k], [b0, i + 1, k], [b1, i + 1, k + 1], [a0, i, k], [b1, i + 1, k + 1], [a1, i, k + 1]]:
-				_sim.surface_set_normal(vtx[0][1]); _sim.surface_set_uv(Vector2(float(vtx[2]) / SIDES, float(vtx[1]) / last))
-				_sim.surface_add_vertex(vtx[0][0])
-	_sim.surface_end()
+			var a0 := i * row + k; var b0 := a0 + row
+			idx[w] = a0; idx[w + 1] = b0; idx[w + 2] = b0 + 1; idx[w + 3] = a0; idx[w + 4] = b0 + 1; idx[w + 5] = a0 + 1; w += 6
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs; arr[Mesh.ARRAY_NORMAL] = ns; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_INDEX] = idx
+	_sim.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

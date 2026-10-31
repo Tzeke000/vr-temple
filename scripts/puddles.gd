@@ -14,6 +14,11 @@ extends Node3D
 ##  · IDLE 10 s with nothing added and nothing moving through it ⇒ it shrinks away over FADE s and its mesh is freed
 ##  · steep faces (normal.y < 0.7) hold no puddle: the water runs off
 ##  · looks only (each peer makes its own from the streams it sees) — no network traffic, capped at MAX puddles
+##  · COST (10-31, Zeke 10-28/29 "pouring into a puddle lags the WHOLE game", worst = a full glass thrown + broken): every new
+##    puddle made its OWN Shader — a ~50 ms compile on the main thread each, and a thrown glass asks for ~30 (pour in flight +
+##    spill; the 12-cap churns) ⇒ 0.4–0.6 s frames (perf probe, harness puddlelag.py). Now ONE shader compiled at boot, the quad
+##    shared, the MeshInstances pooled; a stream landing inside the area its water has already spread to (not just the drawn
+##    radius, which lags SPREAD_T behind) feeds that puddle instead of starting a new one beside it
 const FILM := 0.003
 const IDLE := 10.0
 const FADE := 6.0
@@ -22,6 +27,9 @@ const SPREAD_T := 0.3
 const _PP = preload("res://scripts/perf_probe.gd")
 var list: Array = []             # {at, n, vol, vol0, r, r_ok, edge, dye, conc, idle, fading, mi, mat}
 var _t := 0.0
+var _shader: Shader              # one for every puddle (compiled once, at boot)
+var _quad: QuadMesh
+var _pool: Array = []            # freed puddles' [MeshInstance3D, ShaderMaterial], hidden, for the next one
 
 const SHADER := """
 shader_type spatial;
@@ -43,6 +51,23 @@ void fragment() {
 func _vol_cap(r: float) -> float:
 	return PI * r * r * FILM
 
+func _ready() -> void:
+	if DisplayServer.get_name() == "headless": return
+	_shader = Shader.new(); _shader.code = SHADER
+	_quad = QuadMesh.new(); _quad.size = Vector2(2, 2); _quad.orientation = PlaneMesh.FACE_Y
+	_pool.append(_make_mi())                   # (made at boot: its material's first use isn't mid-pour)
+
+func _make_mi() -> Array:
+	var mi := MeshInstance3D.new(); mi.mesh = _quad; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ShaderMaterial.new(); m.shader = _shader; mi.material_override = m
+	add_child(mi); Solid.decor(mi)
+	mi.visible = false
+	return [mi, m]
+
+## how far a puddle's water has spread by now (its drawn radius catches up over SPREAD_T)
+func _reach(p: Dictionary) -> float:
+	return maxf(float(p.r), minf(sqrt(float(p.vol) / (PI * FILM)), float(p.edge)))
+
 ## liquid landing at `at` on a surface with normal `n`
 func add(at: Vector3, n: Vector3, dv: float, dye: Color, conc: float, _depth := 0) -> void:
 	if dv <= 0.0: return
@@ -50,7 +75,7 @@ func add(at: Vector3, n: Vector3, dv: float, dye: Color, conc: float, _depth := 
 		if _depth < 3: _fall(at + n.normalized() * 0.03, dv, dye, conc, _depth + 1)
 		return
 	for p in list:
-		if absf((p.at as Vector3).y - at.y) < 0.03 and Vector2(p.at.x - at.x, p.at.z - at.z).length() < float(p.r) + 0.02:
+		if absf((p.at as Vector3).y - at.y) < 0.03 and Vector2(p.at.x - at.x, p.at.z - at.z).length() < _reach(p) + 0.02:
 			_feed(p, dv, dye, conc); return
 	_PP.count("puddles.new")
 	if list.size() >= MAX:                       # full: the oldest one goes (its resources with it)
@@ -85,7 +110,9 @@ func _feed(p: Dictionary, dv: float, dye: Color, conc: float) -> void:
 	p.idle = 0.0; p.fading = false               # addition resets the clock (spec)
 
 func _free(p: Dictionary) -> void:
-	if p.mi and is_instance_valid(p.mi): (p.mi as Node).queue_free()
+	if p.mi and is_instance_valid(p.mi):
+		if _pool.size() < MAX: (p.mi as Node3D).visible = false; _pool.append([p.mi, p.mat])
+		else: (p.mi as Node).queue_free()
 	p.mi = null; p.mat = null
 
 func disturb(p: Dictionary) -> void:
@@ -208,12 +235,10 @@ func _draw(p: Dictionary) -> void:
 	if DisplayServer.get_name() == "headless": return
 	if p.mi == null:
 		_PP.count("puddles.new_mesh")
-		var mi := MeshInstance3D.new(); var qm := QuadMesh.new(); qm.size = Vector2(2, 2); qm.orientation = PlaneMesh.FACE_Y
-		mi.mesh = qm; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var sh := Shader.new(); sh.code = SHADER; var m := ShaderMaterial.new(); m.shader = sh
-		m.set_shader_parameter("seed", randf() * 10.0); mi.material_override = m
-		add_child(mi); Solid.decor(mi)
-		p.mi = mi; p.mat = m
+		var e: Array = _pool.pop_back() if not _pool.is_empty() else _make_mi()
+		(e[1] as ShaderMaterial).set_shader_parameter("seed", randf() * 10.0)
+		(e[0] as Node3D).visible = true
+		p.mi = e[0]; p.mat = e[1]
 	var n: Vector3 = p.n
 	var x := n.cross(Vector3.FORWARD if absf(n.z) < 0.9 else Vector3.RIGHT).normalized(); var z := x.cross(n).normalized()
 	var r: float = maxf(float(p.r), 0.005)
