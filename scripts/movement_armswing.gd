@@ -38,6 +38,11 @@ var _prev := [Vector3.INF, Vector3.INF]
 var _prev_head := Vector3.INF
 var _head_t := 0.0
 var _head_v := Vector3.ZERO
+var _head_w := Vector3.ZERO             ## (10-31) head angular velocity (origin frame) — a body turn isn't a pump
+var _prev_hb := Basis()
+var _hy := [-1.0, -1.0]                 ## each hand's height relative to the head
+const PUMP_BELOW_HEAD := 0.25           ## (10-31) both hands at least this far below the eyes (shoulder line ≈ 0.25 m)
+const PUMP_BALANCE := 0.4               ## (10-31) the slower arm moves ≥ 40 % of the faster one
 var _pt := [0.0, 0.0]
 var _pv := [Vector3.ZERO, Vector3.ZERO]
 var _dir := Vector3.ZERO                ## low-passed run direction (world XZ)
@@ -71,6 +76,10 @@ func physics_movement(delta: float, player_body: XRToolsPlayerBody, disabled: bo
 	_update_swing(delta, cam, head_f)
 	var locked: bool = disabled or not player_body.on_ground or _busy_hands()
 	var v_swing := 0.0
+	# (10-31, Zeke 10-28 23:03 "a quick turn / wrist twist reads as arm-pumping and shoves me … must be WALKING before you
+	# can run"): with run_needs_stick (default on) the arms are only the throttle while the stick is already moving you
+	var needs_stick: bool = Settings.get_value("comfort", "run_needs_stick") != false
+	if needs_stick and stick_mag <= 0.25: locked = true
 	if mode != "joystick" and engaged and not locked:
 		var x := clampf((swing - DEAD) / (FULL - DEAD), 0.0, 1.0)
 		v_swing = v_walk + (v_sprint - v_walk) * pow(x, 1.3)
@@ -116,10 +125,18 @@ func _update_swing(delta: float, cam: XRCamera3D, head_f: Vector3) -> void:
 		# physics may tick more often — per-tick deltas read 0 on the in-between ticks and halved the hand speed)
 		var now := Time.get_ticks_usec() / 1e6
 		var hp := cam.position
-		if _prev_head == Vector3.INF: _prev_head = hp; _head_t = now
-		elif hp != _prev_head:
-			_head_v = (hp - _prev_head) / maxf(now - _head_t, 1e-3); _prev_head = hp; _head_t = now
-		elif now - _head_t > 0.05: _head_v = Vector3.ZERO
+		var hb := cam.basis.orthonormalized()
+		if _prev_head == Vector3.INF: _prev_head = hp; _head_t = now; _prev_hb = hb
+		elif hp != _prev_head or not hb.is_equal_approx(_prev_hb):
+			var dt := maxf(now - _head_t, 1e-3)
+			_head_v = (hp - _prev_head) / dt
+			# (10-31) the head's ANGULAR velocity too: turning your body swings both hands round you in opposite directions
+			# along your facing — exactly the anti-phase signature of a pump (Zeke: "a quick turn reads as arm-pumping")
+			var dq := Quaternion(hb * _prev_hb.inverse())
+			var ang := dq.get_angle()
+			_head_w = (dq.get_axis() * wrapf(ang, -PI, PI) / dt) if ang > 1e-5 else Vector3.ZERO
+			_prev_head = hp; _head_t = now; _prev_hb = hb
+		elif now - _head_t > 0.05: _head_v = Vector3.ZERO; _head_w = Vector3.ZERO
 		for i in 2:
 			var c: XRController3D = rig.left if i == 0 else rig.right
 			var p := c.position                                  # origin-local: player locomotion doesn't count
@@ -128,7 +145,8 @@ func _update_swing(delta: float, cam: XRCamera3D, head_f: Vector3) -> void:
 			if p != _prev[i]:
 				_pv[i] = (p - _prev[i]) / maxf(now - float(_pt[i]), 1e-3); _prev[i] = p; _pt[i] = now
 			elif now - float(_pt[i]) > 0.05: _pv[i] = Vector3.ZERO
-			vs[i] = rig.global_basis * ((_pv[i] as Vector3) - _head_v)
+			vs[i] = rig.global_basis * ((_pv[i] as Vector3) - _head_v - _head_w.cross(p - hp))
+			_hy[i] = p.y - hp.y
 	var body_r := head_f.cross(Vector3.UP)
 	var sp := [0.0, 0.0]
 	for i in 2:
@@ -144,6 +162,10 @@ func _update_swing(delta: float, cam: XRCamera3D, head_f: Vector3) -> void:
 		sp[i] = m
 	var vl: Vector3 = vs[0]; var vr: Vector3 = vs[1]
 	var conf := -(vl.dot(head_f) * vr.dot(head_f)) - vl.y * vr.y  # arms moving OPPOSITE ways ⇒ positive
+	# (10-31, Zeke 10-28 23:06–23:10: "even a WAVE moved me", "raising a hand ABOVE my head triggered the run") — a jogging pump
+	# is BOTH arms swinging comparably, below the shoulders: a hand up high, or one arm doing most of the moving, isn't running
+	if test_hand_vel == null and (float(_hy[0]) > -PUMP_BELOW_HEAD or float(_hy[1]) > -PUMP_BELOW_HEAD): conf = minf(conf, 0.0)
+	if minf(float(sp[0]), float(sp[1])) < PUMP_BALANCE * maxf(float(sp[0]), float(sp[1])): conf = minf(conf, 0.0)
 	_conf = minf(_conf + conf * 20.0 * delta, 1.0) if conf > 0.0 else maxf(_conf - 2.0 * delta, 0.0)
 	var s: float = 0.5 * (float(sp[0]) + float(sp[1]))
 	# PEAK-HOLD ENVELOPE over the stroke: a hand's speed passes through 0 at every turnaround, and a plain average made the
