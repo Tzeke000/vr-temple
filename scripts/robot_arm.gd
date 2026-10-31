@@ -110,12 +110,14 @@ func request_toggle() -> void:
 
 @rpc("any_peer", "reliable")
 func _toggle_up() -> void:
-	if not Net.is_server or not Net._rate_ok(multiplayer.get_remote_sender_id(), "grab"): return
+	var id := multiplayer.get_remote_sender_id()
+	if not Net.is_server or not Net.names.has(id) or not Net._rate_ok(id, "grab"): return     # (audit M2) joined players only
 	set_claw(not claw_closed)
 
 @rpc("any_peer", "reliable")
 func _ask() -> void:
-	if Net.is_server: _claw_down.rpc_id(multiplayer.get_remote_sender_id(), claw_closed)
+	var id := multiplayer.get_remote_sender_id()
+	if Net.is_server and Net.names.has(id): _claw_down.rpc_id(id, claw_closed)
 
 @rpc("authority", "reliable")
 func _claw_down(closed: bool) -> void:

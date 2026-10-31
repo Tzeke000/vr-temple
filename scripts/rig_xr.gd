@@ -166,6 +166,10 @@ func _ready() -> void:
 	Settings.changed.connect(func(s, k, _v): if s == "audio" and k == "mic_on": _mic_icon_update())
 	_mic_icon_update.call_deferred()
 	Net.notice.connect(show_notice)
+	# (10-30) per-player calibration: restored at start (profile name) and on join (invite name); first time ⇒ a prompt
+	Settings.changed.connect(func(s, k, v): if s == "comfort" and k == "floor_offset_m": body.player_height_offset = float(v))
+	Net.welcomed.connect(func(who: String): _calib_check(who, true))
+	_calib_check.call_deferred(str(Settings.get_value("profile", "name")), false)
 	XrSession.setup.call_deferred(self)
 	right.button_pressed.connect(func(b: String): _on_button("right", b))
 	left.button_pressed.connect(func(b: String): _on_button("left", b))
@@ -1282,8 +1286,25 @@ func body_calibrate() -> void:
 		Settings.set_value("comfort", "floor_offset_m", off); body.player_height_offset = off; msg.append("floor %+.0f cm" % (off * 100.0))
 	else: msg.append("floor not changed (touch it next time)")
 	cal_last = {"height": h, "span": span, "low": low, "floor_err": floor_err}
+	Settings.save_calibration(_calib_who())          # (10-30) remembered for this player: no prompt next time
+	calib_status = "saved:" + Settings.calib_key(_calib_who())
 	show_notice("Calibrated: " + ", ".join(msg)); haptic("L", 0.8, 0.15); haptic("R", 0.8, 0.15)
 	cal_busy = false
+
+## PER-PLAYER CALIBRATION (Zeke 10-30): who I am for the store = my invite name once the server welcomed me, else my profile
+## name. Saved values come back on their own; with none, a one-line prompt points at the wrist menu's Calib.
+var calib_status := ""             ## (tests) "restore:<who>" | "adopt:<who>" | "prompt:<who>" | "saved:<who>"
+func _calib_who() -> String:
+	if Net.online() and Net.names.has(multiplayer.get_unique_id()): return str(Net.names[multiplayer.get_unique_id()])
+	return str(Settings.get_value("profile", "name"))
+
+func _calib_check(who: String, joined: bool) -> void:
+	if who == "" or cal_busy: return
+	var d: String = Settings.load_calibration(who)
+	calib_status = d + ":" + Settings.calib_key(who)
+	match d:
+		"restore": if joined: show_notice("Welcome back — your body calibration is loaded (wrist menu ▸ Calib to redo it)")
+		"prompt": show_notice("First time here? Calibrate your body: wrist menu ▸ Calib (height, arms, the real floor)")
 
 ## SITTING in VR: B on the right controller. Your view drops to the seat (VRChat station style), walking
 ## is off until you press B again; your avatar sits for everyone.

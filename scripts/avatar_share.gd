@@ -121,17 +121,38 @@ func blob_down(hash: String, idx: int, total: int, size: int, data: PackedByteAr
 	blob_ready.emit(hash)
 
 ## ---------- server ----------
+## (audit M1, Zeke 10-30) ONLY admin invites (Zeke, Iris) share their own avatars. Everyone else wears what ships with
+## the world — their "u:" look falls back to their public pick, no upload slot is ever opened for them. One upload in
+## flight per player; an upload that makes no progress for UP_STALL_S is dropped.
+const UP_STALL_S := 20.0
+var _refused_note := {}             ## server: peer -> true (told once that sharing is host-only)
+
 func server_on_look(id: int, look_id: String, owner_name: String) -> bool:
 	## true = this peer may show up as this shared avatar (else Net falls back)
 	var hash: String = parse(look_id)[0]
 	if hash == "": return false
+	if not Net.admins.has(id):
+		if not _refused_note.has(id):
+			_refused_note[id] = true
+			print("[share] refused avatar share from %s (not an admin invite) — they show their public avatar" % owner_name)
+			Net._notify(id, "Sharing your own avatar is host-only here — others see your public avatar")
+		return false
 	if not _index_loaded: _load_index()
 	if _index.has(hash):
 		return str(_index[hash].owner) == owner_name          # only the uploader may wear it
 	if _ups.has(hash): return str(_ups[hash].owner) == owner_name
-	_ups[hash] = {"peer": id, "owner": owner_name, "total": 0, "size": 0, "chunks": [], "got": 0}
+	for h in _ups:
+		if _ups[h].peer == id:                                # one upload in flight per player
+			print("[share] %s announced another avatar mid-upload — fallback until the first lands" % owner_name)
+			return false
+	_ups[hash] = {"peer": id, "owner": owner_name, "total": 0, "size": 0, "chunks": [], "got": 0, "t": Time.get_ticks_msec() / 1000.0}
+	print("[share] upload slot opened for %s (%d open)" % [owner_name, _ups.size()])
 	need_blob.rpc_id(id, hash)
 	return true
+
+## server: uploads open now (tests + diagnostics)
+func uploads_open() -> int:
+	return _ups.size()
 
 @rpc("any_peer", "reliable", "call_remote", CHANNEL)
 func blob_up(hash: String, idx: int, total: int, size: int, data: PackedByteArray) -> void:
@@ -145,6 +166,7 @@ func blob_up(hash: String, idx: int, total: int, size: int, data: PackedByteArra
 	if u.total != total or u.size != size: return
 	if u.chunks[idx] == null:
 		u.chunks[idx] = data; u.got += 1
+		u.t = Time.get_ticks_msec() / 1000.0
 	up_ack.rpc_id(id, hash, idx)
 	if u.got < u.total: return
 	_ups.erase(hash)
@@ -188,7 +210,7 @@ func server_peer_gone(id: int) -> void:
 	for h in _ups.keys():
 		if _ups[h].peer == id: _ups.erase(h)
 	for h in _pending: _pending[h].erase(id)
-	_buckets.erase(id)
+	_buckets.erase(id); _refused_note.erase(id)
 
 func _process(_dt: float) -> void:
 	if not multiplayer.has_multiplayer_peer() or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED: return
@@ -201,6 +223,11 @@ func _process(_dt: float) -> void:
 			u.next += 1
 	# server -> viewers
 	if not Net.is_server: return
+	var now := Time.get_ticks_msec() / 1000.0
+	for h in _ups.keys():
+		if now - float(_ups[h].get("t", now)) > UP_STALL_S:
+			print("[share] dropped a stalled upload from %s (%d/%d chunks)" % [_ups[h].owner, _ups[h].got, _ups[h].total])
+			_ups.erase(h); _pending.erase(h)
 	var done := []
 	for s in _sends:
 		if not s.peer in multiplayer.get_peers(): done.append(s); continue

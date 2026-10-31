@@ -13,6 +13,7 @@ signal status_changed(text: String)
 signal roster_changed()
 signal notice(text: String)     ## short message for the local player's HUD
 signal player_arrived(id: int)  ## another player appeared (joined after me)
+signal welcomed(my_name: String) ## the server accepted me, under this (invite) name
 
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 16
@@ -26,6 +27,13 @@ const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
 const AUTH_TIMEOUT_S := 6.0
+## (audit H1, Zeke 10-30) OWNER names — invites whose holder Iris treats as the owner (full tools) — only ARE themselves
+## when they connect from the home network: server.cfg [access] home_nets = ["CIDR", ..] (the CT's config ONLY, never
+## in the repo). From anywhere else (or with no home_nets set) the server names them "<name> (remote)", non-admin, so a
+## leaked/copied invite is just a guest. [access] owner_names overrides the list. Iris's own invite is not an owner name.
+const OWNER_NAMES_DEFAULT := ["Zeke"]
+const REMOTE_SUFFIX := " (remote)"
+const IN_USE := "invite already in use"   ## (audit M3) one live session per invite; the client keeps retrying (stale drop)
 const ALLOWED_ACTIONS := ["stage_on", "stage_off", "drop_test", "reset_cans", "make_day", "make_night", "chess_reset", "water_refill", "slime_reset", "prop_storm", "lanes_test", "ragdoll_reset", "car_hoist", "car_reset"]
 const HOST_ONLY := ["make_day", "make_night", "prop_storm"]
 const ALLOWED_KINDS := ["vr", "desktop", "bot", "none"]
@@ -54,6 +62,7 @@ var _join_code := ""
 var _accepted := false          ## client: server said welcome
 var is_admin := false           ## client: server accepted our admin code (can kick)
 var admins := {}                ## server: peer_id -> true
+var _peer_key := {}             ## server: peer_id -> invite key (one live session per invite, audit M3)
 var muted := {}                 ## client-local: peer_id -> true (persists across their reconnects by name)
 var _admin_code := ""
 # reconnect (step 5): keep trying with backoff after a drop, unless we left or were refused
@@ -77,11 +86,30 @@ func _ready() -> void:
 		make_cert(); get_tree().quit.call_deferred(); return
 	if arg("make-invite") != "":
 		make_invite(arg("make-invite"), arg("admin") != ""); get_tree().quit.call_deferred(); return
-	# a friend's download ships invite.txt next to the game: use it (in memory, never re-saved)
-	var inv_path := OS.get_executable_path().get_base_dir().path_join("invite.txt")
+	# a friend's PRIVATE zip ships invite.txt (their key) + join.txt (the temple's HOST:PORT) next to the game: use them
+	# (in memory, never re-saved). The public build carries neither — no address, no key (Zeke 10-30: public client on
+	# GitHub, friends get the two files privately). join.txt ⇒ the game joins on its own at start (world._auto_join).
+	var dir := OS.get_executable_path().get_base_dir()
+	var inv_path := dir.path_join("invite.txt")
 	if FileAccess.file_exists(inv_path):
-		var k := FileAccess.get_file_as_string(inv_path).strip_edges()
+		var k := FileAccess.get_file_as_string(inv_path).strip_edges().get_slice("\n", 0).strip_edges()
 		if k != "": Settings.override.call_deferred("net", "join_code", k)
+	var join_path := dir.path_join("join.txt")
+	if FileAccess.file_exists(join_path):
+		join_file = clean_join(FileAccess.get_file_as_string(join_path))
+		if join_file != "":
+			Settings.override.call_deferred("net", "address", join_file.rsplit(":", true, 1)[0] if join_file.count(":") == 1 else join_file)
+			if join_file.count(":") == 1: Settings.override.call_deferred("net", "port", int(join_file.get_slice(":", 1)))
+		else: push_warning("[net] join.txt: not a HOST[:PORT] line — ignored")
+
+## join.txt's first line → "host[:port]" ("" if it isn't one: letters, digits, . - only, port 1-65535)
+var join_file := ""
+static func clean_join(t: String) -> String:
+	var l := t.strip_edges().get_slice("\n", 0).strip_edges()
+	var rx := RegEx.create_from_string("^[A-Za-z0-9][A-Za-z0-9.-]{0,252}(:[0-9]{1,5})?$")
+	if rx.search(l) == null: return ""
+	if ":" in l and (int(l.get_slice(":", 1)) < 1 or int(l.get_slice(":", 1)) > 65535): return ""
+	return l
 
 ## --nettest: headless smoke test for a client. Reports what it sees, toggles the stage, quits.
 func _self_test() -> void:
@@ -372,6 +400,15 @@ func _self_test() -> void:
 			await get_tree().create_timer(0.1).timeout
 			if cup.global_position.distance_to(seen) > 0.2:
 				print("[nettest] SAW p0 move to %s (owner %d)" % [cup.global_position, cup.owner_peer]); seen = cup.global_position
+	if arg("nettest") == "sec":            # (10-30 security batch, mp/secmp.py) who the server says I am + avatar-share announces
+		for i in 50:
+			if _accepted or _refused or status.contains("in use"): break
+			await get_tree().create_timer(0.2).timeout
+		print("[sectest] me=%s admin=%s status=%s roster=%s" % [str(names.get(multiplayer.get_unique_id(), "")), is_admin, status, names.values()])
+		for i in int(arg("avspam")):         # a modded client announcing a new "shared avatar" over and over (audit M1)
+			var h := ("avspam-%d-%d" % [i, Time.get_ticks_usec()]).sha256_text()
+			update_look.rpc_id(1, "u:%s:base_male" % h, 1.74, 1.0)
+			await get_tree().create_timer(0.3).timeout
 	if arg("nettest") == "kick":
 		for id in names.keys():
 			if id != multiplayer.get_unique_id(): print("[nettest] admin=%s kicking %s" % [is_admin, names[id]]); kick_player(id); break
@@ -514,6 +551,65 @@ func _allowed(name_: String) -> bool:
 		if a.to_lower() == name_.to_lower(): return true
 	return false
 
+func _owner_names() -> Array:
+	return Array(_cfg.get_value("access", "owner_names", OWNER_NAMES_DEFAULT))
+
+static func is_owner_name(name_: String, owners: Array) -> bool:
+	for o in owners:
+		if str(o).strip_edges().to_lower() == name_.strip_edges().to_lower(): return true
+	return false
+
+## the source address the server sees for a peer ("" offline). (IPv4-mapped IPv6 → plain IPv4)
+func peer_ip(id: int) -> String:
+	var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if mp == null: return ""
+	var pc := mp.get_peer(id)
+	return pc.get_remote_address() if pc else ""
+
+## true when ip (v4 or v6) is inside any of nets ("a.b.c.d/n", "x::/n", or a bare address = /32 · /128)
+static func ip_in_nets(ip: String, nets: Array) -> bool:
+	var a := _ip_bytes(ip)
+	if a.is_empty(): return false
+	for n in nets:
+		var parts := str(n).strip_edges().split("/")
+		var b := _ip_bytes(parts[0])
+		if b.is_empty() or b.size() != a.size(): continue
+		var bits := a.size() * 8
+		if parts.size() > 1:
+			if not parts[1].is_valid_int(): continue
+			bits = int(parts[1])
+			if bits < 0 or bits > a.size() * 8: continue
+		var ok := true
+		for i in a.size():
+			var m := 0xFF if bits >= (i + 1) * 8 else (0 if bits <= i * 8 else (0xFF << (8 - (bits - i * 8))) & 0xFF)
+			if (a[i] & m) != (b[i] & m): ok = false; break
+		if ok: return true
+	return false
+
+## "a.b.c.d" → 4 bytes, IPv6 → 16 bytes ("::ffff:a.b.c.d" → the 4 IPv4 bytes), anything else → []
+static func _ip_bytes(ip: String) -> PackedByteArray:
+	ip = ip.strip_edges()
+	if ip.to_lower().begins_with("::ffff:") and ip.count(".") == 3: ip = ip.substr(7)
+	var out := PackedByteArray()
+	if ip.count(".") == 3 and not ":" in ip:
+		for q in ip.split("."):
+			if not q.is_valid_int() or int(q) < 0 or int(q) > 255: return PackedByteArray()
+			out.append(int(q))
+		return out
+	if not ":" in ip or ip.count("::") > 1: return PackedByteArray()
+	var halves := ip.split("::")
+	var head := halves[0].split(":", false) if halves[0] != "" else PackedStringArray()
+	var tail := halves[1].split(":", false) if halves.size() > 1 and halves[1] != "" else PackedStringArray()
+	var groups := head.size() + tail.size()
+	if groups > 8 or (halves.size() == 1 and groups != 8): return PackedByteArray()
+	var all := Array(head)
+	for i in 8 - groups: all.append("0")
+	all.append_array(Array(tail))
+	for g in all:
+		if str(g).length() > 4 or not str(g).is_valid_hex_number(): return PackedByteArray()
+		var v: int = str(g).hex_to_int(); out.append(v >> 8); out.append(v & 0xFF)
+	return out
+
 ## Server-side kick by display name (host tool; also used for rejects).
 func kick(name_or_id) -> bool:
 	for id in names.keys():
@@ -616,6 +712,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	# Personal invites (preferred): once any exist, the shared join code stops working.
 	_cfg.load(SERVER_CFG)
 	var invite_admin := false
+	var key_id := ""
 	if _cfg.has_section("invites"):
 		var inv = _cfg.get_value("invites", code, null) if _cfg.has_section_key("invites", code) else null
 		if inv == null or inv.get("revoked", false):
@@ -623,19 +720,36 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 			rejected.rpc_id(id, "invite not valid"); _drop_later(id); return
 		name_ = str(inv.get("name", name_))          # identity comes from the invite, not the client
 		invite_admin = bool(inv.get("admin", false))
+		key_id = code.left(4)                         # log/forensics only — never the whole key
+		if code in _peer_key.values():               # (audit M3) a copied invite can't be a second person at once
+			print("[net] reject %d (%s): invite %s… already in use" % [id, name_, key_id])
+			rejected.rpc_id(id, IN_USE); _drop_later(id); return
 	elif code != _join_code:
 		print("[net] reject %d (%s): wrong join code" % [id, name_])
 		rejected.rpc_id(id, "wrong join code"); _drop_later(id); return
 	if not _allowed(name_):
 		print("[net] reject %d (%s): not on the allowed list" % [id, name_])
 		rejected.rpc_id(id, "not on the allowed list"); _drop_later(id); return
+	# (audit H1) an owner name away from home is a guest: "<name> (remote)", never admin (invite or admin code)
+	var owner_remote := false
+	if is_owner_name(name_, _owner_names()):
+		var nets = _cfg.get_value("access", "home_nets", null) if _cfg.has_section_key("access", "home_nets") else null
+		if nets == null:
+			push_warning("[net] WARNING: server.cfg has no [access] home_nets — owner '%s' is treated as REMOTE (guest)" % name_)
+			print("[net] WARNING: server.cfg has no [access] home_nets — owner '%s' is treated as REMOTE (guest)" % name_)
+		var ip := peer_ip(id)
+		var nl: Array = [] if nets == null else (Array(nets) if (nets is Array or nets is PackedStringArray) else [str(nets)])
+		owner_remote = nets == null or not ip_in_nets(ip, nl)
+		print("[net] owner check %d (%s): %s" % [id, name_, "REMOTE → guest" if owner_remote else "home network"])
+		if owner_remote: name_ = name_ + REMOTE_SUFFIX
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
+	if code != "" and key_id != "": _peer_key[id] = code
+	var admin := not owner_remote and (invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code))
+	if admin: admins[id] = true                       # (before the look: only admins may share an avatar, audit M1)
 	looks[id] = _clean_look(avatar, height_m, id, arm)
-	var admin := invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code)
-	if admin: admins[id] = true
-	print("[net] welcome %d = %s (%s)%s" % [id, name_, kind, " [admin]" if admin else ""])
+	print("[net] welcome %d = %s (%s)%s%s" % [id, name_, kind, " [admin]" if admin else "", (" key %s…" % key_id) if key_id != "" else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
 	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
 	for sid in sits: peer_sit.rpc_id(id, sid, true, sits[sid])
@@ -673,10 +787,11 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 	powers.on_joined.call_deferred()   # re-ask for the superpower I'd picked
 	roster_changed.emit()
 	_set_status("online — %d here" % roster.size())
+	welcomed.emit(str(roster.get(multiplayer.get_unique_id(), "")))
 
 @rpc("authority", "reliable")
 func rejected(reason: String) -> void:
-	_refused = true          # don't auto-reconnect into a door that just closed
+	_refused = reason != IN_USE   # don't auto-reconnect into a door that just closed (in use = my old session hasn't timed out yet: retry)
 	_set_status("the server said no: " + reason)
 
 @rpc("authority", "reliable")
@@ -1198,7 +1313,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
-	_buckets.erase(id); _strikes.erase(id); _flood.erase(id)
+	_buckets.erase(id); _strikes.erase(id); _flood.erase(id); _peer_key.erase(id)
 	if is_server: AvatarShare.server_peer_gone(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:

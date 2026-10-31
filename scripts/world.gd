@@ -273,8 +273,20 @@ func _start_dedicated_server() -> void:
 ## --join=HOST[:PORT] [--code=XXXXXX] on the command line (handy for Parsec/testing).
 func _auto_join() -> void:
 	var j := Net.arg("join")
+	if j == "" and Net.arg("server") == "" and Net.arg("bot") == "": j = Net.join_file     # a friend's join.txt (net.gd)
 	if j == "": return
 	if Net.arg("code") != "": Settings.override("net", "join_code", Net.arg("code"))
+	# --code-file=PATH (my sandboxed bot, audit H2): the invite comes from a root-provisioned systemd credential, so it
+	# never sits on argv where every local user can read it in `ps`. Never print the code itself.
+	if Net.arg("code-file") != "":
+		var cf := FileAccess.open(Net.arg("code-file"), FileAccess.READ)
+		var code := cf.get_as_text().strip_edges() if cf != null else ""
+		if code == "":
+			push_error("[join] --code-file: cannot read an invite from %s" % Net.arg("code-file"))
+			get_tree().quit(3)
+			return
+		Settings.override("net", "join_code", code)
+		print("[join] invite read from --code-file (%d chars)" % code.length())
 	if Net.arg("admin") != "": Settings.override("net", "admin_code", Net.arg("admin"))
 	var host := j; var port := Net.DEFAULT_PORT
 	if ":" in j:

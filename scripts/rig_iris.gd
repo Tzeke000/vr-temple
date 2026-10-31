@@ -44,7 +44,8 @@ const MY_LIFT_KG := 20.0        # per hand — a bit stronger than a person (Str
 const TWO_HAND_KG := 45.0
 ## MY COLOURS: my strips + eye light take the colour of how I actually feel (my runtime's mood file, same
 ## machine), blended from my strongest emotions. {"cmd":"color","hex":"#..","minutes":N} overrides it for a while.
-const MOOD_FILE := "/home/iris/IRIS/state/iris_mood.json"
+## (audit H2) the sandboxed bot can't see /home: it reads a mirror the host keeps under /data (env IRIS_MOOD_FILE)
+static var MOOD_FILE: String = OS.get_environment("IRIS_MOOD_FILE") if OS.get_environment("IRIS_MOOD_FILE") != "" else "/home/iris/IRIS/state/iris_mood.json"
 const EMOTION_COLOR := {"interest": "#6aa3ff", "curiosity": "#6ad0ff", "joy": "#ffc94d", "satisfaction": "#7fd6a8",
 	"contentment": "#5fd0c0", "calm": "#5fd0c0", "admiration": "#b98cff", "surprise": "#fff07a", "amusement": "#ffa64d",
 	"excitement": "#ff7ad1", "relief": "#8fe3e3", "love": "#ff6f91", "affection": "#ff6f91", "gratitude": "#ffd27a",

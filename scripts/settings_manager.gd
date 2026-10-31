@@ -42,18 +42,83 @@ func get_value(section: String, key: String) -> Variant:
 	return _cfg.get_value(section, key, DEFAULTS.get(section, {}).get(key))
 
 func set_value(section: String, key: String, value: Variant) -> void:
+	_overridden.erase(section + "/" + key)          # set for real ⇒ saved from now on
 	if get_value(section, key) == value:
 		return
 	_cfg.set_value(section, key, value)
 	_apply(section, key, value)
 	changed.emit(section, key, value)
-	_cfg.save(PATH)
+	_save()
 
-## In-memory only (CLI flags like --code/--admin): applies now, never written to disk.
+## In-memory only (CLI flags like --code/--admin, invite.txt): applies now, never written to disk.
+## (10-30) it used to land in settings.cfg anyway with the next set_value (the whole file is saved) — an invite key from
+## invite.txt / --code / --code-file outlived the file it came from. Overridden keys now save as their pre-override value.
+var _overridden := {}                               ## "section/key" -> the value on disk before the override
 func override(section: String, key: String, value: Variant) -> void:
+	var k := section + "/" + key
+	if not _overridden.has(k): _overridden[k] = _cfg.get_value(section, key, DEFAULTS.get(section, {}).get(key))
 	_cfg.set_value(section, key, value)
 	_apply(section, key, value)
 	changed.emit(section, key, value)
+
+var save_path := PATH                               ## (unit tests point this elsewhere)
+func _save() -> void:
+	if _overridden.is_empty():
+		_cfg.save(save_path); return
+	var out := ConfigFile.new()
+	out.parse(_cfg.encode_to_text())
+	for k in _overridden: out.set_value(k.get_slice("/", 0), k.get_slice("/", 1), _overridden[k])
+	out.save(save_path)
+
+## ---------- PER-PLAYER CALIBRATION (Zeke 10-30: "calibrate once, remembered next join") ----------
+## The guided body calibration (rig_xr.body_calibrate: height, T-pose arms, the real floor) is saved on THIS PC in
+## user://calibration.cfg under the player's invite name (offline: their profile name) and restored on the next start /
+## join, so a player calibrates the first time only. The wrist menu's Calib re-does it (and re-saves).
+const CALIB_PATH := "user://calibration.cfg"
+const CALIB_KEYS := [["profile", "height_m"], ["profile", "arm_scale"], ["profile", "wingspan_m"], ["comfort", "floor_offset_m"]]
+var calib_path := CALIB_PATH                        ## (unit tests point this elsewhere)
+
+## "Zeke (remote)" / "Bee (412)" / " bee " → "bee": the same person, wherever they joined from
+static func calib_key(who: String) -> String:
+	var k := who.strip_edges()
+	if k.ends_with(" (remote)"): k = k.trim_suffix(" (remote)")
+	var rx := RegEx.create_from_string("\\s\\(\\d+\\)$")
+	k = rx.sub(k, "").strip_edges().to_lower()
+	return k if k != "" else "player"
+
+## what to do for `who`: "restore" (they have one saved), "adopt" (the live values ARE a calibration nobody else owns:
+## made offline on this install as `offline_who`, or from before this store existed), or "prompt" (first time).
+static func calib_decide(store: ConfigFile, who: String, offline_who: String, live_has_cal: bool) -> String:
+	var k := calib_key(who)
+	if store.has_section(k): return "restore"
+	if not live_has_cal: return "prompt"
+	var live_owner := str(store.get_value("_live", "who", ""))
+	if live_owner == "" or live_owner == calib_key(offline_who): return "adopt"
+	return "prompt"
+
+func _calib_store() -> ConfigFile:
+	var c := ConfigFile.new(); c.load(calib_path); return c
+
+func save_calibration(who: String) -> void:
+	var c := _calib_store(); var k := calib_key(who)
+	for sk in CALIB_KEYS: c.set_value(k, sk[1], get_value(sk[0], sk[1]))
+	c.set_value(k, "saved", Time.get_datetime_string_from_system())
+	c.set_value("_live", "who", k)
+	c.save(calib_path)
+	print("[calib] saved for %s" % k)
+
+## restore / adopt / prompt (see calib_decide) — returns the decision
+func load_calibration(who: String) -> String:
+	var c := _calib_store(); var k := calib_key(who)
+	var d := calib_decide(c, who, str(get_value("profile", "name")), float(get_value("profile", "wingspan_m")) > 0.0)
+	match d:
+		"restore":
+			for sk in CALIB_KEYS:
+				if c.has_section_key(k, sk[1]): set_value(sk[0], sk[1], c.get_value(k, sk[1]))
+			c.set_value("_live", "who", k); c.save(calib_path)
+		"adopt": save_calibration(who)
+	print("[calib] %s: %s" % [k, d])
+	return d
 
 func reset_section(section: String) -> void:
 	for key in DEFAULTS.get(section, {}):

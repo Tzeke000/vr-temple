@@ -199,7 +199,7 @@ func _read_cmds() -> void:
 			"calib": rig.body_calibrate(); _line({"ev": "ack", "cmd": "calib"})     # (10-29) start the guided body calibration
 			"calib_state": _line({"ev": "mark", "name": "calib", "busy": rig.cal_busy, "last": _jsonable(rig.cal_last), "height": Settings.get_value("profile", "height_m"),
 				"arm_scale": Settings.get_value("profile", "arm_scale"), "wingspan": Settings.get_value("profile", "wingspan_m"), "floor": Settings.get_value("comfort", "floor_offset_m"),
-				"offset_live": rig.body.player_height_offset, "arm_len": (rig.own_body.get("_arm_len") if rig.get("own_body") else {}), "body_id": (rig.own_body.get_instance_id() if rig.get("own_body") else 0), "body_arm_scale": (rig.own_body.get("arm_scale") if rig.get("own_body") else null), "user_h": (rig.own_body.get("user_height") if rig.get("own_body") else null)})
+				"offset_live": rig.body.player_height_offset, "calib_status": rig.calib_status, "arm_len": (rig.own_body.get("_arm_len") if rig.get("own_body") else {}), "body_id": (rig.own_body.get_instance_id() if rig.get("own_body") else 0), "body_arm_scale": (rig.own_body.get("arm_scale") if rig.get("own_body") else null), "user_h": (rig.own_body.get("user_height") if rig.get("own_body") else null)})
 			"quit": get_tree().quit()
 			"shot": _shot(c)
 			"iris": _iris(c)
