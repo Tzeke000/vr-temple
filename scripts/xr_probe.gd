@@ -620,7 +620,8 @@ func _place(c: Dictionary) -> void:
 	var pk = ctl.find_child("FunctionPickup", true, false)
 	var at: Vector3 = (pk.get("_grab_area").global_position if pk and pk.get("_grab_area") else ctl.global_position)
 	var palm_side := 1.0 if ctl == rig.left else -1.0                         # in front of the PALM (left palm faces +x), clear
-	p.global_position = at + ctl.global_basis * Vector3(palm_side * 0.065, 0, 0)   # of the 3 cm palm box, inside the grab sphere
+	# (10-31) "dist": how far in front of the palm its CENTRE goes — a big thing (the 0.24 m boulder) sits outside the hand
+	p.global_position = at + ctl.global_basis * Vector3(palm_side * float(c.get("dist", 0.065)), 0, 0)   # of the 3 cm palm box, inside the grab sphere
 	_line({"ev": "mark", "name": "place", "prop": str(c.prop)})
 
 var _watch: Array = []
