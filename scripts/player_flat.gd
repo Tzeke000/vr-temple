@@ -447,6 +447,9 @@ func _tug_release() -> void:
 ## E on one of IRIS's hands = take her hand (a handshake — move your view to shake it; E again lets go). Your right hand
 ## goes out to hers (everyone sees it) and her hand follows it.
 var _iris_hand := {}
+func iris_carry_points() -> Array:              ## (10-31) a desktop carry: her bot holds her 1.1 m ahead of my head — so does my copy
+	return [get_pose()["head"] * Vector3(0, 0, -1.1)] if _carrying_iris else []
+
 func iris_hand_hold() -> Dictionary:           ## my copy of her held hand sits in my hand (no network lag)
 	if _iris_hand == {}: return {}
 	return {_iris_hand["side"]: get_pose()["right"] * Vector3(0, 0, -0.05)}

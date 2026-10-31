@@ -293,6 +293,13 @@ func _try_carry(i: int) -> void:
 	if palm.global_position.distance_to(ir._head.global_position) > 0.36: return
 	_carrying[i] = true; Net.carry_iris(true, i); haptic("L" if i == 0 else "R", 0.6, 0.12)
 
+## (10-31, spec §1 P0 "carrying or pushing Iris causes her to lag behind the hand") my copy of her rides the palms that
+## carry her (remote_avatar._carried_by_me) — no round trip through the server + her bot + back
+func iris_carry_points() -> Array:
+	var out := []
+	for i in 2: if _carrying[i]: out.append(_palm_pose(i).origin)
+	return out
+
 ## HOLDING IRIS'S HAND (10-25, Zeke: "grab your hands and shake them"): grip with your palm on one of her clamps (≤ 10 cm)
 ## → Net.iris_hand → her body: her hand follows yours until you let go (a handshake). An empty hand only.
 var _iris_hand := ["", ""]                  ## per hand: "L"/"R" = which of her hands I'm holding
@@ -1125,6 +1132,18 @@ func _physics_process(delta: float) -> void:
 		for rh in get_tree().get_nodes_in_group("remote_hand") + get_tree().get_nodes_in_group("touch_target"):
 			var key: int = rh.get_instance_id() * 2 + hi
 			var rr: float = float(rh.get_meta("touch_r", 0.0))
+			# (10-31, Zeke 10-28 23:16 "at ~4 in from your hand it says TOUCHING + rub buzzes"; "holding your hand sounds like
+			# RUBBING, shaking it like little TAPS"): Iris's clamps were graded as HANDS — centre to centre at 14 cm — though a
+			# clamp is a 3.5 cm sphere ⇒ a touch fired ~10 cm before the hands met. A clamp is a SURFACE (its sphere, like her
+			# eye). Her remote copy's own two hand bodies sit on the same clamps: skipped, or one touch played twice.
+			var av0 = rh.get_meta("avatar", null)
+			if rh.has_meta("iris_hand"):
+				if av0 != null and av0.get("iris") != null: continue          # her copy's duplicate L/R bodies (iris_body has the 4 real ones)
+				rr = 0.035
+				var plug: String = ["L", "R", "U", "D"][clampi(int(rh.get_meta("index", 0)), 0, 3)]
+				if _iris_hand[hi] == plug:                                      # I'm HOLDING this clamp: a grip, not touches —
+					_contacts[key] = {"t": 0.0, "next": 1e9}                    # no taps/rubs while held; after letting go it
+					continue                                                    # must come apart before it can arrive again
 			# (10-30) a SURFACE (Iris's eye / clamps, touch_r > 0) is touched where my palm COLLIDER meets it, not where the
 			# palm centre is: since the collision hand rides the palm, an edge-first tap is stopped by the hand's edge ~5 cm
 			# before the palm centre gets there (harness xr/body T1). Hand↔hand stays centre to centre.

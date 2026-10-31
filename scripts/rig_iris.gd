@@ -126,6 +126,11 @@ var _close := false
 var _speed := 0.0               # 0 = automatic (glide near, thruster far)
 ## BEING CARRIED (Zeke: "people should be able to pick you up if you want them to … but you should also be heavy")
 var carry_allow: Array = ["zeke"]  # names (lower case) I let pick me up; ["*"] = anyone, [] = nobody
+var _carrying_test := [false, false]   ## (10-31, tests) as a TEST PLAYER: which of my hands carry Iris (grip_iris)
+func iris_carry_points() -> Array:     ## …so my copy of her rides them, like a real player's (remote_avatar._carried_by_me)
+	var out := []
+	for i in 2: if _carrying_test[i]: out.append(_hand_pos("L" if i == 0 else "R"))
+	return out
 var _carriers := {}             # "peer:hand" -> {"peer", "hand", "off"}
 const VR_HAND_LIFT := 16.0      # one human hand (Strength.ONE_HAND_KG); a desktop hold counts as both hands
 const DESK_LIFT := 38.0
@@ -556,7 +561,9 @@ func _move_hands(delta: float, space: PhysicsDirectSpaceState3D) -> void:
 const HOLD_K := 16.0            # 1/s: how tightly my hand follows the hand holding it (spring)
 const HOLD_SPEED := 2.5         # m/s: no faster than this (a limited force — a yank lags)
 const SLIP_M := 0.25            # past my reach by this much: my hand slips out of theirs
-const SHAKE_M := 0.025          # a shake = their hand reversing up/down by at least this much
+const SHAKE_M := 0.04           # a shake = their hand reversing up/down by at least this much (10-31: 2.5 → 4 cm …
+const SHAKE_GAP_S := 0.7        # … and each reversal within this of the last: PUMPING — Zeke 10-28 23:16, a plain 6.7 s
+                                #     hold counted 4 "shakes" from arm drift; a real handshake pumps ±5–10 cm at 1–3 Hz)
 const HAND_RETURN_SPEED := 0.8  # m/s: home again after a push / a handshake (eased, not snapped)
 var _hand_holds := {}           # side -> {peer, hand, who, t0, off, body, ext, dir, rev, shook}
 var _hand_pushed_t := {"L": 0.0, "R": 0.0, "U": 0.0, "D": 0.0}
@@ -632,13 +639,19 @@ func _shake_track(side: String, h: Dictionary, p: Vector3) -> void:
 		elif float(h.ext) - y > SHAKE_M: h.dir = -1; h.ext = y
 	elif int(h.dir) > 0:
 		if y > float(h.ext): h.ext = y
-		elif float(h.ext) - y > SHAKE_M: h.dir = -1; h.ext = y; h.rev = int(h.rev) + 1
+		elif float(h.ext) - y > SHAKE_M: h.dir = -1; h.ext = y; _shake_rev(h)
 	else:
 		if y < float(h.ext): h.ext = y
-		elif y - float(h.ext) > SHAKE_M: h.dir = 1; h.ext = y; h.rev = int(h.rev) + 1
+		elif y - float(h.ext) > SHAKE_M: h.dir = 1; h.ext = y; _shake_rev(h)
 	if not bool(h.shook) and int(h.rev) >= 2:
 		h.shook = true
 		_events.append({"type": "handshake", "by": h.who, "hand": _side_name(side), "t": Time.get_unix_time_from_system()})
+
+func _shake_rev(h: Dictionary) -> void:          # a reversal counts toward a shake only in a quick run of them (pumping)
+	var now := Time.get_ticks_msec() / 1000.0
+	h.run = 1 if now - float(h.get("rev_t", -10.0)) > SHAKE_GAP_S else int(h.get("run", 0)) + 1
+	h.rev_t = now
+	if int(h.run) >= 2: h.rev = int(h.rev) + (2 if int(h.run) == 2 else 1)   # a lone slow reversal (drift) never counts
 
 ## FEELING things hit me: anything fast arriving at my eye / hands. The eye gets knocked (momentum).
 func _sense_hits(delta: float) -> void:
@@ -732,7 +745,7 @@ func _carried_motion(delta: float) -> Vector3:
 	pt /= n
 	var cap := _carry_capacity()
 	var k: float = clamp(cap / CARRIED_KG, 0.15, 1.0)              # heavier than they can manage = I lag (my hover helps: CARRIED_KG)
-	var m: Vector3 = (pt - _pos) * min(1.0, 10.0 * delta * k)
+	var m: Vector3 = (pt - _pos) * min(1.0, 20.0 * delta * k)        # (10-31: 10 → 20/s — half the chase lag everyone else sees)
 	if cap < CARRIED_KG: m.y = min(m.y, 0.0)                        # can't lift me — only drag (or lower) me
 	return m.limit_length(6.0 * delta)
 
@@ -1643,6 +1656,7 @@ func _handle(r: Dictionary) -> Dictionary:
 			Net.iris_hand(on, hh, hs)
 			return {"ok": true}
 		"grip_iris":                          # (another bot, e.g. a test player) asks to carry Iris with hand 0/1
+			_carrying_test[clampi(int(r.get("hand", 1)), 0, 1)] = bool(r.get("on", true))
 			Net.carry_iris(bool(r.get("on", true)), int(r.get("hand", 1)), _vec(r.get("vel")) if r.has("vel") else Vector3.ZERO)
 			return {"ok": true}
 		"carry":                              # who may pick me up: {"allow": ["Zeke"]} / "all" / "none"
@@ -1720,6 +1734,8 @@ func _state() -> Dictionary:
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 20), "depth": depth_view(), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),
 		"iris_thrust_seen": float(Net.iris_remote().get_meta("iris_thrust", 0.0)) if Net.iris_remote() else -1.0,   # (a test player: Iris's thruster as I see it)
+		"iris_seen_at": _v3(Net.iris_remote()._head.global_position) if Net.iris_remote() else null,               # (a test player: where I DRAW her)
+		"iris_carry_rel": _v3(Net.iris_remote().carry_rel) if Net.iris_remote() and Net.iris_remote().carry_rel is Vector3 else null,   # (…relative to my carrying hands, same frame)
 		"follow": follow.status() if follow else {"on": false},
 		"body": {"close": _close, "push": _push, "speed_mps": snappedf(_vel.length(), 0.01), "knocked": _knock_v.length() > 0.05,
 			"hands": {"L": _v3(_hand_pos("L")), "R": _v3(_hand_pos("R")), "U": _v3(_hand_pos("U")) if _hand_at["U"] is Vector3 else "hanging", "D": _v3(_hand_pos("D")) if _hand_at["D"] is Vector3 else "hanging"},

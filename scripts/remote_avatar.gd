@@ -342,6 +342,7 @@ func _process(delta: float) -> void:
 		_head.global_transform = _head.global_transform.interpolate_with(_tgt[0], k)
 		_hands[0].global_transform = _hands[0].global_transform.interpolate_with(_tgt[1], k)
 		_hands[1].global_transform = _hands[1].global_transform.interpolate_with(_tgt[2], k)
+	if is_iris(): _carried_by_me(delta)
 	if _iris_eye_col: _iris_eye_col.global_transform = _head.global_transform
 	for i in 2:
 		var hp: Vector3 = _hands[i].global_position
@@ -426,6 +427,39 @@ func _process(delta: float) -> void:
 		var mp: Vector3 = me.get_pose()["head"].origin if me else Vector3(9999, 0, 9999)
 		var bp: Vector3 = _body.global_position
 		if Engine.get_physics_frames() > _hop_frame + 1 and bp.distance_to(cap_to) < 0.05 and Vector2(mp.x - bp.x, mp.z - bp.z).length() > 0.75: _body.collision_layer = Layers.WORLD
+
+## CARRYING IRIS WITHOUT LAG (10-31, Zeke+Vale spec §1 P0 "carrying or pushing Iris causes her to lag behind the hand").
+## Her body is her bot's: my hand pose goes to the server → her bot (played back DELAY late) → she chases it (≈ 0.1 s) →
+## her pose comes back to me (DELAY late again) ⇒ the eye I carry trailed my hand by ~0.3 s × hand speed. Same fix as her
+## held hand above (and B&S/BONELAB's held objects): MY copy of her rides MY carrying hand(s) at the grip offset, at once;
+## her bot still moves her for everyone else; let go ⇒ my copy eases back onto her real (network) pose over 0.35 s.
+## Her weight stays in the physics where it was (one hand lifts her hover-assisted 10.5 kg; can't-lift = her bot drags).
+var _no_carry_predict := OS.get_environment("IRIS_NO_CARRY_PREDICT") != ""   ## (tests: the before/after A/B)
+var _carry_w := 0.0
+var _carry_off = null           ## her eye relative to the centre of my carrying hands, taken when the grip (or a 2nd hand) closed
+var _carry_n := 0
+var _carry_at := Vector3.ZERO
+var carry_dev := 0.0            ## (tests) how far my drawn copy sits from the network one right now
+var carry_rel = null            ## (tests) where I DRAW her relative to my carrying hands' centre, this frame (null = not carrying)
+func _carried_by_me(delta: float) -> void:
+	var me = Net.world.player if Net.world else null
+	var pts: Array = me.iris_carry_points() if me and me.has_method("iris_carry_points") else []
+	var net_at: Vector3 = _head.global_position
+	if not pts.is_empty():
+		var c := Vector3.ZERO
+		for p in pts: c += p
+		c /= pts.size()
+		if _carry_off == null or pts.size() != _carry_n:
+			var from: Vector3 = net_at.lerp(_carry_at, _carry_w) if _carry_w > 0.0 else net_at
+			_carry_off = (from - c).limit_length(0.3); _carry_n = pts.size()        # (her bot: the same 0.3 m rule)
+		_carry_at = c + (_carry_off as Vector3)
+	else:
+		_carry_off = null; _carry_n = 0
+	if _no_carry_predict: _carry_w = 0.0
+	else: _carry_w = clampf(_carry_w + (delta / 0.12 if not pts.is_empty() else -delta / 0.35), 0.0, 1.0)
+	if _carry_w > 0.0: _head.global_position = net_at.lerp(_carry_at, _carry_w)
+	carry_dev = _head.global_position.distance_to(net_at)
+	carry_rel = (_head.global_position - (_carry_at - (_carry_off as Vector3))) if _carry_off != null else null
 
 func _mat(c: Color, emit := Color.BLACK, e := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = 0.5
