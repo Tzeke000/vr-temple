@@ -138,17 +138,24 @@ func _ready() -> void:
 	dropped.connect(func(_p): Props.local_dropped(self))
 	grabbed.connect(func(_p, _by): _weigh_grab.call_deferred())
 
-## VR grab vs your strength: past two hands' capacity it slips out of your grip; past one hand's it needs
-## your second hand on it within a moment (BONELAB-style). Desktop holds are force-limited instead.
+## VR grab vs your strength (Zeke 10-29 RULE: "too heavy to lift ≠ can't grab — you can still GRAB it, it just doesn't
+## move"). The grab always holds: the hold is FORCE-LIMITED (_phys_hold, Strength.max_force), so past your strength gravity
+## wins — the thing stays on the floor, your hand stays ON it (the BONELAB ghost shows your real hand) and you can still
+## drag it. It only slips out the way any hold does: your hand pulled SLIP_M away from it. This used to DROP it at once
+## (past two hands) or after 0.8 s without a second hand — a grab that was refused. Now it just tells you why it won't lift.
 func _weigh_grab() -> void:
 	var pl = Net.world.player if Net.world else null
 	if pl == null or pl.get("rig_kind") != "vr" or not is_picked_up() or jointed: return
+	# (the RIGID comfort hold — physics_hold off — is a kinematic carry with no force limit: there a too-heavy thing still has
+	# to be refused, or it would float up in your hand)
 	if mass > Strength.capacity(pl, 2) * 1.3:
-		drop(); pl.show_notice("%.0f kg — too heavy to lift" % mass); return
+		if not phys_hold: drop()
+		pl.show_notice("%.0f kg — too heavy to lift%s" % [mass, ". You can drag it." if phys_hold else ""]); return
 	if mass > Strength.capacity(pl, 1) * 1.3:
 		await get_tree().create_timer(0.8).timeout
 		if is_picked_up() and not (_grab_driver and _grab_driver.secondary):
-			drop(); pl.show_notice("%.0f kg — use both hands" % mass)
+			if not phys_hold: drop()
+			pl.show_notice("%.0f kg — use both hands%s" % [mass, " to lift it" if phys_hold else ""])
 
 ## Godot calls this for every AWAKE body each physics step (whoever woke it: a hit, a grab, a reset, a script) —
 ## the cheapest reliable way to tell the impact system "watch me" (sleeping_state_changed misses script wake-ups).
