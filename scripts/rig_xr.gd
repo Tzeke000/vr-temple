@@ -501,7 +501,13 @@ func _try_quiver(i: int) -> bool:
 			var d: float = a.global_position.distance_to(palm.global_position)
 			if d < bd: bd = d; best = a
 	if best == null: return false
-	best.global_transform = Transform3D(palm.global_transform.basis * Basis(Vector3.RIGHT, -PI * 0.5), palm.global_position)
+	# (10-31, Zeke 10-29 at the range: "why did it make me grab the MIDDLE?" — "nocking is nearly impossible"): the arrow came
+	# out by its CENTRE (origin on the palm), tip back along the forearm, nock 39 cm out past the fingers — so bringing the
+	# nock to the string meant holding your hand 40 cm in front of it. B&S teleports a quiver arrow into the hand by its
+	# NOCK grip (research bas_bow_arrow_code §6: ObjectHandleArrowBack): pinched just ahead of the nock, the shaft running
+	# out along the fingers like a dart — your hand at the string IS the nock at the string.
+	var ab := palm.global_transform.basis * Basis(Vector3.RIGHT, PI * 0.5)        # arrow −Y (tip) = palm −Z (the fingers)
+	best.global_transform = Transform3D(ab, palm.global_position - ab * QUIVER_PINCH)
 	best.linear_velocity = Vector3.ZERO
 	# a PRECISE grab (keeps the pose just set: shaft along the hand) — XR Tools only does that for objects already in its
 	# grab area, which the teleported arrow isn't until the next physics step (bug sweep 3 #11)
@@ -515,6 +521,7 @@ func _try_quiver(i: int) -> bool:
 ## a bow (or reach toward a shoulder) a leather quiver hangs across your back at EACH shoulder, its mouth exactly where
 ## _try_quiver takes from, fletchings showing while there are arrows to take; a hand entering a mouth gives a soft tick,
 ## and the first bow you pick up says where they are. Head-YAW only (it rides your back, not your nod). Visible in mirrors.
+const QUIVER_PINCH := Vector3(0, 0.39 - 0.035, 0)        ## (arrow local) where a quiver-drawn arrow sits in the palm: 3.5 cm in from the nock
 const QUIVER_SPOT := Vector3(0.12, -0.12, 0.2)          ## (× side on x) — the same point _try_quiver measures from
 var _quivers: Array = []
 var _quiver_in := [false, false]
