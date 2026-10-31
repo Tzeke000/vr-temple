@@ -16,6 +16,8 @@ const OWN_ARMS := 1 << 12          ## L13 my own arm segments: props bump them, 
 const MY_HANDS := 1 << 17
 const PLAYER_BODY := 1 << 19
 const PROP_SOLID := 1 << 20     ## L21 (10-31) solid for PROPS only — a button cap a beaker rests on while your hand still sinks into it
+const BODY_BLOCK := 1 << 9      ## L10 (10-31) solid for LOCOMOTION bodies only (XR Tools PlayerBody / CharacterBody scan L1-10): Iris's
+                                ## eye — walk into it and you stop; hands, props, webs, rays, sight don't see this layer
 const CLIMBABLE := 1 << 18      ## L19 XR Tools climbable holds (pickup grab mask includes it)
 const UI := 1 << 22             ## L23 pointable menus (XR Tools pointer default mask includes it)
 const CLOTH := 1 << 23          ## L24 soft-body cloth (cloth.gd): it scans solids, NOTHING scans it — pushed, never pushes

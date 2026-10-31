@@ -28,7 +28,7 @@ var _gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity", 
 
 func _ready() -> void:
 	collision_layer = Layers.PLAYER_BODY             # (was WORLD: props' solver contacts plowed them with infinite mass)
-	collision_mask = Layers.WORLD | Layers.PROPS
+	collision_mask = Layers.WORLD | Layers.PROPS | Layers.BODY_BLOCK   # (10-31) + Iris's eye: walk into it and you stop
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new(); cap.height = 1.7; cap.radius = 0.3
 	col.shape = cap

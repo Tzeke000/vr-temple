@@ -458,6 +458,7 @@ func _carried_by_me(delta: float) -> void:
 	if _no_carry_predict: _carry_w = 0.0
 	else: _carry_w = clampf(_carry_w + (delta / 0.12 if not pts.is_empty() else -delta / 0.35), 0.0, 1.0)
 	if _carry_w > 0.0: _head.global_position = net_at.lerp(_carry_at, _carry_w)
+	if iris: iris.block_on = pts.is_empty() and _carry_w == 0.0      # (10-31) carried against my chest: don't wall me off
 	carry_dev = _head.global_position.distance_to(net_at)
 	carry_rel = (_head.global_position - (_carry_at - (_carry_off as Vector3))) if _carry_off != null else null
 

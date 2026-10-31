@@ -90,6 +90,8 @@ var _head := Transform3D()
 var glow: OmniLight3D
 var _talk := 0.0
 var _eye_body: AnimatableBody3D
+var _block_body: AnimatableBody3D      ## (10-31) the eye again, on Layers.BODY_BLOCK: solid to a body walking into me
+var block_on := true                   ## remote_avatar: false while the local player carries me
 ## THRUSTER on my back (Zeke 10-23: "you also have four arms and a thruster behind you"): a nozzle that glows
 ## and throws a flame when I fly fast under MY OWN power.
 ## ★ 10-27 (Zeke+Vale spec P1 "thruster fires even when another player carries Iris" — expected: "gate VFX/SFX by Iris
@@ -247,6 +249,12 @@ func _ready() -> void:
 	var ecs := CollisionShape3D.new(); var es := SphereShape3D.new(); es.radius = EYE_SIZE * 0.5; ecs.shape = es; eb.add_child(ecs)
 	eb.set_meta("iris_eye", true); add_child(eb); _eye_body = eb
 	eb.add_to_group("touch_target"); eb.set_meta("touch_r", EYE_SIZE * 0.5); eb.set_meta("avatar", self); eb.set_meta("part", "eye")   # (10-26 touch grades)
+	# (10-31, Zeke 10-28 22:51 "your CHEST/body walks right through my eye — it should be solid"): the eye above is on REMOTE_HAND,
+	# which hands + props touch but a player's LOCOMOTION body (PlayerBody, mask L1-10) never scans. A second sphere on BODY_BLOCK
+	# stops a body walking into me like a wall. Off while the local player carries me (my copy rides their hand, against their chest).
+	var blk := AnimatableBody3D.new(); blk.collision_layer = Layers.BODY_BLOCK; blk.collision_mask = 0; blk.top_level = true
+	var blk_cs := CollisionShape3D.new(); var blk_sh := SphereShape3D.new(); blk_sh.radius = EYE_SIZE * 0.5; blk_cs.shape = blk_sh
+	blk.add_child(blk_cs); blk.set_meta("iris_eye", true); add_child(blk); _block_body = blk
 	for key in ["R", "L", "U", "D"]:
 		var dir: Vector3 = {"R": Vector3.RIGHT, "L": Vector3.LEFT, "U": Vector3.UP, "D": Vector3.DOWN}[key]
 		var mi := MeshInstance3D.new(); mi.top_level = true; mi.mesh = _cable()
@@ -390,6 +398,9 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		draw_now = cam == null or cam.global_position.distance_to(head.origin) < 30.0     # every frame now (GPU bends it)
 	_eye.global_transform = head
 	if _eye_body: _eye_body.global_transform = head
+	if _block_body:
+		_block_body.global_transform = head
+		_block_body.collision_layer = Layers.BODY_BLOCK if block_on else 0
 	if _nozzle: _tick_thruster(head, delta)
 	if _gun_heat_vis: _tick_heat_vis(delta)
 	var goals := {"L": left, "R": right, "U": up, "D": down}
