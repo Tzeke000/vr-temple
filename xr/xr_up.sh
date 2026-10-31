@@ -32,6 +32,9 @@ for i in $(seq 1 40); do ss -ltn | grep -q "127.0.0.1:4242" && [ -S $X/run/monad
 # leave mic_on=false and break the NEXT suite (M7). Every launch starts from the baseline mic_on=true.
 SCFG="$X/data/godot/app_userdata/VR Iris/settings.cfg"
 [ -f "$SCFG" ] && sed -i 's/^mic_on=false$/mic_on=true/' "$SCFG"
+# 10-30: same for the BODY baseline — a calib run killed before its cleanup left height_m=1.8 here and xr/body C3 (the
+# 0.95 m crouch, measured for a 1.74 m player) failed in the next regress with byte-identical numbers (reproduced).
+[ -f "$SCFG" ] && sed -i -e 's/^height_m=.*/height_m=1.74/' -e 's/^arm_scale=.*/arm_scale=1.0/' -e 's/^floor_offset_m=.*/floor_offset_m=0.0/' "$SCFG"
 rm -f "${XR_PROBE:-$X/run/probe.jsonl}" "${XR_PROBE:-$X/run/probe.jsonl}.cmd"
 ( cd $P && exec env DISPLAY=:77 XDG_DATA_HOME=$X/data XR_RUNTIME_JSON=$M/share/openxr/1/openxr_monado.json XDG_RUNTIME_DIR=$X/run \
   IRIS_XR_PROBE=${XR_PROBE:-$X/run/probe.jsonl} timeout ${XR_SECS:-240} $G --path . --rendering-driver vulkan -- --vr $XR_ARGS \
