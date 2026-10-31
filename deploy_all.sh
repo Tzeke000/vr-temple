@@ -6,6 +6,9 @@ cd /data/projects/vr_iris/project
 timeout 300 ~/.local/bin/godot --headless --path . --export-release "LinuxServer" ../build_server/VRIrisServer.x86_64 > /tmp/iris_phys/exp_srv.log 2>&1
 timeout 400 ~/.local/bin/godot --headless --path . --export-release "Windows" ../build/VRIris.exe > /tmp/iris_phys/exp_win.log 2>&1
 echo exported
+# (10-30) the client is public (GitHub): no temple address, key or server file may ride in it (invite.txt/join.txt are
+# the friend's private part and never live in the project)
+bash /data/projects/vr_iris/harness/leakcheck.sh ../build/VRIris.exe ../build/VRIris.pck || { echo "LEAKCHECK FAILED — not deploying"; exit 1; }
 cd ..
 ./deploy_temple_server.sh > /tmp/iris_phys/deploy.log 2>&1 && echo deployed
 systemctl --user stop iris-vr-presence && cp build_server/VRIrisServer.x86_64 build_server/VRIrisServer.pck bot/ && systemctl --user start iris-vr-presence
