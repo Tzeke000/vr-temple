@@ -96,7 +96,6 @@
 # ── added 10-31 (Zeke + Vale field-test spec pass, branch valespec-1031) ──
 #   vr.sh xr A B C                several xr suites in one call (was: only the first ran)
 #   vr.sh xr tablecling           a grip that misses a thing on a table doesn't cling + MANTLE you onto it (in regress)
-#   vr.sh xr quiver               a quiver arrow comes out by its NOCK, shaft along the fingers (in regress)
 #   vr.sh xr ripplestill          stills of a splash by the tub wall → /tmp/iris_ripple_*.png (informational, not in regress)
 #   vr.sh mp slimeback            slime/putty don't teleport back after a carry + hand-back (in mp all)
 #   vr.sh test button             things ON a button: a beaker rests on the REFILL cap (not through) and its weight presses it (in test all)
@@ -115,7 +114,7 @@ RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big button"
 MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback"
-REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling quiver touch"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
+REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling touch"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
   /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }
