@@ -29,6 +29,60 @@ var playbackpausedonmark = false
 var lastemittedaudiobufferpitchscale = 1.0
 var runninglagtimeminimum = -1.0
 
+## CATCH-UP WITHOUT A PITCH SHIFT (VR Iris 10-31, open list 10-29: "your voice pitches UP when my game catches up after a
+## stall"). Stock TwoVoIP drained a backlog by playing at pitch_scale 1.4 (a fifth higher, ~2 s after a 1 s hitch) and
+## stretched a short buffer at 0.7. Now the decoder is only fed up to the lag target; packets past that wait here, and when
+## the whole lag (decoded + held + output latency) goes past target + tolerance the OLDEST held packets are dropped back to
+## the target — the listener skips the stale audio and hears the talker live again, at the talker's own pitch.
+var held_packets = [ ]           # [packet, fec] in play order, not yet decoded
+var dropped_frames = 0           # audio frames dropped for latency (stats / tests)
+
+func pending_frames() -> int:
+	return held_packets.size()*opusframesize
+
+func _lag_time(with_held: bool) -> float:
+	var n = audio_stream_playback_opus.queue_length_frames() + (pending_frames() if with_held else 0)
+	return audioserveroutputlatency + n*1.0/audiostreamopus.opus_sample_rate
+
+func _push(packet, fec):
+	if playingrecording:
+		audio_stream_playback_opus.push_opus_packet(packet, lenchunkprefix, fec)
+		return
+	held_packets.push_back([packet, fec])
+	_feed()
+
+## decode held packets until the decoder holds the lag target (one frame of headroom: physics ticks are ~11 ms)
+func _feed():
+	var frametime = opusframesize*1.0/audiostreamopus.opus_sample_rate
+	while held_packets.size() > 0 and _lag_time(false) < audio_buffer_lag_time_target + frametime \
+			and opusframesize <= audio_stream_playback_opus.available_space_frames():
+		var hp = held_packets.pop_front()
+		audio_stream_playback_opus.push_opus_packet(hp[0], lenchunkprefix, hp[1])
+
+## past the latency bound: drop the oldest held audio back down to the target (never while waiting to start). Once per
+## physics tick, not per packet: a stall's backlog arrives in one frame, and trimming mid-burst left its tail on top
+func _trim():
+	if playbackpausedonmark or held_packets.is_empty():
+		return
+	if _lag_time(true) <= audio_buffer_lag_time_target + audio_buffer_lag_time_target_tolerance:
+		return
+	var n = 0
+	while held_packets.size() > 0 and _lag_time(true) > audio_buffer_lag_time_target:
+		held_packets.pop_front()
+		n += 1
+	dropped_frames += n*opusframesize
+	print("voip catch-up: dropped ", n, " old frames (", n*opusframesize*1000/audiostreamopus.opus_sample_rate, " ms) for latency")
+
+## the stream ends / restarts: everything held goes to the decoder first (what won't fit is dropped, oldest first)
+func _flush_held():
+	while held_packets.size() > 0:
+		if opusframesize > audio_stream_playback_opus.available_space_frames():
+			dropped_frames += pending_frames()
+			held_packets.clear()
+			break
+		var hp = held_packets.pop_front()
+		audio_stream_playback_opus.push_opus_packet(hp[0], lenchunkprefix, hp[1])
+
 
 func _ready():
 	audioplayeropus = get_parent().findaudioplayer() if get_parent().has_method("findaudioplayer") else get_parent()
@@ -55,7 +109,7 @@ func setrecopusvalues(opus_sample_rate, opus_channels):
 
 func unpausewhenbufferready():
 	assert (playbackpausedonmark)
-	var bufferlengthtime = audioserveroutputlatency + audio_stream_playback_opus.queue_length_frames()*1.0/audiostreamopus.opus_sample_rate
+	var bufferlengthtime = _lag_time(true)
 	if bufferlengthtime > audio_buffer_lag_time_target:
 		audio_stream_playback_opus.mark_end_opus_stream(true)
 		playbackpausedonmark = false
@@ -77,6 +131,8 @@ func receive_audio_packet(packet):
 			print("audio json packet ", h)
 
 			if h.has("talkingtimestart"):
+				if audio_stream_playback_opus != null:
+					_flush_held()
 				setrecopusvalues(h["opussamplerate"], h.get("opuschannels", 2))
 				lenchunkprefix = int(h["lenchunkprefix"])
 				opusstreamcount = int(h["opusstreamcount"])
@@ -94,6 +150,7 @@ func receive_audio_packet(packet):
 				inopusstream = true
 
 			elif h.has("talkingtimeend"):
+				_flush_held()
 				if playbackpausedonmark and audio_stream_playback_opus.queue_length_frames() == 0:
 					audio_stream_playback_opus.mark_end_opus_stream(true)
 				audio_stream_playback_opus.mark_end_opus_stream(false)
@@ -106,7 +163,7 @@ func receive_audio_packet(packet):
 		pass
 
 	elif lenchunkprefix == 0:
-		audiostreamopus.push_opus_packet(packet, lenchunkprefix, 0)
+		_push(packet, 0)
 		opusframecount += 1
 		if playbackpausedonmark:
 			unpausewhenbufferready()
@@ -127,7 +184,7 @@ func receive_audio_packet(packet):
 			while opusframecountR >= Noutoforderqueue:
 				print("shifting outoforderqueue ", opusframecountI, " ", ("null" if outoforderchunkqueue[0] == null else len(outoforderchunkqueue[0])))
 				if outoforderchunkqueue[0] != null:
-					audio_stream_playback_opus.push_opus_packet(outoforderchunkqueue[0], lenchunkprefix, 0)
+					_push(outoforderchunkqueue[0], 0)
 					opusframequeuecount -= 1
 				else:
 					var nextvalidpacketforfec = packet
@@ -135,7 +192,7 @@ func receive_audio_packet(packet):
 						if outoforderchunkqueue[i] != null:
 							nextvalidpacketforfec = outoforderchunkqueue[i]
 							break
-					audio_stream_playback_opus.push_opus_packet(nextvalidpacketforfec, lenchunkprefix, 1)
+					_push(nextvalidpacketforfec, 1)
 				outoforderchunkqueue.pop_front()
 				outoforderchunkqueue.push_back(null)
 				opusframecountR -= 1
@@ -145,10 +202,7 @@ func receive_audio_packet(packet):
 			outoforderchunkqueue[opusframecountR] = packet
 			opusframequeuecount += 1
 			while outoforderchunkqueue[0] != null and opusframecount + opusframequeuecount >= Npacketinitialbatching:
-				if opusframesize > audio_stream_playback_opus.available_space_frames():
-					print("!!! segment space filled up")
-					break
-				audio_stream_playback_opus.push_opus_packet(outoforderchunkqueue.pop_front(), lenchunkprefix, 0)
+				_push(outoforderchunkqueue.pop_front(), 0)
 				outoforderchunkqueue.push_back(null)
 				opusframecount += 1
 				opusframequeuecount -= 1
@@ -180,22 +234,14 @@ func _physics_process(delta):
 		print("Skips during playback: ", currskips - prevskips)
 		prevskips = currskips
 		
-	var bufferlengthtime = audioserveroutputlatency + queuelengthframes*1.0/audiostreamopus.opus_sample_rate
+	_feed()
+	if playbackpausedonmark and held_packets.size() > 0:
+		unpausewhenbufferready()
+	_trim()
 	if not playbackpausedonmark:
-		runninglagtimeminimum = bufferlengthtime
-		if lastemittedaudiobufferpitchscale == 1.0:
-			if abs(bufferlengthtime - audio_buffer_lag_time_target) > audio_buffer_lag_time_target_tolerance:
-				setpitchscale(0.7 if (bufferlengthtime < audio_buffer_lag_time_target) else 1.4)
-				print(" set lastemittedaudiobufferpitchscale to ", lastemittedaudiobufferpitchscale)
-
-		elif (lastemittedaudiobufferpitchscale < 1.0) == (bufferlengthtime > audio_buffer_lag_time_target):
-			setpitchscale(1.0)
-			print(" set lastemittedaudiobufferpitchscale to ", lastemittedaudiobufferpitchscale)
-	
-	# leave the run-out at the same pitchscale
-	#elif lastemittedaudiobufferpitchscale != 1.0:
-	#	setpitchscale(1.0)
-	#	print(" set lastemittedaudiobufferpitchscale to ", lastemittedaudiobufferpitchscale)
+		runninglagtimeminimum = _lag_time(true)
+	# (no pitch_scale catch-up any more: 1.4x to drain a backlog / 0.7x to stretch a short one shifted the voice's pitch —
+	# a backlog is dropped by _trim, a short buffer just plays on)
 
 
 func replayrecording(speedup, recordedheader, recordedopuspackets, recordedfooter):
