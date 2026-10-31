@@ -90,31 +90,57 @@ static func add(b: RigidBody3D, cfg: Dictionary, name := "Pierce") -> Node:
 	return n
 
 ## (10-31, Zeke 10-29 "the stab sounds don't match wood vs metal" on the iron-strapped oak chest): a collider can carry a
-## per-point SURFACE MAP (meta "surface_map" = a JSON of triangle centroids in its own frame + an iron flag, from the model's
-## baked metallic channel — tools/chest_metal.gd). With the hit point, the nearest triangle decides: iron → "metal" (a
-## clang/scrape, never pierced), else its "surface". 9k points brute force ≈ 1 ms, once per candidate hit.
+## per-point SURFACE MAP (meta "surface_map" = a JSON of its triangles in its own frame + an iron flag, from the model's
+## baked metallic channel — tools/chest_metal.gd). With the hit point and normal, a short ray in along the normal finds the
+## first triangle the blade really meets: iron → "metal" (a clang/scrape, never pierced), else its "surface". (The collider
+## box sits at the straps' outer face, ~4 cm proud of the recessed oak: the hit point's NEAREST centroid was often a strap's
+## edge, and an oak point picked by centroid could lie behind a strap — vrleft 10-31.) Old maps without "tri": nearest centroid.
 static var _smaps := {}
-static func _surface_at(c: Node3D, at: Vector3) -> String:
+const _SM_OUT := 0.03            # the ray starts this far outside the hit point…
+const _SM_IN := 0.12             # …and looks this far in
+static func _surface_at(c: Node3D, at: Vector3, n = null) -> String:
 	var path := str(c.get_meta("surface_map"))
 	if not _smaps.has(path):
 		var d = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 		var pa := PackedVector3Array(); var fl := PackedByteArray()
+		var tv := PackedVector3Array(); var tc := PackedVector3Array(); var tr := PackedFloat32Array(); var tf := PackedByteArray()
 		if d is Dictionary:
 			for q in d.get("pts", []): pa.append(Vector3(q[0], q[1], q[2])); fl.append(int(q[3]))
-		_smaps[path] = [pa, fl]
-	var pa: PackedVector3Array = _smaps[path][0]; var fl: PackedByteArray = _smaps[path][1]
+			for q in d.get("tri", []):
+				var a := Vector3(q[0], q[1], q[2]); var b := Vector3(q[3], q[4], q[5]); var e := Vector3(q[6], q[7], q[8])
+				var cen := (a + b + e) / 3.0
+				tv.append_array([a, b, e]); tc.append(cen); tf.append(int(q[9]))
+				tr.append(maxf(cen.distance_to(a), maxf(cen.distance_to(b), cen.distance_to(e))))
+		_smaps[path] = [pa, fl, tv, tc, tr, tf]
+	var sm: Array = _smaps[path]
+	var inv := c.global_transform.affine_inverse()
+	var lp := inv * at
+	var tc: PackedVector3Array = sm[3]
+	if n is Vector3 and (n as Vector3).length() > 0.5 and not tc.is_empty():
+		var ln: Vector3 = (inv.basis * (n as Vector3)).normalized()
+		var o := lp + ln * _SM_OUT; var dir := -ln
+		var mid := o + dir * ((_SM_OUT + _SM_IN) * 0.5); var half := (_SM_OUT + _SM_IN) * 0.5
+		var tv: PackedVector3Array = sm[2]; var tr: PackedFloat32Array = sm[4]; var tf: PackedByteArray = sm[5]
+		var best := INF; var bi := -1
+		for i in tc.size():
+			if tc[i].distance_to(mid) > tr[i] + half: continue
+			var hit = Geometry3D.ray_intersects_triangle(o, dir, tv[3 * i], tv[3 * i + 1], tv[3 * i + 2])
+			if hit != null:
+				var dd := o.distance_to(hit)
+				if dd < best and dd <= _SM_OUT + _SM_IN: best = dd; bi = i
+		return ("metal" if tf[bi] == 1 else "") if bi >= 0 else ""
+	var pa: PackedVector3Array = sm[0]; var fl: PackedByteArray = sm[1]
 	if pa.is_empty(): return ""
-	var lp := c.global_transform.affine_inverse() * at
 	var best := INF; var bi := 0
 	for i in pa.size():
 		var dd := lp.distance_squared_to(pa[i])
 		if dd < best: best = dd; bi = i
 	return "metal" if fl[bi] == 1 else ""
 
-static func mat_of(c: Object, at = null) -> String:
+static func mat_of(c: Object, at = null, n = null) -> String:
 	if c == null: return "stone"
 	if at != null and c is Node3D and c.has_meta("surface_map"):
-		var sm := _surface_at(c, at)
+		var sm := _surface_at(c, at, n)
 		if sm != "": return sm
 	if c.has_meta("material"): return str(c.get_meta("material"))
 	if c.has_meta("surface"): return str(c.get_meta("surface"))
@@ -184,7 +210,7 @@ func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3, pre_solver := t
 		var vh := v - a * v.dot(a)                     # ignore motion ALONG the edge (a drawing cut is fine)
 		travel = rad_to_deg(drive.angle_to(vh)) if vh.length() > 0.05 else 90.0
 	var square := rad_to_deg(drive.angle_to(-(h.normal as Vector3)))
-	var key := mat_of(col, h.position)
+	var key := mat_of(col, h.position, h.normal)
 	var m := row(key)
 	var hands := _hands()
 	var E := 0.5 * (blade.mass + ARM_KG * hands) * vn * vn
