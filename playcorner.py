@@ -31,11 +31,11 @@ T["B5 the hook holds (hanging point fixed)"] = pc["bag_hook_drift_m"] < 0.01
 
 # BEACH BALL
 bb = p0["beachball"]
-T["BB1 beach ball: 0.05 kg SPHERE, bounce 0.8"] = abs(bb["kg"] - 0.05) < 0.002 and bb["shape"] == "sphere" and bb["bounce"] == 0.8 and bb["shapes"] == 1
+T["BB1 beach ball: 0.10 kg SPHERE (a real 51 cm vinyl one: 102 g), bounce 0.8"] = abs(bb["kg"] - 0.10) < 0.004 and bb["shape"] == "sphere" and bb["bounce"] == 0.8 and bb["shapes"] == 1
 c({"cmd": "place", "prop": "play_beachball", "at": L(1.8, 5.0, 1.5)})
 time.sleep(1.4); vfall = at("play_beachball")["v"]
 print("beach ball falling from 5 m: speed after 1.4 s", vfall, "(a stone would be at 13.7)")
-T["BB2 it FLOATS: falls at ~3 m/s, not 9.8 m/s per second"] = vfall < 4.0
+T["BB2 it FLOATS: falls at ~4 m/s (its terminal speed), not 9.8 m/s per second"] = vfall < 4.6
 rebs = []
 for trial in range(2):
     c({"cmd": "place", "prop": "play_beachball", "at": L(1.8, 1.6, 1.5)})
@@ -49,6 +49,14 @@ c({"cmd": "place", "prop": "play_beachball", "at": L(1.8, 1.5, 1.5), "v": [Z[i] 
 time.sleep(0.6); vb = at("play_beachball")["v"]
 print("beach ball batted at 8 m/s: 0.6 s later", vb)
 T["BB4 batted at 8 m/s it slows down in the air (< 5 m/s after 0.6 s)"] = vb < 5.0
+
+# (10-31, Zeke 10-29 "kicking the beach ball: way too much air resistance — it dies in the air") a kick's launch (the kick's
+# Δv = (1+e)·m_foot/(m_foot+m)·9 m/s ≈ 15 m/s) at 15° up: how far does it get in 1 s? A real one flies a few metres.
+c({"cmd": "place", "prop": "play_beachball", "at": L(1.8, 1.0, -1.0), "v": [Z[i] * 14.5 + Y[i] * 3.9 for i in range(3)]})
+p_k0 = at("play_beachball")["at"]; time.sleep(1.0); p_k1 = at("play_beachball")["at"]
+dk = abs(dot([p_k1[i] - p_k0[i] for i in range(3)], Z))
+print("beach ball kicked at 15 m/s: %.2f m along the kick after 1 s" % dk)
+T["BB5 kicked (15 m/s), it flies a few metres in the first second (≥ 4 m) — not a football (< 9 m)"] = 4.0 <= dk < 9.0
 
 # FOOTBALL
 fb = p0["football"]
