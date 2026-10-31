@@ -750,7 +750,9 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 		var ip := peer_ip(id)
 		var nl: Array = [] if nets == null else (Array(nets) if (nets is Array or nets is PackedStringArray) else [str(nets)])
 		owner_remote = nets == null or not ip_in_nets(ip, nl)
-		print("[net] owner check %d (%s): %s" % [id, name_, "REMOTE → guest" if owner_remote else "home network"])
+		# (the address only with [access] log_owner_ip=true — a one-off, to see what the CT sees from the tower when filling home_nets)
+		var shown: String = (" from " + ip) if bool(_cfg.get_value("access", "log_owner_ip", false)) else ""
+		print("[net] owner check %d (%s)%s: %s" % [id, name_, shown, "REMOTE → guest" if owner_remote else "home network"])
 		if owner_remote: name_ = name_ + REMOTE_SUFFIX
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
