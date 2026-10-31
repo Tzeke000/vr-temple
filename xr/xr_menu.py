@@ -65,13 +65,15 @@ def run(name, cfg):
 
     # M7 TRIPLE-TAP right B = microphone on/off (Zeke 10-26; no power active), twice = back on; two taps alone do nothing
     def tap_b(n):
+        # (10-30) 120 ms down / 120 ms up (was 70/90): the sim game runs ~15 fps on a loaded server and a 70 ms press can
+        # fall between two OpenXR action syncs — a lost tap (M7 "3 more False"). Still ≤ rig_xr.B_GAP_S (0.4 s) apart.
         for _ in range(n):
             with R.edit():
                 R.ctrl[1].b["b_click"] = True
-            time.sleep(0.07)
+            time.sleep(0.12)
             with R.edit():
                 R.ctrl[1].b["b_click"] = False
-            time.sleep(0.09)
+            time.sleep(0.12)
     m0 = xr.fresh(0.3)["mic_on"]
     tap_b(2); m2 = xr.fresh(1.2)["mic_on"]
     tap_b(3); m3 = xr.fresh(0.8)["mic_on"]
@@ -82,18 +84,26 @@ def run(name, cfg):
     # M1 hold X 3 s
     with R.edit():
         R.ctrl[0].b["a_click"] = True
+    # (10-30) the 3 s hold is GAME time (wrist_menu._x_hold sums _process delta); on a loaded server (renders on the V100,
+    # ~16 fps) Godot drops frame time and 3 s of game took 4.7 s of wall clock — the old 4.5 s close window then failed
+    # M1 and cascaded M2/M3 with nothing wrong in the game. Windows are generous; "not before 2.4 s" still bounds it.
+    t_on = time.time()
     early = xr.fresh(2.4)["menu"]
-    opened = xr.wait(lambda s: s["menu"] is True, 3.0)
+    opened = xr.wait(lambda s: s["menu"] is True, 6.0)
+    t_open = time.time() - t_on
     with R.edit():
         R.ctrl[0].b["a_click"] = False
-    check(name + " M1 hold left X opens the menu at ~3 s", early is False and opened is not None, "at 2.4 s menu=%s" % early)
+    check(name + " M1 hold left X opens the menu at ~3 s", early is False and opened is not None,
+          "at 2.4 s menu=%s, open after %.1f s wall, fps %s" % (early, t_open, (opened or xr.last or {}).get("fps")))
     xr.fresh(0.3)
     with R.edit():
         R.ctrl[0].b["a_click"] = True
-    closed = xr.wait(lambda s: s["menu"] is False, 4.5)
+    t_on = time.time()
+    closed = xr.wait(lambda s: s["menu"] is False, 8.0)
     with R.edit():
         R.ctrl[0].b["a_click"] = False
-    check(name + " M1 hold X again closes it", closed is not None)
+    check(name + " M1 hold X again closes it", closed is not None,
+          "closed after %.1f s wall, fps %s" % (time.time() - t_on, (closed or xr.last or {}).get("fps")))
 
     # M2 tap
     xr.fresh(0.3)
@@ -405,7 +415,8 @@ def panel_checks(xr, name):
         txt = field()
         check(name + " M11g BKSP deletes one character", txt == base[:-1], "%r → %r" % (base, txt))
         base = txt
-        key("Bksp", hold=1.4)                                            # held: repeats
+        key("Bksp", hold=2.0)        # held: repeats (10-30: was 1.4 s — the repeat runs on GAME time, one per frame, and at the
+        #                              loaded sim's ~15 fps 1.4 s of wall clock gave 4, not 5; a headset at 72+ fps gives ~13)
         txt = field()
         check(name + " M11h holding BKSP keeps deleting", len(base) - len(txt) >= 5 and base.startswith(txt), "%d deleted (%r → %r)" % (len(base) - len(txt), base, txt))
         key("Enter"); time.sleep(0.3)

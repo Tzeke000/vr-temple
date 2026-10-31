@@ -727,6 +727,10 @@ def main():
     time.sleep(0.5)
 
     # ================================================================ W20–W23 CHARGED JUMPS + WALL RUNNING (spec §8)
+    # (10-30) a jump TAP = 0.11 s (was 0.08): the sim game runs ~15 fps on a loaded server (66 ms frames) and an 80 ms press
+    # can fall between two OpenXR action syncs — W23 lost one wall jump of four ([2.9, 2.9, None, 2.9]). Still a tap:
+    # power_web_vr counts < web_tuning.jump_tap_s (0.15 s of game time) as one.
+    TAP = 0.11
     def a_press(secs):                               # (the JUMP button: right A)
         with R.edit():
             R.ctrl[1].b["a_click"] = True
@@ -742,7 +746,7 @@ def main():
     xr.cmd(cmd="set", section="powers", key="power", value="web")
     body(city(-3, 0.05, 60)); time.sleep(0.8)
     y_g = W.fresh(0.3)["body"]["pos"][1]
-    n = W.mark(); a_press(0.08); tap_rise = peak_rise(1.5, y_g)
+    n = W.mark(); a_press(TAP); tap_rise = peak_rise(1.5, y_g)
     time.sleep(0.5); y_g = W.fresh(0.3)["body"]["pos"][1]
     n2 = W.mark(); a_press(1.0); full_rise = peak_rise(2.5, y_g)
     charges = W.since(n2, "jump_charge", 1)
@@ -771,7 +775,7 @@ def main():
     W.cmd(cmd="body", pos=[wall_x - 0.55, 3.0, -165.0], vel=[0.0, 0.5, -8.0], yaw=math.pi)
     W.wait_ev(n, "wallrun", -1, 1.0); time.sleep(0.3)
     sb = W.fresh(0.0)
-    a_press(0.08)
+    a_press(TAP)
     wj = W.wait_ev(n, "wall_jump", 1, 1.0)
     sa = W.fresh(0.15)
     va = sa["body"]["vel"]
@@ -787,7 +791,7 @@ def main():
             n = W.mark()
             W.cmd(cmd="body", pos=[wall_x - 0.55, 4.0, -165.0], vel=[0.0, 0.5, -8.0], yaw=math.pi)
             W.wait_ev(n, "wallrun", -1, 1.0); time.sleep(0.2)
-            a_press(0.08)
+            a_press(TAP)
             e = W.wait_ev(n, "wall_jump", 1, 1.0)
             ups.append(e["up"] if e else None)
             time.sleep(0.3)
