@@ -1406,6 +1406,12 @@ func _handle(r: Dictionary) -> Dictionary:
 			var head: Transform3D = get_pose()["head"]
 			var reach: float = (_hands[side] as Vector3).distance_to(_socket(side, head))
 			return {"ok": true, "reach_m": snappedf(reach, 0.01), "within_reach": reach <= REACH, "note": "" if reach <= REACH else "out of reach (%.1f m) — my hand stops at %.1f m; move closer" % [reach, REACH]}
+		"raw_own":                            # (tests, mp/own.py) ask the server to own a prop with NO local reach check
+			var rp = Props._props.get(str(r.get("prop", "")))
+			if rp == null or not Net.online() or Net.is_server: return {"ok": false, "error": "no such prop / not online"}
+			rp.desktop_held = not r.get("drop", false)       # held (as a real grab is) ⇒ it isn't handed straight back
+			if not r.get("drop", false): Props.request_own.rpc_id(1, rp.prop_id)
+			return {"ok": true}
 		"grab":
 			var side := str(r.get("side", "R")); var p = Props._props.get(str(r.get("prop", "")))
 			if p == null: return {"ok": false, "error": "no such prop"}

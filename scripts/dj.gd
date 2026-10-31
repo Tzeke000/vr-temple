@@ -262,6 +262,11 @@ func _on_player_arrived(id: int) -> void:
 
 func _server_ok(who: int, packet: PackedByteArray) -> bool:
 	if not Net.names.has(who) or packet.size() > 4000: return false
+	if dj_peer != 0 and dj_peer != who and Net.names.has(dj_peer) and Net.admins.has(who) and not Net.admins.has(dj_peer):
+		# (audit L1) a HOST taking the decks takes them over: whoever was on air is told and goes off air for everyone
+		Net.tell.rpc_id(dj_peer, "%s (host) took over the decks" % str(Net.names.get(who, "the host")))
+		print("[dj] host %s took the decks from %s" % [Net.names.get(who, who), Net.names.get(dj_peer, dj_peer)])
+		dj_peer = 0
 	if dj_peer != 0 and dj_peer != who and Net.names.has(dj_peer):          # one DJ at a time — tell them, once in a while
 		if Time.get_ticks_msec() - int(_told.get(who, 0)) > 10000:
 			_told[who] = Time.get_ticks_msec(); Net.tell.rpc_id(who, "%s is DJing right now — you're not on air" % str(Net.names.get(dj_peer, "someone")))

@@ -177,9 +177,23 @@ func request(name_: String, data: Dictionary) -> void:
 	if not Net._rate_ok(who, "stroke" if name_ == "stroke" else "action"): return
 	_server_op(name_, data, who, str(Net.names[who]))
 
+## (audit L1) every piece records its creator ("by" = their temple name); only they — or a host — may change, delete,
+## split or glue it. Copying is fine (the copy is yours). Pieces saved before "by" existed are anyone's.
+func may_change(id: String, by: String, is_admin: bool) -> bool:
+	var owner_ := str(pieces[id].get("by", "")) if pieces.has(id) else ""
+	return is_admin or owner_ == "" or owner_ == by
+
+func _refuse_not_yours(who: int, id: String) -> void:
+	print("[build] refused: %s isn't %d's (by %s)" % [id, who, pieces[id].get("by", "?")])
+	_tell(who, "That's %s's build — only they (or a host) can change it" % str(pieces[id].get("by", "someone")))
+
 func _server_op(name_: String, d: Dictionary, who: int, by: String) -> void:
 	_ensure_loaded()
 	var is_admin: bool = who <= 1 or Net.admins.has(who)
+	for k in ["id", "a", "b"]:                      # edit / delete / split / glue (both halves) — not spawn, copy, strokes
+		var pid := str(d.get(k, ""))
+		if name_ in ["edit", "delete", "split", "glue"] and pieces.has(pid) and not may_change(pid, by, is_admin):
+			return _refuse_not_yours(who, pid)
 	match name_:
 		"spawn":
 			if pieces.size() >= MAX_PIECES: return _tell(who, "build limit reached (%d pieces)" % MAX_PIECES)

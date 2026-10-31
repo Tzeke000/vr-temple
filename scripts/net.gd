@@ -16,7 +16,8 @@ signal player_arrived(id: int)  ## another player appeared (joined after me)
 signal welcomed(my_name: String) ## the server accepted me, under this (invite) name
 
 const DEFAULT_PORT := 7777
-const MAX_PEERS := 16
+const MAX_PEERS := 16          ## players in the temple at once
+const ENET_SLOTS := 32         ## connections ENet holds (audit M2: half-open ones can't fill the 16 player places)
 const SEND_HZ := 30.0          ## hands carry the social signal (research §4.2: 30 Hz)
 const SERVER_CFG := "user://server.cfg"
 ## Encryption: DTLS with a PINNED self-signed cert. The cert (public) ships in every build at
@@ -26,7 +27,7 @@ const SERVER_CFG := "user://server.cfg"
 const CERT_PATH := "res://net/temple_server.crt"
 const KEY_PATH := "user://temple_server.key"
 const TLS_NAME := "iris-temple"
-const AUTH_TIMEOUT_S := 6.0
+const AUTH_TIMEOUT_S := 3.0    ## (audit M2) no valid hello in the auth step by then ⇒ the engine drops the peer
 ## (audit H1, Zeke 10-30) OWNER names — invites whose holder Iris treats as the owner (full tools) — only ARE themselves
 ## when they connect from the home network: server.cfg [access] home_nets = ["CIDR", ..] (the CT's config ONLY, never
 ## in the repo). From anywhere else (or with no home_nets set) the server names them "<name> (remote)", non-admin, so a
@@ -88,6 +89,8 @@ func _ready() -> void:
 		make_cert(); get_tree().quit.call_deferred(); return
 	if arg("make-invite") != "":
 		make_invite(arg("make-invite"), arg("admin") != ""); get_tree().quit.call_deferred(); return
+	if arg("revoke-invite") != "":
+		revoke_invite(arg("revoke-invite")); get_tree().quit.call_deferred(); return
 	# a friend's PRIVATE zip ships invite.txt (their key) + join.txt (the temple's HOST:PORT) next to the game: use them
 	# (in memory, never re-saved). The public build carries neither — no address, no key (Zeke 10-30: public client on
 	# GitHub, friends get the two files privately). join.txt ⇒ the game joins on its own at start (world._auto_join).
@@ -439,7 +442,7 @@ func start_server(port := DEFAULT_PORT) -> int:
 	_join_code = str(_cfg.get_value("access", "join_code"))
 	_admin_code = str(_cfg.get_value("access", "admin_code"))
 	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(port, MAX_PEERS)
+	var err := peer.create_server(port, ENET_SLOTS)
 	if err != OK:
 		_set_status("server failed to start on port %d (error %d)" % [port, err]); return err
 	var key := CryptoKey.new()
@@ -454,6 +457,7 @@ func start_server(port := DEFAULT_PORT) -> int:
 	_lock_down_multiplayer()
 	is_server = true
 	if arg("loadstats") != "": _loadstats.call_deferred()
+	_watch_cfg.call_deferred()
 	_set_status("server up on UDP %d — join code %s — config %s" % [port, _join_code, ProjectSettings.globalize_path(SERVER_CFG)])
 	return OK
 
@@ -476,6 +480,12 @@ func _lock_down_multiplayer() -> void:
 	if sm:
 		sm.allow_object_decoding = false
 		sm.server_relay = false
+		# (--nettest=noauth: a CLIENT that skips the auth step — the hostile/old client of mp/authgate.py)
+		sm.auth_callback = _on_auth if not (arg("nettest") == "noauth" and not is_server) else Callable()   # (audit M2) the hello is the auth step: no RPC before it's accepted
+		sm.auth_timeout = AUTH_TIMEOUT_S
+		if not sm.peer_authenticating.is_connected(_on_peer_authenticating):
+			sm.peer_authenticating.connect(_on_peer_authenticating)
+			sm.peer_authentication_failed.connect(_on_peer_auth_failed)
 
 ## Token bucket per peer per message kind. Returns false (and counts a strike) when flooding;
 ## 3 strikes inside a session = kicked.
@@ -526,23 +536,80 @@ func make_cert() -> void:
 	print("[net] cert -> %s ; PRIVATE key -> %s (server only, never ship)" % [ProjectSettings.globalize_path(CERT_PATH), ProjectSettings.globalize_path(KEY_PATH)])
 
 ## --make-invite=NAME [--admin]: a personal, revocable key bound to NAME. Identity comes from the
-## invite (a guest can't claim to be someone else). Prints the key; writes invite.txt for their zip.
+## invite (a guest can't claim to be someone else). Writes invite.txt (owner-only) for their zip; prints only the
+## path + the key's first 4 characters (audit M3: full keys never go to stdout ⇒ never into logs/transcripts).
+const INVITE_NAME_RE := "^[A-Za-z0-9 _-]{1,24}$"     ## (audit L3) names go into a root ssh command + a file path
+static func valid_invite_name(name_: String) -> bool:
+	var re := RegEx.new(); re.compile(INVITE_NAME_RE.replace("$", "\\z"))   # (\z: PCRE's $ also matches before a final newline)
+	return re.search(name_) != null and name_.strip_edges() != ""
+
 func make_invite(name_: String, admin: bool) -> String:
+	if not valid_invite_name(name_):
+		print("[net] REFUSED invite name %s: must match %s" % [JSON.stringify(name_.left(40)), INVITE_NAME_RE]); return ""
+	name_ = name_.strip_edges()
 	_cfg.load(SERVER_CFG)
 	var key := _new_code() + "-" + _new_code() + "-" + _new_code()
-	_cfg.set_value("invites", key, {"name": name_.strip_edges().left(24), "admin": admin, "revoked": false, "made": Time.get_datetime_string_from_system()})
+	_cfg.set_value("invites", key, {"name": name_, "admin": admin, "revoked": false, "made": Time.get_datetime_string_from_system()})
 	_cfg.save(SERVER_CFG)
 	var out := ProjectSettings.globalize_path("user://invites/%s/invite.txt" % name_.to_lower().replace(" ", "_"))
 	DirAccess.make_dir_recursive_absolute(out.get_base_dir())
+	FileAccess.set_unix_permissions(out.get_base_dir(), FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER | FileAccess.UNIX_EXECUTE_OWNER)
 	var f := FileAccess.open(out, FileAccess.WRITE); f.store_line(key); f.close()
-	print("[net] invite for %s%s: %s -> %s" % [name_, " (host)" if admin else "", key, out])
+	FileAccess.set_unix_permissions(out, FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
+	print("[net] invite for %s%s: key %s… -> %s" % [name_, " (host)" if admin else "", key.left(4), out])
 	return key
 
+## --revoke-invite=NAME (audit M3): every invite of NAME → revoked=true in server.cfg. The RUNNING server watches
+## server.cfg (_watch_cfg) and drops a live session on a revoked key within ~1 s. Writing server.cfg needs the
+## server's own account (vrtemple / root on the CT) — that is the admin-only path.
+func revoke_invite(name_: String) -> int:
+	if not valid_invite_name(name_):
+		print("[net] REFUSED revoke: name must match %s" % INVITE_NAME_RE); return 0
+	_cfg.load(SERVER_CFG)
+	var n := 0
+	if _cfg.has_section("invites"):
+		for k in _cfg.get_section_keys("invites"):
+			var inv = _cfg.get_value("invites", k)
+			if inv is Dictionary and str(inv.get("name", "")).to_lower() == name_.strip_edges().to_lower() and not inv.get("revoked", false):
+				inv["revoked"] = true; inv["revoked_at"] = Time.get_datetime_string_from_system()
+				_cfg.set_value("invites", k, inv); n += 1
+				print("[net] revoked invite %s… (%s)" % [str(k).left(4), name_])
+	if n > 0: _cfg.save(SERVER_CFG)
+	print("[net] revoke %s: %d invite(s) revoked" % [name_, n])
+	return n
+
+## server: re-read server.cfg when it changes (and every 10 s anyway) — a live session whose invite is now revoked
+## or gone is dropped at once (audit M3: revoking used to wait for a server restart)
+var _cfg_mtime := 0
+func _watch_cfg() -> void:
+	var tick := 0
+	while is_server:
+		await get_tree().create_timer(0.5).timeout
+		tick += 1
+		var mt := FileAccess.get_modified_time(SERVER_CFG)
+		if mt == _cfg_mtime and tick % 20 != 0: continue
+		_cfg_mtime = mt
+		sweep_revoked()
+
+func sweep_revoked() -> int:
+	var c := ConfigFile.new()
+	if c.load(SERVER_CFG) != OK or not c.has_section("invites"): return 0
+	var n := 0
+	for id in _peer_key.keys():
+		var k: String = _peer_key[id]
+		var inv = c.get_value("invites", k, null) if c.has_section_key("invites", k) else null
+		if inv is Dictionary and not inv.get("revoked", false): continue
+		print("[net] SECURITY invite %s… revoked — dropping %d (%s)" % [k.left(4), id, names.get(id, "?")])
+		_peer_key.erase(id); n += 1
+		if names.has(id): rejected.rpc_id(id, "invite revoked"); _drop_later(id)
+		else: _authed.erase(id); (multiplayer.multiplayer_peer as ENetMultiplayerPeer).disconnect_peer(id)
+	return n
+
+## (audit L2) invite/join codes from the OS's cryptographic RNG, not the game RNG. 32 symbols ⇒ 5 bits each, unbiased
 func _new_code() -> String:
 	var abc := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O/1/I confusion
-	var rng := RandomNumberGenerator.new(); rng.randomize()
 	var c := ""
-	for i in 6: c += abc[rng.randi() % abc.length()]
+	for b in Crypto.new().generate_random_bytes(6): c += abc[b % abc.length()]   # 256 % 32 == 0: no modulo bias
 	return c
 
 func _allowed(name_: String) -> bool:
@@ -664,9 +731,19 @@ func leave() -> void:
 func online() -> bool:
 	return _accepted or is_server
 
-func _on_connected() -> void:
-	_set_status("connected — saying hello…")
-	hello.rpc_id(1, str(Settings.get_value("profile", "name")), str(Settings.get_value("net", "join_code")), _rig_kind(), str(Settings.get_value("net", "admin_code")), _public_avatar(), float(Settings.get_value("profile", "height_m")), _my_arm_scale())
+func _on_connected() -> void:      # (after the auth step: the hello went in _on_peer_authenticating)
+	_set_status("handshake done — waiting for the welcome…")
+	if arg("nettest") == "noauth": _noauth_spam()
+
+## --nettest=noauth (mp/authgate.py): never authenticate, fire game RPCs at the server for 2.5 s — every one must be
+## dropped by the engine (no handler runs: nothing said, no action) and the peer dropped at AUTH_TIMEOUT_S
+func _noauth_spam() -> void:
+	var t0 := Time.get_ticks_msec(); var n := 0
+	print("[nettest] noauth: connected without auth — firing RPCs")
+	while Time.get_ticks_msec() - t0 < 2500 and multiplayer.multiplayer_peer and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		say_up.rpc_id(1, "NOAUTH-PROBE-%d" % n); request_action.rpc_id(1, "make_day", {}); request_kick.rpc_id(1, 0)
+		n += 3; await get_tree().create_timer(0.1).timeout
+	print("[nettest] noauth: sent %d rpcs" % n)
 
 func _on_connect_failed() -> void:
 	_set_status("couldn't reach the server")
@@ -701,14 +778,83 @@ func _rig_kind() -> String:
 	return world.player.rig_kind if world and world.player else "none"
 
 ## ---------- RPCs ----------
-@rpc("any_peer", "reliable")
-func hello(name_: String, code: String, kind: String, admin_code: String, avatar: String, height_m: float, arm := 1.0) -> void:
-	if not is_server: return
-	var id := multiplayer.get_remote_sender_id()
-	if names.has(id) or not _rate_ok(id, "hello"): return
-	if code.length() > 64 or name_.length() > 64 or admin_code.length() > 64 or avatar.length() > 128 or not kind in ALLOWED_KINDS:
+## ---------- join handshake (audit M2, 10-31) ----------
+## The hello rides SceneMultiplayer's AUTH step, not an RPC: until the server calls complete_auth() the engine drops
+## every packet from that peer except auth packets ⇒ an unauthenticated peer can call NO RPC (and nothing it sends is
+## decoded), and one that never authenticates is dropped after AUTH_TIMEOUT_S. Both ends must run this protocol
+## (an older client/server just times out: update the server + every client together).
+## Client → server: var_to_bytes({v, name, code, kind, admin_code, avatar, h, arm}) then complete_auth(1).
+## Server → client on refusal: var_to_bytes(["rejected", reason]), then the drop.
+const AUTH_VERSION := 1
+const AUTH_MAX_BYTES := 2048
+var _authed := {}               ## server: peer_id -> the accepted hello, waiting for the engine to admit the peer
+var _auth_done := {}            ## server: peer_id -> true once its hello was decided (accepted or refused)
+
+func _hello_payload() -> PackedByteArray:
+	return var_to_bytes({"v": AUTH_VERSION, "name": str(Settings.get_value("profile", "name")), "code": str(Settings.get_value("net", "join_code")),
+		"kind": _rig_kind(), "admin_code": str(Settings.get_value("net", "admin_code")), "avatar": _public_avatar(),
+		"h": float(Settings.get_value("profile", "height_m")), "arm": _my_arm_scale()})
+
+func _on_peer_authenticating(id: int) -> void:
+	var sm := multiplayer as SceneMultiplayer
+	if is_server:
+		print("[net] peer %d connecting (authenticating, %.0fs to say hello)" % [id, AUTH_TIMEOUT_S]); return
+	if id != 1: return
+	_set_status("connected — saying hello…")
+	sm.send_auth(1, _hello_payload())
+	sm.complete_auth(1)             # (the server is already proven by the pinned DTLS cert)
+
+func _on_peer_auth_failed(id: int) -> void:
+	if is_server:
+		if not _auth_done.has(id): print("[net] SECURITY drop %d: no hello within %.0fs" % [id, AUTH_TIMEOUT_S])
+		_forget_pending(id)
+	elif id == 1 and not _refused:
+		_set_status("the server didn't finish the handshake (older/newer version?)")
+
+func _forget_pending(id: int) -> void:
+	_authed.erase(id); _auth_done.erase(id)
+	if not names.has(id):
+		_peer_key.erase(id); _last_seen.erase(id); _buckets.erase(id); _flood.erase(id); _strikes.erase(id)
+
+## the engine's auth callback: client = the server's answer; server = the hello itself (decided ONCE per peer)
+func _on_auth(id: int, data: PackedByteArray) -> void:
+	var sm := multiplayer as SceneMultiplayer
+	if not is_server:
+		if id != 1 or data.size() > AUTH_MAX_BYTES: return
+		var r = bytes_to_var(data)
+		if r is Array and r.size() == 2 and str(r[0]) == "rejected": rejected(str(r[1]))
+		return
+	if _auth_done.has(id): return
+	_auth_done[id] = true
+	var h = bytes_to_var(data) if data.size() <= AUTH_MAX_BYTES else null    # (never with objects)
+	var ok: bool = h is Dictionary and int(h.get("v", 0)) == AUTH_VERSION
+	for k in ["name", "code", "kind", "admin_code", "avatar"]: ok = ok and h.get(k) is String
+	for k in ["h", "arm"]: ok = ok and (h.get(k) is float or h.get(k) is int)
+	if not ok:
+		print("[net] SECURITY reject %d: malformed hello (%d bytes)" % [id, data.size()])
+		_auth_reject(id, "bad request"); return
+	var res := _check_hello(id, h.name, h.code, h.kind, h.admin_code, h.avatar, float(h.h), float(h.arm))
+	if res.has("why"): _auth_reject(id, res.why); return
+	_authed[id] = res
+	sm.complete_auth(id)            # the engine admits the peer → _on_peer_connected → _admit
+
+func _auth_reject(id: int, reason: String) -> void:
+	var sm := multiplayer as SceneMultiplayer
+	sm.send_auth(id, var_to_bytes(["rejected", reason]))
+	await get_tree().create_timer(0.5).timeout   # let the reason arrive first
+	var mp := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if mp and not names.has(id) and mp.get_peer(id): mp.disconnect_peer(id)
+
+## every hello check (invite, revoked, one session per invite, allowed list, owner/home network) → {"why": reason}
+## or the accepted identity. Runs during auth: the peer is not admitted yet, so nothing is sent to it from here.
+func _check_hello(id: int, name_: String, code: String, kind: String, admin_code: String, avatar: String, height_m: float, arm := 1.0) -> Dictionary:
+	if code.length() > 64 or name_.length() > 64 or admin_code.length() > 64 or avatar.length() > 128 or not kind in ALLOWED_KINDS \
+			or not is_finite(height_m) or not is_finite(arm):
 		print("[net] SECURITY reject %d: malformed hello" % id)
-		rejected.rpc_id(id, "bad request"); _drop_later(id); return
+		return {"why": "bad request"}
+	if names.size() + _authed.size() >= MAX_PEERS:
+		print("[net] reject %d: temple full (%d)" % [id, MAX_PEERS])
+		return {"why": "the temple is full"}
 	name_ = name_.strip_edges().left(24)
 	code = code.strip_edges().to_upper()
 	# Personal invites (preferred): once any exist, the shared join code stops working.
@@ -717,18 +863,18 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 	var key_id := ""
 	if _cfg.has_section("invites"):
 		var inv = _cfg.get_value("invites", code, null) if _cfg.has_section_key("invites", code) else null
-		if inv == null or inv.get("revoked", false):
+		if inv == null or not inv is Dictionary or inv.get("revoked", false):
 			print("[net] reject %d (%s): invalid/revoked invite" % [id, name_])
-			rejected.rpc_id(id, "invite not valid"); _drop_later(id); return
+			return {"why": "invite not valid"}
 		name_ = str(inv.get("name", name_))          # identity comes from the invite, not the client
 		invite_admin = bool(inv.get("admin", false))
 		key_id = code.left(4)                         # log/forensics only — never the whole key
 		var old_id: int = _peer_key.find_key(code) if code in _peer_key.values() else 0
 		if old_id != 0:                               # (audit M3) a copied invite can't be a second person at once…
 			var quiet := Time.get_ticks_msec() / 1000.0 - float(_last_seen.get(old_id, 0.0))
-			if quiet < STALE_S:
+			if quiet < STALE_S or not names.has(old_id):   # (…nor two hellos racing in the same auth window)
 				print("[net] reject %d (%s): invite %s… already in use" % [id, name_, key_id])
-				rejected.rpc_id(id, IN_USE); _drop_later(id); return
+				return {"why": IN_USE}
 			# …but a session that crashed / lost its link (server never told) mustn't lock its owner out for ENet's timeout:
 			# every joined client streams poses at 30 Hz, so STALE_S of silence = gone ⇒ the rejoin replaces it
 			print("[net] invite %s…: session %d silent %.1fs — replaced by %d" % [key_id, old_id, quiet, id])
@@ -736,10 +882,10 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 			if old_id in multiplayer.get_peers(): multiplayer.multiplayer_peer.disconnect_peer(old_id, true)
 	elif code != _join_code:
 		print("[net] reject %d (%s): wrong join code" % [id, name_])
-		rejected.rpc_id(id, "wrong join code"); _drop_later(id); return
+		return {"why": "wrong join code"}
 	if not _allowed(name_):
 		print("[net] reject %d (%s): not on the allowed list" % [id, name_])
-		rejected.rpc_id(id, "not on the allowed list"); _drop_later(id); return
+		return {"why": "not on the allowed list"}
 	# (audit H1) an owner name away from home is a guest: "<name> (remote)", never admin (invite or admin code)
 	var owner_remote := false
 	if is_owner_name(name_, _owner_names()):
@@ -754,15 +900,22 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 		var shown: String = (" from " + ip) if bool(_cfg.get_value("access", "log_owner_ip", false)) else ""
 		print("[net] owner check %d (%s)%s: %s" % [id, name_, shown, "REMOTE → guest" if owner_remote else "home network"])
 		if owner_remote: name_ = name_ + REMOTE_SUFFIX
+	if key_id != "": _peer_key[id] = code              # reserved from now (a racing second hello is IN_USE)
+	_last_seen[id] = Time.get_ticks_msec() / 1000.0
+	var admin := not owner_remote and (invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code))
+	return {"name": name_, "kind": kind, "admin": admin, "key_id": key_id, "avatar": avatar, "h": height_m, "arm": arm}
+
+## the engine admitted an authenticated peer: it joins the temple
+func _admit(id: int, a: Dictionary) -> void:
+	var name_: String = a.name
 	if name_ == "" or name_.to_lower() in names.values().map(func(n): return str(n).to_lower()):
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
-	if code != "" and key_id != "": _peer_key[id] = code
 	_last_seen[id] = Time.get_ticks_msec() / 1000.0
-	var admin := not owner_remote and (invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code))
+	var admin: bool = a.admin
 	if admin: admins[id] = true                       # (before the look: only admins may share an avatar, audit M1)
-	looks[id] = _clean_look(avatar, height_m, id, arm)
-	print("[net] welcome %d = %s (%s)%s%s" % [id, name_, kind, " [admin]" if admin else "", (" key %s…" % key_id) if key_id != "" else ""])
+	looks[id] = _clean_look(a.avatar, a.h, id, a.arm)
+	print("[net] welcome %d = %s (%s)%s%s" % [id, name_, a.kind, " [admin]" if admin else "", (" key %s…" % a.key_id) if a.key_id != "" else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
 	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
 	for sid in sits: peer_sit.rpc_id(id, sid, true, sits[sid])
@@ -1302,13 +1455,14 @@ func _load_social() -> void:
 	if v is Dictionary: volumes = v
 
 ## ---------- peers ----------
-func _on_peer_connected(id: int) -> void:
+func _on_peer_connected(id: int) -> void:   # (server: only ever an AUTHENTICATED peer — the engine holds the rest back)
 	if not is_server: return
-	print("[net] peer %d connected (awaiting hello)" % id)
-	await get_tree().create_timer(AUTH_TIMEOUT_S).timeout
-	if not names.has(id) and multiplayer.multiplayer_peer and id in multiplayer.get_peers():
-		print("[net] SECURITY drop %d: no valid hello within %ds" % [id, AUTH_TIMEOUT_S])
-		multiplayer.multiplayer_peer.disconnect_peer(id)
+	var a = _authed.get(id)
+	_authed.erase(id); _auth_done.erase(id)
+	if a == null:
+		print("[net] SECURITY drop %d: admitted without an accepted hello" % id)
+		multiplayer.multiplayer_peer.disconnect_peer(id); return
+	_admit(id, a)
 
 func _on_peer_disconnected(id: int) -> void:
 	if is_server and names.has(id):
@@ -1328,7 +1482,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
-	_buckets.erase(id); _strikes.erase(id); _flood.erase(id); _peer_key.erase(id); _last_seen.erase(id)
+	_buckets.erase(id); _strikes.erase(id); _flood.erase(id); _peer_key.erase(id); _last_seen.erase(id); _authed.erase(id); _auth_done.erase(id)
 	if is_server: AvatarShare.server_peer_gone(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:

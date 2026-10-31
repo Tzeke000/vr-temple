@@ -70,6 +70,23 @@ func local_dropped(p: Node) -> void:
 		var cs = Net.world.get_node_or_null("ChessSet")
 		if cs: cs.on_drop(p)
 
+## (audit L1) server: a grab / contact claim must come from near the prop — within OWN_REACH_M of the requester's head
+## or hands as the server last saw them (plus 0.3 s of the prop's own speed: a catch), or, for a contact claim, of a
+## prop they already own (a throw that hits something far away). Like iris_hand_up's distance check.
+const OWN_REACH_M := 6.0          ## desktop reach is 2.6 m, a VR palm 0.12 m — the rest is latency (a 22 m/s flier ≈ 4 m)
+func near_enough(who: int, p: Node, via_owned := false) -> bool:
+	var ra = Net._remotes.get(who)
+	if ra == null or not is_instance_valid(ra): return false      # no body on the server yet (never sent a pose)
+	var at: Vector3 = p.global_position
+	var reach: float = OWN_REACH_M + (p.linear_velocity.length() * 0.3 if p is RigidBody3D else 0.0)
+	for q in [ra._head.global_position, ra._hands[0].global_position, ra._hands[1].global_position]:
+		if q.distance_to(at) <= reach: return true
+	if via_owned:
+		for o in _props.values():
+			if is_instance_valid(o) and o != p and o.owner_peer == who and o.global_position.distance_to(at) <= reach: return true
+	print("[props] refused %s to %d: %.1f m from them" % [p.prop_id, who, ra._head.global_position.distance_to(at)])
+	return false
+
 # ---------- RPCs ----------
 @rpc("any_peer", "reliable", "call_remote", 2)
 func request_own(id: String) -> void:
@@ -84,6 +101,10 @@ func request_own(id: String) -> void:
 	if Net.powers and Net.powers.glue and Net.powers.glue.is_glued(p):     # WEB GLUE (web_glue.gd): stuck down — the server keeps it
 		grab_refused.rpc_id(who, id)
 		Net._notify(who, "That's webbed in place — it comes free when the web dissolves (~2 min)")
+		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]]); return
+	if not near_enough(who, p):                       # (audit L1) a grab from across the temple is a cheat, not a grab
+		grab_refused.rpc_id(who, id)
+		owner_changed.rpc_id(who, id, p.owner_peer)
 		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]]); return
 	if p.owner_peer == 1 or p.owner_peer == who or not Net.names.has(p.owner_peer):
 		_apply_owner(p, who)
@@ -291,7 +312,8 @@ func claim(id: String) -> void:
 	if not Net.names.has(who): return
 	var p = _props[id]
 	if p.owner_peer == who: return
-	if p.owner_peer != 1 or p.get("fixed") == true or not Net._rate_ok(who, "claim") or (Net.powers and Net.powers.glue and Net.powers.glue.is_glued(p)):
+	if p.owner_peer != 1 or p.get("fixed") == true or not Net._rate_ok(who, "claim") or (Net.powers and Net.powers.glue and Net.powers.glue.is_glued(p)) \
+			or not near_enough(who, p, true):
 		owner_changed.rpc_id(who, id, p.owner_peer)                                   # refused: back to following
 		states_down.rpc_id(who, [[id, p.global_transform, Vector3.ZERO, Vector3.ZERO, -1.0]])   # …from where it really is
 		return
