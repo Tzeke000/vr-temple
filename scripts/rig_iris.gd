@@ -1475,8 +1475,11 @@ func _handle(r: Dictionary) -> Dictionary:
 			var secs: float = Voice.speak_wav(path)
 			if secs < 0: return {"ok": false, "error": "not a 16-bit PCM wav"}
 			return {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
-		"hush":
-			Voice.stop_speaking(); return {"ok": true}
+		"hush":                               # fade_ms (10-31): trail off over that long instead of a hard cut
+			var left: float = Voice.stop_speaking(clampf(float(r.get("fade_ms", 0.0)), 0.0, 2000.0))
+			return {"ok": true, "fading_s": snappedf(left, 0.01)}
+		"speaking":                           # (10-31) is my voice feed still playing? (fade tests)
+			return {"ok": true, "speaking": Voice.speaking()}
 		"hearing":                            # my ears: on?, spool dir, open lines, counters, the last line closed
 			var ears = Net.get_node_or_null("IrisHearing")
 			return ears.status() if ears else {"ok": false, "error": "no ears"}

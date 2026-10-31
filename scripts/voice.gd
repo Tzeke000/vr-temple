@@ -293,8 +293,24 @@ func _start_mictest() -> void:
 	if not _xr_sim.is_empty(): _xr_state = -1
 	print("[voice] --mictest: %s (%.2f s at %d Hz, gain %.1f dB, starts at %.1f s, xr %s)" % [_mictest, s.size() / rate, int(rate), linear_to_db(src.gain), src.start / rate, _xr_sim])
 
-func stop_speaking() -> void:
-	_feed = PackedFloat32Array(); _feed_pos = 0
+## hush. fade_ms > 0 (2026-10-31, Zeke: "fade out, don't hard-cut"): instead of dropping the feed at once, keep only
+## the next fade_ms of it under a linear ramp to zero — a graceful stop, like a person trailing off. Returns the
+## seconds still to play (0 = hard stop / nothing was playing).
+func stop_speaking(fade_ms := 0.0) -> float:
+	if fade_ms <= 0.0 or not speaking():
+		_feed = PackedFloat32Array(); _feed_pos = 0
+		return 0.0
+	var rate := AudioServer.get_input_mix_rate()
+	_feed = faded_tail(_feed, _feed_pos, int(rate * min(fade_ms, 2000.0) / 1000.0)); _feed_pos = 0
+	_feed_tail = int(rate * 0.1)
+	return _feed.size() / rate
+
+## the next n samples of feed from pos, ramped linearly from full to silence (pure: unit-tested)
+static func faded_tail(feed: PackedFloat32Array, pos: int, n: int) -> PackedFloat32Array:
+	var t := feed.slice(pos, min(pos + max(n, 0), feed.size()))
+	var m := t.size()
+	for k in m: t[k] *= 1.0 - float(k + 1) / float(m)
+	return t
 
 func speaking() -> bool:
 	return _feed_pos < _feed.size()
