@@ -1184,10 +1184,12 @@ func _palm_box_closest(ch: Node3D, pt: Vector3) -> Vector3:
 	return t * Vector3(clampf(l.x, -he.x, he.x), clampf(l.y, -he.y, he.y), clampf(l.z, -he.z, he.z))
 
 var touch_log: Array = []           ## tests + me: the last graded touches {grade, v, area}
+var touch_count := 0                ## (tests, 10-31) every graded touch ever played
 func _touch_fx(hi: int, grade: String, v: float, at: Vector3, area: String) -> void:
 	var fl: Dictionary = TouchGrade.feel(grade, v)
 	haptic("L" if hi == 0 else "R", float(fl.amp), float(fl.dur))       # respects Comfort ▸ Haptics
 	TouchGrade.play_at(get_parent(), at, grade, v)
+	touch_count += 1
 	touch_log.append({"grade": grade, "v": snappedf(v, 0.01), "area": area, "hand": hi, "sound": str(fl.sound), "db": snappedf(float(fl.db), 0.1), "amp": float(fl.amp)})
 	if touch_log.size() > 20: touch_log.pop_front()
 
