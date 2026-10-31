@@ -671,7 +671,12 @@ func _hold_step(delta: float) -> void:
 	var inv_i: Basis = st.inverse_inertia_tensor
 	var tau := Vector3.ZERO
 	if abs(inv_i.determinant()) > 1e-12: tau = inv_i.inverse() * alpha
-	var tau_g := (com - grip_now).cross(mass * grav)            # what gravity does to a thing held at the grip
+	# what gravity does to a thing held at the grip — but only as much of it as the hand actually carries: the central force
+	# above stands in for a lift AT THE GRIP, and past your strength (f clipped to fmax) you only lift k of the weight. The
+	# full torque on a 139 kg boulder gripped 0.3 m off its centre was ~400 N·m from nowhere: it rocked ±0.4 m/s while held
+	# on the floor and rolled off when let go (xr/heavy K4)
+	var k_lift: float = f_used.length() / f.length() if f.length() > 1e-6 else 1.0
+	var tau_g := (com - grip_now).cross(mass * grav) * k_lift
 	var tau_used := (tau - tau_g).limit_length(tmax)
 	if jointed: tau_used = Vector3.ZERO; tau_g = Vector3.ZERO; tau = Vector3.ZERO   # a door turns on its hinge, not with your wrist
 	apply_torque(tau_used + tau_g)
