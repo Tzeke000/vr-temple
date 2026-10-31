@@ -89,8 +89,33 @@ static func add(b: RigidBody3D, cfg: Dictionary, name := "Pierce") -> Node:
 	b.add_child(n)
 	return n
 
-static func mat_of(c: Object) -> String:
+## (10-31, Zeke 10-29 "the stab sounds don't match wood vs metal" on the iron-strapped oak chest): a collider can carry a
+## per-point SURFACE MAP (meta "surface_map" = a JSON of triangle centroids in its own frame + an iron flag, from the model's
+## baked metallic channel — tools/chest_metal.gd). With the hit point, the nearest triangle decides: iron → "metal" (a
+## clang/scrape, never pierced), else its "surface". 9k points brute force ≈ 1 ms, once per candidate hit.
+static var _smaps := {}
+static func _surface_at(c: Node3D, at: Vector3) -> String:
+	var path := str(c.get_meta("surface_map"))
+	if not _smaps.has(path):
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		var pa := PackedVector3Array(); var fl := PackedByteArray()
+		if d is Dictionary:
+			for q in d.get("pts", []): pa.append(Vector3(q[0], q[1], q[2])); fl.append(int(q[3]))
+		_smaps[path] = [pa, fl]
+	var pa: PackedVector3Array = _smaps[path][0]; var fl: PackedByteArray = _smaps[path][1]
+	if pa.is_empty(): return ""
+	var lp := c.global_transform.affine_inverse() * at
+	var best := INF; var bi := 0
+	for i in pa.size():
+		var dd := lp.distance_squared_to(pa[i])
+		if dd < best: best = dd; bi = i
+	return "metal" if fl[bi] == 1 else ""
+
+static func mat_of(c: Object, at = null) -> String:
 	if c == null: return "stone"
+	if at != null and c is Node3D and c.has_meta("surface_map"):
+		var sm := _surface_at(c, at)
+		if sm != "": return sm
 	if c.has_meta("material"): return str(c.get_meta("material"))
 	if c.has_meta("surface"): return str(c.get_meta("surface"))
 	if "material_name" in c:
@@ -159,7 +184,7 @@ func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3, pre_solver := t
 		var vh := v - a * v.dot(a)                     # ignore motion ALONG the edge (a drawing cut is fine)
 		travel = rad_to_deg(drive.angle_to(vh)) if vh.length() > 0.05 else 90.0
 	var square := rad_to_deg(drive.angle_to(-(h.normal as Vector3)))
-	var key := mat_of(col)
+	var key := mat_of(col, h.position)
 	var m := row(key)
 	var hands := _hands()
 	var E := 0.5 * (blade.mass + ARM_KG * hands) * vn * vn

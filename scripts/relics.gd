@@ -78,6 +78,7 @@ func _chest(_stone: Material) -> void:
 			inst.remove_child(c); c.free()
 		elif c is MeshInstance3D: Solid.decor(c)
 	chest_body.set_meta("surface", "wood")
+	chest_body.set_meta("surface_map", P + "chest/chest_metal.json")      # (10-31) its iron straps/corners: a stab there clangs
 	var lid := _prop("relic_chest_lid", "chest/chest.glb", cxf * Transform3D(Basis(), HINGE), "wood", 6.0)
 	lid.model_part = "chest_lid"; lid.jointed = true
 	lid.grips = [{"at": Vector3(0, 0.1, 0.655), "curl": Vector2(0.85, 0.75)}]           # the hasp at the front edge

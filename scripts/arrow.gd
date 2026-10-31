@@ -80,13 +80,13 @@ func _physics_process(delta: float) -> void:
 	# STICK by the same energy model as the blades (pierce.gd): E = ½·m·v² against the material's break-in energy E0 and
 	# resistance R, scaled by the point's bluntness; stone / glass / ceramic / ice never take it (10-27, replaces a fixed
 	# 8 m/s threshold + made-up depth). A 52 m/s arrow (40 J) ≈ 6 cm into pine, ~15 cm into a soft bag; bounces off stone.
-	var row: Array = Pierce.row(Pierce.mat_of(col))
+	var row: Array = Pierce.row(Pierce.mat_of(col, h.position))
 	var E: float = 0.5 * MASS * spd * spd
 	var bites: bool = head_on > 0.5 and float(row[0]) >= 0.0 and E > float(row[0]) * S_TIP
 	if bites:
 		_stuck = true
 		var depth: float = clampf((E - float(row[0]) * S_TIP) / (float(row[1]) * S_TIP), 0.005, MAX_IN)
-		last_hit = {"mat": Pierce.mat_of(col), "E": snappedf(E, 0.1), "depth": snappedf(depth, 0.001)}
+		last_hit = {"mat": Pierce.mat_of(col, h.position), "E": snappedf(E, 0.1), "depth": snappedf(depth, 0.001)}
 		global_position += vel.normalized() * depth
 		if col is Node3D: reparent(col, true)                     # rides along (a target falling over carries it)
 	else:
