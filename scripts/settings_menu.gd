@@ -37,6 +37,7 @@ func _ready() -> void:
 	var p := _page(tabs, "You")
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
+	_slider(p, "Your weight (kg, 0 = from avatar)", "profile", "weight_kg", 0.0, 180.0, 0.5)   # Zeke 10-29: the scale read his avatar at 220 lb
 	_slider(p, "Strength", "profile", "strength", 0.5, 1.5, 0.05)
 	_option(p, "Units (scale)", "profile", "units", ["lb", "kg"])     # 10-27 spec §7: the scale reads lb by default
 	_option(p, "Avatar", "profile", "avatar", Array(AvatarBodyList.ids()) + Array(AvatarBodyList.private_ids()))
@@ -83,6 +84,7 @@ func _ready() -> void:
 	_option(p, "Turning", "comfort", "turn_mode", ["snap", "smooth"])
 	_option(p, "Running (VR)", "comfort", "run_mode", ["both", "armswing", "joystick"])     # Zeke 10-26
 	_option(p, "Arm-swing direction", "comfort", "run_dir", ["blend", "head", "hands"])
+	_check(p, "Arm-swing only while walking (stick)", "comfort", "run_needs_stick")   # Zeke 10-28: must be walking before you can run
 	_slider(p, "Sprint speed (m/s)", "comfort", "sprint_speed", 4.5, 8.0, 0.5)
 	_slider(p, "Snap angle (°)", "comfort", "snap_angle", 15, 90, 15)
 	_slider(p, "Smooth turn speed", "comfort", "smooth_turn_speed", 0.5, 5.0, 0.1)

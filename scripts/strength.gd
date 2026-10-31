@@ -12,6 +12,11 @@ const TWO_HAND_KG := 38.0
 const G := 9.80665           ## standard gravity, Earth (= project default_gravity)
 
 static func body_kg(player) -> float:
+	# (10-31, Zeke 10-29 at the scale: "it reads my avatar at 220 lb — I'm 155 in real life … let me SET my real weight")
+	# — your own player: the weight you entered (You tab) wins over the avatar's fitted physique; 0 = use the physique
+	if player and player.get("rig_kind") != "bot":
+		var wk := float(Settings.get_value("profile", "weight_kg") if Settings.get_value("profile", "weight_kg") != null else 0.0)
+		if wk > 1.0: return wk
 	var ob = player.get("own_body") if player else null
 	if ob and is_instance_valid(ob) and ob.get("physique") and ob.physique.total_mass > 1.0: return ob.physique.total_mass
 	return 75.0 * pow(float(Settings.get_value("profile", "height_m")) / 1.75, 3.0)
