@@ -38,6 +38,11 @@ func _ready() -> void:
 		m.uv1_scale = Vector3(3, 3, 3)
 		_water_mat = m
 	_water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(_water); Solid.decor(_water)
+	# (10-31, Zeke 10-29 "when the water balls fall back they stay BALLS and visibly SINK into the tub"): a splash drop that
+	# falls back meets this box (the water's own volume) and is gone — it merges, as a drop does
+	if DisplayServer.get_name() != "headless":
+		var pc := GPUParticlesCollisionBox3D.new(); pc.name = "DropsMerge"
+		pc.size = Vector3(INNER.x, LEVEL, INNER.z); pc.position = Vector3(0, LEVEL * 0.5, 0); add_child(pc)
 	var sign_ := Label3D.new(); sign_.text = "WILL IT FLOAT?"; sign_.pixel_size = 0.002; sign_.font_size = 40; sign_.outline_size = 8
 	sign_.position = Vector3(0, 0.9, -(INNER.z * 0.5 + 0.1)); add_child(sign_)
 
@@ -254,12 +259,14 @@ func splash(at: Vector3, speed: float, size: float) -> void:
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
 	pm.emission_ring_axis = Vector3.UP; pm.emission_ring_radius = maxf(size * 0.5, 0.03); pm.emission_ring_inner_radius = 0.0
 	pm.emission_ring_height = 0.0
+	pm.collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT   # (10-31) falls back in = merges (DropsMerge box)
+	drops.collision_base_size = 0.01
 	drops.process_material = pm
 	var q := SphereMesh.new(); q.radius = 0.008 + 0.006 * minf(k, 2.0); q.height = q.radius * 2.0; q.radial_segments = 6; q.rings = 3
 	var dm := StandardMaterial3D.new(); dm.albedo_color = Color(0.8, 0.9, 1.0, 0.7); dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dm.roughness = 0.05; q.material = dm
 	drops.draw_pass_1 = q
-	drops.global_position = at + Vector3(0, 0.01, 0)
+	drops.global_position = at + Vector3(0, 0.03, 0)              # (born just above the surface, not inside the merge box)
 	get_tree().root.add_child(drops)
 	drops.emitting = true
 	get_tree().create_timer(drops.lifetime + 0.6).timeout.connect(drops.queue_free)
@@ -267,8 +274,9 @@ func splash(at: Vector3, speed: float, size: float) -> void:
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new(); tm.inner_radius = 0.9; tm.outer_radius = 1.0; tm.rings = 24; tm.ring_segments = 4
 	ring.mesh = tm
-	var rm := StandardMaterial3D.new(); rm.albedo_color = Color(0.9, 0.95, 1.0, 0.5); rm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	rm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# (10-31, Zeke 10-29 "the RIPPLE RINGS go THROUGH the container walls"): the ring is drawn only on THIS water — its
+	# fragments outside the tub's inner rectangle are discarded (a wave stops at the wall; it doesn't run over the tiles)
+	var rm := ripple_material(self)
 	ring.material_override = rm; ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	ring.global_position = at + Vector3(0, 0.004, 0)
 	var r0 := maxf(size * 0.5, 0.03)
@@ -277,5 +285,30 @@ func splash(at: Vector3, speed: float, size: float) -> void:
 	var tw := ring.create_tween().set_parallel(true)
 	var r1 := r0 + 0.25 + 0.35 * k
 	tw.tween_property(ring, "scale", Vector3(r1, 0.01, r1), 0.9 + 0.3 * k).set_ease(Tween.EASE_OUT)
-	tw.tween_property(rm, "albedo_color:a", 0.0, 0.9 + 0.3 * k)
+	tw.tween_property(rm, "shader_parameter/alpha", 0.0, 0.9 + 0.3 * k)
 	tw.chain().tween_callback(ring.queue_free)
+
+const RIPPLE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, shadows_disabled;
+uniform float alpha = 0.5;
+uniform mat4 to_water;                 // world → the tub's local frame
+uniform vec2 half_inner;               // the water's half size (x, z)
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 l = (to_water * vec4(wpos, 1.0)).xyz;
+	if (abs(l.x) > half_inner.x || abs(l.z) > half_inner.y) discard;
+	ALBEDO = vec3(0.9, 0.95, 1.0);
+	ALPHA = alpha;
+}
+"""
+static var _ripple_shader: Shader
+## a ripple ring's material, clipped to `tub`'s inner water rectangle (tests read the uniforms)
+static func ripple_material(tub: Node3D) -> ShaderMaterial:
+	if _ripple_shader == null: _ripple_shader = Shader.new(); _ripple_shader.code = RIPPLE_SHADER
+	var m := ShaderMaterial.new(); m.shader = _ripple_shader
+	m.set_shader_parameter("to_water", Projection(tub.global_transform.affine_inverse()))
+	m.set_shader_parameter("half_inner", Vector2(INNER.x * 0.5, INNER.z * 0.5))
+	m.set_shader_parameter("alpha", 0.5)
+	return m
