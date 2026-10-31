@@ -278,6 +278,17 @@ def main():
         R["P1 a palm pressing my clamp pushes my hand (> 1.5 cm)"] = maxp > 0.015
         R["P2 it springs back (< 2 cm off after 2 s)"] = back < 0.02
 
+    # ---------- N (10-31): near my clamp but NOT touching it — no touch (Zeke 10-28 23:16 "at ~4 in it says TOUCHING") ----------
+    s = xr.fresh(0.4); tipR = s["iris"]["R"]
+    away = norm(sub(s["right"]["palm_pos"], tipR))
+    palm_to(1, add(tipR, mul(away, 0.12)), s, list(rm.ctrl[1].pos)); time.sleep(0.6)
+    sN = xr.fresh(0.3); n0 = sN.get("touch_n", -1); time.sleep(1.0); sN2 = xr.fresh(0.3)
+    gapN = dist(sN2["right"]["palm_pos"], sN2["iris"]["R"])
+    newN = [t for t in sN2.get("touch", [])][-(sN2.get("touch_n", 0) - n0):] if sN2.get("touch_n", 0) > n0 else []
+    print("N near: palm centre %.3f m from my clamp centre; touches played %d %s" % (gapN, sN2.get("touch_n", 0) - n0, newN), flush=True)
+    if STRICT:
+        R["N1 a palm 12 cm from my clamp (a visible ~7 cm gap) is NOT a touch (was: hands centre-to-centre ≤ 14 cm)"] = n0 >= 0 and gapN >= 0.10 and sN2.get("touch_n", 0) == n0
+
     # ---------- G: grab my right hand + shake ----------
     me.ev(); s = xr.fresh(0.4); tipR = s["iris"]["R"]; hb0 = me.st()["body"]["hands"]["R"]
     s_ref = s; c_ref = list(rm.ctrl[1].pos)
@@ -287,6 +298,13 @@ def main():
     time.sleep(0.8)
     s_ref = xr.fresh(0.3); c_ref = list(rm.ctrl[1].pos); p0 = s_ref["right"]["palm_pos"]
     g0 = dist(s_ref["iris"]["R"], p0)                                 # where her clamp sits in my palm when I close it
+    tn0 = s_ref.get("touch_n", -1)                                   # (10-31) graded touches from here on, while I HOLD her hand
+    # (10-31) a PLAIN hold drifts (±1.5 cm at 0.3 Hz, 3.4 s) — not a handshake (Zeke 10-28: a plain hold counted 4 shakes)
+    pre_ev = me.ev(); t0 = time.time()
+    while time.time() - t0 < 3.4:
+        palm_to(1, add(p0, [0.0, 0.015 * math.sin((time.time() - t0) * 2 * math.pi * 0.3), 0.0]), s_ref, c_ref); time.sleep(0.05)
+    drift_ev = me.ev()
+    palm_to(1, p0, s_ref, c_ref); time.sleep(0.3)
     follow = []; t0 = time.time()
     while time.time() - t0 < 3.6:
         tt = time.time() - t0
@@ -294,7 +312,9 @@ def main():
         palm_to(1, add(p0, off), s_ref, c_ref); time.sleep(0.05)
         xr.poll(); st = xr.last
         follow.append(abs(dist(st["iris"]["R"], st["right"]["palm_pos"]) - g0))
-    gev = me.ev()
+    gev = pre_ev + me.ev()                     # (the drift's own events are judged by G7, not G2)
+    sH = xr.fresh(0.2); held_touches = [t for t in sH.get("touch", [])][-(sH.get("touch_n", 0) - tn0):] if sH.get("touch_n", 0) > tn0 else []
+    print("G held: touch sounds while holding + shaking: %d %s" % (sH.get("touch_n", 0) - tn0, [t.get("grade") for t in held_touches]), flush=True)
     tip_span = None
     with rm.edit():
         rm.ctrl[1].squeeze = 0.0
@@ -313,6 +333,8 @@ def main():
         R["G3 my hand stays in the shaker's (VR client's view, p90 ≤ 8 cm)"] = R["G1 grabbing my hand → I feel it (hand_grabbed by Watcher)"] and out["G"]["follow_p90"] is not None and out["G"]["follow_p90"] <= 0.08
         R["G4 let go → released + my hand back home (< 3 cm)"] = any(e["type"] == "hand_released" for e in gev) and back < 0.03
         R["G5 a handshake doesn't carry me (not picked_up)"] = not any(e["type"] == "picked_up" for e in gev)
+        R["G6 HOLDING + shaking my hand plays no touch sounds — no rubs, no taps (Zeke 10-28 23:16)"] = tn0 >= 0 and sH.get("touch_n", 0) == tn0
+        R["G7 a plain hold that drifts ±1.5 cm is NOT a handshake (only real pumping is)"] = not any(e["type"] == "handshake" for e in drift_ev)
     json.dump(out, open("/tmp/xr_iris_touch_%s.json" % TAG, "w"), indent=1)
     xr.close()
     for pid in subprocess.run(["pgrep", "-x", "godot"], capture_output=True, text=True).stdout.split():
