@@ -24,6 +24,9 @@ var _latched := false
 var _cool := 0.0
 var _armed := {}                 # presser -> true once it entered the cap column from above
 var _anim := 0.0                 # desktop press animation timer
+var _cap_body: StaticBody3D = null   ## (10-31) the cap, solid for props (PROP_SOLID)
+const PROP_PRESS_N := 2.5            ## a thing resting on the cap with this much weight presses it
+var prop_presser = null              ## (tests) the thing pressing it now
 
 func _ready() -> void:
 	add_to_group("pressable")
@@ -43,6 +46,17 @@ func _ready() -> void:
 	_cap.material_override = _cap_mat
 	add_child(_cap)
 	Solid.decor(_cap)               # must NOT be solid: your hand has to sink into it
+	# (10-31, Zeke+Vale spec §3 P1 "the beaker passes through the refill button" → "physical prop contact where applicable"):
+	# for THINGS the cap + housing are solid (layer PROP_SOLID — props scan it, hands and bodies don't, so a hand still sinks
+	# into the cap and presses it as before). A thing resting on the cap with ≥ PROP_PRESS_N of weight presses it, like a
+	# real push-button (≈ 2–5 N to actuate): set the beaker down on REFILL and it refills.
+	if not bare:
+		_cap_body = StaticBody3D.new(); _cap_body.collision_layer = Layers.PROP_SOLID; _cap_body.collision_mask = 0
+		var ccs := CollisionShape3D.new(); var cyl := CylinderShape3D.new(); cyl.radius = cap_r; cyl.height = CAP_H
+		ccs.shape = cyl; _cap_body.add_child(ccs); _cap_body.position.y = REST_Y; add_child(_cap_body)
+		var hb := StaticBody3D.new(); hb.collision_layer = Layers.PROP_SOLID; hb.collision_mask = 0
+		var hcs := CollisionShape3D.new(); var hcy := CylinderShape3D.new(); hcy.radius = cap_r + 0.03; hcy.height = 0.03
+		hcs.shape = hcy; hb.add_child(hcs); hb.position.y = 0.015; add_child(hb)
 
 func desktop_press() -> void:
 	if _cool > 0.0: return
@@ -70,15 +84,25 @@ func _physics_process(delta: float) -> void:
 		if _armed.get(p, false):
 			var d: float = clamp(top_rest - lowest, 0.0, TRAVEL)
 			if d > target: target = d; who = p
+	prop_presser = null
+	if _cap_body:                                          # things resting ON the cap (just above its top, within its radius)
+		var q := PhysicsShapeQueryParameters3D.new(); var sl := CylinderShape3D.new(); sl.radius = cap_r * 0.95; sl.height = 0.012
+		q.shape = sl; q.transform = Transform3D(global_basis.orthonormalized(), to_global(Vector3(0, REST_Y - _depress + CAP_H * 0.5 + 0.004, 0)))
+		q.collision_mask = Layers.PROPS
+		for hit in get_world_3d().direct_space_state.intersect_shape(q, 4):
+			var b = hit.collider
+			if b is RigidBody3D and not (b as RigidBody3D).freeze and (b as RigidBody3D).mass * 9.80665 >= PROP_PRESS_N:
+				target = TRAVEL; prop_presser = b
 	if _anim > 0.0:
 		_anim -= delta
 		target = max(target, TRAVEL * sin(PI * clamp(1.0 - _anim / 0.25, 0.0, 1.0)))
 	# pushed = follow the hand instantly; released = spring back
 	_depress = target if target > _depress else lerp(_depress, target, 1.0 - exp(-25.0 * delta))
 	_cap.position.y = REST_Y - _depress
+	if _cap_body: _cap_body.position.y = REST_Y - _depress
 	_cap_mat.emission_energy_multiplier = 0.4 + 3.0 * (_depress / TRAVEL)
-	if not _latched and _depress >= TRAVEL * FIRE_AT and _cool <= 0.0 and who != null:
-		_fire(who)
+	if not _latched and _depress >= TRAVEL * FIRE_AT and _cool <= 0.0 and (who != null or prop_presser != null):
+		_fire(who if who != null else prop_presser)
 	elif _latched and _depress <= TRAVEL * RELEASE_AT:
 		_latched = false
 

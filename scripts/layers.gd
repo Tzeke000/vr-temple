@@ -15,6 +15,7 @@ const REMOTE_HAND := 1 << 11       ## (also other people's fitted body segments)
 const OWN_ARMS := 1 << 12          ## L13 my own arm segments: props bump them, my own hands don't
 const MY_HANDS := 1 << 17
 const PLAYER_BODY := 1 << 19
+const PROP_SOLID := 1 << 20     ## L21 (10-31) solid for PROPS only — a button cap a beaker rests on while your hand still sinks into it
 const CLIMBABLE := 1 << 18      ## L19 XR Tools climbable holds (pickup grab mask includes it)
 const UI := 1 << 22             ## L23 pointable menus (XR Tools pointer default mask includes it)
 const CLOTH := 1 << 23          ## L24 soft-body cloth (cloth.gd): it scans solids, NOTHING scans it — pushed, never pushes
@@ -27,4 +28,4 @@ const HAND_MASK := 262175 | SELF_BODY | REMOTE_HAND | HELD | MY_HANDS   # XR Too
 ## pushes it through Strength.push_props (mass-aware, strength-capped) instead (physics pass 5, 10-24).
 ## + HELD (bug sweep 3 #1): a thing someone holds is a REAL body now (physical holding) — loose props must scan it, or
 ## (Jolt one-way rule) they become immovable walls to it and a held stick can't knock anything over.
-const PROP_MASK := WORLD | PROPS | MY_HANDS | REMOTE_HAND | SELF_BODY | HELD   # (10-26: NOT OWN_ARMS — my arm capsules are kinematic = infinite mass: a slap with the forearm sent the 25 kg bag at 3.4 m/s; the mass-aware collision HAND does the pushing now)
+const PROP_MASK := WORLD | PROPS | MY_HANDS | REMOTE_HAND | SELF_BODY | HELD | PROP_SOLID   # (10-31: + PROP_SOLID) (10-26: NOT OWN_ARMS — my arm capsules are kinematic = infinite mass: a slap with the forearm sent the 25 kg bag at 3.4 m/s; the mass-aware collision HAND does the pushing now)
