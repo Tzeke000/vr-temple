@@ -65,6 +65,7 @@ func _ready() -> void:
 	var city := Node3D.new(); city.set_script(load("res://scripts/city.gd")); city.name = "City"   # POWERS 10-25: the skyline
 	city.position = CITY_POS                                         # course to web-swing through (north, past the yard)
 	add_child(city)
+	_city2()
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
 	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn
@@ -292,6 +293,17 @@ func _auto_join() -> void:
 	if ":" in j:
 		host = j.rsplit(":", true, 1)[0]; port = int(j.rsplit(":", true, 1)[1])
 	Net.join(host, port)
+
+## CITY v2 (branch city2-1031, NOT live): a real district from OpenStreetMap + the seeded building generator, only when
+## asked for — IRIS_CITY2=<district> or --city2=<district> (data/city2/<district>.json). Every peer must use the same flag.
+func _city2() -> void:
+	var d := OS.get_environment("IRIS_CITY2")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--city2="): d = a.trim_prefix("--city2=")
+	if d == "": return
+	var c2 := Node3D.new(); c2.set_script(load("res://scripts/city2.gd")); add_child(c2)
+	c2.position = CITY2_POS
+	if not c2.build(d): c2.queue_free()
 
 func _build_sky_and_light() -> void:
 	var we := WorldEnvironment.new()
@@ -701,6 +713,7 @@ func _build_playground() -> void:
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
 const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple
+const CITY2_POS := Vector3(0.0, 0.0, 520.0)              ## CITY v2 test district (opt-in, below): south of the temple, clear of everything
 const AVATAR_ROOM_POS := Vector3(-40.0, -0.02, 4.0)
 const CITY_POS := Vector3(0.0, 0.0, -190.0)             # the city (city.gd): north of the yard; its gate stands at (0,0,-44)
 const BARRACKS_POS := Vector3(40.0, -0.02, 4.0)        # Zeke's barracks room (east, mirror of the avatar room)   # own building outside the ring (west), door toward the temple

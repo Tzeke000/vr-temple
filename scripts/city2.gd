@@ -1,0 +1,461 @@
+extends Node3D
+## CITY v2 — a REAL district (Zeke 10-31: "You can model after REAL cities and roads"). Footprints, heights and the
+## street grid come from OpenStreetMap (data/city2/<name>.json, made by tools/city2/osm_district.py — map data
+## © OpenStreetMap contributors, ODbL; CREDITS.txt); every building is dressed by the seeded generator city2_gen.gd.
+## Local frame: metres, +X east, +Z south, origin = the district's centre, ground = y 0 (roadway), sidewalks +0.15.
+## Not part of the live City yet: world.gd adds it only with IRIS_CITY2=<name> (or --city2=<name>), at CITY2_POS;
+## scenes/city2_test.tscn shows it alone (stills + render cost, harness city2shots.sh).
+##
+## RENDER COST (Quest-class, the brief: ≤ the current City):
+##   SHELLS   every building's real prism (walls + roof), merged per 60 m cell → ONE draw call per cell; windows/brick/
+##            siding drawn by one facade shader in the same bays the modules use (so the LOD swap doesn't jump)
+##   MODULES  MultiMesh per (mesh × 60 m × 80 m-high cell × tier) — one material per mesh (surface class in the alpha), two tiers of visibility range:
+##              S  (window frames, shopfronts, doors, railings, mullions, AC) ≤ S_RANGE
+##              M  (cornices, ledges, parapets, balconies, fire escapes, canopies, tanks, lane marks) ≤ M_RANGE
+##            (a MultiMesh is culled + ranged as ONE box, from the camera to its centre — hence the small 3D cells)
+##   SHADOWS  only shells + the M-tier parts that stick out (cornices, balconies, canopies, roof units): every shadow
+##            caster is drawn again per shadow split — measured 10-31: shadows on every module = 2× the draw calls
+##   COLLIDERS one StaticBody: a trimesh per cell for the shells (the exact footprint prisms), the ground + kerbs as a
+##            trimesh, a BOX per hangable module (merged along runs) — city2_gen.gd
+const Gen := preload("res://scripts/city2_gen.gd")
+const Kit := preload("res://scripts/city_kit.gd")
+const CELL := 60.0
+static var CELL_H := float(OS.get_environment("C2_CELL_H")) if OS.get_environment("C2_CELL_H") != "" else 80.0
+const S_RANGE := 70.0
+const M_RANGE := 180.0                         ## (the fog has ~75 % of anything by 180 m)
+const SHELL_RANGE := 700.0                     ## the fog (density 0.008) has everything by ~450 m
+const KERB := 0.15
+static var M_SHADOWS := OS.get_environment("C2_M_SHADOWS") != "0"   ## (A/B) M-tier modules cast shadows
+const SIDEWALK := Color(0.6, 0.59, 0.56)
+const ASPHALT := Color(0.17, 0.17, 0.18)
+
+var data := {}
+var gen
+var body: StaticBody3D
+var built_ms := 0
+var _batches := {}
+var _shell := {}                               ## cell -> {st: SurfaceTool}
+var _shell_col := {}                           ## cell -> PackedVector3Array (collider triangles)
+var counts := {"batches": 0, "instances": 0, "shells": 0, "shapes": 0, "shell_tris": 0}
+static var _mods := {}
+static var _mats := {}
+
+func build(name_or_path: String, seed := 1031) -> bool:
+	var t0 := Time.get_ticks_msec()
+	var path := name_or_path if name_or_path.ends_with(".json") else "res://data/city2/%s.json" % name_or_path
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null: push_warning("city2: no district %s" % path); return false
+	data = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY: return false
+	name = "City2"
+	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
+	gen = Gen.new(); gen.city = self; gen.seed = seed
+	_ground()
+	var t1 := Time.get_ticks_msec()
+	for b in data.buildings: gen.build(b)
+	var t2 := Time.get_ticks_msec()
+	_flush()
+	add_child(body)
+	print("city2 build: ground %d ms, buildings %d ms, flush %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t2])
+	built_ms = Time.get_ticks_msec() - t0
+	return true
+
+func describe() -> Dictionary:
+	var d := {"name": data.get("name", ""), "buildings": data.get("buildings", []).size(), "roads": data.get("roads", []).size(),
+		"built_ms": built_ms, "credit": data.get("credit", "")}
+	d.merge(counts); d.merge(gen.stats if gen else {})
+	return d
+
+# ---------------------------------------------------------------- ground: roadway, sidewalks + kerbs, lane marks
+func _ground() -> void:
+	var S: float = data.size
+	var road := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(S + 60.0, 0.4, S + 60.0); road.mesh = bm
+	road.position = Vector3(0, -0.2, 0); road.material_override = _std(ASPHALT, 0.92); road.name = "Roadway"; add_child(road)
+	Solid.decor(road)
+	solid_box(Vector3(0, -0.2, 0), Vector3(S + 60.0, 0.4, S + 60.0))
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var col := PackedVector3Array()
+	for blk in data.blocks:
+		var t: Array = blk.tris
+		for i in range(0, t.size(), 6):
+			var a := Vector3(t[i], KERB, t[i + 1]); var b := Vector3(t[i + 2], KERB, t[i + 3]); var c := Vector3(t[i + 4], KERB, t[i + 5])
+			_tri(st, a, b, c, Vector3.UP, SIDEWALK); col.append_array([a, b, c])
+		for ring in blk.rings:                                     # the kerb faces (whichever way the ring winds: face OUT of the block)
+			var r := PackedVector2Array()
+			for p in ring: r.append(Vector2(p[0], p[1]))
+			for i in r.size():
+				var p0: Vector2 = r[i]; var p1: Vector2 = r[(i + 1) % r.size()]
+				var d := p1 - p0
+				if d.length() < 0.01: continue
+				var n := Vector2(d.y, -d.x).normalized()
+				if _in_block(blk, (p0 + p1) * 0.5 + n * 0.05): n = -n
+				var q := [Vector3(p0.x, 0, p0.y), Vector3(p1.x, 0, p1.y), Vector3(p1.x, KERB, p1.y), Vector3(p0.x, KERB, p0.y)]
+				_quad(st, q, Vector3(n.x, 0, n.y), SIDEWALK * 0.85)
+				col.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+	var mi := MeshInstance3D.new(); mi.name = "Sidewalks"; mi.mesh = st.commit(); mi.material_override = _std(Color.WHITE, 0.9, true)
+	add_child(mi); Solid.decor(mi)
+	_concave(col)
+	# parks: grass on the sidewalk level (+1 cm); trees (trunk + two-tier crown) in parks + along side streets; lamps
+	var gst := SurfaceTool.new(); gst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for g in data.get("grass", []):
+		for i in range(0, g.size(), 6):
+			_tri(gst, Vector3(g[i], KERB + 0.01, g[i + 1]), Vector3(g[i + 2], KERB + 0.01, g[i + 3]), Vector3(g[i + 4], KERB + 0.01, g[i + 5]), Vector3.UP, Color(0.3, 0.42, 0.2))
+	if not data.get("grass", []).is_empty():
+		var gm := MeshInstance3D.new(); gm.name = "Grass"; gm.mesh = gst.commit(); gm.material_override = _std(Color.WHITE, 0.95, true)
+		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(gm); Solid.decor(gm)
+	for t in data.get("trees", []):
+		var k: float = t[2]; var at := Vector3(t[0], KERB, t[1])
+		add("box", "wood", Transform3D(Basis.from_scale(Vector3(0.28, 3.2, 0.28) * k), at + Vector3(0, 1.6 * k, 0)), Color(0.3, 0.24, 0.18), 2)
+		add("crown", "wood", Transform3D(Basis.from_scale(Vector3(5.0, 4.2, 5.0) * k), at + Vector3(0, 5.0 * k, 0)), Color(0.24, 0.36, 0.16).lerp(Color(0.3, 0.4, 0.15), fmod(t[0] * 0.37, 1.0)), 1)
+		solid_cyl(at + Vector3(0, 1.6 * k, 0), 0.15 * k, 3.2 * k)
+	for l in data.get("lamps", []):
+		var at := Vector3(l[0], KERB, l[1]); var d := Vector3(l[2], 0, l[3])
+		add("box", "metal", Transform3D(Basis.from_scale(Vector3(0.16, 8.0, 0.16)), at + Vector3(0, 4.0, 0)), Color(0.22, 0.24, 0.25), 2)
+		var arm_c := at + Vector3(0, 7.9, 0) + d * 1.0
+		add("box", "metal", Transform3D(Basis(Vector3.UP.cross(d).normalized() * 0.1, Vector3.UP * 0.1, d * 2.0), arm_c), Color(0.22, 0.24, 0.25), 2)
+		add("box", "sign", Transform3D(Basis(Vector3.UP.cross(d).normalized() * 0.35, Vector3.UP * 0.14, d * 0.7), at + Vector3(0, 7.8, 0) + d * 1.9), Color(1.0, 0.9, 0.7), 2)
+		solid_box(at + Vector3(0, 4.0, 0), Vector3(0.16, 8.0, 0.16))
+	# lane marks: flat boxes, one MultiMesh per cell (M tier)
+	for m in data.marks:
+		var dir := Vector3(m[2], 0, m[3]); var side := Vector3.UP.cross(dir).normalized()
+		var c := Color(0.9, 0.9, 0.86) if int(m[6]) == 0 else Color(0.88, 0.7, 0.16)
+		add("box", "paint", Transform3D(Basis(side * float(m[5]), Vector3.UP * 0.012, dir * float(m[4])), Vector3(m[0], 0.006, m[1])), c, 2)
+
+func _in_block(blk: Dictionary, p: Vector2) -> bool:
+	var rings: Array = blk.rings
+	var inside := false
+	for k in rings.size():
+		var r := PackedVector2Array()
+		for q in rings[k]: r.append(Vector2(q[0], q[1]))
+		if Geometry2D.is_point_in_polygon(p, r): inside = not inside if k > 0 else true
+	return inside
+
+# ---------------------------------------------------------------- what the generator calls
+func cell_of(p: Vector3) -> Vector3i:
+	return Vector3i(int(floor(p.x / CELL)), int(floor(p.y / CELL_H)), int(floor(p.z / CELL)))
+
+## a module instance: mesh kind (MOD below or Kit's box/cyl), material, transform (local), colour, tier:
+## 0 = S (≤ S_RANGE, no shadow) · 1 = M (≤ M_RANGE, casts shadows) · 2 = M flat/thin (≤ M_RANGE, no shadow: paint, mullions)
+func add(kind: String, material: String, xf: Transform3D, col: Color, tier: int) -> void:
+	var cl := cell_of(xf.origin)
+	# ONE material per mesh: the surface class rides the instance colour's ALPHA (module_mat) — a cell's boxes of every
+	# material are one batch (one draw call), not five
+	var key := "%s|%d|%d|%d|%d" % [kind, cl.x, cl.y, cl.z, tier]
+	if not _batches.has(key): _batches[key] = {"kind": kind, "cell": cl, "tier": tier, "xf": [], "col": []}
+	var bt: Dictionary = _batches[key]
+	var lc := col.srgb_to_linear()                              # palettes are authored in sRGB; COLOR is linear
+	lc.a = SURF.get(material, 1.0)
+	bt.xf.append(xf); bt.col.append(lc)
+
+## surface classes (instance alpha): matte trim/stone/concrete · metal · wood/canvas · lit sign · road paint
+const SURF := {"trim": 1.0, "metal": 0.75, "wood": 0.5, "awning": 0.5, "sign": 0.25, "paint": 0.0}
+
+func solid_box(c: Vector3, size: Vector3, rot := Basis()) -> void:
+	var s := BoxShape3D.new(); s.size = size
+	_shape(s, Transform3D(rot, c))
+
+func solid_cyl(c: Vector3, r: float, h: float) -> void:
+	var s := CylinderShape3D.new(); s.radius = r; s.height = h
+	_shape(s, Transform3D(Basis(), c))
+
+func _shape(s: Shape3D, xf: Transform3D) -> void:
+	var o := body.create_shape_owner(body)
+	body.shape_owner_add_shape(o, s); body.shape_owner_set_transform(o, xf)
+	counts.shapes += 1
+
+func _concave(tris: PackedVector3Array) -> void:
+	if tris.is_empty(): return
+	var s := ConcavePolygonShape3D.new(); s.backface_collision = true; s.set_faces(tris)
+	_shape(s, Transform3D())
+
+func _shell_st(cell: Vector3i) -> SurfaceTool:
+	var k := Vector3i(cell.x, 0, cell.z)
+	if not _shell.has(k):
+		var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_custom_format(0, SurfaceTool.CUSTOM_RGBA_FLOAT); st.set_custom_format(1, SurfaceTool.CUSTOM_RGBA_FLOAT)
+		_shell[k] = st; _shell_col[k] = PackedVector3Array()
+	return _shell[k]
+
+## one wall of a building's shell: edge a → c (x, z), outward normal n, from y0 to y1; u = metres along the edge
+func shell_wall(cell: Vector3i, a: Vector2, c: Vector2, n: Vector2, y0: float, y1: float, P: Dictionary, bay: float) -> void:
+	var st := _shell_st(cell)
+	var L := a.distance_to(c)
+	var c0 := Color(P.style, P.fh, bay, P.ground_h)
+	var c1 := Color(P.top_win, 1.0 if bay <= 0.0 else 0.0, 1.0 if P.shop else 0.0, float(P.rng.seed % 9973))
+	var q := [Vector3(a.x, y0, a.y), Vector3(c.x, y0, c.y), Vector3(c.x, y1, c.y), Vector3(a.x, y1, a.y)]
+	var uv := [Vector2(0, y0), Vector2(L, y0), Vector2(L, y1), Vector2(0, y1)]
+	var nn := Vector3(n.x, 0, n.y)
+	var order := [0, 1, 2, 0, 2, 3]
+	if (q[1] - q[0]).cross(q[2] - q[0]).dot(nn) > 0.0: order = [0, 2, 1, 0, 3, 2]     # Godot front faces: clockwise
+	var lc: Color = P.col.srgb_to_linear()
+	for i in order:
+		st.set_color(lc); st.set_normal(nn); st.set_uv(uv[i]); st.set_custom(0, c0); st.set_custom(1, c1); st.add_vertex(q[i])
+	counts.shell_tris += 2
+
+func shell_roof(cell: Vector3i, ring: PackedVector2Array, y: float, P: Dictionary) -> void:
+	_cap(cell, ring, y, Vector3.UP, P)
+
+func shell_floor(cell: Vector3i, ring: PackedVector2Array, y: float, P: Dictionary) -> void:
+	_cap(cell, ring, y, Vector3.DOWN, P)
+
+func _cap(cell: Vector3i, ring: PackedVector2Array, y: float, nn: Vector3, P: Dictionary) -> void:
+	var st := _shell_st(cell)
+	var idx := Geometry2D.triangulate_polygon(ring)
+	var c0 := Color(-1.0, 0, 0, 0); var c1 := Color(0, 0, 0, float(P.rng.seed % 9973))
+	for i in range(0, idx.size(), 3):
+		var tri := [Vector3(ring[idx[i]].x, y, ring[idx[i]].y), Vector3(ring[idx[i + 1]].x, y, ring[idx[i + 1]].y), Vector3(ring[idx[i + 2]].x, y, ring[idx[i + 2]].y)]
+		if (tri[1] - tri[0]).cross(tri[2] - tri[0]).dot(nn) > 0.0: tri = [tri[0], tri[2], tri[1]]
+		for p in tri:
+			st.set_color(P.col.srgb_to_linear()); st.set_normal(nn); st.set_uv(Vector2(p.x, p.z)); st.set_custom(0, c0); st.set_custom(1, c1); st.add_vertex(p)
+		counts.shell_tris += 1
+
+## the shell's collider: the full prism (walls from the part's base, roof, underside) into the cell's trimesh
+func shell_collider(cell: Vector3i, ring: PackedVector2Array, y0: float, y1: float) -> void:
+	_shell_st(cell)
+	var k := Vector3i(cell.x, 0, cell.z)
+	var col: PackedVector3Array = _shell_col[k]
+	for i in ring.size():
+		var a: Vector2 = ring[i]; var c: Vector2 = ring[(i + 1) % ring.size()]
+		var p := [Vector3(a.x, y0, a.y), Vector3(c.x, y0, c.y), Vector3(c.x, y1, c.y), Vector3(a.x, y1, a.y)]
+		col.append_array([p[0], p[1], p[2], p[0], p[2], p[3]])
+	var idx := Geometry2D.triangulate_polygon(ring)
+	for y in ([y1, y0] if y0 > 0.3 else [y1]):
+		for i in idx: col.append(Vector3(ring[i].x, y, ring[i].y))
+	_shell_col[k] = col
+
+# ---------------------------------------------------------------- build the batches
+func _flush() -> void:
+	for k in _shell:
+		var st: SurfaceTool = _shell[k]
+		var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = facade_mat()
+		mi.name = "Shell_%d_%d" % [k.x, k.z]
+		mi.visibility_range_end = SHELL_RANGE; mi.visibility_range_end_margin = 40.0
+		add_child(mi); Solid.decor(mi)
+		_concave(_shell_col[k])
+		counts.shells += 1
+	_shell.clear(); _shell_col.clear()
+	for key in _batches:
+		var bt: Dictionary = _batches[key]
+		var cl: Vector3i = bt.cell
+		var centre := Vector3((cl.x + 0.5) * CELL, (cl.y + 0.5) * CELL_H, (cl.z + 0.5) * CELL)
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+		mm.mesh = module_mesh(bt.kind); mm.instance_count = bt.xf.size()
+		for i in bt.xf.size():
+			var xf: Transform3D = bt.xf[i]
+			mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - centre))
+			mm.set_instance_color(i, bt.col[i])
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = module_mat(MOD.has(bt.kind))
+		mi.name = "%s_%d_%d_%d_%d" % [bt.kind, cl.x, cl.y, cl.z, bt.tier]
+		mi.position = centre
+		var r: float = S_RANGE if bt.tier == 0 else M_RANGE
+		mi.visibility_range_end = r; mi.visibility_range_end_margin = r * 0.08
+		if bt.tier != 1 or not M_SHADOWS: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi); Solid.decor(mi)
+		counts.batches += 1; counts.instances += bt.xf.size()
+	_batches.clear()
+
+# ---------------------------------------------------------------- 9-slice modules
+## Each module is a list of boxes in a UNIT BAY frame (x −0.5…0.5 across the bay, y 0…1 up the floor, z metres OUT of
+## the wall): a box corner = an ANCHOR on the unit bay + an offset in METRES. The module shader puts every vertex at
+## anchor + offset / instance scale, so a frame keeps 8 cm bars on a 1.6 m or a 4 m bay. [anchor_min, off_min, anchor_max, off_max]
+const MOD := {
+	"frame_concrete": "frame", "frame_brick": "frame", "frame_stone": "frame", "frame_wood": "frame", "frame_metal": "frame",
+	"frame_glass": "frame", "door": "door", "shop": "shop", "rail": "rail"}
+
+static func module_mesh(kind: String) -> Mesh:
+	if _mods.has(kind): return _mods[kind]
+	var m: Mesh
+	if kind == "crown":                                             # a low-poly tree crown (unit, centred)
+		var c := SphereMesh.new(); c.radius = 0.5; c.height = 1.0; c.radial_segments = 8; c.rings = 4; m = c
+	elif kind == "cone":
+		var c := CylinderMesh.new(); c.top_radius = 0.05; c.bottom_radius = 0.5; c.height = 1.0; c.radial_segments = 12; c.rings = 1; m = c
+	elif kind == "cyl":
+		var c := CylinderMesh.new(); c.top_radius = 0.5; c.bottom_radius = 0.5; c.height = 1.0; c.radial_segments = 14; c.rings = 1; m = c
+	elif not MOD.has(kind):
+		m = Kit.mesh(kind)
+	else:
+		m = _nine_mesh(_module_boxes(kind))
+	_mods[kind] = m
+	return m
+
+static func _module_boxes(kind: String) -> Array:
+	var B := []
+	match MOD[kind]:
+		"frame":
+			var st: int = Gen.STYLE_NAMES.find(kind.substr(6))
+			var w: Dictionary = Gen.WIN[st]
+			var fx: float = w.fw * 0.5; var s: float = w.sill; var hd: float = w.head
+			var bar := 0.09 if st != Gen.S_WOOD else 0.13
+			var dz := 0.1
+			B.append([Vector2(-fx, s), Vector3(-bar, 0, 0), Vector2(-fx, hd), Vector3(0, 0, dz)])          # left jamb
+			B.append([Vector2(fx, s), Vector3(0, 0, 0), Vector2(fx, hd), Vector3(bar, 0, dz)])             # right jamb
+			var head_h := 0.14 if st != Gen.S_STONE else 0.3
+			var head_z := dz if st != Gen.S_STONE else 0.2
+			B.append([Vector2(-fx, hd), Vector3(-bar - (0.08 if st == Gen.S_STONE else 0.0), 0, 0), Vector2(fx, hd), Vector3(bar + (0.08 if st == Gen.S_STONE else 0.0), head_h, head_z)])
+			B.append([Vector2(-fx, s), Vector3(-bar - 0.05, -0.07, 0), Vector2(fx, s), Vector3(bar + 0.05, 0, 0.17)])   # sill
+			if st == Gen.S_CONCRETE or st == Gen.S_WOOD or st == Gen.S_STONE:                 # a centre mullion
+				B.append([Vector2(0, s), Vector3(-0.03, 0, 0), Vector2(0, hd), Vector3(0.03, 0, 0.05)])
+		"door":                                                                    # 1.3 × 2.45 m door + frame + a glass transom bar
+			B.append([Vector2(0, 0), Vector3(-0.65, 0, 0), Vector2(0, 0), Vector3(0.65, 2.45, 0.04)])                # the door
+			B.append([Vector2(0, 0), Vector3(-0.8, 0, 0), Vector2(0, 0), Vector3(-0.65, 2.6, 0.14)])
+			B.append([Vector2(0, 0), Vector3(0.65, 0, 0), Vector2(0, 0), Vector3(0.8, 2.6, 0.14)])
+			B.append([Vector2(0, 0), Vector3(-0.8, 2.45, 0), Vector2(0, 0), Vector3(0.8, 2.6, 0.14)])
+			B.append([Vector2(0, 0), Vector3(0.0, 1.0, 0.04), Vector2(0, 0), Vector3(0.05, 1.5, 0.08)])               # the handle bar
+		"shop":                                                                    # shopfront: kick plate, frame, transom
+			B.append([Vector2(-0.5, 0), Vector3(0, 0, 0), Vector2(0.5, 0.08), Vector3(0, 0, 0.06)])
+			B.append([Vector2(-0.45, 0.08), Vector3(-0.1, 0, 0), Vector2(-0.45, 0.8), Vector3(0, 0, 0.1)])
+			B.append([Vector2(0.45, 0.08), Vector3(0, 0, 0), Vector2(0.45, 0.8), Vector3(0.1, 0, 0.1)])
+			B.append([Vector2(-0.45, 0.8), Vector3(-0.1, 0, 0), Vector2(0.45, 0.8), Vector3(0.1, 0.12, 0.1)])
+			B.append([Vector2(-0.45, 0.62), Vector3(0, -0.04, 0), Vector2(0.45, 0.62), Vector3(0, 0.04, 0.06)])
+		"rail":                                                                    # top rail + infill panel + end posts (y in metres: scale 1)
+			B.append([Vector2(-0.5, 0), Vector3(0, 0.95, -0.03), Vector2(0.5, 0), Vector3(0, 1.0, 0.03)])
+			B.append([Vector2(-0.5, 0), Vector3(0, 0.1, -0.01), Vector2(0.5, 0), Vector3(0, 0.95, 0.01)])
+			B.append([Vector2(-0.5, 0), Vector3(0, 0, -0.03), Vector2(-0.5, 0), Vector3(0.05, 1.0, 0.03)])
+			B.append([Vector2(0.5, 0), Vector3(-0.05, 0, -0.03), Vector2(0.5, 0), Vector3(0, 1.0, 0.03)])
+	return B
+
+## boxes → one mesh; UV = each vertex's anchor, VERTEX = its offset in metres (the shader rebuilds the position).
+## The face against the wall (z min = 0) is left out.
+static func _nine_mesh(boxes: Array) -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for bx in boxes:
+		var a0: Vector2 = bx[0]; var o0: Vector3 = bx[1]; var a1: Vector2 = bx[2]; var o1: Vector3 = bx[3]
+		# corner (i, j, k) ∈ {0,1}³ → anchor + offset
+		var corner := func(i: int, j: int, k: int) -> Array:
+			return [Vector2(a1.x if i else a0.x, a1.y if j else a0.y), Vector3(o1.x if i else o0.x, o1.y if j else o0.y, o1.z if k else o0.z)]
+		var faces := [[Vector3.RIGHT, [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]], [Vector3.LEFT, [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]]],
+			[Vector3.UP, [[0, 1, 0], [0, 1, 1], [1, 1, 1], [1, 1, 0]]], [Vector3.DOWN, [[0, 0, 1], [0, 0, 0], [1, 0, 0], [1, 0, 1]]],
+			[Vector3.BACK, [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]]]
+		for f in faces:
+			var nn: Vector3 = f[0]; var cs := []
+			for ijk in f[1]: cs.append(corner.call(ijk[0], ijk[1], ijk[2]))
+			# reference positions (a typical 3 m × 3.5 m bay) only to choose the winding
+			var ref := []
+			for c in cs: ref.append(Vector3(c[0].x * 3.0, c[0].y * 3.5, 0) + c[1])
+			var order := [0, 1, 2, 0, 2, 3]
+			if (ref[1] - ref[0]).cross(ref[2] - ref[0]).dot(nn) > 0.0: order = [0, 2, 1, 0, 3, 2]
+			for i in order:
+				st.set_normal(nn); st.set_uv(cs[i][0]); st.add_vertex(cs[i][1])
+	return st.commit()
+
+static func module_mat(nine: bool) -> Material:
+	var key := "mod9" if nine else "mod"
+	if _mats.has(key): return _mats[key]
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+%s
+void fragment() {
+	float a = COLOR.a;   // 1 matte · 0.75 metal · 0.5 wood/canvas · 0.25 lit sign · 0 road paint
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = a > 0.875 ? 0.85 : (a > 0.625 ? 0.45 : (a > 0.375 ? 0.92 : (a > 0.125 ? 0.5 : 0.7)));
+	METALLIC = a > 0.625 && a < 0.875 ? 0.55 : 0.0;
+	EMISSION = a > 0.125 && a < 0.375 ? COLOR.rgb * 0.35 : vec3(0.0);
+}
+""" % ["""void vertex() {
+	vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	VERTEX = vec3(UV.x, UV.y, 0.0) + VERTEX / max(s, vec3(1e-4));
+}""" if nine else ""]
+	var m := ShaderMaterial.new(); m.shader = sh
+	_mats[key] = m
+	return m
+
+static func _std(c: Color, rough: float, vcol := false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.vertex_color_use_as_albedo = vcol
+	return m
+
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, nn: Vector3, col: Color) -> void:
+	var t := [a, b, c]
+	if (b - a).cross(c - a).dot(nn) > 0.0: t = [a, c, b]
+	for p in t: st.set_color(col.srgb_to_linear()); st.set_normal(nn); st.add_vertex(p)
+
+static func _quad(st: SurfaceTool, q: Array, nn: Vector3, col: Color) -> void:
+	_tri(st, q[0], q[1], q[2], nn, col); _tri(st, q[0], q[2], q[3], nn, col)
+
+# ---------------------------------------------------------------- the facade shader (shells)
+## CUSTOM0 = (style, floor height, bay width [0 = no windows], ground-floor height), CUSTOM1 = (top of the top window
+## floor, blank wall, shopfront ground floor, building seed); UV = (metres along the edge, height). style −1 = roof.
+## Window rects = the frame modules' (city2_gen.gd WIN) — keep the two tables in step.
+static func facade_mat() -> ShaderMaterial:
+	if _mats.has("facade"): return _mats["facade"]
+	var fw := []; var sl := []; var hd := []
+	for s in 6:
+		var w: Dictionary = Gen.WIN[s]; fw.append("%.3f" % w.fw); sl.append("%.3f" % w.sill); hd.append("%.3f" % w.head)
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+varying flat vec4 c0;      // FLAT: per-face constants — interpolated, the seed's float error × the hash = per-pixel noise
+varying flat vec4 c1;
+const float FW[6] = float[](%s);
+const float SILL[6] = float[](%s);
+const float HEAD[6] = float[](%s);
+void vertex() { c0 = CUSTOM0; c1 = CUSTOM1; }
+float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// 1 on a periodic line of width w (fraction of the period), anti-aliased: fades to its average when the period is sub-pixel
+float lines(float x, float w) {
+	float fw = fwidth(x);
+	float l = smoothstep(w + fw, w, fract(x)) ;
+	return mix(l, w, clamp(fw * 1.5 - 0.5, 0.0, 1.0));
+}
+void fragment() {
+	float u = UV.x; float v = UV.y; vec3 base = COLOR.rgb;
+	if (c0.x < -0.5) {                                             // roof: tar / gravel
+		float n = h21(floor(UV * 1.3) + c1.w);
+		ALBEDO = vec3(0.26, 0.26, 0.27) * (0.85 + 0.2 * n); ROUGHNESS = 0.95; METALLIC = 0.0;
+	} else {
+	int st = int(c0.x + 0.5); float fh = c0.y; float bay = c0.z; float gh = c0.w;
+	float topw = c1.x; float blank = c1.y; float shop = c1.z; float sd = c1.w;
+	vec3 wall = base; float rough = 0.85;
+	if (st == 2) {                                                 // brick: running bond, mortar, per-brick shade
+		float row = floor(v / 0.077); float bu = u / 0.23 + mod(row, 2.0) * 0.5;
+		float shade = mix(1.0, 0.86 + 0.24 * h21(vec2(floor(bu), row) + sd), clamp(1.0 - fwidth(bu) * 5.0, 0.0, 1.0));
+		float mortar = max(lines(v / 0.077, 0.14), lines(bu, 0.05));
+		wall = mix(base * shade, vec3(0.72, 0.7, 0.66), mortar * 0.7);
+	} else if (st == 5) {                                          // stone: ashlar blocks
+		float row = floor(v / 0.6); float bu = u / 1.2 + mod(row, 2.0) * 0.5;
+		float shade = mix(1.0, 0.93 + 0.1 * h21(vec2(floor(bu), row) + sd), clamp(1.0 - fwidth(bu) * 2.0, 0.0, 1.0));
+		wall = base * shade * (1.0 - 0.18 * max(lines(v / 0.6, 0.03), lines(bu, 0.015)));
+	} else if (st == 0) {                                          // concrete: panel joints per floor + 1.5 m, faint stain
+		wall = base * (1.0 - 0.14 * max(lines(v / fh, 0.012), lines(u / 1.5, 0.012))) * (0.94 + 0.06 * h21(floor(vec2(u, v) * 0.5) + sd));
+	} else if (st == 3) {                                          // wood: lap siding (a shade ramp per 20 cm board)
+		wall = base * mix(0.9, 0.78 + 0.22 * fract(v / 0.2), clamp(1.0 - fwidth(v / 0.2) * 2.0, 0.0, 1.0));
+		rough = 0.9;
+	} else if (st == 4) {                                          // metal: corrugated ribs
+		wall = base * mix(0.93, 0.86 + 0.14 * sin(u / 0.2 * 6.2832), clamp(1.0 - fwidth(u / 0.2) * 2.0, 0.0, 1.0));
+		rough = 0.5;
+	} else if (st == 1) {                                          // glass curtain: the "wall" is the spandrel glass
+		wall = base * 0.55; rough = 0.26;
+	}
+	float win = 0.0; vec2 id = vec2(0.0);
+	if (bay > 0.0 && blank < 0.5) {
+		float fx = fract(u / bay); float k = floor(u / bay);
+		if (v >= gh && v < topw) {
+			float fl = floor((v - gh) / fh); float fy = fract((v - gh) / fh);
+			win = step(abs(fx - 0.5), FW[st] * 0.5) * step(SILL[st], fy) * step(fy, HEAD[st]); id = vec2(k, fl + 1.0);
+		} else if (v < gh) {
+			float fy = v / gh;
+			if (shop > 0.5) win = step(abs(fx - 0.5), 0.45) * step(0.08, fy) * step(fy, 0.8);
+			else win = step(abs(fx - 0.5), FW[st] * 0.5) * step(SILL[st], fy) * step(fy, HEAD[st]);
+			id = vec2(k, 0.0);
+		}
+	}
+	float r = h21(id + sd * 0.013);
+	float lit = step(0.66, r) * (1.0 - step(0.5, shop) * step(v, gh)) + step(0.5, shop) * step(v, gh) * step(0.3, r) * 0.5;
+	// sub-pixel windows (far / grazing): blend to the cell's AVERAGE (coverage, 1/3 lit) — no shimmer in the headset
+	if (bay > 0.0 && blank < 0.5) {
+		float k = clamp(max(fwidth(u / bay), fwidth(v / fh)) * 3.0 - 0.4, 0.0, 1.0);
+		float cov = v < gh && shop > 0.5 ? 0.65 : FW[st] * (HEAD[st] - SILL[st]);
+		win = mix(win, cov, k); lit = mix(lit, 0.34, k);
+	}
+	vec3 glass = st == 1 ? base * 0.35 + vec3(0.04, 0.06, 0.08) : vec3(0.06, 0.08, 0.1) + 0.04 * r;
+	vec3 lamp = mix(vec3(1.0, 0.78, 0.5), vec3(0.85, 0.92, 1.0), step(0.85, h21(id + 3.1)));
+	ALBEDO = mix(wall, glass, win);
+	ROUGHNESS = mix(rough, 0.2, win);           // dielectric glass: metallic glass sparkled per pixel (sky radiance)
+	METALLIC = 0.0;
+	EMISSION = win * lit * lamp * 0.55;
+	}
+}
+""" % [", ".join(fw), ", ".join(sl), ", ".join(hd)]
+	var m := ShaderMaterial.new(); m.shader = sh
+	_mats["facade"] = m
+	return m
