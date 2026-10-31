@@ -63,6 +63,8 @@ var _accepted := false          ## client: server said welcome
 var is_admin := false           ## client: server accepted our admin code (can kick)
 var admins := {}                ## server: peer_id -> true
 var _peer_key := {}             ## server: peer_id -> invite key (one live session per invite, audit M3)
+var _last_seen := {}            ## server: peer_id -> last pose time (s) — a session STALE_S quiet can be replaced
+const STALE_S := 4.0
 var muted := {}                 ## client-local: peer_id -> true (persists across their reconnects by name)
 var _admin_code := ""
 # reconnect (step 5): keep trying with backoff after a drop, unless we left or were refused
@@ -721,9 +723,17 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 		name_ = str(inv.get("name", name_))          # identity comes from the invite, not the client
 		invite_admin = bool(inv.get("admin", false))
 		key_id = code.left(4)                         # log/forensics only — never the whole key
-		if code in _peer_key.values():               # (audit M3) a copied invite can't be a second person at once
-			print("[net] reject %d (%s): invite %s… already in use" % [id, name_, key_id])
-			rejected.rpc_id(id, IN_USE); _drop_later(id); return
+		var old_id: int = _peer_key.find_key(code) if code in _peer_key.values() else 0
+		if old_id != 0:                               # (audit M3) a copied invite can't be a second person at once…
+			var quiet := Time.get_ticks_msec() / 1000.0 - float(_last_seen.get(old_id, 0.0))
+			if quiet < STALE_S:
+				print("[net] reject %d (%s): invite %s… already in use" % [id, name_, key_id])
+				rejected.rpc_id(id, IN_USE); _drop_later(id); return
+			# …but a session that crashed / lost its link (server never told) mustn't lock its owner out for ENet's timeout:
+			# every joined client streams poses at 30 Hz, so STALE_S of silence = gone ⇒ the rejoin replaces it
+			print("[net] invite %s…: session %d silent %.1fs — replaced by %d" % [key_id, old_id, quiet, id])
+			_on_peer_disconnected(old_id)
+			if old_id in multiplayer.get_peers(): multiplayer.multiplayer_peer.disconnect_peer(old_id, true)
 	elif code != _join_code:
 		print("[net] reject %d (%s): wrong join code" % [id, name_])
 		rejected.rpc_id(id, "wrong join code"); _drop_later(id); return
@@ -746,6 +756,7 @@ func hello(name_: String, code: String, kind: String, admin_code: String, avatar
 		name_ = "%s (%d)" % [name_ if name_ != "" else "guest", id % 1000]
 	names[id] = name_
 	if code != "" and key_id != "": _peer_key[id] = code
+	_last_seen[id] = Time.get_ticks_msec() / 1000.0
 	var admin := not owner_remote and (invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code))
 	if admin: admins[id] = true                       # (before the look: only admins may share an avatar, audit M1)
 	looks[id] = _clean_look(avatar, height_m, id, arm)
@@ -816,7 +827,9 @@ func player_left(id: int) -> void:
 func pose(pk: PackedByteArray) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not names.has(id) or not _rate_ok(id, "pose"): return
+	if not names.has(id): return
+	_last_seen[id] = Time.get_ticks_msec() / 1000.0
+	if not _rate_ok(id, "pose"): return
 	var u := PosePack.unpack(pk)
 	if not u[0] or not (_xf_ok(u[1]) and _xf_ok(u[2]) and _xf_ok(u[3])): return
 	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5], u[6], u[7], u[8])   # the server keeps a copy too
@@ -1313,7 +1326,7 @@ func _on_peer_disconnected(id: int) -> void:
 		_remove_remote(id)
 		player_left.rpc(id)
 		roster_changed.emit()
-	_buckets.erase(id); _strikes.erase(id); _flood.erase(id); _peer_key.erase(id)
+	_buckets.erase(id); _strikes.erase(id); _flood.erase(id); _peer_key.erase(id); _last_seen.erase(id)
 	if is_server: AvatarShare.server_peer_gone(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:
