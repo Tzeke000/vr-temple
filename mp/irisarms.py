@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 exec(open("/tmp/iris_phys/mp/m.py").read().split("# place")[0])
 import irisarms_lib as L, subprocess, shutil
 TAG = os.environ.get("IRISARMS_TAG", "run"); FPS = int(os.environ.get("IRISARMS_FPS", "72"))
-B = "/tmp/iris_phys/mp"; P = "/data/projects/vr_iris/project"; G = os.path.expanduser("~/.local/bin/godot")
+B = "/tmp/iris_phys/mp"; P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser("~/.local/bin/godot")
 IV = B + "/xs/godot/app_userdata/VR Iris/invites"
 R = {}
 me.c({"cmd": "move", "to": [-3.0, 1.75, 4.0]}); t.c({"cmd": "move", "to": [-6.0, 1.6, 6.0]}); W(7)
