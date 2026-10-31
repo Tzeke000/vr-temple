@@ -25,7 +25,7 @@ def slap(xr, R, target, side_dir, speed=5.0):
     # move the controller to `start` (world) via stage offsets
     for _ in range(3):
         st = xr.fresh(0.15)
-        cur = st["right"].get("aim_pos") or st["chand"][1]
+        cur = st["chand"][1] or st["right"].get("aim_pos")     # (10-31) steer the PHYSICS hand itself (5a0b5a8 moved it onto the palm)
         d = to_stage([start[i] - cur[i] for i in range(3)], yaw)
         with R.edit(): R.ctrl[1].pos = [R.ctrl[1].pos[k] + d[k] for k in range(3)]
     sd = to_stage(side_dir, yaw)
@@ -51,11 +51,10 @@ def run():
     time.sleep(1.0)
     can_at = xr.fresh(0.1)["watch"]["pp_can_1"][0]
     print("  can at", can_at, flush=True)
-    # the collision PALM box sits 5 cm below and 11 cm behind the controller origin (XR Tools hand_palm offset) — aim the
-    # controller so that BOX goes through the can
-    off = [-fwd[0] * -0.11, 0.05, -fwd[2] * -0.11]
-    aim = [can_at[0] + off[0] + fwd[0] * 0.0, can_at[1] + 0.05 + 0.02, can_at[2] + off[2]]
-    aim = [can_at[0] + fwd[0] * 0.11, can_at[1] + 0.07, can_at[2] + fwd[2] * 0.11]
+    # (10-31) the collision hand is steered directly (slap() reads its real position): it goes through the can's middle.
+    # (Until 10-30 it sat 11 cm behind + 5 cm below the controller — XR Tools' palm-from-aim guess — and this aimed the
+    # CONTROLLER to make up for it; after 5a0b5a8 put the hand on the palm that offset swung it past the can: P1 0.00 m/s.)
+    aim = [can_at[0], can_at[1] + 0.02, can_at[2]]
     slap(xr, R, aim, right, 5.0)
     vmax = 0.0; t0 = time.time(); prev = None; pt = None
     while time.time() - t0 < 0.6:
@@ -72,7 +71,7 @@ def run():
     bag = xr.fresh(0.3)["watch"]["jg_bag"][0]
     xr.cmd(cmd="origin", pos=[bag[0] - fwd[0] * 0.6, 0.05, bag[2] - fwd[2] * 0.6]); time.sleep(1.5)
     bag = xr.fresh(0.3)["watch"]["jg_bag"][0]
-    aim2 = [bag[0] + fwd[0] * (0.11 - 0.17), bag[1] + 0.25 + 0.05, bag[2] + fwd[2] * (0.11 - 0.17)]
+    aim2 = [bag[0] - fwd[0] * 0.17, bag[1] + 0.30, bag[2] - fwd[2] * 0.17]      # (10-31) the physics hand's own path, as before
     slap(xr, R, aim2, right, 5.0)
     vb = 0.0; t0 = time.time(); prev = None; pt = None
     while time.time() - t0 < 0.8:
