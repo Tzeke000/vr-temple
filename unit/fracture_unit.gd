@@ -110,5 +110,22 @@ func _init() -> void:
 	for k in 3: await physics_frame
 	var mb: Array = Shards.spawn(q, q.global_position, Vector3.ZERO, 7, "glass", StandardMaterial3D.new())
 	t("F9 a primitive prop (no model) still breaks into box cells (%s, %d pieces)" % [Shards.last_mode, mb.size()], Shards.last_mode == "box" and mb.size() >= 6)
+	# (10-31 puddle lag) a real break cuts on a WORKER THREAD (spawn_async): the same seed must give the SAME pieces as spawn()
+	if Shards.has_method("spawn_async"):
+		var pg: RigidBody3D = props[1]; var hit2 := pg.global_position + Vector3(0.03, 0.02, 0.0)
+		var sync_: Array = Shards.spawn(pg, hit2, Vector3(0.5, -2.0, 0.0), 4242, "glass", null)
+		var sig := func(arr: Array) -> Array:
+			var o := []
+			for b in arr: o.append([snappedf((b as RigidBody3D).mass, 1e-6), (b as Node3D).global_position.snappedf(1e-5), (b as RigidBody3D).linear_velocity.snappedf(1e-5)])
+			return o
+		var s1: Array = sig.call(sync_)
+		for b in sync_: if is_instance_valid(b): b.queue_free()
+		var got := {"made": null}
+		Shards.spawn_async(pg, hit2, Vector3(0.5, -2.0, 0.0), 4242, "glass", null, func(m: Array): got.made = m)
+		var waited := 0
+		while got.made == null and waited < 120: await process_frame; waited += 1
+		var s2: Array = sig.call(got.made) if got.made != null else []
+		t("F10 the threaded cut (spawn_async) gives the same pieces as spawn() — masses, places, velocities (%d vs %d, ready after %d frames)" % [s1.size(), s2.size(), waited],
+			s1.size() > 0 and s1 == s2 and Shards.pending == 0)
 	print("RESULTS fails=%d" % fails)
 	quit(1 if fails else 0)
