@@ -58,6 +58,11 @@
 #   vr.sh xr cityperf             render cost at 16 vantages in VR (GPU/CPU ms, draws, prims → xr/run/cityperf_last.json; with
 #                                 CITYPERF_BASE=xr/run/cityperf_base.json: CP1–CP3 vs the old city). IRIS_NO_BIG_CITY=1 = old city
 #   vr.sh xr cityshots            stills of the districts → /tmp/cityshots/*.png (DOWNSCALE before looking)
+# ── added 10-31 (CITY v2, branch city2-1031 — not in regress) ──
+#   city2shots.sh OUTDIR [district] [--old|--day]   City v2 district ALONE (scenes/city2_test.tscn, Xvfb :83, no ports/lock):
+#                                 stills + render cost at street/30 m/60 m/rooftop vantages → OUTDIR/sheet.jpg (≤ 900 px);
+#                                 --old = the current City through the same probe (A/B)
+#   godot --headless --path <project> -s city2_colliders.gd -- [district]   K1–K5: roofs/walls/kerbs where the real data says, determinism
 # ── added 10-30 (Zeke 10-29 01:45 headset bugs) ──
 #   vr.sh xr remount              HEADSET OFF → ON: standing height + view restored after a re-mount (floor came back 30 cm off,
 #                                 recentre while in his hands, a tracking jump), a real squat stays a squat, sitting left alone,
