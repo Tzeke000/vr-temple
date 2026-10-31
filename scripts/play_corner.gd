@@ -53,8 +53,12 @@ func _ready() -> void:
 	bag_joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, deg_to_rad(-8.0))
 	bag_joint.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, deg_to_rad(8.0))
 	# BEACH BALL on the floor, FOOTBALL + DICE on a low table
-	var bb := _prop("play_beachball", "beach_ball/beach_ball.glb", Transform3D(Basis(), Vector3(1.6, 0.252, 0.6)), "plastic", 0.05)
+	# (10-31, Zeke 10-29 "kicking the beach ball — WAY TOO MUCH air resistance, it dies in the air; a real one still flies a few
+	# metres"): it was 50 g — half a real one (a 51 cm vinyl beach ball: 102 g, Bestway 31021 spec) — and its drag acted on the
+	# shell alone, while the ~83 g of air inside (and the air it pushes aside) are carried along too. Shell 0.10 kg + inflated.
+	var bb := _prop("play_beachball", "beach_ball/beach_ball.glb", Transform3D(Basis(), Vector3(1.6, 0.252, 0.6)), "plastic", 0.10)
 	bb.model_collider = "sphere"; bb.bounce = 0.8; bb.hollow = 0.02                  # a thin vinyl shell: I = ⅔·m·r²
+	bb.inflated = 4.0 / 3.0 * PI * pow(0.252, 3)
 	_add("beachball", bb)
 	var t := Vector3(-1.5, 0, 0.5)
 	_block(Vector3(0.9, 0.05, 0.6), t + Vector3(0, 0.725, 0), wood)

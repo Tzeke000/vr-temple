@@ -58,6 +58,9 @@ var vis_tint := false                     ## paint the model my colour (+ my mat
 var model_collider := ""                 # a model drawn as-is but colliding as a PRIMITIVE: "sphere" (a beach ball) | "box" (a die:
                                          # Jolt's convex radius = its bevel) — also gives it the primitive's air drag / Magnus / rolling
 var bounce := -1.0                       # ≥ 0: restitution override (a shield 0, a beach ball 0.8)
+var inflated := 0.0                      # > 0: an INFLATED shell's enclosed air volume (m³) — that air (ρV) and the outside air it
+                                         # shoves aside (added mass ½ρV) move with it: inertia vs drag only (its WEIGHT is the shell:
+                                         # the enclosed air's weight is cancelled by its buoyancy) — a beach ball (10-31)
 var air_cd := -1.0                       # > 0: drag coefficient override (a football flies nose-first: ~0.2, not a box's 1.05)
 var axis_damp := Vector3.ZERO            # per-LOCAL-axis angular damping, 1/s (a football: spin about its long axis lasts, wobble dies)
 # sync state (Props)
@@ -204,7 +207,7 @@ func _air(st: PhysicsDirectBodyState3D) -> void:
 	var v: Vector3 = st.linear_velocity
 	var spd: float = v.length()
 	if spd < 0.3: return
-	var c: float = 0.5 * RHO_AIR * _air_cd * _air_area / max(mass, 0.01)
+	var c: float = 0.5 * RHO_AIR * _air_cd * _air_area / max(mass + 1.5 * RHO_AIR * inflated, 0.01)
 	var new_spd: float = spd / (1.0 + c * spd * st.step)
 	st.linear_velocity = v + v / spd * (new_spd - spd)
 	if shape_kind == "sphere" and parts.is_empty():
