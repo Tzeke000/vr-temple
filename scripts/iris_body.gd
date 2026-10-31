@@ -28,6 +28,9 @@ const DAMP_HELD := 8.0           # 1/s velocity damping, a cable reaching for a 
 const DAMP_FREE := 3.5           # 1/s, a hanging cable (sways longer)
 const G_HELD := 9.8              # m/s² sag pull (the SHAPE is set by the slack; g sets how fast it settles — 1.6 crept for 2 s)
 const G_FREE := 6.0
+const U_BACK := 1.5              ## (10-31) m/s² a free top cable drifts BEHIND my head (it hung forward over my eye)
+const VIEW_HALF_X := deg_to_rad(55.0)   ## my camera's view (rig_iris sight: 110° × 70°) — free cables stay out of it
+const VIEW_HALF_Y := deg_to_rad(35.0)
 const BEND_K := 0.93             # one-sided bending: node i ↔ i+2 at least 2·seg·BEND_K apart (the app's rule)
 const WIRES := 6
 const WIRE_R := 0.0095
@@ -482,6 +485,7 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 		var acc := Vector3(0, -G_HELD, 0)                          # everything sags (cables, not rods)
 		if free:                                                   # a hanging cable sags + breathes, slowly
 			acc = Vector3(0, -G_FREE, 0) + (head.basis * Vector3(sin(_t * 0.9 + i * 0.35), 0.3 * sin(_t * 0.6 + i * 0.5), cos(_t * 0.7 + i * 0.3))) * (0.9 * i / (N - 1))
+			if key == "U": acc += head.basis * Vector3(0, 0, U_BACK)     # (10-31, Zeke: "keep it up + behind the head")
 		pp[i] = cur
 		p[i] = cur + (cur - prev) * (keep * ratio) + acc * h * h
 	pp[0] = p[0]
@@ -540,6 +544,22 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 			if pin_at.has(i): continue
 			var dv: Vector3 = (p[i] as Vector3) - ec; var dd := dv.length()
 			if dd < er: p[i] = ec + (dv / dd if dd > 1e-5 else (p[i] as Vector3 - root).normalized()) * er
+		# …AND OUT OF MY EYE'S VIEW (Zeke 10-29 after that fix: "sometimes it still HANGS IN FRONT OF YOUR EYE" — my camera
+		# sees 110° × 70°, −Z forward): a FREE top/bottom cable node inside that cone is lifted (top) / dropped (bottom) to its
+		# edge — looking down, the top cable used to fall forward over the eye. Hands and used cables may reach into view.
+		if free and key in ["U", "D"]:
+			var ib := head.basis.orthonormalized(); var sgn := 1.0 if key == "U" else -1.0
+			for i in range(2, N):
+				if pin_at.has(i): continue
+				var q: Vector3 = ib.inverse() * ((p[i] as Vector3) - ec)
+				var fwd := -q.z
+				if fwd < 0.03: continue
+				var ax := atan2(absf(q.x), fwd) / VIEW_HALF_X
+				var ay := atan2(absf(q.y), fwd) / VIEW_HALF_Y
+				if ax * ax + ay * ay >= 1.0: continue                               # outside my view already
+				var ay_need := sqrt(1.0 - minf(ax * ax, 1.0)) * VIEW_HALF_Y * 1.08   # the cone's edge at this sideways angle (+8 %)
+				q.y = sgn * fwd * tan(ay_need)
+				p[i] = ec + ib * q
 	p[0] = root
 	if not free: p[N - 1] = tip_goal
 	for nd in pin_at: p[nd] = pin_at[nd]
