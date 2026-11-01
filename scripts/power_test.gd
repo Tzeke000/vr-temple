@@ -361,12 +361,12 @@ func _online_flycar() -> void:
 	var sl = big.get("skylanes") if big else null
 	if sl == null: T["F0 the pad network exists here"] = false; print("[webtest] DONE"); return
 	print("[webtest] READY")
-	# a car parked with ≥ 6 s of its dwell left (one comes along every ~lap/7 s)
+	# a car parked with 4–7 s of its dwell left (one comes along every ~lap/7 s) — so the 16 s ride is mostly FLYING
 	var k := -1
 	for i in 600:
 		for c in sl.cars.size():
 			var ph: Array = sl.phase_of(c, Kit.now())
-			if float(ph[1]) < sl.DWELL - 6.0 and float(ph[1]) > 1.0: k = c; break
+			if float(ph[1]) > sl.DWELL - 7.0 and float(ph[1]) < sl.DWELL - 4.0: k = c; break
 		if k >= 0: break
 		await get_tree().create_timer(0.2).timeout
 	if k < 0: T["F0 a car parked within 2 min"] = false; print("[webtest] DONE"); return
