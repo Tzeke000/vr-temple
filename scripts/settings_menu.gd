@@ -118,6 +118,7 @@ func _ready() -> void:
 
 	p = _page(tabs, "Graphics")
 	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)
+	_check(p, "Auto quality (lower the render scale when frames run late)", "graphics", "auto_quality")
 	_option(p, "Anti-aliasing", "graphics", "msaa", ["Off", "2x", "4x", "8x"], true)
 	_check(p, "VSync", "graphics", "vsync")
 	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")

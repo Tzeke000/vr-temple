@@ -231,6 +231,15 @@ func _ready() -> void:
 				cy4._hoist_t = -1.0
 				for k in 120: await get_tree().physics_frame
 				cam.global_position = cy4.to_global(Vector3(cy4.wall_x - 7.5, 1.7, 19.0 + 6.5)); cam.look_at(car.global_position + Vector3(0.6, 0.6, 0), Vector3.UP)
+			"car", "car_side", "car_kiosk", "car_night":          # CLIENT 10-31: the city car's look (paint/chrome/glass/rubber)
+				var cy5 = w.get_node("City")
+				if spot == "car_night" and w.daynight:
+					w.daynight.set_phase(0.62)
+					for k in 400: await get_tree().process_frame   # the probe re-captures the night street
+				var cp: Vector3 = cy5.car.global_position + Vector3(0, 0.7, 0)
+				var off: Vector3 = {"car": Vector3(-3.6, 0.3, -4.4), "car_side": Vector3(-5.2, 0.4, 0.3),
+					"car_kiosk": Vector3(-9.5, 1.6, 9.5), "car_night": Vector3(-3.6, 0.3, -4.4)}[spot]
+				cam.global_position = cp + off; cam.look_at(cp + (Vector3(-2.0, -0.3, 1.5) if spot == "car_kiosk" else Vector3.ZERO), Vector3.UP)
 			"city_high":
 				var cy2 = w.get_node("City")
 				cam.global_position = cy2.to_global(Vector3(-60, 95, 110)); cam.look_at(cy2.to_global(Vector3(0, 10, -10)), Vector3.UP)
