@@ -84,6 +84,18 @@
 #                                 (KIT1–2), prefab catalogue/fit/determinism (KIT3–5), road colliders (KIT6) + stills
 #   godot --path <project> res://scenes/hub_test.tscn -- --desktop DIR    stills of the hub + Midtown's return pad (real world)
 #   ★ trees (research/city3_trees/scripts/build_tree.py, Blender): ONE AT A TIME — a scan needs 2.6–10 GB (OOM 10-31)
+# ── added 11-01 (SUBWAY v2, branch subway2-1101 — not in regress): 2 tracks + 2 trains, stairs + passages, real materials,
+#    the CC-BY subway car, TEMPERED GLASS windows ──
+#   godot --headless --path <project> -s <harness>/subway_checks.gd     + S1c track radii ≥ 110 m, S2b 2 trains halve the wait,
+#                                 S3b the trains never meet (SAT ≥ 0.3 m), S3c doors only on the platform side, S7 a walker
+#                                 goes street → passage → platform and back at every station, S8 Midtown's sidewalk is cut
+#                                 open at the stair (+ railings), S9 tempered glass (punch/props hold, ordinary pane breaks,
+#                                 extreme hit breaks + respawn) (~2.5 min, no ports/lock)
+#   vr.sh test tempered           real props THROWN at a held train's window through Impacts → Breaks: plate / mic hold, a glass
+#                                 beaker breaks on it, an ordinary pane breaks, a 7 kg steel ball at 15 m/s breaks it (~1.5 min)
+#   CITYPERF_SET=subway …         the v2 vantages (+ stairs from the street, the passage); subway_v1 = the cities4 ones (main)
+#   godot --path <project> res://scenes/subway_test.tscn -- --shots=DIR   + concrete_close, both_trains, window_view, stairs_street,
+#                                 stairs_down, passage, platform_stair
 # ── added 11-01 (LUMEN "younger cyberpunk": districts dressed, sky lanes + flying cars, lights follow the day; branch lumen-1101) ──
 #   vr.sh test city_big           + CB13 SKY LANES: ≤ 8 flying cars, lanes planned clear, a sphere sweep (r 3 m) along every lane
 #                                 hits no collider, poses = f(clock), pad cars park ON their solid pads

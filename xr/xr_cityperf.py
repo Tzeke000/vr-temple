@@ -102,8 +102,13 @@ SETS = {"lumen": lambda: VANTAGE,
         # (cities4 11-01) the interstate interchange (slot x +2000: highway.gd) + the Row Line subway (subway.gd)
         "interstate": lambda: [("int_pad", [2040.0, 0.2, -1905.0], 0.40), ("int_ramp_deck", [1900.0, 18.9, -1939.9], math.pi / 2),
                                ("int_high_150", [2000.0, 150.0, -1700.0], 0.0), ("int_overview_back", [2000.0, 300.0, -2360.0], math.pi)],
-        "subway": lambda: [("sub_mid_platform", [-111.4, -8.0, -2066.3], -0.507), ("sub_mid_across", [-111.4, -8.0, -2066.3], 1.064),
-                           ("sub_tunnel", [88.95, -8.0, -2276.3], -1.234), ("sub_dub_platform", [-1293.9, -8.0, -2155.9], -0.714)]}
+        "subway_v1": lambda: [("sub_mid_platform", [-111.4, -8.0, -2066.3], -0.507), ("sub_mid_across", [-111.4, -8.0, -2066.3], 1.064),
+                              ("sub_tunnel", [88.95, -8.0, -2276.3], -1.234), ("sub_dub_platform", [-1293.9, -8.0, -2155.9], -0.714)],
+        # (subway2 11-01: twin tracks, island platform at 42 St, real materials + model trains, the street stair + passage;
+        #  the cities4 vantages above = "subway_v1", for main)
+        "subway": lambda: [("sub_mid_platform", [-108.83, -8.0, -2078.63], 2.635), ("sub_mid_across", [-108.83, -8.0, -2078.63], -2.077),
+                           ("sub_tunnel", [88.95, -8.0, -2276.3], -1.234), ("sub_dub_platform", [-1293.9, -8.0, -2155.9], -0.714),
+                           ("sub_stairs_street", [-163.04, 0.15, -2005.82], -0.5), ("sub_passage", [-148.43, -3.5, -2009.34], -0.507)]}
 
 
 def run():

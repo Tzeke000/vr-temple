@@ -64,7 +64,7 @@ sm = re.findall(r"\[dest\] built midtown_nyc in (\d+) ms", log("srv.log")); tm, 
 print("server build", sm, "me", ms, "tester", tm)
 R["TP8 server built Midtown once at start (%s ms); clients on the hop (me %s, Tester %s ms)" % (sm, ms, tm)] = len(sm) == 1 and int(sm[0]) < 5000 and ms is not None and tm is not None
 # TP9 / TP10 (cities4): the subway — Midtown's street lift down to the platform, the platform's hub pad home
-LIFT = [-54.98, 1.66, -2107.94]; ARRIVE = [-114.33, -8.0, -2061.09]; PLAT_HUB = [-101.71, -6.5, -2083.83]
+LIFT = [-54.98, 1.66, -2107.94]; ARRIVE = [-108.83, -8.0, -2078.63]; PLAT_HUB = [-92.33, -6.5, -2108.36]   # (subway2: spots + pads on the half away from the stair)
 W(3.5); goto(t, LIFT, speed=12, secs=60); t.c({"cmd": "action", "name": "tp:sub_midtown_nyc"}); W(5); s9 = t.st()["me"]
 R["TP9 Midtown's street lift → down on the platform (%s)" % s9] = -7.6 < s9[1] < -5.0 and D([s9[0], 0, s9[2]], [ARRIVE[0], 0, ARRIVE[2]]) < 25.0
 W(3.5); goto(t, PLAT_HUB, speed=6, secs=40); t.c({"cmd": "action", "name": "tp:hub"}); W(5); s10 = t.st()["me"]
