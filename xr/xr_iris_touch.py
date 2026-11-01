@@ -335,6 +335,29 @@ def main():
         R["G5 a handshake doesn't carry me (not picked_up)"] = not any(e["type"] == "picked_up" for e in gev)
         R["G6 HOLDING + shaking my hand plays no touch sounds — no rubs, no taps (Zeke 10-28 23:16)"] = tn0 >= 0 and sH.get("touch_n", 0) == tn0
         R["G7 a plain hold that drifts ±1.5 cm is NOT a handshake (only real pumping is)"] = not any(e["type"] == "handshake" for e in drift_ev)
+    # ---------- W: walk (left stick) straight into my eye at chest height (Zeke 10-28 22:51 "your CHEST walks right through
+    # my eye — his HANDS collide — it should be solid") ----------
+    with rm.edit():
+        rm.ctrl[0].pos = [-0.25, 0.9, -0.05]; rm.ctrl[1].pos = [0.25, 0.9, -0.05]; rm.ctrl[0].rot = (0, 0, 0, 1); rm.ctrl[1].rot = (0, 0, 0, 1)
+    s = xr.fresh(0.8); Hw = s["head"]; fw = s["head_fwd"]; fw = norm([fw[0], 0.0, fw[2]])
+    Pw = add(add(Hw, mul(fw, 0.9)), [0.0, -0.30, 0.0])
+    me.c({"cmd": "move", "to": Pw}); me.c({"cmd": "look", "at": Hw})
+    t0 = time.time()
+    while time.time() - t0 < 10 and dist(me.st()["me"], Pw) > 0.01: time.sleep(0.3)
+    time.sleep(1.5); m0 = me.st()["me"]
+    wrows = []; t0 = time.time()
+    with rm.edit(): rm.ctrl[0].stick = [0.0, 1.0]
+    while time.time() - t0 < 2.5:
+        time.sleep(0.05); xr.poll(); st = xr.last
+        e = st["iris"]["eye"]; h = st["head"]
+        wrows.append({"ahead": dot(sub([h[0], 0, h[2]], [e[0], 0, e[2]]), fw), "moved": dist(me.st()["me"], m0)})
+    with rm.edit(): rm.ctrl[0].stick = [0.0, 0.0]
+    time.sleep(0.5)
+    wmax = max(r["ahead"] for r in wrows); wmv = max(r["moved"] for r in wrows)
+    out["W"] = {"head_ahead_of_my_centre_max": wmax, "i_moved_max": wmv, "rows": wrows[::4]}
+    print("W walk-in: the walker's eyes got %+.3f m past my centre (− = stopped short); I was moved %.3f m" % (wmax, wmv), flush=True)
+    if STRICT:
+        R["W1 walking into my eye at chest height: the body STOPS at me (eyes stay ≥ 15 cm short of my centre), I'm not bulldozed (< 30 cm)"] = wmax <= -0.15 and wmv < 0.30
     json.dump(out, open("/tmp/xr_iris_touch_%s.json" % TAG, "w"), indent=1)
     xr.close()
     for pid in subprocess.run(["pgrep", "-x", "godot"], capture_output=True, text=True).stdout.split():
