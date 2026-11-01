@@ -23,3 +23,4 @@ propfit F1  # robo_claw: its OPEN claw fingers draw wider than the closed-claw c
 mp/claim     C4    # RACE (10-29 regress 1/1 fail, rerun 4/4): re-claim right after a give-back vs the 400 ms ownership downlink — same family as C2, 10-29
 textile P4   # pole-flag slap settle: failed main regress 10-30 11:22 + harden-1031 regress, passed 3/3 reruns (10-31)
 shapes S7b  # MARGINAL: 30 cm plate drop rests 3.1 mm vs the 3.0 mm bar (others 0–2.1 mm); same on 776bb4e (pre-10-31-evening code, already deployed) — drifted ~0.1 mm, not caused by vrbugs/puddlelag; look at it, don't loosen (10-31)
+mp/gluemp G2  # LOAD-SENSITIVE since client-1031 (11-01): 7/9 on main (fails seen at load ~6–8 with another helper running), 4/4 on pre-client b142eb0 — suspect the loading cover delaying the watcher's join vs the FIRED window; investigate, don't loosen
