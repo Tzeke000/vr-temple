@@ -107,6 +107,14 @@
 #   unit/voip_catchup_unit        a stalled voice stream catches up by dropping old audio, never by a pitch shift (vr.sh unit)
 #   vr.sh test button             things ON a button: a beaker rests on the REFILL cap (not through) and its weight presses it (in test all)
 #   + xr mirror/slap/run now in regress; unit/ripple_clip_unit + unit/fracture_unit (vr.sh unit)
+# ── added 10-31 (client-1031: Zeke "the car looks unrendered", "no hitches/black headset while loading", "client fail-safes") ──
+#   vr.sh client [N=3]            LOADING COVER A/B: N desktop boots on main's path (IRIS_SYNC_BUILD=1) vs the cover path — worst
+#                                 frame / >50 / >100 ms / pipeline compiles in the first 10 s the world is on screen (client/boot_ab.sh)
+#   vr.sh client xr [N=2]         the same in the SIMULATED HEADSET (client/xr_boot_ab.sh, Monado 72 Hz)
+#   vr.sh mp reconnect            SERVER DROP: SIGKILL the server → noticed ≤ 9 s, player stays in the temple, rejoin ≤ 30 s after
+#                                 it's back, roster resynced, the player told (in mp all)
+#   + unit/quality_governor_unit (auto quality: hysteresis, floor, ladder, recovery) + unit/client_guard_unit (crash marker)
+#   client/bootprobe.sh OUT.json  one boot + area tour with the frame/compile probe; client/carshots.sh DIR  the city car stills
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -120,7 +128,7 @@ cd $H
 RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big button chest"
-MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback eyeclear"
+MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback eyeclear reconnect"
 REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling touch heavy quiver"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
@@ -282,6 +290,10 @@ PY
     p=$(bgpid); o=$(suite_procs | tr '\n' ' ')
     if [ -n "$p$o" ]; then echo "✗ local: suite run active (${p:+bg pid $p }$o)"; bad=1; else echo "✓ local: no regress/suite running"; fi
     exit $bad ;;
+  client)   # (10-31 client-1031) the loading cover A/B (desktop, or `client xr` in the simulated headset)
+    guard
+    if [ "$2" = xr ]; then summary client/xr_boot "$(VR_HARNESS=$H bash $H/client/xr_boot_ab.sh ${3:-2} 2>&1)"
+    else summary client/boot "$(bash $H/client/boot_ab.sh ${2:-3} 2>&1)"; fi ;;
   unit)
     guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done
     summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)" ;;   # (10-31) the CT deploy script's name guard

@@ -1,4 +1,4 @@
-xr up: monado (1632598), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+xr up: monado (354063), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/wt_client_harness/xr/run/probe_touch.jsonl
 PASS X0 game up in VR against the simulated headset
 PASS X0 the web probe reports (power web)  — web
 aim forward at identity (stage): [0.0, 0.0, -1.0]
@@ -7,65 +7,68 @@ PASS W1b trigger up lets go of it
 PASS W1c grip twice with the crate in reach = a grab, never a web ball  — events ['grip_grab', 'grip_grab']
 aimed at the bridge: 0.0° off
 PASS W2 a trigger at 0.8 (not fully pressed) shoots nothing
-PASS W2b FULL trigger = a strand leaves that hand + a SHORT haptic pulse  — fire {'ev': 'fire', 'hand': 1, 't': 26.022, 'to': [0.0, 32.8, -162.0], 'will_hit': True}, buzz [{'amp': 0.35, 'ev': 'buzz', 'hand': 1, 'kind': 'fire', 'secs': 0.025, 't': 26.022}]
-PASS W3 still held when it lands = STUCK (+ a firmer pulse)  — landed after 0.341 s (33.4 m away → 98 m/s), anchor [0.0, 32.8, -162.0]
-PASS W4 trigger up = the hand lets go; the strand stays HANGING from its anchor (10 s)  — {'0_1': {'end': [0.24, 0.95, -150.54], 'held': 0, 'len': 33.85, 't_left': 9.67}}
-at the hanging strand: palm [0.179, 1.43, -155.213] strand [0.0, 32.8, -162.0] → [0.15, -0.02, -154.9], t_left 1.42
-PASS W4b grabbed at ~9 s (grip): it's mine again (swing on it) and its clock PAUSES  — grab True, t_left at grab 1.39 → 3 s later 1.39
-PASS W4c let go again: a FRESH 10 s  — {'end': [0.16, 1.18, -155.55], 'held': 0, 'len': 32.45, 't_left': 9.76}
+PASS W2b FULL trigger = a strand leaves that hand + a SHORT haptic pulse  — fire {'ev': 'fire', 'hand': 1, 't': 29.18, 'to': [0.0, 32.8, -162.0], 'will_hit': True}, buzz [{'amp': 0.35, 'ev': 'buzz', 'hand': 1, 'kind': 'fire', 'secs': 0.025, 't': 29.18}]
+PASS W3 still held when it lands = STUCK (+ a firmer pulse)  — landed after 0.406 s (33.4 m away → 82 m/s), anchor [0.0, 32.8, -162.0]
+PASS W4 trigger up = the hand lets go; the strand stays HANGING from its anchor (10 s)  — {'0_1': {'end': [0.24, 1.04, -150.53], 'held': 0, 'len': 33.85, 't_left': 9.71}}
+at the hanging strand: palm [0.179, 1.41, -155.186] strand [0.0, 32.8, -162.0] → [0.15, -0.02, -154.87], t_left 1.83
+PASS W4b grabbed at ~9 s (grip): it's mine again (swing on it) and its clock PAUSES  — grab True, t_left at grab 1.81 → 3 s later 1.81
+PASS W4c let go again: a FRESH 10 s  — {'end': [0.16, 1.16, -155.5], 'held': 0, 'len': 32.46, 't_left': 9.76}
 PASS W4d …then it dissolves  — {}
 PASS W5 let go before it lands = not in my hand — it hangs loose from where it landed  — events ['fire', 'buzz', 'loose']
-PULL → LAUNCH (hand m/s back along the strand, measured launch m/s along it, the game's fling speed): [[0.5, 0.38, 0.0], [1.5, 6.84, 7.0], [2.5, 15.24, 15.4], [3.5, 21.84, 22.0], [5.0, 21.84, 22.0]]
-PASS W6 a harder pull = a faster fling (monotonic; a slow pull ≈ just the arm; ≥ 15 m/s at 3.5 m/s; capped ≤ 23)  — [[0.5, 0.38, 0.0], [1.5, 6.84, 7.0], [2.5, 15.24, 15.4], [3.5, 21.84, 22.0], [5.0, 21.84, 22.0]]
-PASS W7 grip twice quickly (nothing in reach) = a web ball (+ a pulse)  — {'ev': 'ball', 'from': [-2.782, 1.18, -124.471], 'hand': 1, 'mat': 'sticky', 'size': 'normal', 't': 72.855, 'v': [-1.841, -3.265, -12.664]}; events ['grip_tap', 'grip_double', 'ball', 'buzz']
-PASS W7b the ball lands on the seam and GLUES the crate to the ground  — [{'a': 'p:xt_g', 'b': 'w:City/@MeshInstance3D@1482/@StaticBody3D@1484', 'id': 2, 'left': 119.2, 'mat': 'sticky', 'patch': 2, 'residue': False, 'size': 0, 'util': 0.01}]
-PASS W7c …and a second ball glues the crate on top TO the first (two objects together)  — [{'a': 'p:xt_g', 'b': 'w:City/@MeshInstance3D@1482/@StaticBody3D@1484', 'id': 2, 'left': 115.4, 'mat': 'sticky', 'patch': 2, 'residue': False, 'size': 0, 'util': 0.05}, {'a': 'p:xt_h', 'b': 'p:xt_g', 'id': 4, 'left': 119.0, 'mat': 'sticky', 'patch': 4, 'residue': False, 'size': 0, 'util': 0.0}]
-PASS W7d each blob lives ~2 minutes (time left 110–120 s now)  — [115.4, 119.0]
-at the wall: right palm [7.436, 1.664, -179.828] (wall x 7.369), body [6.949, 0.1, -180.008]
-PASS W8 grip on a wall = CLING (+ a pulse)  — {'at': [7.369, 1.664, -179.827], 'ev': 'cling', 'hand': 1, 'on': 'Towers', 't': 79.981}
-PASS W8b grabbing doesn't move me; pulling the hand 0.5 m down = I climb 0.5 m up (1:1)  — head y 1.734 → (grip) 1.734 → (pull) 2.234
-PASS W8c hand over hand: up the wall ≥ 0.9 m  — head y 1.73 → 2.73
-PASS W8d let go = off the wall (I drop)  — head y 1.74
-REEL: rope 31.64 → (20% 2 s) 31.26 → (100% 1 s) 22.50 → (-60% 1 s) 25.43 → (centred 1 s) 25.57 m; rising 9.0 m/s at full
-PASS W10 thumbstick 20 % reels in GENTLY (0.05–0.6 m/s)  — 0.19 m/s
-PASS W10b thumbstick 100 % reels in FAST (≥ 6 m/s)  — 8.76 m/s
-PASS W10c thumbstick down pays out (I go down); centred holds the length (near-fixed)  — out +2.93 m, centred drift 0.143 m
-PASS W10d letting go keeps the velocity I had  — before [0.023, 9.0, 0.02] after [0.025, 9.627, 0.022]
-PASS W11 thumbstick click ties the held strand to the wall at my hand (+ confirm buzz); my hand is free  — {'ev': 'tie', 'hand': 1, 'point': [7.369, 1.421, -179.881], 't': 98.217, 'to': 'Towers'} {'0_9': {'damage': 0.0, 'rest': 11.39, 'tension': 0.0}} (palm [7.305, 1.421, -179.881])
-PASS W11b grip a tied strand = hold it; pull down = climb it  — grab True, head 1.74 → 1.74 → 2.14
+PULL → LAUNCH (hand m/s back along the strand, measured launch m/s along it, the game's fling speed): [[0.5, 0.0, 0.0], [1.5, 8.1, 8.26], [2.5, 18.24, 18.4], [3.5, 21.84, 22.0], [5.0, 21.84, 22.0]]
+PASS W6 a harder pull = a faster fling (monotonic; a slow pull ≈ just the arm; ≥ 15 m/s at 3.5 m/s; capped ≤ 23)  — [[0.5, 0.0, 0.0], [1.5, 8.1, 8.26], [2.5, 18.24, 18.4], [3.5, 21.84, 22.0], [5.0, 21.84, 22.0]]
+PASS W7 grip twice quickly (nothing in reach) = a web ball (+ a pulse)  — {'ev': 'ball', 'from': [-2.722, 1.16, -124.429], 'hand': 1, 'mat': 'sticky', 'size': 'normal', 't': 76.23, 'v': [0.334, -3.209, -12.792]}; events ['grip_tap', 'grip_double', 'ball', 'buzz']
+PASS W7b the ball lands on the seam and GLUES the crate to the ground  — [{'a': 'p:xt_g', 'b': 'w:City/@MeshInstance3D@1496/@StaticBody3D@1498', 'id': 2, 'left': 119.2, 'mat': 'sticky', 'patch': 2, 'residue': False, 'size': 0, 'util': 0.0}]
+PASS W7c …and a second ball glues the crate on top TO the first (two objects together)  — [{'a': 'p:xt_g', 'b': 'w:City/@MeshInstance3D@1496/@StaticBody3D@1498', 'id': 2, 'left': 115.5, 'mat': 'sticky', 'patch': 2, 'residue': False, 'size': 0, 'util': 0.0}, {'a': 'p:xt_h', 'b': 'p:xt_g', 'id': 4, 'left': 119.0, 'mat': 'sticky', 'patch': 4, 'residue': False, 'size': 0, 'util': 0.02}]
+PASS W7d each blob lives ~2 minutes (time left 110–120 s now)  — [115.5, 119.0]
+at the wall: right palm [7.436, 1.644, -179.828] (wall x 7.369), body [6.949, 0.1, -180.008]
+PASS W8 grip on a wall = CLING (+ a pulse)  — {'at': [7.369, 1.644, -179.827], 'ev': 'cling', 'hand': 1, 'on': 'Towers', 't': 83.484}
+PASS W8b grabbing doesn't move me; pulling the hand 0.5 m down = I climb 0.5 m up (1:1)  — head y 1.714 → (grip) 1.714 → (pull) 2.214
+PASS W8c hand over hand: up the wall ≥ 0.9 m  — head y 1.71 → 2.71
+PASS W8d let go = off the wall (I drop)  — head y 1.72
+REEL: rope 31.64 → (20% 2 s) 31.28 → (100% 1 s) 23.16 → (-60% 1 s) 26.08 → (centred 1 s) 26.18 m; rising 9.0 m/s at full
+PASS W10 thumbstick 20 % reels in GENTLY (0.05–0.6 m/s)  — 0.18 m/s
+PASS W10b thumbstick 100 % reels in FAST (≥ 6 m/s)  — 8.13 m/s
+PASS W10c thumbstick down pays out (I go down); centred holds the length (near-fixed)  — out +2.93 m, centred drift 0.095 m
+PASS W10d letting go keeps the velocity I had  — before [0.013, 9.0, 0.015] after [0.014, 9.355, 0.017]
+PASS W10e slack web on the ground: the LEFT STICK still WALKS me (≥ 1 m in 1.5 s), web still in my hand  — walked 3.83 m, web on True
+PASS W10f slack web on the ground: A still JUMPS (≥ 0.2 m)  — rose 0.37 m
+PASS W11 thumbstick click ties the held strand to the wall at my hand (+ confirm buzz); my hand is free  — {'ev': 'tie', 'hand': 1, 'point': [7.369, 1.401, -179.881], 't': 108.923, 'to': 'Towers'} {'0_10': {'damage': 0.0, 'rest': 11.41, 'tension': 0.0}} (palm [7.305, 1.401, -179.881])
+PASS W11b grip a tied strand = hold it; pull down = climb it  — grab True, head 1.72 → 1.72 → 2.12
 PASS W11c gripping it + thumbstick click dissolves just that strand  — {}
 PASS W12 click with the hand at my chest ties the strand to my TORSO — the trigger can let go, I'm still on it  — torso True
-PASS W12b an empty hand at my chest + click unties it (it hangs loose)  — {'0_10': {'end': [0.05, 21.07, -162.09], 'held': 0, 'len': 31.49, 't_left': 9.29}}
+PASS W12b an empty hand at my chest + click unties it (it hangs loose)  — {'0_11': {'end': [0.03, 3.32, -161.71], 'held': 0, 'len': 30.64, 't_left': 9.33}}
 PASS W13 double grip + hold cycles normal → large → XL with 1/2/3 pulses; letting go SELECTS (no ball)  — sizes ['large', 'extra-large'], pulses 5, balls 0
-PASS W13b a quick double click then fires a ball of the SELECTED size  — {'ev': 'ball', 'from': [-2.756, 1.28, -124.454], 'hand': 1, 'mat': 'sticky', 'size': 'extra-large', 't': 111.172, 'v': [-1.023, 0.0, -59.991]}
-PASS W14 right B twice: that hand's balls become ELASTIC (+ its own buzz)  — [{'ev': 'material', 'hand': 1, 'mat': 'elastic', 't': 112.79}]
+PASS W13c the size buzzes are DISTINCT: 2 then 3 pulses ≥ 50 ms, gaps ≥ 100 ms, ≥ 2× the gap between sizes, XL stronger  — pulse s [0.06] · gaps [0.147, 0.166, 0.155] · between sizes 0.556 s · amps [0.6, 0.8]
+PASS W13b a quick double click then fires a ball of the SELECTED size  — {'ev': 'ball', 'from': [-2.75, 1.26, -124.45], 'hand': 1, 'mat': 'sticky', 'size': 'extra-large', 't': 122.6, 'v': [0.0, 0.0, -60.0]}
+PASS W14 right B twice: that hand's balls become ELASTIC (+ its own buzz)  — [{'ev': 'material', 'hand': 1, 'mat': 'elastic', 't': 124.189}]
 PASS W14b …twice again: back to STICKY
 PASS W14c a single B is NOT a material change (it keeps its old meaning)
 PASS W14d web power: triple-tap B toggles the MIC and never the ball material  — mic True→False→True, mat sticky, flips 0
 PASS W14e single B = a web ball from the RIGHT hand, single Y = from the LEFT (one each)  — right 1, left 1
-at the pistol: palm [-18.605, 1.02, -5.758] gun [-18.642, 1.129, -5.779]
+at the pistol: palm [-18.605, 1.001, -5.757] gun [-18.642, 1.129, -5.779]
 PASS W15 holding the laser pistol: its trigger FIRES THE PISTOL, never a web  — held True, shots 0 → 1, web fires 0
 PASS W15c grip double-tap while handling the pistol never shoots a ball (it re-grabs the gun)  — events ['grip_grab', 'grip_grab']
 PASS W15b …the EMPTY other hand still shoots a web
 W16 DEBUG events: [('ack', -1, None), ('stuck', 1, None), ('buzz', 1, None)] state STUCK
-PASS W16 unpowered: a hand that touches sticky web STICKS (+ buzz)  — {'at': [7.369, 1.464, -179.864], 'ev': 'stuck', 'hand': 1, 't': 128.218}
+PASS W16 unpowered: a hand that touches sticky web STICKS (+ buzz)  — {'at': [7.369, 1.444, -179.864], 'ev': 'stuck', 'hand': 1, 't': 139.953}
 PASS W16b opening the hand doesn't free it (glue doesn't care)
-PASS W16c pulling the hand away hard PEELS it free  — {'ev': 'unstuck', 'hand': 1, 't': 129.713, 'why': 'peel'}
-re-stuck: {'at': [7.369, 1.464, -179.864], 'ev': 'stuck', 'hand': 1, 't': 130.534}
-PASS W16d turning the power ON while stuck frees the hand  — {'ev': 'unstuck', 'hand': 1, 't': 131.491, 'why': 'power'}
-PASS W16e WITHOUT the power anyone can still grab a hanging strand (and swing on it)  — power , grab {'ev': 'strand_grab', 'hand': 1, 'id': '0_12', 't': 137.181}
-JUMPS: tap rose 0.41 m, held 1 s rose 4.07 m; jump events [(2.9, 0.07), (9.0, 0.97)]; charge buzzes 6
+PASS W16c pulling the hand away hard PEELS it free  — {'ev': 'unstuck', 'hand': 1, 't': 141.346, 'why': 'peel'}
+re-stuck: {'at': [7.369, 1.444, -179.864], 'ev': 'stuck', 'hand': 1, 't': 142.202}
+PASS W16d turning the power ON while stuck frees the hand  — {'ev': 'unstuck', 'hand': 1, 't': 143.145, 'why': 'power'}
+PASS W16e WITHOUT the power anyone can still grab a hanging strand (and swing on it)  — power , grab {'ev': 'strand_grab', 'hand': 1, 'id': '0_13', 't': 148.908}
+JUMPS: tap rose 0.41 m, held 1 s rose 4.07 m; jump events [(2.9, 0.11), (9.0, 0.94)]; charge buzzes 6
 PASS W20 A tap = a small jump (~0.45 m); HOLD = charge (buzzes) then a much bigger jump on release (powered, ≥ 3 m)  — tap 0.41 m, held 4.07 m, 6 charge buzzes
 PASS W21 flying HEAD-ON into a wall never starts a wall run  — events ['ack']
-WALL RUN: entry {'angle': 0.0, 'ev': 'wallrun', 'hand': -1, 'speed': 8.0, 't': 147.018, 'up': False}; at 0.4 s on True vy -0.12; at 1.6 s on True vy -0.52; end {'ev': 'wallrun_end', 'hand': -1, 'speed': 0.49, 't': 150.578, 'vy': -1.23}
-PASS W21b along a wall at speed (parallel, close) = WALL RUN  — {'angle': 0.0, 'ev': 'wallrun', 'hand': -1, 'speed': 8.0, 't': 147.018, 'up': False}
-PASS W21c it SAGS as it goes on (sliding down), then drops off  — vy -0.12 → -0.52, end {'ev': 'wallrun_end', 'hand': -1, 'speed': 0.49, 't': 150.578, 'vy': -1.23}
-PASS W22 jump during a wall run = a WALL JUMP: away from the wall + up, keeping the speed along it  — before [0.5, -0.109, -7.825] after [-4.5, 1.266, -7.75], up kick 2.9
+WALL RUN: entry {'angle': 0.0, 'ev': 'wallrun', 'hand': -1, 'speed': 8.0, 't': 158.813, 'up': False}; at 0.4 s on True vy -0.12; at 1.6 s on True vy -0.48; end {'ev': 'wallrun_end', 'hand': -1, 'speed': 0.49, 't': 162.729, 'vy': -1.23}
+PASS W21b along a wall at speed (parallel, close) = WALL RUN  — {'angle': 0.0, 'ev': 'wallrun', 'hand': -1, 'speed': 8.0, 't': 158.813, 'up': False}
+PASS W21c it SAGS as it goes on (sliding down), then drops off  — vy -0.12 → -0.48, end {'ev': 'wallrun_end', 'hand': -1, 'speed': 0.49, 't': 162.729, 'vy': -1.23}
+PASS W22 jump during a wall run = a WALL JUMP: away from the wall + up, keeping the speed along it  — before [0.5, -0.099, -7.842] after [-4.5, 1.266, -7.767], up kick 2.9
 WALL-JUMP CHAINS (up m/s per jump): powered [2.9, 2.9, 2.9, 2.9], human [2.9, 2.9, 1.16, 1.16]
 PASS W23 powered: wall jump after wall jump at full strength (no fatigue)  — [2.9, 2.9, 2.9, 2.9]
 PASS W23b human: ~2 good wall jumps, then they weaken  — [2.9, 2.9, 1.16, 1.16]
-PASS W9 A, then A again in the air = flying  — [{'ev': 'flight', 'hand': -1, 'on': True, 't': 166.979}]
-climbed to y 12.31 (flying True)
+PASS W9 A, then A again in the air = flying  — [{'ev': 'flight', 'hand': -1, 'on': True, 't': 179.413}]
+climbed to y 11.88 (flying True)
 PASS W9b triggers do NOTHING in flight (free for grabbing / menus) — no motion, no web  — vel [0.0, 0.0, 0.0]
 PASS W9c a FIST punched out = fly that way at cruise (≈9 m/s) + a pulse  — 9.0 m/s, 2° off forward
 PASS W9d both fists out = boost (≈22 m/s)  — 22.0 m/s
@@ -73,4 +76,4 @@ PASS W9e open hands = hover (stopped, still flying)  — 0.00 m/s
 PASS W9f in flight a grip near a crate GRABS it (no thrust)  — holding True, 0.00 m/s
 PASS W9g A twice = stop flying
 PASS W9h with the WEB power A-A is just a jump (no flight)
-61 pass, 0 fail
+64 pass, 0 fail
