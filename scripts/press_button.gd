@@ -10,9 +10,13 @@ signal pressed
 @export var color := Color(0.9, 0.06, 0.05)
 var cap_r := 0.07
 var bare := false                # no housing: a flush cap on something that already has its own look (the DJ controller's pads)
-const CAP_H := 0.04
-const TRAVEL := 0.025
-const REST_Y := 0.045            # cap centre at rest (housing top is 0.03)
+var flush := false               ## (11-01) cap top FLUSH with the surface it's set into (pedestal.flush_cap cuts the hole): nothing
+                                 ## for a ball to roll off or a glass to topple from — the water bar's REFILL. Set before _ready.
+var cap_h := 0.04
+var travel := 0.025
+var rest_y := 0.045              # cap centre at rest (housing top is 0.03)
+const HOLE_GAP := 0.003          # flush: the hole's clearance round the cap
+const HOLE_DEPTH := 0.035        # flush: the hole's depth (cap 2 cm + 1.2 cm travel + room)
 const FIRE_AT := 0.75
 const RELEASE_AT := 0.3
 const COOLDOWN := 0.8
@@ -30,17 +34,22 @@ var prop_presser = null              ## (tests) the thing pressing it now
 
 func _ready() -> void:
 	add_to_group("pressable")
+	if flush:                                  # a 2 cm cap, top level with the stone, 1.2 cm travel down into its hole
+		cap_h = 0.02; travel = 0.012; rest_y = -cap_h * 0.5
 	var housing := MeshInstance3D.new()
 	var hc := CylinderMesh.new(); hc.top_radius = cap_r + 0.025; hc.bottom_radius = cap_r + 0.03; hc.height = 0.03
 	housing.mesh = hc; housing.position.y = 0.015
+	if flush:                                  # just a low dark bezel ring round the hole (~1 mm proud, rounded)
+		var tr := TorusMesh.new(); tr.inner_radius = cap_r + HOLE_GAP; tr.outer_radius = cap_r + 0.018
+		housing.mesh = tr; housing.position.y = 0.0; housing.scale.y = 0.14
 	var hm := StandardMaterial3D.new(); hm.albedo_color = Color(0.12, 0.12, 0.13); hm.metallic = 0.7; hm.roughness = 0.35
 	housing.material_override = hm
 	housing.visible = not bare
 	add_child(housing)
 	Solid.decor(housing)            # sits on the pedestal top, which is already solid
 	_cap = MeshInstance3D.new()
-	var cc := CylinderMesh.new(); cc.top_radius = cap_r - 0.004; cc.bottom_radius = cap_r; cc.height = CAP_H
-	_cap.mesh = cc; _cap.position.y = REST_Y
+	var cc := CylinderMesh.new(); cc.top_radius = cap_r - 0.004; cc.bottom_radius = cap_r; cc.height = cap_h
+	_cap.mesh = cc; _cap.position.y = rest_y
 	_cap_mat = StandardMaterial3D.new(); _cap_mat.albedo_color = color; _cap_mat.roughness = 0.25
 	_cap_mat.emission_enabled = true; _cap_mat.emission = color; _cap_mat.emission_energy_multiplier = 0.4
 	_cap.material_override = _cap_mat
@@ -52,8 +61,9 @@ func _ready() -> void:
 	# real push-button (≈ 2–5 N to actuate): set the beaker down on REFILL and it refills.
 	if not bare:
 		_cap_body = StaticBody3D.new(); _cap_body.collision_layer = Layers.PROP_SOLID; _cap_body.collision_mask = 0
-		var ccs := CollisionShape3D.new(); var cyl := CylinderShape3D.new(); cyl.radius = cap_r; cyl.height = CAP_H
-		ccs.shape = cyl; _cap_body.add_child(ccs); _cap_body.position.y = REST_Y; add_child(_cap_body)
+		var ccs := CollisionShape3D.new(); var cyl := CylinderShape3D.new(); cyl.radius = cap_r; cyl.height = cap_h
+		ccs.shape = cyl; _cap_body.add_child(ccs); _cap_body.position.y = rest_y; add_child(_cap_body)
+	if not bare and not flush:                 # (flush: the stone round the hole is the housing)
 		var hb := StaticBody3D.new(); hb.collision_layer = Layers.PROP_SOLID; hb.collision_mask = 0
 		var hcs := CollisionShape3D.new(); var hcy := CylinderShape3D.new(); hcy.radius = cap_r + 0.03; hcy.height = 0.03
 		hcs.shape = hcy; hb.add_child(hcs); hb.position.y = 0.015; add_child(hb)
@@ -67,7 +77,7 @@ func _physics_process(delta: float) -> void:
 	_cool = max(_cool - delta, 0.0)
 	var target := 0.0
 	var who: Node = null
-	var top_rest := REST_Y + CAP_H * 0.5
+	var top_rest := rest_y + cap_h * 0.5
 	for p in get_tree().get_nodes_in_group("hand_presser"):
 		var seg: Array = p.get_segment()
 		var r: float = p.radius
@@ -82,28 +92,30 @@ func _physics_process(delta: float) -> void:
 		if lowest > top_rest + 0.004:
 			_armed[p] = true                               # hovering above: armed
 		if _armed.get(p, false):
-			var d: float = clamp(top_rest - lowest, 0.0, TRAVEL)
+			var d: float = clamp(top_rest - lowest, 0.0, travel)
 			if d > target: target = d; who = p
 	prop_presser = null
 	if _cap_body:                                          # things resting ON the cap (just above its top, within its radius)
-		var q := PhysicsShapeQueryParameters3D.new(); var sl := CylinderShape3D.new(); sl.radius = cap_r * 0.95; sl.height = 0.012
-		q.shape = sl; q.transform = Transform3D(global_basis.orthonormalized(), to_global(Vector3(0, REST_Y - _depress + CAP_H * 0.5 + 0.004, 0)))
+		# flush: up to the REST top too — a thing wider than the hole stays on the stone while the cap goes down under it
+		var lo := top_rest - _depress - 0.002; var hi := (top_rest if flush else top_rest - _depress) + 0.010
+		var q := PhysicsShapeQueryParameters3D.new(); var sl := CylinderShape3D.new(); sl.radius = cap_r * 0.95; sl.height = hi - lo
+		q.shape = sl; q.transform = Transform3D(global_basis.orthonormalized(), to_global(Vector3(0, (lo + hi) * 0.5, 0)))
 		q.collision_mask = Layers.PROPS
 		for hit in get_world_3d().direct_space_state.intersect_shape(q, 4):
 			var b = hit.collider
 			if b is RigidBody3D and not (b as RigidBody3D).freeze and (b as RigidBody3D).mass * 9.80665 >= PROP_PRESS_N:
-				target = TRAVEL; prop_presser = b
+				target = travel; prop_presser = b
 	if _anim > 0.0:
 		_anim -= delta
-		target = max(target, TRAVEL * sin(PI * clamp(1.0 - _anim / 0.25, 0.0, 1.0)))
+		target = max(target, travel * sin(PI * clamp(1.0 - _anim / 0.25, 0.0, 1.0)))
 	# pushed = follow the hand instantly; released = spring back
 	_depress = target if target > _depress else lerp(_depress, target, 1.0 - exp(-25.0 * delta))
-	_cap.position.y = REST_Y - _depress
-	if _cap_body: _cap_body.position.y = REST_Y - _depress
-	_cap_mat.emission_energy_multiplier = 0.4 + 3.0 * (_depress / TRAVEL)
-	if not _latched and _depress >= TRAVEL * FIRE_AT and _cool <= 0.0 and (who != null or prop_presser != null):
+	_cap.position.y = rest_y - _depress
+	if _cap_body: _cap_body.position.y = rest_y - _depress
+	_cap_mat.emission_energy_multiplier = 0.4 + 3.0 * (_depress / travel)
+	if not _latched and _depress >= travel * FIRE_AT and _cool <= 0.0 and (who != null or prop_presser != null):
 		_fire(who if who != null else prop_presser)
-	elif _latched and _depress <= TRAVEL * RELEASE_AT:
+	elif _latched and _depress <= travel * RELEASE_AT:
 		_latched = false
 
 func _fire(who: Node) -> void:

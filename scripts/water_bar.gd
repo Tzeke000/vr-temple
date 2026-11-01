@@ -25,7 +25,8 @@ func _ready() -> void:
 	add_child(tub)
 	_float_kit()
 	var ped := Node3D.new(); ped.set_script(load("res://scripts/pedestal.gd"))
-	ped.label = "REFILL"; ped.action = "water_refill"; ped.position = Vector3(0.95, 0, 0.3); add_child(ped)
+	ped.label = "REFILL"; ped.action = "water_refill"; ped.position = Vector3(0.95, 0, 0.3)
+	ped.flush_cap = true; ped.name = "RefillPedestal"; add_child(ped)   # (11-01) flush cap: a raised one rolled the steel ball off
 	var sign_ := Label3D.new(); sign_.text = "WATER BAR — tilt one over another to pour"; sign_.pixel_size = 0.0018; sign_.font_size = 40
 	sign_.outline_size = 8; sign_.position = Vector3(0, 1.5, -0.35); sign_.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(sign_)
 

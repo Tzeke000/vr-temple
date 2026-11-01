@@ -693,9 +693,10 @@ func _run() -> Dictionary:
 ## BUTTONS (field test P1 "fire ~3 in before the fingertip reaches"): the nearest press_button; when it fires, report where
 ## my real fingertip was (palm pose, fingers along −Z, 9.5 cm) relative to the cap's top
 var _btn_node: Node3D
-func _btn(_c: Dictionary) -> void:
+func _btn(c: Dictionary) -> void:
 	var best: Node3D = null; var bd := INF
 	for b in get_tree().get_nodes_in_group("pressable"):
+		if c.get("flush", false) and not b.flush: continue     # {"cmd":"btn","flush":true}: the nearest FLUSH one (the REFILL cap)
 		var d: float = (b as Node3D).global_position.distance_to(rig.camera.global_position)
 		if d < bd: bd = d; best = b
 	if best == null: _line({"ev": "mark", "name": "btn", "error": "none"}); return
@@ -703,9 +704,9 @@ func _btn(_c: Dictionary) -> void:
 		_btn_node = best
 		best.pressed.connect(func():
 			var tip: Vector3 = rig.palm_r.global_transform * Vector3(0, 0, -0.095)
-			var top: Vector3 = best.to_global(Vector3(0, best.REST_Y + best.CAP_H * 0.5, 0))
+			var top: Vector3 = best.to_global(Vector3(0, best.rest_y + best.cap_h * 0.5, 0))
 			_line({"ev": "mark", "name": "btn_fired", "tip_above_top": snappedf(tip.y - top.y, 0.001)}))
-	var top: Vector3 = best.to_global(Vector3(0, best.REST_Y + best.CAP_H * 0.5, 0))
+	var top: Vector3 = best.to_global(Vector3(0, best.rest_y + best.cap_h * 0.5, 0))
 	_line({"ev": "mark", "name": "btn", "top": _v(top), "dist": snappedf(bd, 0.01)})
 
 func _shards_info() -> Dictionary:
