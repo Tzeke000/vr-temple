@@ -1,7 +1,8 @@
 # (client-1031, Zeke 10-31 "timeouts + reconnect with state resync, safe fallback when the server drops") SERVER DROP.
-# Local server + me (7795) + Tester (7796) (vr.sh mp up). The server is SIGKILLed (a crash / power cut: no goodbye packet),
-# then started again on the same port + data dir:
-#   D1 the Tester notices the dead server within 9 s (ENet's default per-peer timeout is up to 30 s; client sets 3–8 s)
+# Local server + me (7795) + Tester (7796) (vr.sh mp up). The server is FROZEN (SIGSTOP: a hung server / a dead link — not
+# one packet back; a plain SIGKILL on localhost is no test: the OS answers "port unreachable" and ENet drops at once), then
+# killed and started again on the same port + data dir:
+#   D1 the Tester notices the silent server within 9 s (ENet's default per-peer timeout is up to 30 s; client sets 3–8 s)
 #   D2 …and stays in its own copy of the world (offline, standing on the temple floor — not falling into the void)
 #   R1 both clients rejoin by themselves within 30 s of the server being back (backoff with jitter)
 #   R2 RESYNC: after the rejoin each sees the other again (the roster + their avatars come back from the server)
@@ -42,12 +43,13 @@ try:
     ok0 = wait(lambda: st(7795).get("online") and st(7796).get("online") and "Iris" in names(7796), 30)
     print("both online, Tester sees Iris:", ok0 >= 0, names(7796))
     t_log0 = len(rd("tester.log"))
-    pids = server_pids(); print("killing server", pids)
-    for p in pids: os.kill(p, signal.SIGKILL)
+    pids = server_pids(); print("freezing server", pids)
+    for p in pids: os.kill(p, signal.SIGSTOP)
     t_kill = time.time()
     t_notice = wait(lambda: st(7796).get("online") is False and "disconnected from the server" in rd("tester.log")[t_log0:], 40)
-    print("D1 Tester noticed the dead server after %.1f s" % t_notice)
-    R["D1 a dead server is noticed within 9 s (was up to ENet's 30 s)"] = 0 <= t_notice <= 9.0
+    print("D1 Tester noticed the silent server after %.1f s" % t_notice)
+    R["D1 a silent (hung / unreachable) server is noticed within 9 s (ENet's default: up to 30 s)"] = 0 <= t_notice <= 9.0
+    for p in pids: os.kill(p, signal.SIGKILL)
     s = st(7796); me = s.get("me", [0, -99, 0])
     R["D2 …and the player stays in the world (offline, on the floor, not the void)"] = s.get("online") is False and me[1] > -1.0 and abs(me[0]) < 200
     print("Tester while offline:", me, "online", s.get("online"))

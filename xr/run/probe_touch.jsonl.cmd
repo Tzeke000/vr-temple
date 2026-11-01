@@ -1,5 +1,71 @@
-{"cmd": "set", "section": "powers", "key": "power", "value": ""}
-{"cmd": "watch", "props": ["pp_can_0", "pp_can_1"]}
-{"cmd": "place", "prop": "pp_can_0", "side": "left"}
-{"cmd": "place", "prop": "pp_can_1", "side": "right"}
-{"cmd": "get", "section": "powers", "key": "power"}
+{"cmd": "mirror", "stand": 0.8, "path": "/tmp/iris_mirror_0_8"}
+{"cmd": "mirror", "stand": 2.0, "path": "/tmp/iris_mirror_2_0"}
+{"cmd": "mirror", "stand": 4.0, "path": "/tmp/iris_mirror_4_0"}
+{"cmd": "mirror_vis", "stand": 0.3}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
+{"cmd": "mirror_vis"}
