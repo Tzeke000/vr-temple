@@ -75,6 +75,11 @@ var _last_host := ""
 var _last_port := DEFAULT_PORT
 var _retry_delay := 2.0
 var _retry_pending := false
+## (client-1031) a DEAD server (crash, power cut — no goodbye packet) used to go unnoticed for up to ENet's default 30 s per
+## peer timeout: the server peer is dropped after 3–8 s of unacknowledged traffic instead (ENet pings every 0.5 s, so a live
+## but slow link never comes close). [limit, min ms, max ms] — ENetPacketPeer.set_timeout
+const SERVER_TIMEOUT := [32, 3000, 8000]
+var _dropped := false            ## lost the server while online — the next welcome says "back online"
 
 func _ready() -> void:
 	powers = Node.new(); powers.set_script(load("res://scripts/powers.gd")); powers.name = "Powers"; add_child(powers)
@@ -705,6 +710,8 @@ func join(host: String, port := DEFAULT_PORT) -> int:
 		_set_status("couldn't start connecting (error %d)" % err); return err
 	multiplayer.multiplayer_peer = peer
 	_lock_down_multiplayer()
+	var sp := peer.get_peer(1)
+	if sp: sp.set_timeout(SERVER_TIMEOUT[0], SERVER_TIMEOUT[1], SERVER_TIMEOUT[2])
 	_set_status("connecting to %s:%d…" % [host, port])
 	return OK
 
@@ -752,7 +759,7 @@ func _on_connect_failed() -> void:
 func _schedule_retry() -> void:
 	if not _want_online or _refused or _retry_pending or _last_host == "": return
 	_retry_pending = true
-	var wait := _retry_delay
+	var wait := _retry_delay * randf_range(0.8, 1.2)   # ±20 % jitter: every friend's client doesn't knock on the same tick
 	_retry_delay = min(_retry_delay * 2.0, 30.0)
 	_set_status("connection lost - retrying in %ds…" % int(wait))
 	await get_tree().create_timer(wait).timeout
@@ -772,6 +779,9 @@ func _on_server_gone() -> void:
 	Props.reset_owners()
 	roster_changed.emit()
 	_set_status("disconnected from the server")
+	if _want_online and not _refused:
+		_dropped = true
+		_notice("lost the temple server — you're in your own copy of the temple; reconnecting…")
 	_schedule_retry()
 
 func _rig_kind() -> String:
@@ -786,6 +796,7 @@ func _rig_kind() -> String:
 ## Client → server: var_to_bytes({v, name, code, kind, admin_code, avatar, h, arm}) then complete_auth(1).
 ## Server → client on refusal: var_to_bytes(["rejected", reason]), then the drop.
 const AUTH_VERSION := 1
+const VERSION_MISMATCH := "version mismatch"
 const AUTH_MAX_BYTES := 2048
 var _authed := {}               ## server: peer_id -> the accepted hello, waiting for the engine to admit the peer
 var _auth_done := {}            ## server: peer_id -> true once its hello was decided (accepted or refused)
@@ -827,6 +838,9 @@ func _on_auth(id: int, data: PackedByteArray) -> void:
 	if _auth_done.has(id): return
 	_auth_done[id] = true
 	var h = bytes_to_var(data) if data.size() <= AUTH_MAX_BYTES else null    # (never with objects)
+	if h is Dictionary and h.get("v") is int and int(h.v) != AUTH_VERSION:   # (client-1031) an older/newer game: say so
+		print("[net] reject %d: version %d (this server speaks %d)" % [id, int(h.v), AUTH_VERSION])
+		_auth_reject(id, "%s: the temple runs v%d" % [VERSION_MISMATCH, AUTH_VERSION]); return
 	var ok: bool = h is Dictionary and int(h.get("v", 0)) == AUTH_VERSION
 	for k in ["name", "code", "kind", "admin_code", "avatar"]: ok = ok and h.get(k) is String
 	for k in ["h", "arm"]: ok = ok and (h.get(k) is float or h.get(k) is int)
@@ -944,6 +958,7 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 	is_admin = admin
 	Props.reset_owners()
 	_retry_delay = 2.0
+	if _dropped: _dropped = false; _notice("back online — the temple is synced again")
 	names = roster
 	tugs.clear()
 	AvatarBodyList.wear_owned(str(roster.get(multiplayer.get_unique_id(), "")))   # e.g. Bee's first visit ⇒ his bee
@@ -959,6 +974,8 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 func rejected(reason: String) -> void:
 	_refused = reason != IN_USE   # don't auto-reconnect into a door that just closed (in use = my old session hasn't timed out yet: retry)
 	_set_status("the server said no: " + reason)
+	if reason.begins_with(VERSION_MISMATCH):              # (client-1031) say what to DO (the auto-updater, open list §D, will act on it)
+		_notice("this game (v%d) doesn't match the temple (%s) — update the game to join" % [AUTH_VERSION, reason.trim_prefix(VERSION_MISMATCH).strip_edges(true, false).trim_prefix(":").strip_edges()])
 
 @rpc("authority", "reliable")
 func player_joined(id: int, name_: String, look: Array) -> void:
@@ -1524,6 +1541,11 @@ func _physics_process(delta: float) -> void:
 	var p: Dictionary = world.player.get_pose()
 	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], sim_t, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {}), p.get("gest", [0, 0]),
 		(p["head"].origin.y - float(p["floor"])) if p.has("floor") else -1.0))
+
+## a message the local player SEES (both rigs' HUD/wrist notice) — logged as "[notice] …" (tests read it)
+func _notice(t: String) -> void:
+	print("[notice] ", t)
+	notice.emit(t)
 
 func _set_status(t: String) -> void:
 	status = t

@@ -33,6 +33,11 @@ Impacts="*res://scripts/impacts.gd"
 Breaks="*res://scripts/breaks.gd"
 PhysDebug="*res://scripts/physics_debug.gd"
 
+[debug]
+
+file_logging/enable_file_logging=true
+file_logging/max_log_files=10
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/vrm/plugin.cfg", "res://addons/Godot-MToon-Shader/plugin.cfg")

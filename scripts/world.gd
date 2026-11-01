@@ -26,18 +26,33 @@ var daynight: Node
 var player: Node   ## the local player rig (player_flat.gd or rig_xr.gd)
 
 func _ready() -> void:
-	Surfaces.tag_tree.call_deferred(self)          # every floor/table/wall gets its surface material (grip, bounce, rolling)
+	var _bp: Node = null
+	if OS.get_environment("IRIS_BOOT_PROBE") != "":      # (client-1031) boot / first-view hitch probe — tests only
+		_bp = Node.new(); _bp.set_script(load("res://scripts/boot_probe.gd")); _bp.name = "BootProbe"; _bp.set("w", self)
+		_bp.build_begin_ms = Time.get_ticks_msec()
+		get_tree().root.add_child.call_deferred(_bp)
+	_bt = Time.get_ticks_msec(); _yielded = _bt
+	if _async_build():                               # (client-1031) a player: build across frames under the loading cover
+		_load = Node3D.new(); _load.set_script(load("res://scripts/client_load.gd")); _load.set("world", self)
+		_load.set("vr", LaunchMode.requested() != "desktop" and LaunchMode.xr_available())
+		add_child(_load)
+		PhysicsServer3D.set_active(false)            # nothing falls/settles onto a floor that isn't built yet
+	else:
+		Surfaces.tag_tree.call_deferred(self)          # every floor/table/wall gets its surface material (grip, bounce, rolling)
 	# headless (the dedicated server + my body) has no screen: don't spin the main loop flat out (load test
 	# 10-23: an uncapped headless loop burned 0.7–1.3 cores doing nothing). Physics still ticks at its own rate.
 	if DisplayServer.get_name() == "headless" and Net.arg("nettest") == "" and OS.get_environment("IRIS_NO_FPS_CAP") == "":
 		Engine.max_fps = 60 if Net.arg("server") != "" else 30
 	if Net.arg("perfstats") != "": _perfstats.call_deferred()
 	_build_sky_and_light()
+	await _bstep("sky", 0.03)
 	_build_temple()
+	await _bstep("temple", 0.12)
 	_build_motes()
 	_avatar = null                               # my eye now walks around as ME (rig_iris)
 	var crystal := Node3D.new(); crystal.set_script(load("res://scripts/energy_crystal.gd")); crystal.name = "EnergyCrystal"
 	crystal.position = Vector3(0, 2.8, 0); add_child(crystal)
+	await _bstep("crystal", 0.14)
 	spawn = Node.new(); spawn.set_script(load("res://scripts/spawn_manager.gd"))
 	spawn.name = "SpawnManager"
 	add_child(spawn)
@@ -54,29 +69,36 @@ func _ready() -> void:
 	_build_easel()
 	_build_torches()
 	_build_overgrowth()
+	await _bstep("yard", 0.25)
 	var aroom := Node3D.new(); aroom.set_script(load("res://scripts/avatar_room.gd")); aroom.name = "AvatarRoom"
 	aroom.position = AVATAR_ROOM_POS
 	aroom.rotation.y = atan2(-aroom.position.x, -aroom.position.z)   # doorway faces the temple
 	add_child(aroom)
+	await _bstep("avatar room", 0.30)
 	var barr := Node3D.new(); barr.set_script(load("res://scripts/barracks_room.gd")); barr.name = "BarracksRoom"
 	barr.position = BARRACKS_POS
 	barr.rotation.y = atan2(-barr.position.x, -barr.position.z)     # entry wall faces the temple
 	add_child(barr)
+	await _bstep("barracks", 0.35)
 	var city := Node3D.new(); city.set_script(load("res://scripts/city.gd")); city.name = "City"   # POWERS 10-25: the skyline
 	city.position = CITY_POS                                         # course to web-swing through (north, past the yard)
 	add_child(city)
+	await _bstep("city", 0.55)
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
 	phys.rotation.y = atan2(SPAWN.x - phys.position.x, SPAWN.z - phys.position.z)   # its front faces the spawn
 	add_child(phys)
+	await _bstep("playground", 0.60)
 	var jg := Node3D.new(); jg.set_script(load("res://scripts/joint_garden.gd")); jg.name = "JointGarden"
 	jg.position = JOINTS_POS
 	jg.rotation.y = atan2(SPAWN.x - jg.position.x, SPAWN.z - jg.position.z)       # its front faces the spawn
 	add_child(jg)
+	await _bstep("joint garden", 0.63)
 	var ffn := Node3D.new(); ffn.set_script(load("res://scripts/force_fields.gd")); ffn.name = "ForceFields"
 	ffn.position = FIELDS_POS
 	ffn.rotation.y = atan2(SPAWN.x - ffn.position.x, SPAWN.z - ffn.position.z)
 	add_child(ffn)
+	await _bstep("force fields", 0.65)
 	if Net.arg("shot") != "":
 		var sh := Node.new(); sh.set_script(load("res://shot.gd")); sh.set("w", self)
 		add_child.call_deferred(sh)
@@ -89,36 +111,46 @@ func _ready() -> void:
 	var wb := Node3D.new(); wb.set_script(load("res://scripts/water_bar.gd")); wb.name = "WaterBar"
 	wb.position = WATER_POS; wb.rotation.y = atan2(SPAWN.x - WATER_POS.x, SPAWN.z - WATER_POS.z)
 	add_child(wb)
+	await _bstep("pa, slime, water", 0.70)
 	var rng := Node3D.new(); rng.set_script(load("res://scripts/shooting_range.gd")); rng.name = "ShootingRange"
 	rng.position = RANGE_POS; rng.rotation.y = PI * 0.5            # down range = world −X (toward the west columns)
 	add_child(rng)
+	await _bstep("range", 0.72)
 	var chess := Node3D.new(); chess.set_script(load("res://scripts/chess_set.gd")); chess.name = "ChessSet"
 	chess.position = CHESS_POS
 	chess.rotation.y = atan2(SPAWN.x - CHESS_POS.x, SPAWN.z - CHESS_POS.z) + PI * 0.5   # white + black sides both side-on to the spawn
 	add_child(chess)
+	await _bstep("chess", 0.74)
 	var gallery := Node3D.new(); gallery.set_script(load("res://scripts/gallery.gd")); gallery.name = "Gallery"
 	gallery.position = GALLERY_POS
 	add_child(gallery)
+	await _bstep("gallery", 0.80)
 	var relics := Node3D.new(); relics.set_script(load("res://scripts/relics.gd")); relics.name = "Relics"
 	relics.position = RELICS_POS                        # Zeke's Meshy props (10-24): NW floor, clear of the range + the EDM stage spot
 	relics.rotation.y = atan2(SPAWN.x - RELICS_POS.x, SPAWN.z - RELICS_POS.z)
 	add_child(relics)
+	await _bstep("relics", 0.84)
 	var train := Node3D.new(); train.set_script(load("res://scripts/training.gd")); train.name = "TrainingCorner"
 	train.position = TRAINING_POS                       # Zeke's Meshy weapons + dummy (10-24 round 2): W of the relics, N of the range
 	train.rotation.y = atan2(SPAWN.x - TRAINING_POS.x, SPAWN.z - TRAINING_POS.z)
 	add_child(train)
+	await _bstep("training", 0.87)
 	var play := Node3D.new(); play.set_script(load("res://scripts/play_corner.gd")); play.name = "PlayCorner"
 	play.transform = phys.transform * Transform3D(Basis(), Vector3(9.6, 0, 0.4))   # past the crash-test dummy's end of the playground
 	add_child(play)
+	await _bstep("play corner", 0.89)
 	var decor := Node3D.new(); decor.set_script(load("res://scripts/temple_decor.gd")); decor.name = "TempleDecor"
 	add_child(decor)                                    # Zeke's Meshy round 3: braziers, hanging lanterns, fountain + benches
+	await _bstep("decor", 0.92)
 	var arm := Node3D.new(); arm.set_script(load("res://scripts/robot_arm.gd")); arm.name = "RobotArm"
 	arm.position = ROBOT_AT; arm.rotation.y = atan2(SPAWN.x - ROBOT_AT.x, SPAWN.z - ROBOT_AT.z) - PI * 0.5   # reaches toward the spawn side
 	add_child(arm)
+	await _bstep("robot arm", 0.94)
 	var mirror := Node3D.new(); mirror.set_script(load("res://scripts/mirror.gd")); mirror.name = "Mirror"
 	mirror.position = Vector3(-3.4, 0, 11.6)          # just behind-left of the spawn
 	mirror.rotation.y = atan2(SPAWN.x - mirror.position.x, SPAWN.z + 0.3 - mirror.position.z)    # glass faces the spawn
 	add_child(mirror)
+	await _bstep("mirror", 0.96)
 	if _preview != "":
 		_build_preview_camera()              # headless still render
 	elif Net.arg("server") != "":
@@ -127,10 +159,59 @@ func _ready() -> void:
 		_spawn_iris()                        # me, as a player, driven over the local control socket
 		Voice.start(true)                    # my voice = my TTS fed into the Opus stream (no mic)
 		_auto_join()
+	elif _load:
+		_tag_surfaces_async()
+		_load.release_view()
+		_spawn_player()
+		PhysicsServer3D.set_active(true)
+		_load.world_built()
+		var guard := Node.new(); guard.set_script(load("res://scripts/client_guard.gd")); add_child(guard)   # crash/memory/auto quality
+		Voice.start()
+		_auto_join()
 	else:
 		_spawn_player()                      # desktop or VR rig, same interface
 		Voice.start()
 		_auto_join()
+	if _bp:
+		_bp.built_ms = Time.get_ticks_msec()
+
+## ---------- BUILD ACROSS FRAMES (client-1031) ----------
+## A player's world builds under the loading cover (client_load.gd): the world used to appear half-compiled (650 ms + 170 ms
+## frames, 26 frames > 50 ms in its first seconds — a frozen headset). Bots, the server, stills (--shot), previews and IRIS_SYNC_BUILD=1 keep the old one-step build: the test suites
+## (and Jolt's body order) see exactly what they always did. build_steps = ms per step (every build; the probe reads it).
+var _load: Node3D
+var build_steps := {}
+var _bt := 0
+func _async_build() -> bool:
+	return DisplayServer.get_name() != "headless" and Net.arg("server") == "" and Net.arg("bot") == "" and Net.arg("shot") == "" \
+		and OS.get_environment("IRIS_PREVIEW") == "" and OS.get_environment("IRIS_SYNC_BUILD") != "1"
+
+## Measured 10-31 (harness client/bootprobe.sh, V100): drawing frames DURING the build is pathological — each one makes the
+## engine compile the half-built world's pipelines on the spot (a frame per step: 21 s total; a frame every 1.5 s: one 14 s
+## frame), while the one-go build is 14.8 s and its ~150 compiles then happen in the warm-up under the cover. So the cover's
+## first frame is the first thing the headset gets (before it: the runtime's own loading view — the XR session only begins
+## once the main loop runs), and the world fades in warm. IRIS_BUILD_YIELD_MS=N draws a frame every N ms (A/B only).
+const BUILD_YIELD_MS := 0                   ## 0 = never
+var _yielded := 0
+func _bstep(what: String, f: float) -> void:
+	var now := Time.get_ticks_msec()
+	build_steps[what] = now - _bt; _bt = now
+	print_verbose("[build] step %s %d ms" % [what, build_steps[what]])
+	var every := int(OS.get_environment("IRIS_BUILD_YIELD_MS")) if OS.get_environment("IRIS_BUILD_YIELD_MS") != "" else BUILD_YIELD_MS
+	if _load and every > 0 and now - _yielded >= every:
+		_load.progress(f)
+		await get_tree().process_frame
+		_yielded = Time.get_ticks_msec(); _bt = _yielded
+
+## the one-step build tags surfaces deferred = after everything in _ready but BEFORE the big city's chunks (city.gd defers
+## it): same set here, so a player's big-city floors stay as untagged as a bot's
+func _tag_surfaces_async() -> void:
+	var city := get_node_or_null("City")
+	var big: Node = city.get("big") if city else null
+	for sb in find_children("*", "StaticBody3D", true, false):
+		if sb.physics_material_override and sb.has_meta("surface"): continue
+		if big and big.is_ancestor_of(sb): continue
+		Surfaces.tag(sb, Surfaces.infer(sb))
 
 ## Picks desktop vs VR (CLI flag > IRIS_MODE env > auto-detect) and spawns that rig.
 ## Both rigs expose the same interface, so everything else in the world is rig-agnostic.
