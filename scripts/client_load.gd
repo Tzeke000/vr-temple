@@ -67,6 +67,7 @@ var _origin: XROrigin3D
 var _flatcam: Camera3D
 var _yaw := 0.0
 var _placed := false
+var _placed_for: Camera3D
 
 func _ready() -> void:
 	name = "ClientLoad"
@@ -117,7 +118,7 @@ func progress(f: float, what := "") -> void:
 	_update_text()
 
 func _update_text() -> void:
-	if _label: _label.text = "%s\n%d %%" % [text, int(round(frac * 100.0))]
+	if _label: _label.text = text if built else "%s\n%d %%" % [text, int(round(frac * 100.0))]
 	if _bar: _bar.scale.x = maxf(frac, 0.001); _bar.position.x = -0.45 * (1.0 - frac)
 
 ## world.gd: build done + player rig spawned (VR: the loading origin hands the view over to the rig's camera this frame)
@@ -140,7 +141,8 @@ func _process(delta: float) -> void:
 	if cam:
 		var cp := cam.global_position
 		_sky.global_position = cp
-		if not _placed:
+		if not _placed or cam != _placed_for:            # the rig took over the view (another camera, elsewhere): re-place
+			_placed_for = cam
 			var f := -cam.global_transform.basis.z; f.y = 0.0
 			if f.length() > 0.01: _yaw = atan2(f.x, f.z)
 			_placed = true

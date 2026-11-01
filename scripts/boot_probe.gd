@@ -28,6 +28,8 @@ var _phase := "boot"
 var _saw_load := false
 var _load_report := {}
 var _tour_done := false
+var _shot_done := false
+var _cover_frames := 0
 
 static func mark(name: String) -> void:
 	var p = Engine.get_main_loop().root.get_node_or_null("BootProbe") if Engine.get_main_loop() else null
@@ -53,6 +55,11 @@ func _process(_d: float) -> void:
 		elif _saw_load: p = "after_cover"
 		if is_instance_valid(ld): _saw_load = true; _load_report = ld.report()
 		if p != _phase: _mark(p)
+		if p == "cover" and OS.get_environment("IRIS_COVER_SHOT") != "" and not _shot_done:
+			_cover_frames += 1
+			if _cover_frames == 8:                     # a still OF THE COVER (what the headset shows while it warms)
+				_shot_done = true
+				get_viewport().get_texture().get_image().save_png(OS.get_environment("IRIS_COVER_SHOT"))
 	if _t0 == 0: _t0 = now
 	var c := {}
 	for k in KINDS:
