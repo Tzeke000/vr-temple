@@ -488,6 +488,7 @@ func _auto_nock() -> void:
 			if bw.is_picked_up() and bw.get_picked_up_by_controller() == other and bw.try_nock_item(obj, palm_l if i == 0 else palm_r):
 				_drawing[i] = bw; break
 
+const NOCK_PINCH_M := 0.03              ## a quiver draw pinches the arrow this far below its nock
 func _try_quiver(i: int) -> bool:
 	var pk = _pickup(i)
 	if pk == null or is_instance_valid(pk.picked_up_object): return false
@@ -501,7 +502,12 @@ func _try_quiver(i: int) -> bool:
 			var d: float = a.global_position.distance_to(palm.global_position)
 			if d < bd: bd = d; best = a
 	if best == null: return false
-	best.global_transform = Transform3D(palm.global_transform.basis * Basis(Vector3.RIGHT, -PI * 0.5), palm.global_position)
+	# (vrleft 10-31, Zeke 10-29 00:27 "why did it make me grab the MIDDLE?"): it comes out the way it stood in the quiver —
+	# nock up, the shaft hanging down into the quiver across my back — held by the NOCK END, the fingers just under the nock
+	# (this placed the shaft's MIDDLE at the palm, nock and tip 39 cm either side). The hold keeps this pose (no grip points)
+	var qb: Basis = quiver_xf(head, 1.0 if i == 1 else -1.0).basis.orthonormalized()
+	best.global_transform = Transform3D(qb, palm.global_position)
+	best.global_position = palm.global_position - (best.nock_point() - palm.global_position) + qb.y * NOCK_PINCH_M
 	best.linear_velocity = Vector3.ZERO
 	# a PRECISE grab (keeps the pose just set: shaft along the hand) — XR Tools only does that for objects already in its
 	# grab area, which the teleported arrow isn't until the next physics step (bug sweep 3 #11)
