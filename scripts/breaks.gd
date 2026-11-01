@@ -6,7 +6,9 @@ extends Node
 ##  · The server makes it official for everyone: the prop vanishes (no collision), each player spawns the same burst of
 ##    shards locally (seeded, cosmetic, they fall and fade) + a shatter sound, and a glass spills what it held.
 ##  · It comes back whole at its home spot after RESPAWN_S (the server decides; late joiners just see it whole).
-const LIMIT := {"glass": 4.6, "ceramic": 5.2}      ## the velocity change that breaks it against something HARD and HEAVY (a wall)
+const LIMIT := {"glass": 4.6, "ceramic": 5.2, "tempered_glass": 11.2}   ## the velocity change that breaks it against something HARD and HEAVY (a wall)
+## (subway2 11-01) TEMPERED glass (materials.json glass_tempered: EN 12150 120 MPa vs annealed 41 MPa in bending): a plate's
+## peak bending stress ∝ the Hertz contact force ∝ v^1.2, so v_crit × (120/41)^(1/1.2) = × 2.44 → 11.2 m/s against a wall.
 ## BOTH THINGS DECIDE (Zeke 10-24: "a ceramic mug thrown at another ceramic mug — they both break; a plastic bottle thrown
 ## at a big ceramic mug — neither breaks, the bottle bounces off … apply that to everything"). What cracks a mug is the
 ## PEAK FORCE of the contact. Hertz contact: F ∝ m_eff^(3/5)·v^(6/5) (m_eff = m₁m₂/(m₁+m₂)), and a soft partner
@@ -17,7 +19,7 @@ const LIMIT := {"glass": 4.6, "ceramic": 5.2}      ## the velocity change that b
 ##    off-centre and spins, so each only gets Δv ≈ 3.3 at 9 m/s, ≈ 4+ at 12)
 ##  · a 40 g plastic bottle into a 330 g mug: the mug's Δv is tiny and plastic is soft → no break; the bottle bounces
 ##  · a mug dropped 2 m onto carpet survives (soft), onto stone it doesn't; a hand slap needs ~10 m/s to break a glass
-const HARD := {"glass": 1.0, "ceramic": 1.0, "stone": 1.0, "metal": 1.0, "marble": 1.0, "tile": 1.0, "ice": 1.0,
+const HARD := {"glass": 1.0, "tempered_glass": 1.0, "ceramic": 1.0, "stone": 1.0, "metal": 1.0, "marble": 1.0, "tile": 1.0, "ice": 1.0,
 	"wood": 0.75, "plastic": 0.45, "bouncy": 0.3, "rubber": 0.25, "foam": 0.06,
 	"carpet": 0.35, "grass": 0.4, "sand": 0.2, "slime": 0.05, "flesh": 0.4}
 var judged: Array = []           ## the last judgements (tests): [{id, dv, eff, other, kg_other, hard}]
@@ -32,7 +34,7 @@ var broken := {}                 ## prop id -> time it broke (server/offline: wh
 var count := 0
 
 func is_breakable(p) -> bool:
-	return LIMIT.has(_fam(p)) and not str(p.prop_id).begins_with("b") and p.has_meta("home")
+	return LIMIT.has(_cls(p)) and not str(p.prop_id).begins_with("b") and p.has_meta("home")
 
 ## how hard (unyielding) a thing is, 0..1
 static func hardness(o) -> float:
@@ -47,7 +49,7 @@ static func hardness(o) -> float:
 ## the break limit for THIS prop: a FULL vessel breaks at a lower speed (research water_fracture §3.2 — equal peak contact
 ## force, Hertz F ∝ m^0.6·v^1.2 ⇒ v_crit ∝ m^−½): LIMIT × √(m_empty / m_total). A 0.2 kg beaker + 0.25 kg water: 4.6 → 3.1 m/s
 static func limit_of(p) -> float:
-	var lim := float(LIMIT[_fam(p)])
+	var lim := float(LIMIT[_cls(p)])
 	if p.has_meta("shell_kg") and p.mass > 0.001: lim *= sqrt(clampf(float(p.get_meta("shell_kg")) / p.mass, 0.05, 1.0))
 	return lim
 
@@ -109,7 +111,7 @@ func maybe_break(p, dv: float, other = null, dvv := Vector3.ZERO, v_in := Vector
 	if not is_breakable(p) or broken.has(p.prop_id): return
 	var eff := equivalent_dv(p, dv, other)
 	var lim := limit_of(p)
-	var j := {"id": p.prop_id, "mat": _fam(p), "kg": snappedf(p.mass, 0.001), "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "lim": snappedf(lim, 0.01),
+	var j := {"id": p.prop_id, "mat": _cls(p), "kg": snappedf(p.mass, 0.001), "dv": snappedf(dv, 0.01), "eff": snappedf(eff, 0.01), "lim": snappedf(lim, 0.01),
 		"dv_h": snappedf(Vector2(dvv.x, dvv.z).length(), 0.01), "dv_v": snappedf(dvv.y, 0.01), "v_in": snappedf(v_in.length(), 0.01),
 		"v_in_h": snappedf(Vector2(v_in.x, v_in.z).length(), 0.01), "impulse_ns": snappedf(p.mass * dv, 0.001),
 		"other": str(other.name) if other else "", "other_mat": _other_mat(other),
@@ -122,7 +124,7 @@ func maybe_break(p, dv: float, other = null, dvv := Vector3.ZERO, v_in := Vector
 		# the first bounce it definitely does on the second", "a moderate hit should be a CHANCE"): a glass hit above
 		# CRACK_AT of its limit CRACKS it (kept until it respawns); the next such hit on cracked glass BREAKS it. At or above
 		# the limit it breaks at once (a hard throw always does). Ceramic keeps its single limit (mug tests).
-		if _fam(p) != "glass" or eff < lim * CRACK_AT: return
+		if _fam(p) != "glass" or eff < lim * CRACK_AT: return             # (tempered glass too: its family is glass)
 		var k: float = eff / lim
 		var now_ms := Time.get_ticks_msec()
 		if now_ms - int(p.get_meta("crack_ms", -100000)) < 250: return        # one IMPACT, not every contact tick of it
@@ -267,3 +269,74 @@ func send_all_to(peer: int) -> void:
 static func _fam(p) -> String:
 	if p != null and p.has_method("family"): return str(p.family())
 	return str(p.get("material_name")) if p != null else ""
+
+## the BREAK CLASS: the family, except tempered glass (the glass family, but its own limits)
+static func _cls(p) -> String:
+	if p != null and str(p.get("material_name")) in ["glass_tempered", "tempered_glass"]: return "tempered_glass"
+	return _fam(p)
+
+# ---------------------------------------------------------------- FIXED PANES (subway2 11-01: the Row Line's windows)
+## Zeke 11-01: train windows "you can see out of = TEMPERED GLASS material (hard to break — can't break by hand, like real
+## subway glass)". A pane is part of a CollisionObject3D with metas pane_class ("tempered_glass" | "glass" = an ordinary
+## annealed pane) and pane_owner (a node with pane_break(body, pid, at)) — subway.gd's window bodies. It is FIXED in a
+## heavy frame, so what breaks it is the hitter alone: the Hertz peak-force index (as equivalent_dv's model)
+##     I = m^0.6 · v^1.2 · hardness^(5/6)        (m = the hitter's mass, kg; v = its speed INTO the pane, m/s)
+## against the pane's limit:
+##  · "glass" (4 mm annealed float): a 227 g steel ball dropped 1 m (4.43 m/s) breaks it — the classic ball-drop test →
+##    0.227^0.6 · 4.43^1.2 = 2.45.
+##  · "tempered_glass" (a train's side glazing): must pass EN 12600's human-impact pendulum (a 50 kg twin-tyre bag, rubber,
+##    from 1200 mm = 4.85 m/s → I = 21.9) with a 2× margin → 44 (≈ 18× the annealed pane: 2.9× the bending strength
+##    (materials.json 120 vs 41 MPa) × (6/4 mm)² thickness × the stiffer, dicing tempered plate). So: a punch (PUNCH_KG of
+##    fist + forearm, flesh) holds up to ~28 m/s, a 1 kg steel prop to ~23 m/s, a 5 kg one to ~13 m/s — only extreme hits.
+## A hit is judged by whoever simulates the hitter (my hand, my prop); the SERVER makes a break official for everyone.
+const PANE_LIMIT := {"glass": 2.45, "tempered_glass": 44.0}
+const PUNCH_KG := 2.5                ## a punch's effective mass (fist + forearm, boxing studies 1.5–3 kg)
+var panes_broken := 0
+
+static func pane_index(kg: float, v: float, hard: float) -> float:
+	return pow(maxf(kg, 0.001), 0.6) * pow(maxf(v, 0.0), 1.2) * pow(clampf(hard, 0.0, 1.0), 5.0 / 6.0)
+
+## a hit on pane `pid` of `pane` at `at` by something of `kg` at `v` (into the pane) with hardness `hard`. → broke?
+func pane_hit(pane: Node, pid: int, at: Vector3, v: float, kg: float, hard: float, who := "") -> bool:
+	if pane == null or not is_instance_valid(pane) or not pane.has_meta("pane_owner"): return false
+	var cls := str(pane.get_meta("pane_class", "glass"))
+	var idx := pane_index(kg, v, hard)
+	var lim := float(PANE_LIMIT.get(cls, PANE_LIMIT.glass))
+	var j := {"id": "%s#%d" % [pane.name, pid], "mat": cls, "kg": snappedf(kg, 0.001), "dv": snappedf(v, 0.01), "eff": snappedf(idx, 0.01),
+		"lim": lim, "other": who, "hard": snappedf(hard, 0.01), "pane": true, "outcome": "held" if idx < lim else "broke"}
+	judged.append(j)
+	if judged.size() > 30: judged.pop_front()
+	if _log_on or Settings.get_value("debug", "break_log") == true:
+		print("[breaks] pane %s %s: %s %.2f kg at %.2f m/s (hard %.2f) → index %.2f / limit %.2f ⇒ %s" % [j.id, cls, who, kg, v, hard, idx, lim, j.outcome])
+	if idx < lim: return false
+	var path := str(pane.get_path())
+	if not Net.online(): _pane_do(path, pid, at)
+	elif Net.is_server: _pane_do(path, pid, at); _pane_down.rpc(path, pid, at)
+	else: _pane_up.rpc_id(1, path, pid, at, kg, v, hard)
+	return true
+
+## my hand punched a pane (subway.gd tracks my collision hands against the windows)
+func pane_punch(pane: Node, pid: int, at: Vector3, v: float) -> bool:
+	return pane_hit(pane, pid, at, v, PUNCH_KG, float(HARD.flesh), "hand")
+
+@rpc("any_peer", "reliable")
+func _pane_up(path: String, pid: int, at: Vector3, kg: float, v: float, hard: float) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if not Net.names.has(who) or not Net._rate_ok(who, "grab"): return
+	var pane := get_node_or_null(path)
+	if pane == null or not pane.has_meta("pane_owner") or not at.is_finite() or kg > 200.0 or v > 60.0: return
+	if (pane as Node3D).global_position.distance_to(at) > 12.0: return            # (on that car)
+	if pane_index(kg, v, hard) < float(PANE_LIMIT.get(str(pane.get_meta("pane_class", "glass")), 2.45)): return   # its own claim must break it
+	_pane_do(path, pid, at)
+	_pane_down.rpc(path, pid, at)
+
+@rpc("authority", "reliable")
+func _pane_down(path: String, pid: int, at: Vector3) -> void:
+	_pane_do(path, pid, at)
+
+func _pane_do(path: String, pid: int, at: Vector3) -> void:
+	var pane := get_node_or_null(path)
+	if pane == null or not pane.has_meta("pane_owner"): return
+	var own = pane.get_meta("pane_owner")
+	if is_instance_valid(own): own.pane_break(pane, pid, at); panes_broken += 1

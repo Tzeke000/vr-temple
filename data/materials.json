@@ -77,6 +77,7 @@
   "liquid": 2
  },
  "aliases": {
+  "tempered_glass": "glass_tempered",
   "copper": "copper",
   "lead": "lead",
   "gold": "gold",

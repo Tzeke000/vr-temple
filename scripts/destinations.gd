@@ -95,7 +95,7 @@ func pad_list() -> Dictionary:
 		for i in line.stations.size():
 			var st: Dictionary = line.stations[i]
 			out[st.city + ":sub"] = {"at": st.lift + Vector3(0, line.ground_y(i), 0), "to": "sub_" + st.city}
-			for pp in line.platform_pads(i): out["sub_%s:%s" % [st.city, pp.to]] = {"at": pp.at, "to": pp.to}
+			for pp in line.platform_pads(i): out["sub_%s:%s" % [st.city, pp.get("key", pp.to)]] = {"at": pp.at, "to": pp.to}
 	return out
 
 ## the hub's pads, in order: our own City first, then each real city
@@ -199,7 +199,7 @@ func _physics_process(delta: float) -> void:
 	if me == null: return
 	var at := _feet(me)
 	var inside := false
-	underground = at.y < UNDER_Y
+	underground = at.y < UNDER_Y and not (line and line.near_opening(at))   # (in a street stair's shaft / mouth you see the sky)
 	for id in cities:
 		var c: Dictionary = cities[id]
 		var d := _slot_dist(at, c.pos)

@@ -128,6 +128,7 @@ func _physics_process_body(delta: float) -> void:
 			if is_instance_valid(sp) and (not sp.sleeping or sp.follow_moved): _active[sid] = sp
 	var to_judge: Array = []
 	var proxies: Array = []
+	var panes: Array = []
 	for id in _active.keys():
 		var p = _active[id]
 		if not is_instance_valid(p) or Props._props.get(id) != p: _active.erase(id); continue
@@ -187,6 +188,7 @@ func _physics_process_body(delta: float) -> void:
 				if not p.freeze and dv > 2.0:                                        # my prop hit a breakable copy someone ELSE
 					var o = hit_by(p, dvv)                                             # simulates: it can't feel it — I judge it
 					if o != null and Breaks._is_copy(o) and Breaks.is_breakable(o): proxies.append([o, dv, p])
+					if o is CollisionObject3D and o.has_meta("pane_owner"): panes.append([o, p, dvv])   # a WINDOW (subway2: Breaks.pane_hit)
 				if (not p.freeze or p.is_picked_up()) and Breaks.is_breakable(p):     # only the peer simulating it decides
 					var dvv2: Vector3 = (v - pv2) - g * 2.0
 					if held and p.get("_hold_dv") != null: dvv2 -= p._hold_dv
@@ -198,6 +200,15 @@ func _physics_process_body(delta: float) -> void:
 		if is_instance_valid(jb[0]): Breaks.maybe_break(jb[0], jb[1], jb[2], jb[3], jb[4])
 	for px in proxies:
 		if is_instance_valid(px[0]) and is_instance_valid(px[2]): Breaks.maybe_break_proxy(px[0], px[1], px[2])
+	for pn in panes:                                       # the pane's own judgement: the prop's speed INTO it = the normal part
+		var gb = pn[0]; var pp = pn[1]                      #   of the hit's velocity change / (1 + e), e ≈ 0.3 (relative to the
+		if not is_instance_valid(gb) or not is_instance_valid(pp): continue      #   car: the change is what the hit did)
+		var own = gb.get_meta("pane_owner")
+		if not is_instance_valid(own) or not own.has_method("pane_near"): continue
+		var pid: int = own.pane_near(gb, pp.global_position)
+		if pid < 0: continue
+		var nrm: Vector3 = (gb as Node3D).global_transform.basis.x.normalized()
+		Breaks.pane_hit(gb, pid, pp.global_position, absf((pn[2] as Vector3).dot(nrm)) / 1.3, pp.mass, Breaks.hardness(pp), str(pp.name))
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear(); _prev2_v.clear()
 	if _audio: _roll_sounds(delta)
 

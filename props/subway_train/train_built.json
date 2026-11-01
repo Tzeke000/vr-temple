@@ -1,0 +1,77 @@
+{
+ "source": "Subway Car",
+ "licence": "CC BY 4.0",
+ "author": "crow (https://sketchfab.com/crow.bite)",
+ "url": "https://sketchfab.com/3d-models/subway-car-16099d2bf71c4e0698a119879eae55f9",
+ "length": 16.603,
+ "width": 3.264,
+ "width_walls": 2.871,
+ "roof_y": 4.049,
+ "floor_y": 1.1,
+ "z_min": -8.288,
+ "z_max": 8.315,
+ "door_z": [
+  -5.135,
+  4.865
+ ],
+ "door_w": 1.5,
+ "door_h": 1.93,
+ "door_leaves": [
+  "door_L_0_a",
+  "door_L_0_b",
+  "door_L_1_a",
+  "door_L_1_b",
+  "door_R_0_a",
+  "door_R_0_b",
+  "door_R_1_a",
+  "door_R_1_b"
+ ],
+ "door_slide": "leaf a slides toward -Z, leaf b toward +Z by ~door_w/2 (pocket inside the wall)",
+ "windows": {
+  "L": [
+   [
+    -2.459,
+    -0.306,
+    2.044,
+    2.737
+   ],
+   [
+    0.037,
+    2.19,
+    2.044,
+    2.737
+   ]
+  ],
+  "R": [
+   [
+    -2.459,
+    -0.306,
+    2.044,
+    2.737
+   ],
+   [
+    0.037,
+    2.19,
+    2.044,
+    2.737
+   ]
+  ]
+ },
+ "windows_format": "per side (L = -X, R = +X): [z0, z1, y0, y1] glTF/Godot metres; fixed panes only (door leaves have their own panes)",
+ "tris_near": 13549,
+ "tris_far": 1336,
+ "tris_src_carA": 68170,
+ "tris_parts": {
+  "body": 12057,
+  "glass": 256,
+  "doors": 1236,
+  "bogies_added": 396
+ },
+ "materials": [
+  "car_exterior",
+  "car_interior",
+  "car_fittings",
+  "car_door",
+  "window_glass"
+ ]
+}

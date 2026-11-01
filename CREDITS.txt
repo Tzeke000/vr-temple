@@ -41,6 +41,16 @@ LUMEN'S FLYING CARS (scripts/city_skylanes.gd, Zeke 2026-11-01) — props/flycar
 - "Floating Futuristic Cyber Car JFG" by Jesus Fernandez Garcia — https://sketchfab.com/3d-models/floating-futuristic-cyber-car-jfg-7d7f9ca7082d4df0aecb7c4ac692d8d1
 - "Futuristic Car" by Dev Anand — https://sketchfab.com/3d-models/futuristic-car-61f388fc0abd44d4b811de0e5aeebf51
 
+SUBWAY TRAIN (Row Line) — props/subway_train, converted for VR by Iris (Blender: one car isolated, re-oriented, scaled,
+  window glass + sliding door leaves split out, bogies added, decimated to ≤ 14k triangles, a vertex-colour far copy;
+  props/subway_train/SOURCES.md). CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), downloaded from Sketchfab
+  (free, licence checked), changes made:
+- "Subway Car" by crow (crow.bite) — https://sketchfab.com/3d-models/subway-car-16099d2bf71c4e0698a119879eae55f9
+
+SUBWAY MATERIALS (Row Line stations + tunnels) — textures/subway, ambientCG (CC0 1.0, https://ambientcg.com): Concrete034,
+  Concrete046, Concrete048, Tiles010, Tiles043, TactilePaving005, Gravel040, Metal038, Metal041B, Metal027
+  (textures/subway/SOURCES.md).
+
 ENGINE & ADD-ONS
 - Godot Engine (MIT) — godotengine.org
 - Godot XR Tools (MIT) — GodotVR

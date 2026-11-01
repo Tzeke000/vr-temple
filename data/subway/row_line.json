@@ -17,7 +17,19 @@
     -56.5
    ],
    "entrance": "OSM subway_entrance 1511149999",
-   "entrances_near": 18
+   "entrances_near": 18,
+   "layout": "island",
+   "stairs": [
+    {
+     "x": 22.07,
+     "z": -56.29,
+     "dir": [
+      0.0225,
+      0.9997
+     ],
+     "entrance": "OSM subway_entrance 2025289440"
+    }
+   ]
   },
   {
    "city": "dubai_downtown",
@@ -35,7 +47,19 @@
     -147.37
    ],
    "entrance": "(no OSM entrance on a sidewalk here: the nearest free sidewalk)",
-   "entrances_near": 0
+   "entrances_near": 0,
+   "layout": "side",
+   "stairs": [
+    {
+     "x": -313.25,
+     "z": -170.66,
+     "dir": [
+      0.6375,
+      -0.7704
+     ],
+     "entrance": "(no OSM entrance on a sidewalk here: the nearest free sidewalk)"
+    }
+   ]
   },
   {
    "city": "midtown_nyc",
@@ -53,7 +77,19 @@
     -107.94
    ],
    "entrance": "all B,D,F,<F>,M,7,<7> trains",
-   "entrances_near": 17
+   "entrances_near": 17,
+   "layout": "island",
+   "stairs": [
+    {
+     "x": -160.67,
+     "z": -10.16,
+     "dir": [
+      0.4797,
+      -0.8774
+     ],
+     "entrance": "OSM subway_entrance 7581325942 (all B,D,F,<F>,M,7,<7> trains)"
+    }
+   ]
   },
   {
    "city": "shinjuku_tokyo",
@@ -71,7 +107,19 @@
     -42.47
    ],
    "entrance": "都庁前",
-   "entrances_near": 8
+   "entrances_near": 8,
+   "layout": "island",
+   "stairs": [
+    {
+     "x": -168.3,
+     "z": -92.87,
+     "dir": [
+      0.982,
+      -0.1891
+     ],
+     "entrance": "OSM subway_entrance 6203821034 (A6)"
+    }
+   ]
   }
  ]
 }

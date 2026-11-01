@@ -42,6 +42,9 @@ var _shell_top := {}                           ## cell -> its tallest wall top (
 var counts := {"batches": 0, "instances": 0, "shells": 0, "shapes": 0, "shell_tris": 0}
 static var _mods := {}
 const TreeKit := preload("res://scripts/kit/tree_kit.gd")
+const Subway := preload("res://scripts/subway.gd")
+var city_id := ""                              ## the district id this was built from (its data file's name)
+var holes: Array = []                          ## (subway2 11-01) the Row Line's stair openings here: Subway.street_holes()
 static var _mats := {}
 
 func build(name_or_path: String, seed := 1031) -> bool:
@@ -112,6 +115,7 @@ func _plan(d: Dictionary, seed: int, ground: bool) -> void:
 	name = "City2"
 	begin(seed)
 	_q = []; _qi = 0; worst_step_ms = 0.0; slow_steps = []
+	holes = Subway.street_holes(city_id) if ground else []
 	if ground: _ground_steps()
 	for b in data.buildings: _q.append(func(): gen.build(b))
 	_q.append(func(): _flush_steps())
@@ -126,6 +130,7 @@ func _step() -> void:
 
 func _load(name_or_path: String):
 	var path := name_or_path if name_or_path.ends_with(".json") else "res://data/city2/%s.json" % name_or_path
+	city_id = path.get_file().get_basename()
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null: push_warning("city2: no district %s" % path); return null
 	var d = JSON.parse_string(f.get_as_text())
@@ -159,10 +164,22 @@ var _gcol := PackedVector3Array()
 func _ground_steps() -> void:
 	_q.append(func():
 		var S: float = data.size
-		var road := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(S + 60.0, 0.4, S + 60.0); road.mesh = bm
-		road.position = Vector3(0, -0.2, 0); road.material_override = _std(ASPHALT, 0.92); road.name = "Roadway"; add_child(road)
+		var road := MeshInstance3D.new(); road.name = "Roadway"
+		if holes.is_empty():
+			var bm := BoxMesh.new(); bm.size = Vector3(S + 60.0, 0.4, S + 60.0); road.mesh = bm
+			road.position = Vector3(0, -0.2, 0)
+			solid_box(Vector3(0, -0.2, 0), Vector3(S + 60.0, 0.4, S + 60.0))
+		else:                                   # (subway2) the road slab with each stair opening's footprint left open
+			var H := (S + 60.0) * 0.5
+			var rects := [Rect2(-H, -H, 2 * H, 2 * H)]
+			for h in holes: rects = _rects_minus(rects, _hole_aabb(h))
+			var items := []
+			for r: Rect2 in rects:
+				var c := Vector3(r.get_center().x, -0.2, r.get_center().y)
+				items.append(Kit.bx(c, Vector3(r.size.x, 0.4, r.size.y), Color.WHITE)); solid_box(c, Vector3(r.size.x, 0.4, r.size.y))
+			road.mesh = Kit.boxes_mesh(items)
+		road.material_override = _std(ASPHALT, 0.92); add_child(road)
 		Solid.decor(road)
-		solid_box(Vector3(0, -0.2, 0), Vector3(S + 60.0, 0.4, S + 60.0))
 		_gcol = PackedVector3Array())
 	for blk in data.blocks: _q.append(func(): _sidewalk(blk))
 	_q.append(func():                          # (raw arrays: SurfaceTool.commit of Midtown's sidewalks alone was a 50 ms frame)
@@ -184,6 +201,11 @@ func _sidewalk(blk: Dictionary) -> void:
 	var t: Array = blk.tris
 	for i in range(0, t.size(), 6):
 		var a := Vector3(t[i], KERB, t[i + 1]); var b := Vector3(t[i + 2], KERB, t[i + 3]); var c := Vector3(t[i + 4], KERB, t[i + 5])
+		if not holes.is_empty():
+			for tri in _cut(Vector2(t[i], t[i + 1]), Vector2(t[i + 2], t[i + 3]), Vector2(t[i + 4], t[i + 5])):
+				var p := [Vector3(tri[0].x, KERB, tri[0].y), Vector3(tri[1].x, KERB, tri[1].y), Vector3(tri[2].x, KERB, tri[2].y)]
+				_gtri(p[0], p[1], p[2], Vector3.UP, SIDEWALK); _gcol.append_array(p)
+			continue
 		_gtri(a, b, c, Vector3.UP, SIDEWALK); _gcol.append_array([a, b, c])
 	for ring in blk.rings:                                     # the kerb faces (whichever way the ring winds: face OUT of the block)
 		var r := PackedVector2Array()
@@ -198,6 +220,56 @@ func _sidewalk(blk: Dictionary) -> void:
 			var nn := Vector3(n.x, 0, n.y)
 			_gtri(q[0], q[1], q[2], nn, SIDEWALK * 0.85); _gtri(q[0], q[2], q[3], nn, SIDEWALK * 0.85)
 			_gcol.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+
+## (subway2 11-01) THE STAIR OPENINGS: a sidewalk triangle minus every opening (an oriented rectangle) → triangles.
+## T \ R = ∪ᵢ (T ∩ outside edge i ∩ inside edges < i): disjoint convex pieces (half-plane clips), fanned.
+func _cut(a: Vector2, b: Vector2, c: Vector2) -> Array:
+	var polys := [[a, b, c]]
+	for h in holes:
+		var bb := Rect2(a, Vector2.ZERO).expand(b).expand(c)
+		if not bb.intersects(_hole_aabb(h)): continue
+		var d: Vector2 = h.d; var n := Vector2(-d.y, d.x); var hc: Vector2 = h.c
+		var planes := [[d, d.dot(hc) + h.hl], [-d, -d.dot(hc) + h.hl], [n, n.dot(hc) + h.hw], [-n, -n.dot(hc) + h.hw]]   # inside: k·p ≤ o
+		var out := []
+		for poly in polys:
+			for i in 4:
+				var piece: Array = _clip(poly, -planes[i][0], -planes[i][1])          # outside plane i
+				for j in i: piece = _clip(piece, planes[j][0], planes[j][1])        # inside the earlier ones
+				if piece.size() >= 3: out.append(piece)
+		polys = out
+	var tris := []
+	for poly in polys:
+		for k in range(1, poly.size() - 1):
+			if absf((poly[k] - poly[0]).cross(poly[k + 1] - poly[0])) > 1e-6: tris.append([poly[0], poly[k], poly[k + 1]])
+	return tris
+
+## a convex polygon ∩ {p : k·p ≤ o} (Sutherland–Hodgman)
+static func _clip(poly: Array, k: Vector2, o: float) -> Array:
+	var out := []
+	for i in poly.size():
+		var p: Vector2 = poly[i]; var q: Vector2 = poly[(i + 1) % poly.size()]
+		var dp := k.dot(p) - o; var dq := k.dot(q) - o
+		if dp <= 0.0: out.append(p)
+		if (dp < 0.0 and dq > 0.0) or (dp > 0.0 and dq < 0.0): out.append(p.lerp(q, dp / (dp - dq)))
+	return out
+
+static func _hole_aabb(h: Dictionary) -> Rect2:
+	var d: Vector2 = h.d; var n := Vector2(-d.y, d.x)
+	var r := Rect2(h.c, Vector2.ZERO)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]: r = r.expand(h.c + d * h.hl * sx + n * h.hw * sy)
+	return r.grow(0.02)
+
+static func _rects_minus(rects: Array, h: Rect2) -> Array:
+	var out := []
+	for r: Rect2 in rects:
+		if not r.intersects(h): out.append(r); continue
+		var i := r.intersection(h)
+		if i.position.x > r.position.x: out.append(Rect2(r.position.x, r.position.y, i.position.x - r.position.x, r.size.y))
+		if i.end.x < r.end.x: out.append(Rect2(i.end.x, r.position.y, r.end.x - i.end.x, r.size.y))
+		if i.position.y > r.position.y: out.append(Rect2(i.position.x, r.position.y, i.size.x, i.position.y - r.position.y))
+		if i.end.y < r.end.y: out.append(Rect2(i.position.x, i.end.y, i.size.x, r.end.y - i.end.y))
+	return out
 
 ## _tri into the sidewalk arrays (same winding rule: Godot front faces are clockwise)
 func _gtri(a: Vector3, b: Vector3, c: Vector3, nn: Vector3, col: Color) -> void:
