@@ -11,10 +11,11 @@ extends Node3D
 ##            two cars at one pad is lap/7 − DWELL − the vertical legs ≥ MIN_GAP — planned + checked here and in CB13e)
 ## DETERMINISTIC + SERVER-AUTHORITATIVE WITH NO TRAFFIC: a car's pose is a pure function of the shared mover clock
 ## (CityKit.now() — the cranes/wheel/train use the same one), so every peer + the server agree and nothing is sent.
-## WEB-ABLE (Zeke 11-01 "hitch a ride"): each car is an AnimatableBody3D (WORLD layer, two boxes) moved by kin_move every
+## WEB-ABLE (Zeke 11-01 "hitch a ride"): each car is an AnimatableBody3D (SKY_CAR layer, two boxes) moved by kin_move every
 ## physics step BEFORE the players' rigs (priority −50) — a web sticks to it and RIDES it (web_sling._follow_anchors,
 ## w.avel: the rope works relative to the car, so it carries you like the crane hook / the train). The car is kinematic:
-## nothing a player does moves it. Online the stick is sent as "car:K" + a car-local point (powers.gd): the server checks
+## nothing a player does moves it, and people's bodies pass through it (you ride the STRAND, never the hull: a hull shoving
+## a swinging rider launched him + snapped the line). Online the stick is sent as "car:K" + a car-local point (powers.gd): the server checks
 ## it against ITS OWN clock pose of car K (reach + the point is on that car), every peer draws the strand to its own pose.
 ## RENDER (clients only — the headless server builds the bodies, no visuals): NEAR (≤ NEAR_END m) the real PBR model
 ## (≤ 14k tris, auto LODs), FAR (to VIS m) a 1-surface vertex-colour copy (~1.2k tris), nothing beyond; no shadows.
@@ -316,7 +317,7 @@ func _build_cars() -> void:
 		var m: String = cars[k].model; var dim: Array = MODELS[m]
 		var w: float = dim[0]; var L: float = dim[1]; var h: float = dim[2]
 		var b := AnimatableBody3D.new(); b.name = "FlyCar%d_%s" % [k, m]; b.sync_to_physics = true
-		b.collision_layer = Layers.WORLD; b.collision_mask = 0
+		b.collision_layer = Layers.SKY_CAR; b.collision_mask = 0          # (webs + props hit it; people's bodies pass through — layers.gd)
 		b.set_meta("surface", "metal"); b.set_meta("city", true); b.set_meta("mover", true); b.set_meta("flycar", k)
 		add_child(b)
 		Kit.body_box(b, Vector3(0, h * 0.32, 0), Vector3(w * 0.8, h * 0.5, L * 0.92))           # the hull
@@ -342,9 +343,9 @@ func _process(_d: float) -> void:
 		if st != ResourceLoader.THREAD_LOAD_LOADED: continue
 		var ps := ResourceLoader.load_threaded_get(p) as PackedScene
 		if ps == null: continue
-		var far := p.ends_with("_far.glb")
+		var far: bool = str(p).ends_with("_far.glb")
 		for c in cars:
-			if p.get_file().get_basename() != (c.model + ("_far" if far else "")): continue
+			if str(p).get_file().get_basename() != (c.model + ("_far" if far else "")): continue
 			_dress(c.body, ps, far)
 	if _loading.is_empty(): set_process(false)
 
@@ -377,13 +378,16 @@ func _physics_process(_d: float) -> void:
 	_tick += 1
 	if not Kit.frozen or hold_t >= 0.0: _place(false)
 
-## every car to its pose now (a far car — or the server's copies — only every few ticks: Kit.mover_every)
+## every car to its pose now — EVERY tick on a client (7 two-box bodies: next to nothing; 11-01 a car stepped every 6th/30th
+## tick by camera distance — Kit.mover_every — jerked a rider's anchor 1 m at a time and snapped the strand); the headless
+## server's copies (nobody rides them; webs on cars are checked against the clock pose) only every few ticks
+var _headless := DisplayServer.get_name() == "headless"
 func _place(all: bool) -> void:
 	var t := Kit.now() if hold_t < 0.0 else hold_t
 	placed_t = t
 	for k in cars.size():
 		var b: AnimatableBody3D = cars[k].body
-		if not all and hold_t < 0.0 and _tick % Kit.mover_every(b) != 0: continue
+		if not all and hold_t < 0.0 and _headless and _tick % Kit.mover_every(b) != 0: continue
 		Kit.kin_move(b, pose(k, t))
 
 ## for tests: pads, legs, cars, planning conflicts

@@ -397,30 +397,47 @@ func _skylanes() -> void:
 		worst_pad <= 1 and min_sep >= 2.0 * sl.CAR_R + 2.0
 
 # ---------------------------------------------------------------- CB14 webbing a flying car
-## car 0 parked with 3 s of its dwell left: I stand on the pad beside it, web its roof, it lifts off on its clock path,
+## a parked car with `lead` s of its dwell left: I stand on the pad beside it, web its roof, it lifts off on its clock path,
 ## 14 s of riding: the anchor stays ON the car, the car is exactly where the clock says (kinematic, untouched by me),
-## the rope holds (stretch small, never snaps), I'm carried along, no step jumps (teleport) or crazy speeds (explosion)
+## the rope holds (no snap, stretch small), I'm carried along, no step jumps (teleport) or crazy speeds (explosion).
+## Two rides (3 s and 1.2 s lead: different swings under the car — 11-01 the 2 s still found a rider swung INTO the hull,
+## launched at 42 m/s, snapped the strand; the cars are on their own layer since: bodies pass through, webs stick)
 func _flycar_web() -> void:
 	var sl = big.get("skylanes")
 	if sl == null or sl.cars.is_empty(): T["CB14 a flying car to web"] = false; return
-	var k := 0
+	var rs := []
+	for lead in [3.0, 1.2]: rs.append(await _ride(sl, 0 if lead > 2.0 else 5, lead))
+	var all := func(f: Callable) -> bool: return rs.all(f)
+	var desc := ", ".join(rs.map(func(r): return "%s: %d/%d steps, car %.0f m, me %.0f m, gap %.1f m, stretch %.2f m, step %.2f m, %.1f m/s, after %.1f m/s, snaps %d" % [r.model, r.held, r.steps, r.car_moved, r.me_moved, r.gap, r.stretch, r.jump, r.vmax, r.v_after, r.snaps]))
+	info.append("flycar web rides: %s" % desc)
+	T["CB14a a web sticks to a parked flying car and HOLDS while it lifts off + flies, never snapping (2 rides: %s)" % ", ".join(rs.map(func(r): return "%s %d/%d" % [r.model, r.held, r.steps]))] = \
+		all.call(func(r): return r.on_car and r.pad >= 0 and r.held == r.steps and r.snaps == 0)
+	T["CB14b the car is untouched (on its clock path ≤ 1 cm while I hang on it) and the anchor rides it (≤ 2 cm)"] = all.call(func(r): return r.on_car and r.worst_car < 0.01 and r.worst_anchor < 0.02)
+	T["CB14c I'm carried along (car ≥ 40 m, me ≥ 60 % of it, ≤ 45 m behind; the rope stretches ≤ 0.5 m)"] = \
+		all.call(func(r): return r.on_car and r.car_moved > 40.0 and r.me_moved > r.car_moved * 0.6 and r.gap < 45.0 and r.stretch < 0.5)
+	T["CB14d no explosion, no teleport (biggest step ≤ 0.6 m, top speed ≤ %.0f m/s, sane after letting go)" % (sl.SPEED * 1.8)] = \
+		all.call(func(r): return r.on_car and r.jump < 0.6 and r.vmax < sl.SPEED * 1.8 and r.v_after < sl.SPEED * 1.8)
+	Kit.t_add = 0.0
+
+func _ride(sl, k: int, lead: float) -> Dictionary:
 	var car: AnimatableBody3D = sl.cars[k].body
-	var now0 := Kit.now() - Kit.t_add
+	Kit.t_add = 0.0
+	var now0 := Kit.now()
 	var ph: Array = sl.phase_of(k, now0)
-	var want: float = float(sl.starts[(int(ph[0]) + 1) % sl.legs.size()]) + sl.DWELL - 3.0                 # the NEXT dwell, 3 s before lift-off
+	var want: float = float(sl.starts[(int(ph[0]) + 1) % sl.legs.size()]) + sl.DWELL - lead                 # the NEXT dwell, `lead` s before lift-off
 	Kit.t_add = fposmod(want - fposmod(now0 + float(sl.cars[k].off), sl.lap), sl.lap)
 	await _frames(2)
 	var pad_i: int = sl.parked_on(k, Kit.now())
 	var pd: Dictionary = sl.pads[maxi(pad_i, 0)]
 	var cx: Transform3D = sl.car_world(k)
-	var side: Vector3 = cx.basis.x.normalized()
-	await _put(_w(pd.top) + side * minf(4.6, float(pd.r) - 0.6) + Vector3(0, 0.05, 0))
+	await _put(_w(pd.top) + cx.basis.x.normalized() * minf(4.4, float(pd.r) - 0.6) + Vector3(0, 0.05, 0))
 	await _frames(3)
 	var aim: Vector3 = sl.car_world(k) * Vector3(0, float(sl.MODELS[sl.cars[k].model][2]) * 0.8, 0)
 	var eye: Vector3 = pl._cam.global_position
+	var snaps0: int = int(pl._web.stats.snaps)
 	var hit: Dictionary = pl.web_shoot(1, (aim - eye).normalized(), true)
 	var w = pl._web.webs[1]
-	var on_car: bool = w != null and w.body == car
+	var r := {"model": sl.cars[k].model, "pad": pad_i, "on_car": w != null and w.body == car, "hit": not hit.is_empty()}
 	var start_car: Vector3 = car.global_position; var start_me: Vector3 = pl.global_position
 	var worst_anchor := 0.0; var worst_car := 0.0; var stretch := 0.0; var jump := 0.0; var vmax := 0.0; var held := 0
 	var prev: Vector3 = pl.global_position
@@ -436,18 +453,12 @@ func _flycar_web() -> void:
 		stretch = maxf(stretch, (pl.global_position + pl.CHEST).distance_to(ww.anchor) - float(ww.len))
 		jump = maxf(jump, pl.global_position.distance_to(prev)); prev = pl.global_position
 		vmax = maxf(vmax, pl.velocity.length())
-	var car_moved: float = car.global_position.distance_to(start_car); var me_moved: float = pl.global_position.distance_to(start_me)
-	var gap: float = pl.global_position.distance_to(car.global_position)
-	var held_all := held == steps
+	r.merge({"held": held, "steps": steps, "car_moved": car.global_position.distance_to(start_car), "me_moved": pl.global_position.distance_to(start_me),
+		"gap": pl.global_position.distance_to(car.global_position), "worst_anchor": worst_anchor, "worst_car": worst_car, "stretch": stretch,
+		"jump": jump, "vmax": vmax, "snaps": int(pl._web.stats.snaps) - snaps0})
 	pl.web_release(1)
 	await _frames(2)
-	var v_after: float = pl.velocity.length()
-	info.append("flycar web: car %s on pad %d, hit %s on the car %s, held %d/%d steps, car moved %.1f m (clock-exact ≤ %.4f m), me %.1f m, gap at the end %.1f m, anchor vs car worst %.4f m, stretch %.3f m, biggest step %.3f m, top speed %.1f m/s, after letting go %.1f m/s" % [sl.cars[k].model, pad_i, not hit.is_empty(), on_car, held, steps, car_moved, worst_car, me_moved, gap, worst_anchor, stretch, jump, vmax, v_after])
-	T["CB14a a web sticks to a parked flying car (%s on pad %d) and HOLDS while it lifts off + flies (%d/%d steps)" % [sl.cars[k].model, pad_i, held, steps]] = on_car and pad_i >= 0 and held_all
-	T["CB14b the car is untouched (on its clock path ≤ 1 cm while I hang on it) and the anchor rides it (≤ 2 cm)"] = on_car and worst_car < 0.01 and worst_anchor < 0.02
-	T["CB14c I'm carried along (car %.0f m, me %.0f m, ≤ %.0f m behind at the end; the rope stretches ≤ %.2f m)" % [car_moved, me_moved, gap, stretch]] = \
-		on_car and car_moved > 40.0 and me_moved > car_moved * 0.6 and gap < 45.0 and stretch < 0.5
-	T["CB14d no explosion, no teleport (biggest step %.2f m, top speed %.1f m/s ≤ %.0f, %.1f m/s after letting go)" % [jump, vmax, sl.SPEED * 1.8, v_after]] = \
-		on_car and jump < 0.6 and vmax < sl.SPEED * 1.8 and v_after < sl.SPEED * 1.8
+	r["v_after"] = pl.velocity.length()
 	pl._web.release_all(Vector3.ZERO)
-	Kit.t_add = 0.0
+	await _put(Vector3(0, 2, 0))
+	return r

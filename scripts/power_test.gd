@@ -4,6 +4,8 @@ extends Node
 ##                       further than a plain fall), aim assist, misses, reel, two webs, slack rope, the mouse/Space input
 ##                       path, the course (real body through the rings), the gates
 ##   --nettest=webswing  online: pick the web power (the server confirms), then swing down the avenue (others watch)
+##   --nettest=webflycar online (11-01): wait for a flying car parked on its pad, stand beside it, web it and ride it off
+##                       ([cartruth] lines = my anchor every step); then a cheat: a web claimed on a car far out of reach
 ## Prints "[webtest] PASS|FAIL <name>" + "[webtest] info …" lines (harness powers.py / mp/webmp.py collect them).
 const WebSling := preload("res://scripts/web_sling.gd")
 var TUNE = preload("res://scripts/web_tuning.gd").get_tuning()
@@ -20,6 +22,7 @@ func run(n, which: String) -> void:
 	city = net.world.get_node("City")
 	if which == "web": await _offline(); await _rescue_desktop(); await _ground_no_tug(); await _downtown_tests()
 	elif which == "webswing": await _online_swing()
+	elif which == "webflycar": await _online_flycar()
 	elif which == "webvr": await _vr_rig()
 	elif which == "webglue": await _glue()
 	elif which == "webglue_mp": await _glue_mp()
@@ -338,6 +341,67 @@ func _online_swing() -> void:
 	net.powers._web_up.rpc_id(1, 0, true, pl.global_position + Vector3(0, 10, 0))
 	print("[webtest] CHEAT_NOPOWER")
 	await get_tree().create_timer(2.0).timeout
+
+## --nettest=webflycar (11-01, Zeke "hitch a ride"): the REAL shared clock (no t_add — every peer + the server must agree)
+func _online_flycar() -> void:
+	const Kit := preload("res://scripts/city_kit.gd")
+	for i in 60:
+		if net.online(): break
+		await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(1.0).timeout
+	net.powers.pick("web")
+	for i in 30:
+		if net.powers.mine() == "web": break
+		await get_tree().create_timer(0.1).timeout
+	T["F0 the server granted my pick (web)"] = net.powers.mine() == "web"
+	var big = city.get("big")
+	for i in 900:
+		if big and big.built: break
+		await get_tree().process_frame; big = city.get("big")
+	var sl = big.get("skylanes") if big else null
+	if sl == null: T["F0 the pad network exists here"] = false; print("[webtest] DONE"); return
+	print("[webtest] READY")
+	# a car parked with ≥ 6 s of its dwell left (one comes along every ~lap/7 s)
+	var k := -1
+	for i in 600:
+		for c in sl.cars.size():
+			var ph: Array = sl.phase_of(c, Kit.now())
+			if float(ph[1]) < sl.DWELL - 6.0 and float(ph[1]) > 1.0: k = c; break
+		if k >= 0: break
+		await get_tree().create_timer(0.2).timeout
+	if k < 0: T["F0 a car parked within 2 min"] = false; print("[webtest] DONE"); return
+	var pd: Dictionary = sl.pads[sl.parked_on(k, Kit.now())]
+	var cx: Transform3D = sl.car_world(k)
+	await _put(city.to_global(pd.top) + cx.basis.x.normalized() * minf(4.4, float(pd.r) - 0.6) + Vector3(0, 0.05, 0))
+	await get_tree().create_timer(1.0).timeout                      # (the server hears where I am now)
+	var aim: Vector3 = sl.car_world(k) * Vector3(0, float(sl.MODELS[sl.cars[k].model][2]) * 0.8, 0) - pl._cam.global_position
+	pl.web_shoot(1, aim.normalized(), true)
+	var w = pl._web.webs[1]
+	T["F0 my web stuck to the parked car"] = w != null and w.body == sl.cars[k].body
+	print("[webtest] CAR_WEB %d %s" % [k, sl.cars[k].model])
+	var t_end := Time.get_ticks_msec() + 16000
+	while Time.get_ticks_msec() < t_end:
+		await get_tree().physics_frame
+		var ww = pl._web.webs[1]
+		if ww == null: break
+		var a: Vector3 = ww.anchor
+		print("[cartruth] %.4f %.3f %.3f %.3f" % [Time.get_unix_time_from_system(), a.x, a.y, a.z])
+	T["F0 my web held the whole ride (16 s)"] = pl._web.webs[1] != null
+	print("[webtest] CAR_RIDDEN")
+	pl.web_release(1)
+	await get_tree().create_timer(1.5).timeout
+	# CHEAT: a web the server accepts as a point (in reach), then claimed to be ON a car that is far from me
+	var far_k := -1
+	for c in sl.cars.size():
+		if sl.car_world(c).origin.distance_to(pl.global_position) > 120.0: far_k = c; break
+	var here: Vector3 = pl.global_position + Vector3(0, 8, 0)
+	net.powers._web_up.rpc_id(1, 0, true, here)
+	net.powers._web_prop_up.rpc_id(1, 0, "car:%d" % far_k, Vector3(0, 0.5, 0))
+	print("[webtest] CHEAT_CAR %d %.3f %.3f %.3f" % [far_k, here.x, here.y, here.z])
+	await get_tree().create_timer(3.0).timeout
+	net.powers._web_up.rpc_id(1, 0, false, Vector3.ZERO)
+	print("[webtest] DONE")
+	await get_tree().create_timer(1.0).timeout
 
 ## --nettest=webvr: the REAL VR rig (rig_xr.gd + XR Tools PlayerBody + power_web_vr.gd) in the offline world, no headset:
 ## controllers posed by hand, the trigger/grip fed through power_web_vr.test_input. Swing under the sky bridge.

@@ -264,7 +264,7 @@ func _ready() -> void:
 				var li: int = spec[3]
 				if li >= 0 and sl6 and not sl6.cars.is_empty():
 					# (11-01 pad network) the car + moment nearest the wanted spot; rooftop = car 1 mid-dwell on its pad
-					var kt: Array = [1, float(sl6.starts[0]) + sl6.DWELL * 0.5 - float(sl6.cars[1].off)] if spot == "lumen_rooftop" else _car_near(sl6, spec[4])
+					var kt: Array = [1, fposmod(float(sl6.starts[0]) + sl6.DWELL * 0.5 - float(sl6.cars[1].off), sl6.lap)] if spot == "lumen_rooftop" else _car_near(sl6, spec[4])
 					sl6.hold_t = float(kt[1])                                           # (every car frozen at that moment)
 					var cp: Vector3 = sl6.pose(int(kt[0]), float(kt[1])).origin
 					if spot == "lumen_rooftop":
@@ -291,13 +291,13 @@ func _ready() -> void:
 				var cam7: Vector3; var look7: Vector3
 				if spot.begins_with("flycar_") and sl7.FLEET.has(spot.substr(7)):
 					var k7: int = sl7.FLEET.find(spot.substr(7))
-					var t7: float = float(sl7.starts[2]) + sl7.DWELL * 0.85 - float(sl7.cars[k7].off)     # parked on pad 2, turned to leave
+					var t7: float = fposmod(float(sl7.starts[2]) + sl7.DWELL * 0.85 - float(sl7.cars[k7].off), sl7.lap)     # parked on pad 2, turned to leave (hold_t < 0 = not held)
 					sl7.hold_t = t7
 					var cx7: Transform3D = sl7.car_world(k7, t7)
-					cam7 = cx7 * Vector3(-4.6, 2.0, -5.4); look7 = cx7 * Vector3(0, 0.55, 0.2)
+					cam7 = cx7 * Vector3(-3.3, 1.45, -4.1); look7 = cx7 * Vector3(0, 0.5, 0.3)
 				elif spot == "flycar_landing":
 					var k7 := 2; var li7 := 4
-					var t_land: float = float(sl7.starts[li7]) - float(sl7.cars[k7].off)          # touchdown on pad legs[4].from
+					var t_land: float = fposmod(float(sl7.starts[li7]) - float(sl7.cars[k7].off), sl7.lap) + sl7.lap   # touchdown on pad legs[4].from
 					var top7: Vector3 = sl7.pads[sl7.legs[li7].from].top
 					var t7 := t_land
 					while sl7.pose(k7, t7).origin.y < top7.y + 4.0 and t7 > t_land - 30.0: t7 -= 0.05
@@ -309,12 +309,13 @@ func _ready() -> void:
 					var li7 := 6                                                                     # the long cross-town leg
 					var lg7: Dictionary = sl7.legs[li7]
 					var k7 := 4
-					var t7: float = float(sl7.starts[li7]) + sl7.DWELL + float(lg7.dur) * 0.5 - float(sl7.cars[k7].off)
+					var t7: float = fposmod(float(sl7.starts[li7]) + sl7.DWELL + float(lg7.dur) * 0.5 - float(sl7.cars[k7].off), sl7.lap)
 					sl7.hold_t = t7
 					var cp7: Vector3 = sl7.pose(k7, t7).origin
-					cam7 = cy7.to_global(cp7 + Vector3(-14, -22, 38)); look7 = cy7.to_global(cp7 + Vector3(0, -6, 0))
+					cam7 = cy7.to_global(cp7 + Vector3(-9, -11, 22)); look7 = cy7.to_global(cp7 + Vector3(0, -4, 0))
 				else:                                                                                 # flycar_webbed: a real ride
 					Settings.set_value("powers", "power", "web")
+					sl7.hold_t = -1.0                                                                # (the cars run on the clock again)
 					var k7 := 0
 					var now7: float = FlyKit.now()
 					var ph7: Array = sl7.phase_of(k7, now7)
@@ -327,13 +328,19 @@ func _ready() -> void:
 					for f7 in 3: await get_tree().physics_frame
 					var aim7: Vector3 = sl7.car_world(k7) * Vector3(0, 1.2, 0) - w.player._cam.global_position
 					w.player._yaw = atan2(-aim7.x, -aim7.z); w.player._pitch = atan2(aim7.y, Vector2(aim7.x, aim7.z).length()); w.player._apply_look()
-					w.player.web_shoot(1, aim7.normalized(), true)
-					for f7 in 780: await get_tree().physics_frame                                    # ~8.7 s: off the pad, climbing out
+					var hit7: Dictionary = w.player.web_shoot(1, aim7.normalized(), true)
+					print("[flyshot] webbed: parked on %d, me at %s, car at %s, power %s, hit %s" % [sl7.parked_on(k7, FlyKit.now()), w.player.global_position.round(), sl7.car_world(k7).origin.round(), Settings.get_value("powers", "power"), (hit7.get("collider") as Node).name if not hit7.is_empty() else "none"])
+					for f7 in 1150:                                                                  # ~12.8 s: off the pad, out at cruise
+						await get_tree().physics_frame
+						if w.player._web.webs[1] == null:
+							print("[flyshot] web gone at step %d: stats %s, me %s v %.1f, car %s" % [f7, w.player._web.stats, w.player.global_position.round(), w.player.velocity.length(), sl7.car_world(k7).origin.round()]); break
 					sl7.hold_t = FlyKit.now(); w.player.set_physics_process(false)
 					var cxw: Transform3D = sl7.car_world(k7)
 					var me7: Vector3 = w.player.global_position + Vector3(0, 1.0, 0)
+					var ww7 = w.player._web.webs[1]
+					print("[flyshot] webbed: web %s on the car %s, rope %.1f m, me %.1f m from the car, car at %s" % [ww7 != null, ww7 != null and ww7.body == sl7.cars[k7].body, float(ww7.len) if ww7 else -1.0, me7.distance_to(cxw.origin), cxw.origin.round()])
 					var side7: Vector3 = cxw.basis.x.normalized()
-					cam7 = me7 + side7 * 9.0 + Vector3(0, -2.0, 0) + cxw.basis.z * 3.0; look7 = (me7 + cxw.origin) * 0.5
+					cam7 = me7 + side7 * 7.0 + Vector3(0, -1.5, 0) + cxw.basis.z * 2.0; look7 = me7.lerp(cxw.origin, 0.45)
 				for k7 in 60: await get_tree().process_frame
 				cam.global_position = cam7
 				cam.look_at(look7, Vector3.UP)
@@ -359,4 +366,3 @@ func _car_near(sl, at: Vector3) -> Array:
 			if d < bd: bd = d; best = [k, tt]
 			tt += 0.25
 	return best
-	return 0

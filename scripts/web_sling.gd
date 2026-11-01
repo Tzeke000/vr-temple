@@ -110,7 +110,7 @@ static func _on_mover_node(hit: Dictionary) -> Dictionary:
 func _find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos := Vector3.INF, vel := Vector3.ZERO, safe_from := Vector3.INF) -> Dictionary:
 	dir = dir.normalized()
 	if safe_from.is_finite() and safe_from.distance_to(origin) > 0.01:
-		var qs := PhysicsRayQueryParameters3D.create(safe_from, origin, Layers.WORLD | Layers.PROPS)
+		var qs := PhysicsRayQueryParameters3D.create(safe_from, origin, Layers.WORLD | Layers.PROPS | Layers.SKY_CAR)
 		qs.exclude = exclude; qs.hit_back_faces = false
 		var hs := space.intersect_ray(qs)
 		if not hs.is_empty() and not is_person(hs.collider):
@@ -139,7 +139,7 @@ func _find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector
 	return best
 
 func _ray(space: PhysicsDirectSpaceState3D, origin: Vector3, d: Vector3) -> Dictionary:
-	var q := PhysicsRayQueryParameters3D.create(origin, origin + d * RANGE, Layers.WORLD | Layers.PROPS)
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + d * RANGE, Layers.WORLD | Layers.PROPS | Layers.SKY_CAR)   # (+ the flying cars, 11-01)
 	q.exclude = exclude; q.hit_back_faces = false
 	q.hit_from_inside = true                                  # (10-30) a muzzle inside the floor slab hits the floor, not the void under it
 	for _i in 4:                                              # skip people (their bodies are WORLD) — look past them
