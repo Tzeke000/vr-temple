@@ -167,7 +167,8 @@ func ensure_async(id: String) -> bool:
 	c.building = true
 	var t0 := Time.get_ticks_msec()
 	var n := _new_city(c)
-	var ok: bool = await n.build_async(id) if n.has_method("build_async") else n.build(id)
+	var smooth: bool = n.has_method("build_async") and DisplayServer.get_name() != "headless"   # (a headless bot draws no frames to keep
+	var ok: bool = await n.build_async(id) if smooth else n.build(id)                         #  smooth: at its ~30 fps the async build took 8 s)
 	c.building = false
 	if not ok: n.queue_free(); _built.emit(id); return false
 	_adopt(id, n, Time.get_ticks_msec() - t0)
