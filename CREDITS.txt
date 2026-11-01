@@ -14,7 +14,9 @@ RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy
 - Made by Zeke with Meshy AI (meshy.ai), 2026-10-24; cut down for VR by Iris (Blender).
 
 CITY CAR (props/car_sedan)
-- "sedan" from the Car Kit by Kenney (www.kenney.nl), CC0 1.0.
+- "Generic passenger car pack" (its sedan) by comrade1280 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5 — changes: sedan + wheels only,
+  repainted red, re-oriented/scaled, clear-coat/glass materials (props/car_sedan/SOURCE.md). (Was Kenney's CC0 Car Kit sedan.)
 
 THE BIG CITY (scripts/city_big.gd, Zeke 2026-10-29) — street cars (props/city_cars), converted for VR by Iris (Blender: colours
   baked to vertex colours, decimated to 2.4–4.2k triangles; world_objects/city_cars/build_cars.py). All CC BY 4.0
