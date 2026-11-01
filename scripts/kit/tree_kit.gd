@@ -21,6 +21,7 @@ const LVL_CELL := [16.0, 50.0, 120.0, 16.0]
 ## drawn again into the shadow map took Midtown's side street to 323k tris in VR; the ~1k proxy casts the same crown)
 const DIR := "res://assets/city_trees"
 static var _species: Array = []
+static var _warm_task := -1                ## the worker task building _species (prefetch); -2 = done + collected
 
 ## start loading every tree model + impostor on the loader's threads (destinations.gd at start): the first city you
 ## teleport to then doesn't wait for them (species() → load() picks the finished/ongoing threaded load up)
@@ -30,6 +31,9 @@ static func prefetch() -> void:
 	for f in d.get_files():
 		if f.begins_with("tree_") and (f.ends_with(".glb") or f.ends_with("_impostor.png")):
 			ResourceLoader.load_threaded_request(DIR.path_join(f), "", true)
+	# …and merge them into the species table on a WORKER thread too (cities4 11-01: _mesh_of's per-vertex loops ran on the
+	# main thread inside the first city build — a 200 ms frame on arrival, after the async build had cut every other step)
+	if _warm_task == -1: _warm_task = WorkerThreadPool.add_task(_build_species, false, "tree species")
 
 ## a prefetched resource (waits for its thread if still loading), else a plain load
 static func _res(path: String) -> Resource:
@@ -39,7 +43,12 @@ static func _res(path: String) -> Resource:
 
 ## [{name, h, crown, trunk, lod0: Mesh, lod1: Mesh, imp: Texture2D, imp_size: Vector2, credit}] (cached)
 static func species() -> Array:
-	if not _species.is_empty(): return _species
+	if _warm_task >= 0: WorkerThreadPool.wait_for_task_completion(_warm_task); _warm_task = -2
+	if _species.is_empty(): _build_species()
+	return _species
+
+static func _build_species() -> void:
+	var out := []
 	var d := DirAccess.open(DIR)
 	if d:
 		var names: Array = Array(d.get_files()).filter(func(f): return f.begins_with("tree_") and f.ends_with(".json"))
@@ -55,14 +64,14 @@ static func species() -> Array:
 				for k in l1.get_surface_count(): l1.surface_set_material(k, l0.surface_get_material(k))   # textures in memory)
 			var im: Dictionary = meta.get("impostor", {})        # (research/city3_trees/scripts/build_tree.py writes these keys)
 			var tr = meta.get("trunk_radius_m_at_1.3m", 0.2)
-			_species.append({"name": base.trim_prefix("tree_"), "h": float(meta.get("height_m", 10.0)), "crown": float(meta.get("crown_radius_m", 3.0)),
+			out.append({"name": base.trim_prefix("tree_"), "h": float(meta.get("height_m", 10.0)), "crown": float(meta.get("crown_radius_m", 3.0)),
 				"trunk": clampf(float(tr if tr != null else 0.2), 0.1, 0.6), "lod0": l0, "lod1": l1 if l1 else l0, "imp": imp,
 				"imp_size": Vector2(float(im.get("tile_world_width_m", 8.0)), float(im.get("tile_world_height_m", 12.0))),
 				"credit": str(meta.get("credit", ""))})
-	if _species.is_empty():
-		_species.append({"name": "procedural", "h": 9.0, "crown": 2.5, "trunk": 0.15, "lod0": _proc_tree(), "lod1": _proc_tree(), "imp": null,
+	if out.is_empty():
+		out.append({"name": "procedural", "h": 9.0, "crown": 2.5, "trunk": 0.15, "lod0": _proc_tree(), "lod1": _proc_tree(), "imp": null,
 			"imp_size": Vector2.ZERO, "credit": ""})
-	return _species
+	_species = out                                # (assigned whole at the end: the main thread never sees half a table)
 
 ## every mesh surface of a glTF scene merged into one Mesh (its materials kept per surface)
 static func _mesh_of(path: String) -> Mesh:
@@ -152,14 +161,23 @@ var body: StaticBody3D
 ## the crown radius (a street tree on a 4.5 m sidewalk: the wide island trees shrink to fit); colliders = false when the
 ## caller already has trunk colliders (city2.gd keeps them in its own merged body)
 func plant(points: Array, seed: int, sizes := [], max_crown := INF, colliders := true) -> void:
+	for st in plant_steps(points, seed, sizes, max_crown, colliders): st.call()
+
+## the same planting as steps (city2.gd's build_async: ≤ 100 trees a step, then the MultiMeshes)
+func plant_steps(points: Array, seed: int, sizes := [], max_crown := INF, colliders := true) -> Array:
 	var rng := RandomNumberGenerator.new(); rng.seed = seed
 	var sp := species()
+	var picks := []                                  # (the rng sequence drawn up front: identical to planting in one go)
 	for k in points.size():
 		var i := rng.randi() % sp.size()
 		var s := rng.randf_range(0.85, 1.15) * (float(sizes[k]) if k < sizes.size() else 1.0)
 		s = minf(s, max_crown / maxf(float(sp[i].crown), 0.1))
-		_add(i, points[k], rng.randf() * TAU, s, colliders)
-	_flush()
+		picks.append([i, points[k], rng.randf() * TAU, s])
+	var out := []
+	for a in range(0, picks.size(), 100):
+		out.append(func(): for pk in picks.slice(a, a + 100): _add(pk[0], pk[1], pk[2], pk[3], colliders))
+	out.append(_flush)
+	return out
 
 func plant_one(i: int, at: Vector3, yaw := 0.0, scale := 1.0) -> void:
 	_add(i % species().size(), at, yaw, scale); _flush()

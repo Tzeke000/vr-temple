@@ -32,6 +32,8 @@ func _ready() -> void:
 	cam = Camera3D.new(); cam.fov = 75.0; cam.far = 2000.0; add_child(cam); cam.current = true
 	if args.has("old"):
 		city = Node3D.new(); city.set_script(load("res://scripts/city.gd")); city.name = "City"; add_child(city)
+	elif args.has("hitch"):                      # (cities4) the ARRIVAL HITCH: trees prefetched like the game, then sync vs async build
+		await _hitch(); return
 	else:
 		city = City2.new(); add_child(city)
 		var ok: bool = city.build(args.get("city2", "midtown_nyc"), int(args.get("seed", "1031")))
@@ -81,6 +83,18 @@ static func auto_vantages(d: Dictionary) -> Dictionary:
 		if best == null or c.length() < best.c.length(): best = {"c": c, "h": b.h}
 	if best: V["rooftop"] = [Vector3(best.c.x, best.h + 3.0, best.c.y), Vector3(-best.c.x * 0.5, best.h * 0.5, -best.c.y * 0.5 + 1.0)]
 	V["overview"] = [Vector3(S * 0.85, S * 0.75, S * 1.1), Vector3(0, 0, 0)]
+	# (cities4) THE SKYLINE through the real cities' thinner fog: from the return pad (street level) toward the tallest
+	# tower, and from 120 m up on the far side of the district looking back at it
+	var tall = d.buildings.reduce(func(a, b): return b if b.h > a.h else a)
+	var tc := Vector2.ZERO
+	for p in tall.p: tc += Vector2(p[0], p[1])
+	tc /= tall.p.size()
+	var pad: Array = d.get("pad", [0.0, 0.0, 0.0])
+	var pp := Vector2(pad[0], pad[1 + 1])
+	V["skyline"] = [Vector3(pp.x, float(pad[1]) + 1.7, pp.y), Vector3(tc.x, minf(tall.h * 0.3, 160.0), tc.y)]
+	var away := (pp - tc).normalized() if (pp - tc).length() > 1.0 else Vector2(0, 1)
+	var far := tc + away * S * 1.6
+	V["skyline_far"] = [Vector3(far.x, 120.0, far.y), Vector3(tc.x, tall.h * 0.45, tc.y)]
 	return V
 
 static func _along(pts: Array, f: float) -> Vector2:
@@ -104,7 +118,8 @@ func _env() -> void:
 		sky.sky_material = pano
 	env.background_mode = Environment.BG_SKY; env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 0.9
-	env.fog_enabled = true; env.fog_light_color = Color(0.55, 0.38, 0.30); env.fog_sun_scatter = 0.3; env.fog_density = 0.008
+	env.fog_enabled = true; env.fog_light_color = Color(0.55, 0.38, 0.30); env.fog_sun_scatter = 0.3
+	env.fog_density = float(args.get("fog", "0.008"))       # (cities4: --fog=0.0025 = destinations.gd CITY_FOG, the real cities' thinner fog)
 	env.glow_enabled = true; env.glow_intensity = 0.6; env.glow_bloom = 0.1
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC; env.tonemap_exposure = 0.82
 	we.environment = env; add_child(we)
@@ -125,6 +140,36 @@ func vantage_table() -> Dictionary:                   ## (kit_view.gd overrides)
 		var at := Vector3(c[0], c[1] + 1.7, c[2])
 		t["cam"] = [at, at + Vector3(-sin(c[3]), 0, -cos(c[3])) * 50.0]
 	return t
+
+## --hitch[=async|sync|both]: the worst frame while a district builds (trees prefetched + 4 s settle, as destinations.gd
+## does at start) → "HITCH {mode, worst_frame_ms, frames, build_ms}" per mode, then quit
+func _hitch() -> void:
+	City2.warm()
+	await get_tree().create_timer(3.0).timeout
+	City2.warm(self)
+	await get_tree().create_timer(2.5).timeout
+	var modes: Array = ["sync", "async"] if args.hitch in ["1", "both"] else [args.hitch]
+	for mode in modes:
+		var c := City2.new(); add_child(c); city = c
+		_place(Array([Vector3(0, 1.7, 40), Vector3(0, 10, 0)]))
+		var worst := 0.0; var n := 0; var t0 := Time.get_ticks_msec(); var done := [false]
+		var last := Time.get_ticks_usec()
+		if mode == "sync":
+			await get_tree().process_frame; last = Time.get_ticks_usec()
+			c.build(args.get("city2", "midtown_nyc")); done[0] = true
+		else:
+			_await_build(c, done)
+		while not done[0] or n < 3:
+			await get_tree().process_frame
+			var now := Time.get_ticks_usec(); worst = maxf(worst, (now - last) / 1000.0); last = now; n += 1
+		print("HITCH ", JSON.stringify({"mode": mode, "worst_frame_ms": snappedf(worst, 0.1), "frames": n, "build_ms": c.built_ms,
+			"worst_step_ms": snappedf(c.worst_step_ms, 0.1), "worst_step": c.worst_step, "shapes": c.counts.shapes, "slow": c.slow_steps.slice(0, 30), "steps": c._q.size()}))
+		c.queue_free(); await get_tree().create_timer(1.0).timeout
+	get_tree().quit()
+
+func _await_build(c, done: Array) -> void:
+	await c.build_async(args.get("city2", "midtown_nyc"))
+	done[0] = true
 
 func _probe() -> void:
 	var table: Dictionary = vantage_table()
