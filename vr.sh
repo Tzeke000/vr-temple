@@ -68,6 +68,18 @@
 #                                 refused, land in Midtown's slot on the ground by its return pad, Tester sees it + lands ≥ 1.2 m
 #                                 away, home to the hub, the server built the cities at start + clients on arrival (~3 min)
 #   CITYPERF_SET=lumen,midtown,dubai,tokyo,chicago IRIS_CITY2=<ids,..> vr.sh xr cityperf   the real cities' vantages in VR
+#   (cities4 11-01) + CITYPERF_SET=…,interstate,subway; XR_TIMEOUT=secs lifts the 900 s cap of an xr suite (48 vantages ≈ 16 min)
+# ── added 11-01 (CITIES v4, branch cities4-1101 — not in regress): thinner city fog, the interstate, the Row Line subway ──
+#   vr.sh mp teleport             + TP9 Midtown's street LIFT → down on the subway platform, TP10 platform → hub (6 hub pads now)
+#   godot --headless --path <project> -s <harness>/subway_checks.gd     THE ROW LINE S1–S6: real stations + bearings, curves
+#                                 ≥ 150 m, growth zone untouched, timetable, collision-free over a period, a RIDER carried ≥ 150 m,
+#                                 pads on the platforms, determinism (~60 s, no ports/lock)
+#   godot --headless --path <project> -s <harness>/highway_checks.gd -- nj_turnpike_15e   THE INTERSTATE H1–H6 (decks, barriers,
+#                                 clearance, grades, determinism, pad)
+#   godot --path <project> res://scenes/subway_test.tscn -- --shots=DIR [--perf=F]   stills: platform + train, tunnel, in a car, lift
+#   godot --path <project> res://scenes/highway_test.tscn -- --shots=DIR [--perf=F]  stills of the interchange
+#   godot --path <project> res://scenes/city2_test.tscn -- --city2=ID --hitch[=sync|async]   the ARRIVAL HITCH (worst frame while a
+#                                 district builds); --fog=D (the real cities use 0.0022) · --occ (occlusion culling) · --splits=2
 #   godot --path <project> res://scenes/kit_test.tscn -- [--checks] [--shots=DIR --perf=F --day]   THE KIT: road pieces snap
 #                                 (KIT1–2), prefab catalogue/fit/determinism (KIT3–5), road colliders (KIT6) + stills
 #   godot --path <project> res://scenes/hub_test.tscn -- --desktop DIR    stills of the hub + Midtown's return pad (real world)
@@ -349,7 +361,7 @@ s.sendall((sys.argv[1]+'\n').encode()); print(f.readline().strip())" "$2" ;;
       ik) summary xr/ik "$(timeout 600 python3 $H/xr/xr_ik.py 2>&1 | tee $H/xr/run/last_ik.txt)" ;;
       web) summary xr/web "$(timeout 1200 python3 $H/xr/xr_web.py 2>&1 | tee $H/xr/run/last_web.txt)" ;;
       touch) summary xr/touch "$(XRTOUCH_STRICT=1 XRTOUCH_TAG=${XRTOUCH_TAG:-run} timeout 900 python3 $H/xr/xr_iris_touch.py 2>&1 | tee $H/xr/run/last_touch.txt)" ;;
-      *) if [ -f $H/xr/xr_$2.py ]; then summary xr/$2 "$(timeout 900 python3 $H/xr/xr_$2.py 2>&1 | tee $H/xr/run/last_$2.txt)"; else summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)"; fi ;;
+      *) if [ -f $H/xr/xr_$2.py ]; then summary xr/$2 "$(timeout ${XR_TIMEOUT:-900} python3 $H/xr/xr_$2.py 2>&1 | tee $H/xr/run/last_$2.txt)"; else summary xr/input "$(timeout 1200 python3 $H/xr/xr_input.py ${2:-all} 2>&1 | tee $H/xr/run/last_input.txt)"; fi ;;
     esac
     # (bug pass 2) a failing run's full log is KEPT (the next run overwrites last_*.txt — pass 1's one W16 flake was lost that way)
     lf=$H/xr/run/last_${2:-input}.txt; [ "$2" = "" ] || [ -f $H/xr/xr_$2.py ] || lf=$H/xr/run/last_input.txt

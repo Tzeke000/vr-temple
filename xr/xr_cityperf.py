@@ -98,7 +98,12 @@ SETS = {"lumen": lambda: VANTAGE,
         "midtown": lambda: district_vantages("midtown_nyc", (0.0, -2000.0)),
         "chicago": lambda: district_vantages("loop_chicago", (-2000.0, -2000.0)),
         "dubai": lambda: district_vantages("dubai_downtown", (-1000.0, -2000.0)),
-        "tokyo": lambda: district_vantages("shinjuku_tokyo", (1000.0, -2000.0))}
+        "tokyo": lambda: district_vantages("shinjuku_tokyo", (1000.0, -2000.0)),
+        # (cities4 11-01) the interstate interchange (slot x +2000: highway.gd) + the Row Line subway (subway.gd)
+        "interstate": lambda: [("int_pad", [2040.0, 0.2, -1905.0], 0.40), ("int_ramp_deck", [1900.0, 18.9, -1939.9], math.pi / 2),
+                               ("int_high_150", [2000.0, 150.0, -1700.0], 0.0), ("int_overview_back", [2000.0, 300.0, -2360.0], math.pi)],
+        "subway": lambda: [("sub_mid_platform", [-111.4, -8.0, -2066.3], -0.507), ("sub_mid_across", [-111.4, -8.0, -2066.3], 1.064),
+                           ("sub_tunnel", [88.95, -8.0, -2276.3], -1.234), ("sub_dub_platform", [-1293.9, -8.0, -2155.9], -0.714)]}
 
 
 def run():
