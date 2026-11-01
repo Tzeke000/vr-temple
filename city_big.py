@@ -2,7 +2,8 @@
 # own --nettest=citybig (an offline desktop client in a throwaway user dir — project/scripts/city_big_test.gd) and turns
 # its [citytest] lines into PASS/FAIL. Covers: districts + colliders, roof rays, the DONUT's clear hole, arches +
 # keyholes, the MOVING crane's operator loop + a web riding its hook, a REACTIVE crane (weak vs hard swing, friction),
-# the TRAIN on its loop (subway), rescue from the far edge, ground contact for every tower + car, the pose limit.
+# the TRAIN on its loop (subway), rescue from the far edge, ground contact for every tower + car, the pose limit;
+# (11-01) CB13 the SKY LANES: rare flying cars, every lane swept clear of colliders, poses = f(clock), cars park on their pads.
 # vr.sh: no-bot   (doesn't need the control-socket bot — vr.sh skips booting it)
 import subprocess, os, shutil
 P = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project"); G = os.path.expanduser('~/.local/bin/godot')

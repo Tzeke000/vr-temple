@@ -72,6 +72,12 @@
 #                                 (KIT1–2), prefab catalogue/fit/determinism (KIT3–5), road colliders (KIT6) + stills
 #   godot --path <project> res://scenes/hub_test.tscn -- --desktop DIR    stills of the hub + Midtown's return pad (real world)
 #   ★ trees (research/city3_trees/scripts/build_tree.py, Blender): ONE AT A TIME — a scan needs 2.6–10 GB (OOM 10-31)
+# ── added 11-01 (LUMEN "younger cyberpunk": districts dressed, sky lanes + flying cars, lights follow the day; branch lumen-1101) ──
+#   vr.sh test city_big           + CB13 SKY LANES: ≤ 8 flying cars, lanes planned clear, a sphere sweep (r 3 m) along every lane
+#                                 hits no collider, poses = f(clock), pad cars park ON their solid pads
+#   lumenshots.sh OUTDIR [spots]  Lumen stills (shot.gd lumen_*: street / swing / rooftop+pad / car / market / night / noon /
+#                                 dusk) on Xvfb :79 → OUTDIR/sheet.jpg ≤ 900 px (VR_PROJECT=<worktree>)
+#   city_lights (project.godot shader global, set by daynight.gd): every window/neon/holo shader dims by day — 0 noon … 1 night
 # ── added 10-30 (Zeke 10-29 01:45 headset bugs) ──
 #   vr.sh xr remount              HEADSET OFF → ON: standing height + view restored after a re-mount (floor came back 30 cm off,
 #                                 recentre while in his hands, a tracking jump), a real squat stays a squat, sitting left alone,
