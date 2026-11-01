@@ -33,6 +33,8 @@ const MIN_GAP := 6.0                ## s — a pad is empty at least this long b
 const VIS := 300.0                  ## m — nothing drawn further out (a 5 m car is ~2 px there in the headset)
 const NEAR_END := 70.0              ## m — the real model nearer than this, the vertex-colour copy beyond
 const STEP := 1.0                   ## m between baked leg samples
+const TURN_ACC := 3.0               ## m/s² — the most a corner of a leg turns the car's velocity (fillet radius v²/a): a sharp
+                                    ## corner swung a webbed rider round the car on his short rope and snapped it (11-01)
 ## the fleet: model (props/flycars/<m>.glb + <m>_far.glb) → [width, length, height] m (world_objects/flycars/build_flycars.py)
 const MODELS := {"skyliner": [3.03, 5.6, 1.56], "airspeeder": [3.88, 4.6, 1.03], "atra": [1.88, 5.4, 1.57], "glider": [2.6, 5.2, 1.12],
 	"raven": [1.94, 4.9, 1.13], "wedge": [2.89, 4.6, 1.36], "davis": [2.63, 5.0, 1.7]}
@@ -124,7 +126,9 @@ func _pick_pad(all_towers: Array, want: Vector2, used: Array) -> void:
 	pads.append({"top": top, "r": r, "tower": best})
 	# its AIRSPACE (a parked car + the column it lands down) is an obstacle for every other leg — 11-01 CB13f: a leg cruised
 	# 5 m over a deck, through the car parked there (legs to / from this pad skip it with its tower)
-	_obs.append({"box": AABB(top - Vector3(r + 1.0, 0.5, r + 1.0), Vector3(2.0 * r + 2.0, HOP + 4.0, 2.0 * r + 2.0)), "t": null, "pad": pads.size() - 1})
+	# (… and tall enough — deck + HOP + 14 m — that a leg crossing over it passes above the cars coming down onto it: 11-01 two
+	#  cars 7.8 m apart over pad 1, a through-leg on the same altitude layer as the descent)
+	_obs.append({"box": AABB(top - Vector3(r + 1.0, 0.5, r + 1.0), Vector3(2.0 * r + 2.0, HOP + 14.0, 2.0 * r + 2.0)), "t": null, "pad": pads.size() - 1})
 	_kit.cyl(top - Vector3(0, 0.25, 0), r, 0.5, Color(0.2, 0.22, 0.26, 0.0), "concrete", true, false, -1.0)          # the deck (you can land on it; dark so the lit rim + H read)
 	var segs := 24
 	for i in segs:                                                                              # the lit rim
@@ -161,7 +165,7 @@ func _leg(a: int, b: int) -> void:
 			var la := clampf((Y - A.y - HOP) / slope, 0.0, D * 0.4); var lb := clampf((Y - B.y - HOP) / slope, 0.0, D * 0.4)
 			var corners := [A, Vector3(A.x, Y - la * slope, A.z), A + dir * la + Vector3(0, Y - A.y, 0),
 				B - dir * lb + Vector3(0, Y - B.y, 0), Vector3(B.x, Y - lb * slope, B.z), B]
-			pts = _polyline(corners)
+			pts = _smooth(corners)
 			if _leg_bad(pts, a, b, near) == 0: ok = true; break
 		if ok: break
 		Y = _fit_height(line, Y + 2.0, 200.0, skip)
@@ -188,6 +192,36 @@ func _leg(a: int, b: int) -> void:
 		var horiz := Vector2(pts[j].x - pts[k].x, pts[j].z - pts[k].z).length() > 0.1
 		pitch[i] = clampf(-dv * 0.035, -0.09, 0.09) if horiz else 0.0
 	legs.append({"from": a, "to": b, "pts": pts, "tt": tt, "dur": tt[n - 1], "yaw": atan2(-dir.x, -dir.z), "cruise_y": Y, "pitch": pitch, "len": L})
+
+## corners → samples every STEP m with every corner ROUNDED (a quadratic Bézier fillet of radius v²/TURN_ACC at the speed
+## the car has there, ≤ 45 % of either side) — the velocity never turns abruptly, so a rider on a web isn't whipped round
+static func _smooth(corners: Array) -> PackedVector3Array:
+	var n := corners.size()
+	var dist := [0.0]
+	for i in range(1, n): dist.append(float(dist[i - 1]) + (corners[i] as Vector3).distance_to(corners[i - 1]))
+	var L: float = dist[n - 1]
+	var out := PackedVector3Array(); out.append(corners[0])
+	var cur: Vector3 = corners[0]
+	for i in range(1, n - 1):
+		var a: Vector3 = corners[i - 1]; var v: Vector3 = corners[i]; var b: Vector3 = corners[i + 1]
+		var din := v - a; var dout := b - v
+		if din.length() < 0.01 or dout.length() < 0.01: continue
+		var d_end := minf(float(dist[i]), L - float(dist[i]))
+		var spd := minf(SPEED, sqrt(VERT * VERT + 2.0 * ACC * d_end))
+		var r := minf(spd * spd / TURN_ACC, minf(din.length(), dout.length()) * 0.45)
+		var p0 := v - din.normalized() * r; var p2 := v + dout.normalized() * r
+		_line_to(out, cur, p0)
+		var k := int(ceil(r * 1.6 / STEP))
+		for j in range(1, k + 1):
+			var u := float(j) / k
+			out.append(p0.lerp(v, u).lerp(v.lerp(p2, u), u))
+		cur = p2
+	_line_to(out, cur, corners[n - 1])
+	return out
+
+static func _line_to(out: PackedVector3Array, from: Vector3, to: Vector3) -> void:
+	var k := int(ceil(from.distance_to(to) / STEP))
+	for j in range(1, k + 1): out.append(from.lerp(to, float(j) / k))
 
 ## corners → samples every STEP m (straight segments)
 static func _polyline(corners: Array) -> PackedVector3Array:

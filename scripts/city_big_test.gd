@@ -407,6 +407,11 @@ func _flycar_web() -> void:
 	if sl == null or sl.cars.is_empty(): T["CB14 a flying car to web"] = false; return
 	var rs := []
 	for lead in [3.0, 1.2]: rs.append(await _ride(sl, 0 if lead > 2.0 else 5, lead))
+	# a WHOLE leg: lift-off, cruise, the descent + touchdown on the next pad (11-01: sharp corners in the leg whipped a rider
+	# round the braking car on his short rope and snapped it at touchdown — the corners are filleted since, ≤ TURN_ACC)
+	var lr: Dictionary = await _ride(sl, 2, 3.0, 36.0)
+	var landed: bool = lr.pads.any(func(p): return p >= 0 and p != lr.pad)
+	info.append("whole-leg ride %s: held %d/%d, snaps %d, top %.1f m/s, step %.2f m, parked on %s (from pad %d)" % [lr.model, lr.held, lr.steps, lr.snaps, lr.vmax, lr.jump, lr.pads, lr.pad])
 	var all := func(f: Callable) -> bool: return rs.all(f)
 	var desc := ", ".join(rs.map(func(r): return "%s: %d/%d steps, car %.0f m, me %.0f m, gap %.1f m, stretch %.2f m, step %.2f m, %.1f m/s, after %.1f m/s, snaps %d" % [r.model, r.held, r.steps, r.car_moved, r.me_moved, r.gap, r.stretch, r.jump, r.vmax, r.v_after, r.snaps]))
 	info.append("flycar web rides: %s" % desc)
@@ -417,9 +422,11 @@ func _flycar_web() -> void:
 		all.call(func(r): return r.on_car and r.car_moved > 40.0 and r.me_moved > r.car_moved * 0.6 and r.gap < 45.0 and r.stretch < 0.5)
 	T["CB14d no explosion, no teleport (biggest step ≤ 0.6 m, top speed ≤ %.0f m/s, sane after letting go)" % (sl.SPEED * 1.8)] = \
 		all.call(func(r): return r.on_car and r.jump < 0.6 and r.vmax < sl.SPEED * 1.8 and r.v_after < sl.SPEED * 1.8)
+	T["CB14e a WHOLE leg on the strand — lift-off, cruise, down onto the NEXT pad — holds, no snap, no jump (%s %d/%d, %.0f m/s top)" % [lr.model, lr.held, lr.steps, lr.vmax]] = \
+		lr.on_car and lr.held == lr.steps and lr.snaps == 0 and lr.jump < 0.6 and lr.vmax < sl.SPEED * 1.8 and landed
 	Kit.t_add = 0.0
 
-func _ride(sl, k: int, lead: float) -> Dictionary:
+func _ride(sl, k: int, lead: float, secs := 14.0) -> Dictionary:
 	var car: AnimatableBody3D = sl.cars[k].body
 	Kit.t_add = 0.0
 	var now0 := Kit.now()
@@ -441,7 +448,8 @@ func _ride(sl, k: int, lead: float) -> Dictionary:
 	var start_car: Vector3 = car.global_position; var start_me: Vector3 = pl.global_position
 	var worst_anchor := 0.0; var worst_car := 0.0; var stretch := 0.0; var jump := 0.0; var vmax := 0.0; var held := 0
 	var prev: Vector3 = pl.global_position
-	var steps := int(14.0 / get_physics_process_delta_time())
+	var steps := int(secs / get_physics_process_delta_time())
+	var trace := []; var pads := []
 	for i in steps:
 		await get_tree().physics_frame
 		var ww = pl._web.webs[1]
@@ -453,9 +461,12 @@ func _ride(sl, k: int, lead: float) -> Dictionary:
 		stretch = maxf(stretch, (pl.global_position + pl.CHEST).distance_to(ww.anchor) - float(ww.len))
 		jump = maxf(jump, pl.global_position.distance_to(prev)); prev = pl.global_position
 		vmax = maxf(vmax, pl.velocity.length())
+		if i % 45 == 0 and not (sl.parked_on(k, Kit.now()) in pads): pads.append(sl.parked_on(k, Kit.now()))
+		if i % 45 == 0: trace.append("%.1fs me%s v%.0f car%s len%.1f T%.0f" % [i * get_physics_process_delta_time(), pl.global_position.round(), pl.velocity.length(), car.global_position.round(), float(ww.len), float(ww.tension)])
+	if held < steps and not trace.is_empty(): info.append("ride %s lost at step %d (%.1f s): %s | last: me %s v %.1f car %s on_floor %s" % [sl.cars[k].model, held, held * get_physics_process_delta_time(), trace.slice(-6), pl.global_position.round(), pl.velocity.length(), car.global_position.round(), pl.is_on_floor()])
 	r.merge({"held": held, "steps": steps, "car_moved": car.global_position.distance_to(start_car), "me_moved": pl.global_position.distance_to(start_me),
 		"gap": pl.global_position.distance_to(car.global_position), "worst_anchor": worst_anchor, "worst_car": worst_car, "stretch": stretch,
-		"jump": jump, "vmax": vmax, "snaps": int(pl._web.stats.snaps) - snaps0})
+		"jump": jump, "vmax": vmax, "snaps": int(pl._web.stats.snaps) - snaps0, "pads": pads})
 	pl.web_release(1)
 	await _frames(2)
 	r["v_after"] = pl.velocity.length()
