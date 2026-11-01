@@ -24,6 +24,7 @@ extends Node3D
 ## pad, your cooldown, that you're not sitting — then picks the free-est arrival spot round the destination pad (never on
 ## top of someone: the personal-space rule) and sends ONLY YOU there (Net.teleport_go). Nobody can move anyone else.
 const City2 := preload("res://scripts/city2.gd")
+const TreeKit := preload("res://scripts/kit/tree_kit.gd")
 const ROW_Z := -2000.0
 const SLOT_W := 1000.0
 const SLOT_X := [0.0, -1000.0, 1000.0, -2000.0, 2000.0]
@@ -61,6 +62,7 @@ func _ready() -> void:
 		var p := Vector3(SLOT_X[c.slot], 0.0, ROW_Z)
 		cities[c.id] = {"def": c, "pos": p, "node": null, "pad": p, "shown": false}
 	_build_hub()
+	TreeKit.prefetch()                                      # (the cities' trees load on threads now, not on the first hop)
 	if Net.arg("server") != "" or Net.arg("buildall") != "":
 		for id in cities: ensure(id)
 

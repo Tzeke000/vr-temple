@@ -8,7 +8,7 @@ extends Node3D
 ##   IMPOSTOR one camera-facing quad per tree (Y-axis billboard) — its shader picks the view tile (front/right/back/left)
 ##            from the camera's angle round the tree's own yaw … IMP_END
 ## RENDER: a MultiMesh per (species × level × CELL cell) ⇒ a street of 30 trees ≈ a handful of draws. Shadows only from
-## LOD0. COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
+## LOD0's range, cast by a LOD1 proxy (level 3). COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
 ## No model files ⇒ the procedural fallback (city2.gd's trunk + crown), so the kit always works.
 const LOD0_END := 24.0                     ## (45 → 24 m, 11-01: a junction with 38 street trees drew 577k tris)
 const LOD1_END := 130.0
@@ -16,9 +16,26 @@ const IMP_END := 450.0
 const CELL := 50.0
 ## per LEVEL: a range applies to a whole MultiMesh, so LOD0's cells must be small next to its 30 m range (50 m cells drew
 ## a whole cell's trees at full detail + shadows once its centre came within 30 m: 248k tris at one Dubai street tree)
-const LVL_CELL := [16.0, 50.0, 120.0]
+const LVL_CELL := [16.0, 50.0, 120.0, 16.0]
+## level 3 = LOD0's SHADOW PROXY: the LOD1 mesh, shadows-only, over LOD0's range — LOD0 itself casts none (its ~6k tris
+## drawn again into the shadow map took Midtown's side street to 323k tris in VR; the ~1k proxy casts the same crown)
 const DIR := "res://assets/city_trees"
 static var _species: Array = []
+
+## start loading every tree model + impostor on the loader's threads (destinations.gd at start): the first city you
+## teleport to then doesn't wait for them (species() → load() picks the finished/ongoing threaded load up)
+static func prefetch() -> void:
+	var d := DirAccess.open(DIR)
+	if d == null: return
+	for f in d.get_files():
+		if f.begins_with("tree_") and (f.ends_with(".glb") or f.ends_with("_impostor.png")):
+			ResourceLoader.load_threaded_request(DIR.path_join(f), "", true)
+
+## a prefetched resource (waits for its thread if still loading), else a plain load
+static func _res(path: String) -> Resource:
+	if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		return ResourceLoader.load_threaded_get(path)
+	return load(path)
 
 ## [{name, h, crown, trunk, lod0: Mesh, lod1: Mesh, imp: Texture2D, imp_size: Vector2, credit}] (cached)
 static func species() -> Array:
@@ -32,7 +49,7 @@ static func species() -> Array:
 			if typeof(meta) != TYPE_DICTIONARY: continue
 			var base: String = fn.get_basename()
 			var l0 := _mesh_of(DIR.path_join(base + "_lod0.glb")); var l1 := _mesh_of(DIR.path_join(base + "_lod1.glb"))
-			var imp: Texture2D = load(DIR.path_join(base + "_impostor.png")) if ResourceLoader.exists(DIR.path_join(base + "_impostor.png")) else null
+			var imp: Texture2D = _res(DIR.path_join(base + "_impostor.png")) if ResourceLoader.exists(DIR.path_join(base + "_impostor.png")) else null
 			if l0 == null: continue
 			if l1 and l1.get_surface_count() == l0.get_surface_count():     # LOD1 shares LOD0's bark + leaf materials (one set of
 				for k in l1.get_surface_count(): l1.surface_set_material(k, l0.surface_get_material(k))   # textures in memory)
@@ -50,7 +67,7 @@ static func species() -> Array:
 ## every mesh surface of a glTF scene merged into one Mesh (its materials kept per surface)
 static func _mesh_of(path: String) -> Mesh:
 	if not ResourceLoader.exists(path): return null
-	var ps = load(path)
+	var ps = _res(path)
 	if not ps is PackedScene: return null
 	var root: Node = ps.instantiate()
 	var out := ArrayMesh.new()
@@ -154,7 +171,7 @@ static func trunk_of(i: int, s: float) -> Vector2:
 
 func _add(i: int, at: Vector3, yaw: float, s: float, collider := true) -> void:
 	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), at)
-	for lvl in 3:
+	for lvl in 4:
 		var cl := Vector2i(int(floor(at.x / LVL_CELL[lvl])), int(floor(at.z / LVL_CELL[lvl])))
 		_batches.get_or_add([i, lvl, cl], []).append(xf)
 	if not collider: return
@@ -168,7 +185,7 @@ func _flush() -> void:
 	var sp := species()
 	for key in _batches:
 		var s: Dictionary = sp[key[0]]; var lvl: int = key[1]
-		var mesh: Mesh = s.lod0 if lvl == 0 else s.lod1
+		var mesh: Mesh = s.lod0 if lvl == 0 else s.lod1             # (level 3: the LOD1 mesh as LOD0's shadow)
 		var mat: Material = null
 		if lvl == 2:
 			if s.imp == null: continue
@@ -182,13 +199,13 @@ func _flush() -> void:
 		for j in xs.size(): mm.set_instance_transform(j, Transform3D(xs[j].basis, xs[j].origin - c))
 		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.position = c; mi.name = "Tree_%s_%d" % [s.name, lvl]
 		if mat: mi.material_override = mat
-		var r0: float = [0.0, LOD0_END, LOD1_END][lvl]; var r1: float = [LOD0_END, LOD1_END, IMP_END][lvl]
+		var r0: float = [0.0, LOD0_END, LOD1_END, 0.0][lvl]; var r1: float = [LOD0_END, LOD1_END, IMP_END, LOD0_END][lvl]
 		var far_lod := LOD1_END if s.imp != null else IMP_END                       # (no impostor: LOD1 runs to the end)
 		if lvl == 1: r1 = far_lod
 		mi.visibility_range_begin = r0; mi.visibility_range_end = r1
 		mi.visibility_range_begin_margin = 6.0 if r0 > 0.0 else 0.0; mi.visibility_range_end_margin = 6.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		if lvl >= 1: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # (shadows from LOD0 only)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if lvl == 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi); Solid.decor(mi)
 	_batches.clear()
 	if body and body.get_parent() == null: add_child(body)

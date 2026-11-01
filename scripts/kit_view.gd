@@ -52,6 +52,14 @@ func _ready() -> void:
 		var r: Node3D = L.build(city, RoadKitS.SKINS.keys()[k])
 		var lb := Label3D.new(); lb.text = RoadKitS.SKINS.keys()[k]; lb.font_size = 160; lb.pixel_size = 0.02
 		lb.position = Vector3(-220.0 + k * 45.0, 6, 104); lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED; city.add_child(lb)
+	# ---- every piece on its own, labelled (the puzzle set), in a row south of everything
+	var P = RoadKitS.Layout.new()
+	for k in RoadKitS.TYPES.size():
+		var at := Vector3(-300.0 + k * 50.0, 0, 260.0)
+		P.add(RoadKitS.TYPES[k], Transform3D(Basis(), at))
+		var pl := Label3D.new(); pl.text = RoadKitS.TYPES[k]; pl.font_size = 140; pl.pixel_size = 0.02; pl.outline_size = 16
+		pl.position = at + Vector3(0, 5, -22); pl.billboard = BaseMaterial3D.BILLBOARD_ENABLED; city.add_child(pl)
+	P.build(city, args.get("skin", "nyc"))
 	# ---- a block of prefabs along the avenue (east + west), one builder for all of them
 	var c2 := Node3D.new(); c2.set_script(load("res://scripts/city2.gd")); city.add_child(c2); c2.begin(int(args.get("seed", "1031")))
 	var T4 := RoadKitS.total("4") * 0.5
@@ -115,6 +123,9 @@ func _ready() -> void:
 		"catalogue": [Vector3(285, 55, 15), Vector3(285, 15, -95)],
 		"trees": [Vector3(-100, 4, 85), Vector3(-90, 4, 60)],
 		"overview": [Vector3(110, 120, 120), Vector3(10, 0, -40)],
+		"pieces_a": [Vector3(-175, 75, 320), Vector3(-175, 0, 255)],
+		"pieces_b": [Vector3(-25, 75, 320), Vector3(-25, 0, 255)],
+		"pieces_c": [Vector3(165, 60, 310), Vector3(165, 0, 255)],
 	}
 	_place(V.avenue_street)
 	if args.has("checks"): _checks.call_deferred()
