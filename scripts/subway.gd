@@ -372,7 +372,7 @@ func _station(i: int, cells: Dictionary) -> void:
 			var l := OmniLight3D.new(); var a3 := at(s0 + k * 28.0); var nv3 := Vector3(-a3[1].z, 0, a3[1].x)
 			l.position = a3[0] + nv3 * sd * (EDGE_V + 1.5) + Vector3(0, ROOF_H - 0.6, 0)
 			l.omni_range = 40.0; l.light_energy = 1.6; l.light_color = Color(1.0, 0.95, 0.85); l.shadow_enabled = false
-			l.visibility_range_end = 120.0
+			l.distance_fade_enabled = true; l.distance_fade_begin = 90.0; l.distance_fade_length = 30.0
 			add_child(l)
 	_kiosk(i, cells)
 
@@ -473,6 +473,9 @@ func _train(headless: bool) -> void:
 		if not headless:
 			K.mesh_node(b, vis, "steel", true, VIS)
 			K.mesh_node(b, [K.bx(Vector3(0, ry - 0.08, 0), Vector3(0.5, 0.06, CAR_L - 2.0), Color(1.0, 0.97, 0.9))], "neon", false, VIS)
+			var cl := OmniLight3D.new(); cl.position = Vector3(0, ry - 0.3, 0); cl.omni_range = 11.0; cl.light_energy = 1.2   # (the car's own
+			cl.light_color = Color(1.0, 0.97, 0.9); cl.shadow_enabled = false                                                   #  light: the
+			cl.distance_fade_enabled = true; cl.distance_fade_begin = 60.0; cl.distance_fade_length = 20.0; b.add_child(cl)   #  tunnel's dark)
 			if k == 0 or k == CARS - 1:
 				for e in [-1.0, 1.0]:
 					K.mesh_node(b, [K.bx(Vector3(0, 0.9, e * (hl + 0.02)), Vector3(2.0, 0.2, 0.05), Color(1.0, 0.95, 0.8))], "neon", false, VIS)
@@ -512,6 +515,24 @@ func car_xf(sc: float) -> Transform3D:
 	var fwd := (f - r).normalized()
 	var x := Vector3.UP.cross(-fwd).normalized(); var y := (-fwd).cross(x).normalized()
 	return Transform3D(Basis(x, y, -fwd), (f + r) * 0.5)
+
+## UNDERGROUND LIGHT: the world's environment lights everything from the SKY (ambient + reflections) and fogs it — down
+## here that washed the tunnel out white and the silver cars mirrored the sky. While you're below ground
+## (destinations.gd: feet under UNDER_Y in a real city's slot) the environment swaps to: no fog, a dim neutral ambient,
+## no sky reflections — the platform's strip lights + 2 lamps do the lighting. Restored exactly on the way up.
+static var _env_saved := {}
+static func underground_env(env: Environment, on: bool) -> void:
+	if env == null: return
+	const KEYS := ["fog_enabled", "ambient_light_source", "ambient_light_color", "ambient_light_energy", "reflected_light_source", "glow_intensity"]
+	if on and _env_saved.is_empty():
+		for k in KEYS: _env_saved[k] = env.get(k)
+		env.fog_enabled = false
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.ambient_light_color = Color(0.42, 0.41, 0.38); env.ambient_light_energy = 0.55
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		env.glow_intensity = 0.35
+	elif not on and not _env_saved.is_empty():
+		for k in KEYS: env.set(k, _env_saved[k])
+		_env_saved.clear()
 
 func _label(t: String, size: int, col: Color) -> Label3D:
 	var lb := Label3D.new(); lb.text = t; lb.pixel_size = 0.01; lb.font_size = size; lb.outline_size = 8; lb.modulate = col

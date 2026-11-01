@@ -66,6 +66,7 @@ var _check_t := 0.0
 var load_ms := {}                         ## id -> build ms (measured on this machine)
 var _far_saved := -1.0                    ## the camera's own far plane while CITY_FAR is on (-1 = off)
 var _fog_saved := -1.0                    ## the world's own fog density while CITY_FOG is on (-1 = off)
+var _split_saved := -1                    ## the sun's own shadow mode while the city one is on (-1 = off)
 var line: Node3D                          ## the Row Line (subway.gd): stations under each city + the train between them
 var underground := false
 
@@ -222,9 +223,21 @@ func _city_far(inside: bool) -> void:
 		if cam.far != CITY_FAR: _far_saved = cam.far; cam.far = CITY_FAR
 	elif _far_saved > 0.0:
 		cam.far = _far_saved; _far_saved = -1.0
+	# THE STREETS' RENDER COST (cities4 11-01: Midtown's side street 266k tris in VR > the City's 235k). In a real city:
+	#  · occlusion culling on (city2.gd: an occluder prism per building) — the blocks behind the street wall drop out;
+	#  · the sun's shadows in 2 splits instead of 4 — every shell/cornice within 100 m was drawn into 4 shadow maps.
+	#  Desktop probe, the side street: 178k → 171k (occlusion) → 141k prims (+ 2 splits), draws 359 → 236.
+	get_viewport().use_occlusion_culling = inside
+	var sun = get_parent().get("_sun") if get_parent() else null
+	if sun is DirectionalLight3D:
+		if inside and _split_saved < 0:
+			_split_saved = sun.directional_shadow_mode; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		elif not inside and _split_saved >= 0:
+			sun.directional_shadow_mode = _split_saved; _split_saved = -1
 	var w := get_viewport().find_world_3d()
 	var env: Environment = w.environment if w else null           # (world.gd's WorldEnvironment registers it on the World3D)
 	if env == null: return
+	Subway.underground_env(env, inside and underground)
 	if inside and not underground:
 		if env.fog_density != CITY_FOG: _fog_saved = env.fog_density; env.fog_density = CITY_FOG
 	elif _fog_saved > 0.0:

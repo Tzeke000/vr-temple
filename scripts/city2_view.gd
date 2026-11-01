@@ -29,6 +29,7 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	_env()
+	get_viewport().use_occlusion_culling = args.has("occ")      # (cities4: destinations.gd turns it on in a real city)
 	cam = Camera3D.new(); cam.fov = 75.0; cam.far = 2000.0; add_child(cam); cam.current = true
 	if args.has("old"):
 		city = Node3D.new(); city.set_script(load("res://scripts/city.gd")); city.name = "City"; add_child(city)
@@ -125,6 +126,7 @@ func _env() -> void:
 	we.environment = env; add_child(we)
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(float(args.get("sun_pitch", "-18")), 50, 0)
 	sun.light_energy = 1.3; sun.light_color = Color(1.0, 0.82, 0.62); sun.shadow_enabled = not args.has("noshadow"); add_child(sun)
+	if args.get("splits", "4") == "2": sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS   # (cities4 A/B: destinations.gd CITY_SPLITS)
 	if args.has("day"):
 		sun.rotation_degrees = Vector3(-48, 35, 0); sun.light_color = Color(1.0, 0.95, 0.88); env.fog_light_color = Color(0.62, 0.66, 0.72)
 

@@ -331,6 +331,7 @@ func _cap(cell: Vector3i, ring: PackedVector2Array, y: float, nn: Vector3, P: Di
 func shell_collider(cell: Vector3i, ring: PackedVector2Array, y0: float, y1: float) -> void:
 	_shell_st(cell)
 	var k := Vector3i(cell.x, 0, cell.z)
+	_occluder(k, ring, y0, y1)
 	var col: PackedVector3Array = _shell_col[k]
 	for i in ring.size():
 		var a: Vector2 = ring[i]; var c: Vector2 = ring[(i + 1) % ring.size()]
@@ -341,10 +342,51 @@ func shell_collider(cell: Vector3i, ring: PackedVector2Array, y0: float, y1: flo
 		for i in idx: col.append(Vector3(ring[i].x, y, ring[i].y))
 	_shell_col[k] = col
 
+## OCCLUSION (cities4 11-01: Midtown's side street was 266k tris in VR vs the City's 235k — the blocks BEHIND the street
+## wall were all drawn). Each building part ≥ OCC_MIN_H tall and ≥ OCC_MIN_A m² becomes an occluder prism (walls + roof)
+## pulled 0.4 m inside its footprint (an occluder must never poke out of what it stands for), one ArrayOccluder3D per
+## 60 m cell. destinations.gd turns the viewport's occlusion culling on only inside a real city (Lumen: off, as before).
+const OCC_MIN_H := 12.0
+const OCC_MIN_A := 150.0
+const OCC_INSET := 0.4
+var _occ := {}                                 ## cell -> [PackedVector3Array verts, PackedInt32Array idx]
+static var OCCLUDE := OS.get_environment("IRIS_CITY2_NO_OCC") == ""   ## (A/B)
+
+func _occluder(k: Vector3i, ring: PackedVector2Array, y0: float, y1: float) -> void:
+	if not OCCLUDE or y1 - y0 < OCC_MIN_H or ring.size() < 3: return
+	var area := 0.0
+	for i in ring.size(): area += ring[i].cross(ring[(i + 1) % ring.size()])
+	if absf(area) * 0.5 < OCC_MIN_A: return
+	var inset := Geometry2D.offset_polygon(ring, -OCC_INSET)
+	if inset.is_empty(): return
+	var r: PackedVector2Array = inset[0]
+	var tri := Geometry2D.triangulate_polygon(r)
+	if tri.is_empty(): return
+	if not _occ.has(k): _occ[k] = [PackedVector3Array(), PackedInt32Array()]
+	var v: PackedVector3Array = _occ[k][0]; var idx: PackedInt32Array = _occ[k][1]
+	var b := v.size(); var n := r.size()
+	var lo := y0 + (0.0 if y0 < 0.3 else OCC_INSET); var hi := y1 - OCC_INSET
+	for p in r: v.append(Vector3(p.x, lo, p.y))
+	for p in r: v.append(Vector3(p.x, hi, p.y))
+	for i in n:                                           # walls (occluders are two-sided: winding doesn't matter)
+		var j := (i + 1) % n
+		idx.append_array([b + i, b + j, b + n + j, b + i, b + n + j, b + n + i])
+	for i in tri: idx.append(b + n + i)                   # the roof
+	_occ[k] = [v, idx]
+
+func _flush_occluder(k: Vector3i) -> void:
+	var oc := ArrayOccluder3D.new(); oc.set_arrays(_occ[k][0], _occ[k][1])
+	var oi := OccluderInstance3D.new(); oi.occluder = oc; oi.name = "Occ_%d_%d" % [k.x, k.z]
+	add_child(oi)
+	counts.occluders = counts.get("occluders", 0) + 1
+	_occ.erase(k)
+
 # ---------------------------------------------------------------- build the batches
 ## one step per shell cell + one per module batch (queued after the buildings, so every key exists)
 func _flush_steps() -> void:
 	for k in _shell.keys(): _q.append(func(): _flush_shell(k))
+	if DisplayServer.get_name() != "headless":
+		for k in _occ.keys(): _q.append(func(): _flush_occluder(k))
 	for key in _batches.keys(): _q.append(func(): _flush_batch(key))
 
 func _flush_shell(k: Vector3i) -> void:
