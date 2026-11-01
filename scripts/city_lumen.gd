@@ -190,8 +190,8 @@ func _tree(at: Vector3, s: float) -> void:
 
 func _plant_trees() -> void:
 	if trees.is_empty() or DisplayServer.get_name() == "headless": return     # (a server/bot: the trunk colliders only)
-	# ONE species (broadleaf) and impostors only to 240 m: 4 species × LOD/impostor cells added ~16 draws to the views
-	# that look across the Heights (11-01 VR A/B); a roof tree past 240 m is a few pixels in the fog
+	# ONE species (broadleaf) and impostors only to 200 m: 4 species × LOD/impostor cells added ~16 draws to the views
+	# that look across the Heights (11-01 VR A/B); a roof tree past 200 m is a few pixels in the fog
 	var tk := Node3D.new(); tk.set_script(TreeKit); tk.name = "RoofTrees"; k.root.add_child(tk)
 	var sp: Array = TreeKit.species(); var si := 0
 	for i in sp.size(): if String(sp[i].name) == "broadleaf": si = i
@@ -199,7 +199,7 @@ func _plant_trees() -> void:
 	for i in trees.size(): tk._add(si, trees[i], r.randf() * TAU, float(tree_sizes[i]) * r.randf_range(0.9, 1.1), false)
 	tk._flush()
 	for c in tk.get_children():
-		if c is GeometryInstance3D and (c as GeometryInstance3D).visibility_range_end > 240.0: (c as GeometryInstance3D).visibility_range_end = 240.0
+		if c is GeometryInstance3D and (c as GeometryInstance3D).visibility_range_end > 200.0: (c as GeometryInstance3D).visibility_range_end = 200.0
 
 func describe() -> Dictionary:
 	return {"holos": holos, "first_holos": holo_at.slice(0, 4), "gardens": gardens, "trees": trees.size(), "labels": labels, "pieces": k.pieces}

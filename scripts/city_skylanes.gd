@@ -41,7 +41,7 @@ var _mi_lit: MultiMeshInstance3D
 
 func build(big: Node3D, all_towers: Array) -> void:
 	_obstacles(big, all_towers)
-	_kit = Kit.new(self, "SkyPads", "metal"); _kit.vis_end = 480.0; _kit.cell = 4000.0; _kit.cell_origin = Vector3(-2000, 0, -2000)   # (both pads: one batch per material)
+	_kit = Kit.new(self, "SkyPads", "metal"); _kit.vis_end = 300.0     # (per-pad cells: a pad on a 120 m roof isn't drawn from across the city — 11-01 Kowloon street A/B)
 	var dn: Dictionary = big.features.get("donut", {})
 	var y_a: float = dn.centre.y if not dn.is_empty() else 98.0
 	# THE AVENUE EXPRESS: north at x +3, south at x −3, bulb turns in the open street past the last Heights row (z −300)
