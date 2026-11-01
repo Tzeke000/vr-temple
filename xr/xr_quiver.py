@@ -46,6 +46,11 @@ def run():
     if not check("Q0 rig up", s is not None):
         xr.close(); return
     xr.cmd(cmd="set", section="powers", key="power", value="")
+    # (a run spawned elsewhere was MOVED ~6 m mid-test — spawn spread / landing — and dropped the arrow): start only once
+    # the rig has stood still for a second
+    for k in range(20):
+        a = xr.fresh(0.2)["origin"]; time.sleep(1.0); b = xr.fresh(0.2)["origin"]
+        if math.dist(a, b) < 0.01: break
     with R.edit(): R.ctrl[0].pos = [-0.25, 1.0, -0.2]; R.ctrl[1].pos = [0.25, 1.0, -0.2]
     xr.fresh(0.8)
     # the right palm into the quiver mouth: just behind the right shoulder (rig_xr: head × (0.12, −0.12, 0.2), ≤ 0.25 m)
