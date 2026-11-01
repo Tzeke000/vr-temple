@@ -5,12 +5,13 @@ extends Node3D
 ##
 ## WORLD LAYOUT (world coords, +X east, −Z north; the temple is at the origin):
 ##   temple + yard           r ≤ 75 m round the origin
-##   OUR CITY (custom)       city.gd + city_big.gd: x −335…335, z −68…−768 today
+##   LUMEN (our own city)    city.gd + city_big.gd: x −335…335, z −68…−768 today
 ##   RESERVED for its growth GROWTH_ZONE: x −1500…1500, z −68…−1500 — nothing real goes in here, ever
-##   REAL CITIES             one SLOT each, side by side along X on the row z = ROW_Z (−1950): slot k's centre at
+##   REAL CITIES             one SLOT each, side by side along X on the row z = ROW_Z (−2000): slot k's centre at
 ##                           x = SLOT_X[k]; a slot is SLOT_W (1000 m) square — a district's data is ≤ 800 m, so neighbours
-##                           keep ≥ 200 m of empty ground between them (and the fog hides one from the next)
-##   The far corner (slot ±2000, the row's north edge −2450, + an 830 m Burj) stays inside PosePack.MAX_RANGE (3600).
+##                           keep ≥ 200 m of empty ground between them (and the fog hides one from the next). The row's
+##                           south edge (z −1500) = the growth zone's north edge: a slot never reaches into it.
+##   The far corner (slot ±2000, the row's north edge −2500, + an 830 m Burj) = 3.3 km < PosePack.MAX_RANGE (3600).
 ##
 ## STREAMING (render cost when you're not there = 0): a client builds a city the first time it's needed (a teleport there,
 ## or walking/flying into its slot) — city2.gd builds Midtown in ~0.9 s — and from then on HIDES it (visible off +
@@ -23,7 +24,7 @@ extends Node3D
 ## pad, your cooldown, that you're not sitting — then picks the free-est arrival spot round the destination pad (never on
 ## top of someone: the personal-space rule) and sends ONLY YOU there (Net.teleport_go). Nobody can move anyone else.
 const City2 := preload("res://scripts/city2.gd")
-const ROW_Z := -1950.0
+const ROW_Z := -2000.0
 const SLOT_W := 1000.0
 const SLOT_X := [0.0, -1000.0, 1000.0, -2000.0, 2000.0]
 const GROWTH_ZONE := Rect2(-1500.0, -1500.0, 3000.0, 1432.0)     ## x, z, w, d — reserved for our City (z −1500…−68)
@@ -75,7 +76,7 @@ func hub_dests() -> Array:
 
 func dest_label(id: String) -> String:
 	if id == "hub": return "the teleport hub"
-	if id == "city": return "the City"
+	if id == "city": return "Lumen"
 	return str(cities[id].def.label).replace("\n", " — ") if cities.has(id) else id
 
 ## the destination pad's world position (arrivals ring round it)
@@ -255,7 +256,7 @@ func _build_hub() -> void:
 	var ids := hub_dests()
 	for i in ids.size():
 		var col: Color = Color(0.6, 1.0, 0.7) if ids[i] == "city" else cities[ids[i]].def.col
-		var lab: String = "OUR CITY" if ids[i] == "city" else str(cities[ids[i]].def.label)
+		var lab: String = "LUMEN\nour city" if ids[i] == "city" else str(cities[ids[i]].def.label)
 		_pad(self, _hub_pad_at(i, ids.size()), ids[i], lab, col, "" if ids[i] == "city" else "real map · OpenStreetMap")
 	_pad(self, dest_pad("hub"), "", "← back to a city:\nstep on its pad", Color(0.5, 0.5, 0.55), "", false)
 

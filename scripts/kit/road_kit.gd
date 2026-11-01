@@ -117,8 +117,8 @@ class _Geo:
 		if n.length() < 1e-8: return
 		n = n.normalized()
 		st.set_color(Color(k / 8.0, 0, 0)); st.set_normal(n)
-		st.add_vertex(a); st.add_vertex(b); st.add_vertex(c)
-		if solid: col.append_array([a, b, c])
+		st.add_vertex(a); st.add_vertex(c); st.add_vertex(b)        # (Godot's front face winds clockwise seen from n: a, c, b)
+		if solid: col.append_array([a, c, b])
 	## an upward polygon (x/z points, convex or fan-able from p[0]) at height y
 	func flat(p: Array, y: float, k: int, solid := true) -> void:
 		for i in range(1, p.size() - 1):
@@ -135,7 +135,7 @@ class _Geo:
 		tri(q[0], q[1], q[2], k); tri(q[0], q[2], q[3], k)
 	func mesh() -> ArrayMesh: return st.commit()
 	func shape() -> ConcavePolygonShape3D:
-		var s := ConcavePolygonShape3D.new(); s.set_faces(col); return s
+		var s := ConcavePolygonShape3D.new(); s.backface_collision = true; s.set_faces(col); return s
 
 ## the sidewalk band on one side of a straight run: x from a to b (|a| < |b|), z0..z1, kerb face at x = a
 static func _walk_band(g: _Geo, a: float, b: float, z0: float, z1: float) -> void:

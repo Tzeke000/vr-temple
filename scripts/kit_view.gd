@@ -67,7 +67,8 @@ func _ready() -> void:
 			var b := Prefab.pick(r[0], lot, float(r[2]), i * 7 + (0 if side > 0 else 100), {"party": party})
 			if b.is_empty(): continue
 			var at := Vector2(side * (T4 + 12.5), z - lot.x * 0.5)
-			if absf(at.y - xc.z) < T4 + lot.x * 0.5 + 1.0: z -= T4 * 2.0 + 2.0; at = Vector2(side * (T4 + 12.5), z - lot.x * 0.5)   # (skip the junction)
+			while absf(at.y - xc.z) < T4 + lot.x * 0.5 + 1.0:        # (skip the junction + the cross street)
+				z -= 2.0; at = Vector2(side * (T4 + 12.5), z - lot.x * 0.5)
 			var placed := Prefab.place(b, at, -PI * 0.5 * side)
 			c2.gen.build(placed); fits.append([b, placed, lot, float(r[2]), r[0]])
 			z -= lot.x
@@ -134,6 +135,7 @@ func _checks() -> void:
 		n += 1
 		if n == 1: print("KIT probe road ", hit.call(p.xf * Vector3(W * 0.5, 0, 1.0)), " walk ", hit.call(p.xf * Vector3(W + 2.0, 0, 1.0)), " at ", p.xf.origin)
 		if absf(hit.call(p.xf * Vector3(W * 0.5, 0, 1.0))) < 0.01: ok_road += 1
+		else: print("KIT probe miss road ", hit.call(p.xf * Vector3(W * 0.5, 0, 1.0)), " part ", i, " at ", p.xf * Vector3(W * 0.5, 0, 1.0))
 		if absf(hit.call(p.xf * Vector3(W + 2.0, 0, 1.0)) - RoadKitS.KERB) < 0.01: ok_walk += 1
 	results["KIT6 roadway colliders at 0 (%d/%d) + sidewalk at +0.15 (%d/%d)" % [ok_road, n, ok_walk, n]] = ok_road == n and ok_walk == n and n > 0
 	for k in results: print("KIT %s %s" % ["PASS" if results[k] else "FAIL", k])

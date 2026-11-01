@@ -278,7 +278,7 @@ func _save_best() -> void:
 # ---------------------------------------------------------------- gates (temple ⇄ city)
 func _gates() -> void:
 	_gate(to_global(GATE_LOCAL), "TEMPLE", Transform3D(Basis(Vector3.UP, 0.0), TEMPLE_ARRIVE), Vector3(0, 0, 9.0))
-	_gate(TEMPLE_GATE, "CITY", Transform3D(Basis(Vector3.UP, 0.0), to_global(ARRIVE_LOCAL)), to_global(Vector3(0, 0, -40)))
+	_gate(TEMPLE_GATE, "LUMEN", Transform3D(Basis(Vector3.UP, 0.0), to_global(ARRIVE_LOCAL)), to_global(Vector3(0, 0, -40)))   # (our city = LUMEN, Zeke 10-31)
 
 ## a glowing arch at world `at`; walking into it sends the local player to `dest` facing `face_to`
 func _gate(at: Vector3, label: String, dest: Transform3D, face_to: Vector3) -> void:
