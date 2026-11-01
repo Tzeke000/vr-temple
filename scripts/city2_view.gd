@@ -119,7 +119,12 @@ func _place(v: Array) -> void:
 	cam.look_at(city.global_position + look, Vector3.UP)
 
 func vantage_table() -> Dictionary:                   ## (kit_view.gd overrides)
-	return V_OLD if args.has("old") else auto_vantages(city.data)
+	var t: Dictionary = V_OLD if args.has("old") else auto_vantages(city.data)
+	if args.has("cam"):                                 ## --cam=x,y,z,yaw (city-local feet + eye 1.7; yaw as xr_cityperf: 0 = −Z)
+		var c: PackedFloat64Array = args.cam.split_floats(",")
+		var at := Vector3(c[0], c[1] + 1.7, c[2])
+		t["cam"] = [at, at + Vector3(-sin(c[3]), 0, -cos(c[3])) * 50.0]
+	return t
 
 func _probe() -> void:
 	var table: Dictionary = vantage_table()

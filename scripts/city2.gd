@@ -123,7 +123,7 @@ func _ground() -> void:
 	for t in data.get("trees", []):
 		pts.append(Vector3(t[0], KERB, t[1])); sizes.append(float(t[2]))
 		solid_cyl(Vector3(t[0], KERB + 1.6 * float(t[2]), t[1]), 0.18 * float(t[2]), 3.2 * float(t[2]))
-	if not pts.is_empty() and DisplayServer.get_name() != "headless":      # (a server/bot draws nothing: colliders only)
+	if not pts.is_empty() and DisplayServer.get_name() != "headless" and OS.get_environment("IRIS_CITY2_NO_TREES") == "":   # (a server/bot draws nothing: colliders only)
 		var tk := Node3D.new(); tk.set_script(TreeKit); tk.name = "Trees"; add_child(tk)
 		tk.plant(pts, int(gen.seed) + 7, sizes, 3.5, false)
 	for l in data.get("lamps", []):
