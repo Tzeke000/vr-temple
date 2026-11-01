@@ -13,6 +13,7 @@ var _elev := 0.0
 var captures := 0                         ## how many times it was (re)placed — tests read it
 
 func _ready() -> void:
+	if OS.get_environment("IRIS_NO_CAR_PROBE") == "1": queue_free(); return   # (A/B stills)
 	top_level = true                          # stays in the street while the car is hoisted/flung
 	update_mode = ReflectionProbe.UPDATE_ONCE
 	size = Vector3(16, 14, 22); origin_offset = Vector3(0, 0.8, 0)
@@ -24,10 +25,18 @@ func _ready() -> void:
 func _place() -> void:
 	var car := get_parent() as Node3D
 	if car == null: return
-	# a moved probe re-renders (ONCE); the same spot again needs a nudge, so alternate 1 mm
-	var nudge := Vector3(0, 0.001 * (captures % 2), 0)
-	global_transform = Transform3D(Basis(), car.global_position + Vector3(0, 0.6, 0) + nudge)
+	global_transform = Transform3D(Basis(), car.global_position + Vector3(0, 0.6, 0))
+	# a ONCE probe at the same spot never re-renders (neither a 1 mm nudge nor a settings change did: the night street kept
+	# the day's capture, 10-31 stills) — one frame of ALWAYS (6 faces, ~once per 5 min of day/night) then back to ONCE
+	_pulse()
 	_elev = _sun_elev(); captures += 1
+
+func _pulse() -> void:
+	if not is_inside_tree(): return
+	update_mode = ReflectionProbe.UPDATE_ALWAYS
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(self): update_mode = ReflectionProbe.UPDATE_ONCE
 
 func _sun_elev() -> float:
 	var dn = get_tree().current_scene.get("daynight") if get_tree().current_scene else null
