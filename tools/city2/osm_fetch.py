@@ -1,6 +1,6 @@
 """CITY v2: fetch OSM buildings (+ building:part, heights/levels), roads, parks for a bbox via the Overpass API (python3 -I).
 Data © OpenStreetMap contributors, ODbL 1.0 — credited in CREDITS.txt; raw dumps stay OUTSIDE the repo (research/city2_osm/).
-usage: osm_fetch.py SOUTH WEST NORTH EAST OUTDIR"""
+usage: osm_fetch.py SOUTH WEST NORTH EAST OUTDIR [all|majorroads|buildings|subway]"""
 import json, os, sys, urllib.parse, urllib.request
 s, w, n, e = (float(x) for x in sys.argv[1:5]); out = sys.argv[5]
 MODE = sys.argv[6] if len(sys.argv) > 6 else "all"
@@ -16,6 +16,12 @@ URLS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.cof
 if MODE == "majorroads":
     q = f"""[out:json][timeout:300];
 (way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|secondary|tertiary)$"]({s},{w},{n},{e}););
+out body geom;"""
+elif MODE == "subway":                      # stations, entrances, platforms, the tunnels + indoor corridors (cities4)
+    q = f"""[out:json][timeout:300];
+(node["railway"~"^(station|subway_entrance|stop)$"]({s},{w},{n},{e}); way["railway"~"^(station|platform|subway)$"]({s},{w},{n},{e});
+ way["public_transport"~"^(platform|station)$"]({s},{w},{n},{e}); node["public_transport"="stop_position"]({s},{w},{n},{e});
+ way["indoor"~"^(corridor|area)$"]({s},{w},{n},{e}););
 out body geom;"""
 elif MODE == "buildings":
     q = f"""[out:json][timeout:300][maxsize:536870912];

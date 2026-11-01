@@ -24,6 +24,8 @@ static var CELL_H := float(OS.get_environment("C2_CELL_H")) if OS.get_environmen
 const S_RANGE := 70.0
 const M_RANGE := 180.0                         ## (the fog has ~75 % of anything by 180 m)
 const SHELL_RANGE := 700.0                     ## the fog (density 0.008) has everything by ~450 m
+const SHELL_RANGE_TALL := 1400.0               ## a cell with a ≥ TALL_M tower: the skyline through the real cities' thinner fog
+const TALL_M := 100.0                          ##   (destinations.gd CITY_FOG) — the far HLOD is the shell itself: walls + roof, no modules
 const KERB := 0.15
 static var M_SHADOWS := OS.get_environment("C2_M_SHADOWS") != "0"   ## (A/B) M-tier modules cast shadows
 const SIDEWALK := Color(0.6, 0.59, 0.56)
@@ -36,42 +38,109 @@ var built_ms := 0
 var _batches := {}
 var _shell := {}                               ## cell -> {st: SurfaceTool}
 var _shell_col := {}                           ## cell -> PackedVector3Array (collider triangles)
+var _shell_top := {}                           ## cell -> its tallest wall top (m): SHELL_RANGE_TALL
 var counts := {"batches": 0, "instances": 0, "shells": 0, "shapes": 0, "shell_tris": 0}
 static var _mods := {}
 const TreeKit := preload("res://scripts/kit/tree_kit.gd")
 static var _mats := {}
 
 func build(name_or_path: String, seed := 1031) -> bool:
-	var path := name_or_path if name_or_path.ends_with(".json") else "res://data/city2/%s.json" % name_or_path
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null: push_warning("city2: no district %s" % path); return false
-	var d = JSON.parse_string(f.get_as_text())
-	if typeof(d) != TYPE_DICTIONARY: return false
-	return build_data(d, seed)
+	var d = _load(name_or_path)
+	return d != null and build_data(d, seed)
 
 ## build from a district dict (the JSON's shape). ground = false: buildings only (a prefab / kit piece — kit/building_prefab.gd)
 func build_data(d: Dictionary, seed := 1031, ground := true) -> bool:
 	var t0 := Time.get_ticks_msec()
+	_plan(d, seed, ground)
+	while _qi < _q.size(): _step()
+	built_ms = Time.get_ticks_msec() - t0
+	print("city2 build: %d ms (%d steps, worst step #%d %.1f ms)" % [built_ms, _q.size(), worst_step, worst_step_ms])
+	return true
+
+## the shaders every district uses, made + compiled NOW (destinations.gd at start, behind the boot cover): the first
+## city's first shell / module batch made them inside its build — 40–57 ms frames each on arrival (cities4 hitch probe)
+## …and every render PIPELINE they need (mesh format × material — Godot compiles one when an instance first appears: the
+## sidewalks' 60 ms and the trees' 85 ms steps): a TINY district (a few of Midtown's buildings, one block, three trees)
+## built under the ground at `parent` for 2 s, then freed — once the tree species are ready (a coroutine: never blocks).
+static func warm(parent: Node3D = null) -> void:
+	facade_mat(); module_mat(true); module_mat(false)
+	TreeKit.prefetch()
+	if parent == null: return
+	await TreeKit.warm_species(parent.get_tree())                  # (the species table on a worker, once the loads are in)
+	while not TreeKit.species_ready(): await parent.get_tree().create_timer(0.25).timeout
+	if not is_instance_valid(parent): return
+	var f := FileAccess.open("res://data/city2/midtown_nyc.json", FileAccess.READ)
+	if f == null: return
+	var d: Dictionary = JSON.parse_string(f.get_as_text())
+	var mini := {"size": 40.0, "region": "nyc", "buildings": d.buildings.slice(0, 6), "blocks": d.blocks.slice(0, 1), "marks": d.marks.slice(0, 4),
+		"lamps": d.lamps.slice(0, 2), "grass": d.get("grass", []).slice(0, 1), "trees": [[0, 0, 1.0], [5, 0, 1.0], [10, 0, 1.0], [400, 0, 1.0]]}
+	var c := new(); c.name = "City2Warm"; parent.add_child(c); c.position = Vector3(0, -400, 0)
+	c.build_data(mini, 7); c.body.process_mode = Node.PROCESS_MODE_DISABLED
+	parent.get_tree().create_timer(2.0).timeout.connect(c.queue_free)
+
+## THE SAME BUILD SPREAD OVER FRAMES (cities4 11-01: a client's ~0.9 s synchronous Midtown build was a frozen headset on
+## arrival). The build is a queue of small steps (a block's sidewalks, a building, a cell's shell, one MultiMesh batch …),
+## each ≤ a few ms; this runs them for `budget_ms` per frame and yields. Same steps, same order ⇒ the same city as
+## build_data (city2_colliders.gd determinism). The node stays HIDDEN until the last step (no half-built pop-in).
+## Returns when done: `await city.build_async(id)`.
+func build_async(name_or_path: String, seed := 1031, budget_ms := 4.0) -> bool:
+	var d = _load(name_or_path)
+	if d == null: return false
+	var t0 := Time.get_ticks_msec()
+	var was := visible; visible = false
+	_plan(d, seed, true)
+	frames_used = 0
+	while _qi < _q.size():
+		var f0 := Time.get_ticks_usec()
+		while _qi < _q.size() and Time.get_ticks_usec() - f0 < budget_ms * 1000.0: _step()
+		frames_used += 1
+		if _qi < _q.size(): await get_tree().process_frame
+	visible = was
+	built_ms = Time.get_ticks_msec() - t0
+	print("city2 build (async): %d ms over %d frames (%d steps, worst step %.1f ms)" % [built_ms, frames_used, _q.size(), worst_step_ms])
+	return true
+
+var _q: Array = []                             ## the build's steps (Callables); a step may append more (the flush)
+var _qi := 0
+var worst_step_ms := 0.0
+var worst_step := -1
+var slow_steps := []                           ## [[step, ms]] over 8 ms (the hitch probe prints them)
+var frames_used := 0
+
+func _plan(d: Dictionary, seed: int, ground: bool) -> void:
 	data = d
 	name = "City2"
 	begin(seed)
-	if ground: _ground()
-	var t1 := Time.get_ticks_msec()
-	for b in data.buildings: gen.build(b)
-	var t2 := Time.get_ticks_msec()
-	finish()
-	print("city2 build: ground %d ms, buildings %d ms, flush %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t2])
-	built_ms = Time.get_ticks_msec() - t0
-	return true
+	_q = []; _qi = 0; worst_step_ms = 0.0; slow_steps = []
+	if ground: _ground_steps()
+	for b in data.buildings: _q.append(func(): gen.build(b))
+	_q.append(func(): _flush_steps())
+	_q.append(func(): add_child(body))          # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
+
+func _step() -> void:
+	var t := Time.get_ticks_usec()
+	(_q[_qi] as Callable).call(); _qi += 1
+	var ms := (Time.get_ticks_usec() - t) / 1000.0
+	if ms > worst_step_ms: worst_step_ms = ms; worst_step = _qi - 1
+	if ms > 8.0: slow_steps.append([_qi - 1, snappedf(ms, 0.1)])
+
+func _load(name_or_path: String):
+	var path := name_or_path if name_or_path.ends_with(".json") else "res://data/city2/%s.json" % name_or_path
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null: push_warning("city2: no district %s" % path); return null
+	var d = JSON.parse_string(f.get_as_text())
+	return d if typeof(d) == TYPE_DICTIONARY else null
 
 ## (kit use) start an empty builder: add buildings with gen.build(b) / add(), then finish() — one batch set for all of them
 func begin(seed := 1031) -> void:
 	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
-	gen = Gen.new(); gen.city = self; gen.seed = seed; gen.region = str(data.get("region", "nyc"))
 	if data.is_empty(): data = {"buildings": [], "roads": [], "blocks": [], "marks": []}
+	gen = Gen.new(); gen.city = self; gen.seed = seed; gen.region = str(data.get("region", "nyc"))
+	_q = []; _qi = 0
 
 func finish() -> void:
-	_flush()
+	_flush_steps()
+	while _qi < _q.size(): _step()
 	add_child(body)
 
 func describe() -> Dictionary:
@@ -81,65 +150,98 @@ func describe() -> Dictionary:
 	return d
 
 # ---------------------------------------------------------------- ground: roadway, sidewalks + kerbs, lane marks
-func _ground() -> void:
-	var S: float = data.size
-	var road := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(S + 60.0, 0.4, S + 60.0); road.mesh = bm
-	road.position = Vector3(0, -0.2, 0); road.material_override = _std(ASPHALT, 0.92); road.name = "Roadway"; add_child(road)
-	Solid.decor(road)
-	solid_box(Vector3(0, -0.2, 0), Vector3(S + 60.0, 0.4, S + 60.0))
-	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var col := PackedVector3Array()
-	for blk in data.blocks:
-		var t: Array = blk.tris
-		for i in range(0, t.size(), 6):
-			var a := Vector3(t[i], KERB, t[i + 1]); var b := Vector3(t[i + 2], KERB, t[i + 3]); var c := Vector3(t[i + 4], KERB, t[i + 5])
-			_tri(st, a, b, c, Vector3.UP, SIDEWALK); col.append_array([a, b, c])
-		for ring in blk.rings:                                     # the kerb faces (whichever way the ring winds: face OUT of the block)
-			var r := PackedVector2Array()
-			for p in ring: r.append(Vector2(p[0], p[1]))
-			for i in r.size():
-				var p0: Vector2 = r[i]; var p1: Vector2 = r[(i + 1) % r.size()]
-				var d := p1 - p0
-				if d.length() < 0.01: continue
-				var n := Vector2(d.y, -d.x).normalized()
-				if _in_block(blk, (p0 + p1) * 0.5 + n * 0.05): n = -n
-				var q := [Vector3(p0.x, 0, p0.y), Vector3(p1.x, 0, p1.y), Vector3(p1.x, KERB, p1.y), Vector3(p0.x, KERB, p0.y)]
-				_quad(st, q, Vector3(n.x, 0, n.y), SIDEWALK * 0.85)
-				col.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
-	var mi := MeshInstance3D.new(); mi.name = "Sidewalks"; mi.mesh = st.commit(); mi.material_override = _std(Color.WHITE, 0.9, true)
-	add_child(mi); Solid.decor(mi)
-	_concave(col)
-	# parks: grass on the sidewalk level (+1 cm); trees (trunk + two-tier crown) in parks + along side streets; lamps
+## (as build steps: build_async spreads them over frames — a block's sidewalk + kerbs, the trees, 300 lamps/marks a step)
+var _gv := PackedVector3Array()                ## the sidewalks being built: vertices, normals, colours, collider triangles
+var _gn := PackedVector3Array()                ## (members: a lambda captures a PackedArray BY VALUE)
+var _gc := PackedColorArray()
+var _gcol := PackedVector3Array()
+
+func _ground_steps() -> void:
+	_q.append(func():
+		var S: float = data.size
+		var road := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(S + 60.0, 0.4, S + 60.0); road.mesh = bm
+		road.position = Vector3(0, -0.2, 0); road.material_override = _std(ASPHALT, 0.92); road.name = "Roadway"; add_child(road)
+		Solid.decor(road)
+		solid_box(Vector3(0, -0.2, 0), Vector3(S + 60.0, 0.4, S + 60.0))
+		_gcol = PackedVector3Array())
+	for blk in data.blocks: _q.append(func(): _sidewalk(blk))
+	_q.append(func():                          # (raw arrays: SurfaceTool.commit of Midtown's sidewalks alone was a 50 ms frame)
+		var arr := []; arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = _gv; arr[Mesh.ARRAY_NORMAL] = _gn; arr[Mesh.ARRAY_COLOR] = _gc
+		var am := ArrayMesh.new(); am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new(); mi.name = "Sidewalks"; mi.mesh = am; mi.material_override = _std(Color.WHITE, 0.9, true)
+		add_child(mi); Solid.decor(mi)
+		_gv = PackedVector3Array(); _gn = PackedVector3Array(); _gc = PackedColorArray())
+	_q.append(func(): _concave(_gcol); _gcol = PackedVector3Array())
+	_q.append(_grass)
+	_q.append(_trees)
+	var lamps: Array = data.get("lamps", [])
+	for i in range(0, lamps.size(), 300): _q.append(func(): for l in lamps.slice(i, i + 300): _lamp(l))
+	var marks: Array = data.marks
+	for i in range(0, marks.size(), 300): _q.append(func(): for m in marks.slice(i, i + 300): _mark(m))
+
+func _sidewalk(blk: Dictionary) -> void:
+	var t: Array = blk.tris
+	for i in range(0, t.size(), 6):
+		var a := Vector3(t[i], KERB, t[i + 1]); var b := Vector3(t[i + 2], KERB, t[i + 3]); var c := Vector3(t[i + 4], KERB, t[i + 5])
+		_gtri(a, b, c, Vector3.UP, SIDEWALK); _gcol.append_array([a, b, c])
+	for ring in blk.rings:                                     # the kerb faces (whichever way the ring winds: face OUT of the block)
+		var r := PackedVector2Array()
+		for p in ring: r.append(Vector2(p[0], p[1]))
+		for i in r.size():
+			var p0: Vector2 = r[i]; var p1: Vector2 = r[(i + 1) % r.size()]
+			var d := p1 - p0
+			if d.length() < 0.01: continue
+			var n := Vector2(d.y, -d.x).normalized()
+			if _in_block(blk, (p0 + p1) * 0.5 + n * 0.05): n = -n
+			var q := [Vector3(p0.x, 0, p0.y), Vector3(p1.x, 0, p1.y), Vector3(p1.x, KERB, p1.y), Vector3(p0.x, KERB, p0.y)]
+			var nn := Vector3(n.x, 0, n.y)
+			_gtri(q[0], q[1], q[2], nn, SIDEWALK * 0.85); _gtri(q[0], q[2], q[3], nn, SIDEWALK * 0.85)
+			_gcol.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+
+## _tri into the sidewalk arrays (same winding rule: Godot front faces are clockwise)
+func _gtri(a: Vector3, b: Vector3, c: Vector3, nn: Vector3, col: Color) -> void:
+	var t := [a, b, c] if (b - a).cross(c - a).dot(nn) <= 0.0 else [a, c, b]
+	var lc := col.srgb_to_linear()
+	for p in t: _gv.append(p); _gn.append(nn); _gc.append(lc)
+
+## parks: grass on the sidewalk level (+1 cm)
+func _grass() -> void:
+	if data.get("grass", []).is_empty(): return
 	var gst := SurfaceTool.new(); gst.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for g in data.get("grass", []):
 		for i in range(0, g.size(), 6):
 			_tri(gst, Vector3(g[i], KERB + 0.01, g[i + 1]), Vector3(g[i + 2], KERB + 0.01, g[i + 3]), Vector3(g[i + 4], KERB + 0.01, g[i + 5]), Vector3.UP, Color(0.3, 0.42, 0.2))
-	if not data.get("grass", []).is_empty():
-		var gm := MeshInstance3D.new(); gm.name = "Grass"; gm.mesh = gst.commit(); gm.material_override = _std(Color.WHITE, 0.95, true)
-		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(gm); Solid.decor(gm)
-	# street + park trees: the kit's real CC0 trees (kit/tree_kit.gd — LOD0 / LOD1 / impostor MultiMeshes); the trunk
-	# colliders stay in this body (one compound). Crowns capped at 3.5 m so a sidewalk tree doesn't fill the street.
+	var gm := MeshInstance3D.new(); gm.name = "Grass"; gm.mesh = gst.commit(); gm.material_override = _std(Color.WHITE, 0.95, true)
+	gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(gm); Solid.decor(gm)
+
+## street + park trees: the kit's real CC0 trees (kit/tree_kit.gd — LOD0 / LOD1 / impostor MultiMeshes); the trunk
+## colliders stay in this body (one compound). Crowns capped at 3.5 m so a sidewalk tree doesn't fill the street.
+func _trees() -> void:
 	var pts := []; var sizes := []
 	for t in data.get("trees", []):
 		pts.append(Vector3(t[0], KERB, t[1])); sizes.append(float(t[2]))
 		solid_cyl(Vector3(t[0], KERB + 1.6 * float(t[2]), t[1]), 0.18 * float(t[2]), 3.2 * float(t[2]))
 	if not pts.is_empty() and DisplayServer.get_name() != "headless" and OS.get_environment("IRIS_CITY2_NO_TREES") == "":   # (a server/bot draws nothing: colliders only)
 		var tk := Node3D.new(); tk.set_script(TreeKit); tk.name = "Trees"; add_child(tk)
-		tk.plant(pts, int(gen.seed) + 7, sizes, 3.5, false)
-	for l in data.get("lamps", []):
-		var at := Vector3(l[0], KERB, l[1]); var d := Vector3(l[2], 0, l[3])
-		add("box", "metal", Transform3D(Basis.from_scale(Vector3(0.16, 8.0, 0.16)), at + Vector3(0, 4.0, 0)), Color(0.22, 0.24, 0.25), 2)
-		var arm_c := at + Vector3(0, 7.9, 0) + d * 1.0
-		add("box", "metal", Transform3D(Basis(Vector3.UP.cross(d).normalized() * 0.1, Vector3.UP * 0.1, d * 2.0), arm_c), Color(0.22, 0.24, 0.25), 2)
-		add("box", "sign", Transform3D(Basis(Vector3.UP.cross(d).normalized() * 0.35, Vector3.UP * 0.14, d * 0.7), at + Vector3(0, 7.8, 0) + d * 1.9), Color(1.0, 0.9, 0.7), 2)
-		solid_box(at + Vector3(0, 4.0, 0), Vector3(0.16, 8.0, 0.16))
-	# lane marks: flat boxes, one MultiMesh per cell (M tier)
-	for m in data.marks:
-		var dir := Vector3(m[2], 0, m[3]); var side := Vector3.UP.cross(dir).normalized()
-		var c := Color(0.9, 0.9, 0.86) if int(m[6]) == 0 else Color(0.88, 0.7, 0.16)
-		add("box", "paint", Transform3D(Basis(side * float(m[5]), Vector3.UP * 0.012, dir * float(m[4])), Vector3(m[0], 0.006, m[1])), c, 2)
+		var steps: Array = tk.plant_steps(pts, int(gen.seed) + 7, sizes, 3.5, false)
+		_q = _q.slice(0, _qi + 1) + steps + _q.slice(_qi + 1)      # (run next, in order: the same city as a one-go build)
 
-func _in_block(blk: Dictionary, p: Vector2) -> bool:
+func _lamp(l: Array) -> void:
+	var at := Vector3(l[0], KERB, l[1]); var d := Vector3(l[2], 0, l[3])
+	add("box", "metal", Transform3D(Basis.from_scale(Vector3(0.16, 8.0, 0.16)), at + Vector3(0, 4.0, 0)), Color(0.22, 0.24, 0.25), 2)
+	var arm_c := at + Vector3(0, 7.9, 0) + d * 1.0
+	add("box", "metal", Transform3D(Basis(Vector3.UP.cross(d).normalized() * 0.1, Vector3.UP * 0.1, d * 2.0), arm_c), Color(0.22, 0.24, 0.25), 2)
+	add("box", "sign", Transform3D(Basis(Vector3.UP.cross(d).normalized() * 0.35, Vector3.UP * 0.14, d * 0.7), at + Vector3(0, 7.8, 0) + d * 1.9), Color(1.0, 0.9, 0.7), 2)
+	solid_box(at + Vector3(0, 4.0, 0), Vector3(0.16, 8.0, 0.16))
+
+## a lane mark: a flat box, one MultiMesh per cell (M tier)
+func _mark(m: Array) -> void:
+	var dir := Vector3(m[2], 0, m[3]); var side := Vector3.UP.cross(dir).normalized()
+	var c := Color(0.9, 0.9, 0.86) if int(m[6]) == 0 else Color(0.88, 0.7, 0.16)
+	add("box", "paint", Transform3D(Basis(side * float(m[5]), Vector3.UP * 0.012, dir * float(m[4])), Vector3(m[0], 0.006, m[1])), c, 2)
+
+static func _in_block(blk: Dictionary, p: Vector2) -> bool:
 	var rings: Array = blk.rings
 	var inside := false
 	for k in rings.size():
@@ -197,6 +299,7 @@ func _shell_st(cell: Vector3i) -> SurfaceTool:
 ## one wall of a building's shell: edge a → c (x, z), outward normal n, from y0 to y1; u = metres along the edge
 func shell_wall(cell: Vector3i, a: Vector2, c: Vector2, n: Vector2, y0: float, y1: float, P: Dictionary, bay: float) -> void:
 	var st := _shell_st(cell)
+	var sk := Vector3i(cell.x, 0, cell.z); _shell_top[sk] = maxf(_shell_top.get(sk, 0.0), y1)
 	var L := a.distance_to(c)
 	var c0 := Color(P.style, P.fh, bay, P.ground_h)
 	var c1 := Color(P.top_win, 1.0 if bay <= 0.0 else 0.0, 1.0 if P.shop else 0.0, float(P.rng.seed % 9973))
@@ -231,6 +334,7 @@ func _cap(cell: Vector3i, ring: PackedVector2Array, y: float, nn: Vector3, P: Di
 func shell_collider(cell: Vector3i, ring: PackedVector2Array, y0: float, y1: float) -> void:
 	_shell_st(cell)
 	var k := Vector3i(cell.x, 0, cell.z)
+	_occluder(k, ring, y0, y1)
 	var col: PackedVector3Array = _shell_col[k]
 	for i in ring.size():
 		var a: Vector2 = ring[i]; var c: Vector2 = ring[(i + 1) % ring.size()]
@@ -241,36 +345,82 @@ func shell_collider(cell: Vector3i, ring: PackedVector2Array, y0: float, y1: flo
 		for i in idx: col.append(Vector3(ring[i].x, y, ring[i].y))
 	_shell_col[k] = col
 
+## OCCLUSION (cities4 11-01: Midtown's side street was 266k tris in VR vs the City's 235k — the blocks BEHIND the street
+## wall were all drawn). Each building part ≥ OCC_MIN_H tall and ≥ OCC_MIN_A m² becomes an occluder prism (walls + roof)
+## pulled 0.4 m inside its footprint (an occluder must never poke out of what it stands for), one ArrayOccluder3D per
+## 60 m cell. destinations.gd turns the viewport's occlusion culling on only inside a real city (Lumen: off, as before).
+const OCC_MIN_H := 12.0
+const OCC_MIN_A := 150.0
+const OCC_INSET := 0.4
+var _occ := {}                                 ## cell -> [PackedVector3Array verts, PackedInt32Array idx]
+static var OCCLUDE := OS.get_environment("IRIS_CITY2_NO_OCC") == ""   ## (A/B)
+
+func _occluder(k: Vector3i, ring: PackedVector2Array, y0: float, y1: float) -> void:
+	if not OCCLUDE or y1 - y0 < OCC_MIN_H or ring.size() < 3: return
+	var area := 0.0
+	for i in ring.size(): area += ring[i].cross(ring[(i + 1) % ring.size()])
+	if absf(area) * 0.5 < OCC_MIN_A: return
+	var inset := Geometry2D.offset_polygon(ring, -OCC_INSET)
+	if inset.is_empty(): return
+	var r: PackedVector2Array = inset[0]
+	var tri := Geometry2D.triangulate_polygon(r)
+	if tri.is_empty(): return
+	if not _occ.has(k): _occ[k] = [PackedVector3Array(), PackedInt32Array()]
+	var v: PackedVector3Array = _occ[k][0]; var idx: PackedInt32Array = _occ[k][1]
+	var b := v.size(); var n := r.size()
+	var lo := y0 + (0.0 if y0 < 0.3 else OCC_INSET); var hi := y1 - OCC_INSET
+	for p in r: v.append(Vector3(p.x, lo, p.y))
+	for p in r: v.append(Vector3(p.x, hi, p.y))
+	for i in n:                                           # walls (occluders are two-sided: winding doesn't matter)
+		var j := (i + 1) % n
+		idx.append_array([b + i, b + j, b + n + j, b + i, b + n + j, b + n + i])
+	for i in tri: idx.append(b + n + i)                   # the roof
+	_occ[k] = [v, idx]
+
+func _flush_occluder(k: Vector3i) -> void:
+	var oc := ArrayOccluder3D.new(); oc.set_arrays(_occ[k][0], _occ[k][1])
+	var oi := OccluderInstance3D.new(); oi.occluder = oc; oi.name = "Occ_%d_%d" % [k.x, k.z]
+	add_child(oi)
+	counts.occluders = counts.get("occluders", 0) + 1
+	_occ.erase(k)
+
 # ---------------------------------------------------------------- build the batches
-func _flush() -> void:
-	for k in _shell:
-		var st: SurfaceTool = _shell[k]
-		var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = facade_mat()
-		mi.name = "Shell_%d_%d" % [k.x, k.z]
-		mi.visibility_range_end = SHELL_RANGE; mi.visibility_range_end_margin = 40.0
-		add_child(mi); Solid.decor(mi)
-		_concave(_shell_col[k])
-		counts.shells += 1
-	_shell.clear(); _shell_col.clear()
-	for key in _batches:
-		var bt: Dictionary = _batches[key]
-		var cl: Vector3i = bt.cell
-		var centre := Vector3((cl.x + 0.5) * CELL, (cl.y + 0.5) * CELL_H, (cl.z + 0.5) * CELL)
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
-		mm.mesh = module_mesh(bt.kind); mm.instance_count = bt.xf.size()
-		for i in bt.xf.size():
-			var xf: Transform3D = bt.xf[i]
-			mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - centre))
-			mm.set_instance_color(i, bt.col[i])
-		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = module_mat(MOD.has(bt.kind))
-		mi.name = "%s_%d_%d_%d_%d" % [bt.kind, cl.x, cl.y, cl.z, bt.tier]
-		mi.position = centre
-		var r: float = S_RANGE if bt.tier == 0 else M_RANGE
-		mi.visibility_range_end = r; mi.visibility_range_end_margin = r * 0.08
-		if bt.tier != 1 or not M_SHADOWS: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi); Solid.decor(mi)
-		counts.batches += 1; counts.instances += bt.xf.size()
-	_batches.clear()
+## one step per shell cell + one per module batch (queued after the buildings, so every key exists)
+func _flush_steps() -> void:
+	for k in _shell.keys(): _q.append(func(): _flush_shell(k))
+	if DisplayServer.get_name() != "headless":
+		for k in _occ.keys(): _q.append(func(): _flush_occluder(k))
+	for key in _batches.keys(): _q.append(func(): _flush_batch(key))
+
+func _flush_shell(k: Vector3i) -> void:
+	var st: SurfaceTool = _shell[k]
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = facade_mat()
+	mi.name = "Shell_%d_%d" % [k.x, k.z]
+	mi.visibility_range_end = SHELL_RANGE_TALL if _shell_top.get(k, 0.0) >= TALL_M else SHELL_RANGE; mi.visibility_range_end_margin = 40.0
+	add_child(mi); Solid.decor(mi)
+	_concave(_shell_col[k])
+	counts.shells += 1
+	_shell.erase(k); _shell_col.erase(k)
+
+func _flush_batch(key: String) -> void:
+	var bt: Dictionary = _batches[key]
+	var cl: Vector3i = bt.cell
+	var centre := Vector3((cl.x + 0.5) * CELL, (cl.y + 0.5) * CELL_H, (cl.z + 0.5) * CELL)
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+	mm.mesh = module_mesh(bt.kind); mm.instance_count = bt.xf.size()
+	for i in bt.xf.size():
+		var xf: Transform3D = bt.xf[i]
+		mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - centre))
+		mm.set_instance_color(i, bt.col[i])
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.material_override = module_mat(MOD.has(bt.kind))
+	mi.name = "%s_%d_%d_%d_%d" % [bt.kind, cl.x, cl.y, cl.z, bt.tier]
+	mi.position = centre
+	var r: float = S_RANGE if bt.tier == 0 else M_RANGE
+	mi.visibility_range_end = r; mi.visibility_range_end_margin = r * 0.08
+	if bt.tier != 1 or not M_SHADOWS: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi); Solid.decor(mi)
+	counts.batches += 1; counts.instances += bt.xf.size()
+	_batches.erase(key)
 
 # ---------------------------------------------------------------- 9-slice modules
 ## Each module is a list of boxes in a UNIT BAY frame (x −0.5…0.5 across the bay, y 0…1 up the floor, z metres OUT of
@@ -379,8 +529,12 @@ void fragment() {
 	_mats[key] = m
 	return m
 
+## (cached: a new vertex-colour StandardMaterial3D compiles its shader variant — a 47 ms step in the first city's build)
 static func _std(c: Color, rough: float, vcol := false) -> StandardMaterial3D:
+	var key := "std|%s|%.2f|%s" % [c.to_html(), rough, vcol]
+	if _mats.has(key): return _mats[key]
 	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; m.vertex_color_use_as_albedo = vcol
+	_mats[key] = m
 	return m
 
 static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, nn: Vector3, col: Color) -> void:
