@@ -14,9 +14,13 @@ extends Node
 ##   CB9 spawn + rescue still work from the far districts
 ##   CB10 nothing floats or is buried: every tower + car stands on the ground; the line's deck is under its rails
 ##   CB11 every rooftop (+25 m) inside the pose limit; CB12 the cars are real models
-##   CB13 SKY LANES (Lumen 11-01): flying cars RARE (≤ MAX_CARS), every lane planned clear; a real sphere sweep (the car's
-##        bounding sphere) along every lane touches no collider; a pose is a pure function of the clock (determinism,
-##        cruise speed); each pad car sits ON its pad (a solid deck you can land on) for its dwell
+##   CB13 THE PAD NETWORK (Lumen 11-01, Zeke 11-01): 7 flying cars, 7 different models, 6–8 pads, every leg planned
+##        clear; a real sphere sweep (the car's bounding sphere) along every leg touches no collider; a pose is a pure
+##        function of the clock (determinism, cruise speed); every car sits ON each pad (a solid deck) for its ~20 s dwell
+##        and lands on a DIFFERENT pad; no pad is ever booked by two cars; cars never come near each other in the air
+##   CB14 WEBBING A FLYING CAR (Zeke 11-01 "hitch a ride"): a web from a pad sticks to the parked car, the car lifts off
+##        on its clock path untouched, the anchor rides it, the rope holds, I'm carried along — no snap, no explosion,
+##        no teleport; letting go keeps a sane speed
 const WebSling := preload("res://scripts/web_sling.gd")
 const Movers := preload("res://scripts/city_movers.gd")
 const Kit := preload("res://scripts/city_kit.gd")
@@ -49,6 +53,7 @@ func run(n, _which: String) -> void:
 		await _rescue()
 		await _ground_contact()
 		await _skylanes()
+		await _flycar_web()
 	for line in info: print("[citytest] info ", line)
 	for k in T: print("[citytest] %s %s" % ["PASS" if T[k] else "FAIL", k])
 
@@ -310,48 +315,139 @@ func _ground_contact() -> void:
 	info.append("ground contact: %d checked, %d off the ground (first: %s); line deck misses %d (first %s)" % [n, bad.size(), bad.slice(0, 3), deck_bad, deck_first])
 	T["CB10 nothing floats or is buried: every tower + car on the ground (%d checked), the line's deck under its rails" % n] = bad.is_empty() and deck_bad == 0
 
-# ---------------------------------------------------------------- CB13 the sky lanes + pads
+# ---------------------------------------------------------------- CB13 the pad network
+func _car_rids(sl) -> Array[RID]:
+	var ex: Array[RID] = [pl.get_rid()]
+	for c in sl.cars: ex.append((c.body as CollisionObject3D).get_rid())
+	return ex
+
 func _skylanes() -> void:
 	var sl = big.get("skylanes")
-	if sl == null: T["CB13a sky lanes exist"] = false; return
+	if sl == null: T["CB13a the pad network exists"] = false; return
 	var d: Dictionary = sl.describe()
 	info.append("skylanes: %s" % d)
-	T["CB13a flying cars are RARE: %d cars ≤ %d on %d lanes, %d landing pads, no planning conflicts %s" % [d.cars, d.max_cars, d.lanes.size(), d.pads.size(), d.conflicts]] = \
-		d.cars >= 1 and d.cars <= d.max_cars and d.cars <= 8 and d.lanes.size() >= 2 and d.pads.size() >= 1 and d.conflicts.is_empty()
-	# the sweep: the car's bounding sphere every 2 m of every lane vs every collider on the world layer (pad decks excepted
-	# on the last metres down onto them: there a 1 m sphere round the car's body, which sits on the deck)
+	var models := {}
+	for m in d.models: models[m] = true
+	T["CB13a 7 flying cars, %d DIFFERENT models (≤ %d), %d landing pads (6–8), %d legs, no planning conflicts %s" % [models.size(), d.max_cars, d.pads.size(), d.legs.size(), d.conflicts]] = \
+		d.cars == 7 and models.size() == 7 and d.cars <= d.max_cars and d.pads.size() >= 6 and d.pads.size() <= 8 and d.legs.size() == d.pads.size() and d.conflicts.is_empty()
+	# the sweep: the car's bounding sphere every 2 m of every leg vs every collider on the world layer (the cars' own bodies
+	# excepted); in a pad's column (the metres straight down onto / up off a deck) a 1 m sphere round the car's body
 	var sp := SphereShape3D.new(); var small := SphereShape3D.new(); small.radius = 1.0; sp.radius = sl.CAR_R
-	var q := PhysicsShapeQueryParameters3D.new(); q.collision_mask = Layers.WORLD; q.exclude = [pl.get_rid()]
+	var q := PhysicsShapeQueryParameters3D.new(); q.collision_mask = Layers.WORLD; q.exclude = _car_rids(sl)
 	var hits := []; var n := 0
-	for li in sl.lanes.size():
-		var ln: Dictionary = sl.lanes[li]
-		var pts: PackedVector3Array = ln.pts
+	for li in sl.legs.size():
+		var lg: Dictionary = sl.legs[li]
+		var pts: PackedVector3Array = lg.pts
 		for i in range(0, pts.size(), 2):
 			var p: Vector3 = pts[i]
 			var low := false
-			for pd in sl.pads: low = low or (Vector2(p.x - pd.top.x, p.z - pd.top.z).length() < pd.r and p.y < pd.top.y + sl.CAR_R + 1.0)
+			for pd in [sl.pads[lg.from], sl.pads[lg.to]]: low = low or (Vector2(p.x - pd.top.x, p.z - pd.top.z).length() < pd.r and p.y < pd.top.y + sl.HOP + 0.5)
 			q.shape = small if low else sp
 			q.transform = Transform3D(Basis(), _w(p + (Vector3(0, 1.6, 0) if low else Vector3.ZERO)))
 			n += 1
 			var r := _space().intersect_shape(q, 1)
-			if not r.is_empty() and hits.size() < 6: hits.append("%s@%s:%s" % [ln.name, p.round(), (r[0].collider as Node).name])
+			if not r.is_empty() and hits.size() < 6: hits.append("leg%d@%s:%s" % [li, p.round(), (r[0].collider as Node).name])
 			elif not r.is_empty(): hits.append("")
-	T["CB13b no lane touches a building: %d sphere casts (r %.1f m) along %d lanes, %d hits %s" % [n, sl.CAR_R, sl.lanes.size(), hits.size(), hits.slice(0, 6)]] = hits.is_empty() and n > 300
-	# determinism + speed: the same t → the same pose; 1 s on → about SPEED metres on a cruise stretch
+	T["CB13b no leg touches a building: %d sphere casts (r %.1f m) along %d legs, %d hits %s" % [n, sl.CAR_R, sl.legs.size(), hits.size(), hits.slice(0, 6)]] = hits.is_empty() and n > 300
+	# determinism + speed: the same t → the same pose; the fastest 1 s anywhere in a lap ≈ SPEED (never more)
 	var t0 := 1000.0
-	var a: Transform3D = sl.pose(0, t0); var b: Transform3D = sl.pose(0, t0)
-	var mv: float = sl.pose(0, t0 + 1.0).origin.distance_to(a.origin)
-	T["CB13c a car's pose is a pure function of the clock (same t ⇒ same pose; %.1f m in 1 s on the express)" % mv] = a.is_equal_approx(b) and mv > sl.SPEED * 0.8 and mv < sl.SPEED * 1.05
-	# the pad: the car's pose at its pad sample (+ half the dwell) is ON the deck; a ray from above lands on the deck
-	var ok_pad: bool = not sl.pads.is_empty(); var msg := []
-	for li in sl.lanes.size():
-		var ln: Dictionary = sl.lanes[li]
-		if int(ln.pad) < 0: continue
-		var tp: float = ln.t[int(ln.pad)] + sl.DWELL * 0.5
-		var on: Vector3 = sl.pose(li, tp).origin
-		var top: Vector3 = ln.pad_top
-		var hit := _ray(_w(top + Vector3(0, 6, 0)), _w(top - Vector3(0, 3, 0)))
+	var same: bool = sl.pose(0, t0).is_equal_approx(sl.pose(0, t0)) and sl.pose(3, t0 + 77.7).is_equal_approx(sl.pose(3, t0 + 77.7))
+	var vmax := 0.0; var tt := 0.0
+	while tt < sl.lap:
+		vmax = maxf(vmax, sl.pose(0, t0 + tt + 1.0).origin.distance_to(sl.pose(0, t0 + tt).origin)); tt += 0.5
+	T["CB13c a car's pose is a pure function of the clock (same t ⇒ same pose; top speed %.1f m/s ≈ %.0f)" % [vmax, sl.SPEED]] = same and vmax > sl.SPEED * 0.8 and vmax < sl.SPEED * 1.05
+	# every pad: car 0 mid-dwell is ON that pad's deck (a ray from above lands on the deck at the top), parked ~DWELL s
+	var ok_pad: bool = sl.pads.size() >= 6; var msg := []
+	for li in sl.legs.size():
+		var lg: Dictionary = sl.legs[li]
+		var tp: float = sl.starts[li] + sl.DWELL * 0.5 - float(sl.cars[0].off)
+		var on: Vector3 = sl.pose(0, tp).origin
+		var top: Vector3 = sl.pads[lg.from].top
+		var rq := PhysicsRayQueryParameters3D.create(_w(top + Vector3(0, 6, 0)), _w(top - Vector3(0, 3, 0)), Layers.WORLD); rq.exclude = _car_rids(sl)
+		var hit := _space().intersect_ray(rq)                      # (the cars parked right now aren't the deck)
 		var deck_y: float = city.to_local(hit.position).y if not hit.is_empty() else -999.0
-		msg.append("%s car %.2f m off the pad, deck at %.2f (top %.2f)" % [ln.name, on.distance_to(top), deck_y, top.y])
-		ok_pad = ok_pad and on.distance_to(top) < 0.05 and abs(deck_y - top.y) < 0.1
-	T["CB13d each pad car parks ON its pad (a solid deck): %s" % [msg]] = ok_pad
+		var stay := 0.0; var u := tp
+		while sl.parked_on(0, u) == lg.from and stay < 60.0: u -= 0.1
+		var u2 := tp
+		while sl.parked_on(0, u2) == lg.from and stay < 60.0: u2 += 0.1; stay = u2 - u
+		msg.append("pad%d %.2f m, deck %.2f/%.2f, %.0f s" % [lg.from, on.distance_to(top), deck_y, top.y, stay])
+		ok_pad = ok_pad and on.distance_to(top) < 0.05 and abs(deck_y - top.y) < 0.1 and abs(stay - sl.DWELL) < 0.5
+	T["CB13d every car sits ON each pad (a solid deck) for its ~%.0f s dwell: %s" % [sl.DWELL, msg]] = ok_pad
+	# the tour: every leg ends on a DIFFERENT pad, every pad is on the tour
+	var seen := {}; var diff := true
+	for lg in sl.legs: seen[lg.from] = true; diff = diff and lg.from != lg.to
+	T["CB13e every leg lands on a DIFFERENT pad, the tour visits all %d pads (lap %.0f s)" % [sl.pads.size(), sl.lap]] = diff and seen.size() == sl.pads.size()
+	# no double-booking + no near misses: a whole lap every 0.25 s — never two cars in one pad's zone (deck + its column),
+	# never two cars closer than 2 car spheres + 2 m anywhere
+	var worst_pad := 0; var min_sep := INF; var where := ""
+	tt = 0.0
+	while tt < sl.lap:
+		var ps := []
+		for k in sl.cars.size(): ps.append(sl.pose(k, t0 + tt).origin)
+		for pd in sl.pads:
+			var c := 0
+			for p in ps: if Vector2(p.x - pd.top.x, p.z - pd.top.z).length() < pd.r + sl.CAR_R and p.y < pd.top.y + sl.HOP + sl.CAR_R: c += 1
+			worst_pad = maxi(worst_pad, c)
+		for a in ps.size():
+			for b in range(a + 1, ps.size()):
+				var dd: float = (ps[a] as Vector3).distance_to(ps[b])
+				if dd < min_sep: min_sep = dd; where = "cars %d/%d at %s" % [a, b, (ps[a] as Vector3).round()]
+		tt += 0.25
+	T["CB13f no pad double-booked over a whole lap (most cars at one pad: %d), cars ≥ %.0f m apart in the air (closest %.1f m, %s)" % [worst_pad, 2.0 * sl.CAR_R + 2.0, min_sep, where]] = \
+		worst_pad <= 1 and min_sep >= 2.0 * sl.CAR_R + 2.0
+
+# ---------------------------------------------------------------- CB14 webbing a flying car
+## car 0 parked with 3 s of its dwell left: I stand on the pad beside it, web its roof, it lifts off on its clock path,
+## 14 s of riding: the anchor stays ON the car, the car is exactly where the clock says (kinematic, untouched by me),
+## the rope holds (stretch small, never snaps), I'm carried along, no step jumps (teleport) or crazy speeds (explosion)
+func _flycar_web() -> void:
+	var sl = big.get("skylanes")
+	if sl == null or sl.cars.is_empty(): T["CB14 a flying car to web"] = false; return
+	var k := 0
+	var car: AnimatableBody3D = sl.cars[k].body
+	var now0 := Kit.now() - Kit.t_add
+	var ph: Array = sl.phase_of(k, now0)
+	var want: float = float(sl.starts[(int(ph[0]) + 1) % sl.legs.size()]) + sl.DWELL - 3.0                 # the NEXT dwell, 3 s before lift-off
+	Kit.t_add = fposmod(want - fposmod(now0 + float(sl.cars[k].off), sl.lap), sl.lap)
+	await _frames(2)
+	var pad_i: int = sl.parked_on(k, Kit.now())
+	var pd: Dictionary = sl.pads[maxi(pad_i, 0)]
+	var cx: Transform3D = sl.car_world(k)
+	var side: Vector3 = cx.basis.x.normalized()
+	await _put(_w(pd.top) + side * minf(4.6, float(pd.r) - 0.6) + Vector3(0, 0.05, 0))
+	await _frames(3)
+	var aim: Vector3 = sl.car_world(k) * Vector3(0, float(sl.MODELS[sl.cars[k].model][2]) * 0.8, 0)
+	var eye: Vector3 = pl._cam.global_position
+	var hit: Dictionary = pl.web_shoot(1, (aim - eye).normalized(), true)
+	var w = pl._web.webs[1]
+	var on_car: bool = w != null and w.body == car
+	var start_car: Vector3 = car.global_position; var start_me: Vector3 = pl.global_position
+	var worst_anchor := 0.0; var worst_car := 0.0; var stretch := 0.0; var jump := 0.0; var vmax := 0.0; var held := 0
+	var prev: Vector3 = pl.global_position
+	var steps := int(14.0 / get_physics_process_delta_time())
+	for i in steps:
+		await get_tree().physics_frame
+		var ww = pl._web.webs[1]
+		if ww == null or ww.body != car: break
+		held += 1
+		var cmd: Transform3D = car.get_meta("cmd_xf")
+		worst_anchor = maxf(worst_anchor, (ww.anchor as Vector3).distance_to(cmd * (ww.local as Vector3)))
+		worst_car = maxf(worst_car, cmd.origin.distance_to(sl.car_world(k, sl.placed_t).origin))
+		stretch = maxf(stretch, (pl.global_position + pl.CHEST).distance_to(ww.anchor) - float(ww.len))
+		jump = maxf(jump, pl.global_position.distance_to(prev)); prev = pl.global_position
+		vmax = maxf(vmax, pl.velocity.length())
+	var car_moved: float = car.global_position.distance_to(start_car); var me_moved: float = pl.global_position.distance_to(start_me)
+	var gap: float = pl.global_position.distance_to(car.global_position)
+	var held_all := held == steps
+	pl.web_release(1)
+	await _frames(2)
+	var v_after: float = pl.velocity.length()
+	info.append("flycar web: car %s on pad %d, hit %s on the car %s, held %d/%d steps, car moved %.1f m (clock-exact ≤ %.4f m), me %.1f m, gap at the end %.1f m, anchor vs car worst %.4f m, stretch %.3f m, biggest step %.3f m, top speed %.1f m/s, after letting go %.1f m/s" % [sl.cars[k].model, pad_i, not hit.is_empty(), on_car, held, steps, car_moved, worst_car, me_moved, gap, worst_anchor, stretch, jump, vmax, v_after])
+	T["CB14a a web sticks to a parked flying car (%s on pad %d) and HOLDS while it lifts off + flies (%d/%d steps)" % [sl.cars[k].model, pad_i, held, steps]] = on_car and pad_i >= 0 and held_all
+	T["CB14b the car is untouched (on its clock path ≤ 1 cm while I hang on it) and the anchor rides it (≤ 2 cm)"] = on_car and worst_car < 0.01 and worst_anchor < 0.02
+	T["CB14c I'm carried along (car %.0f m, me %.0f m, ≤ %.0f m behind at the end; the rope stretches ≤ %.2f m)" % [car_moved, me_moved, gap, stretch]] = \
+		on_car and car_moved > 40.0 and me_moved > car_moved * 0.6 and gap < 45.0 and stretch < 0.5
+	T["CB14d no explosion, no teleport (biggest step %.2f m, top speed %.1f m/s ≤ %.0f, %.1f m/s after letting go)" % [jump, vmax, sl.SPEED * 1.8, v_after]] = \
+		on_car and jump < 0.6 and vmax < sl.SPEED * 1.8 and v_after < sl.SPEED * 1.8
+	pl._web.release_all(Vector3.ZERO)
+	Kit.t_add = 0.0

@@ -1,11 +1,15 @@
 extends Node
 const WebSling := preload("res://scripts/web_sling.gd")
 const WebLook := preload("res://scripts/web_look.gd")
+const SkyLanes := preload("res://scripts/city_skylanes.gd")
 ## POWERS (Zeke 10-25: "superpowers, choosable in the menu … or anyone else that we give that power").
 ## Lives at /root/Net/Powers (Net makes it) so its RPCs have the same path on every peer.
 ##   · LIST = the powers that exist. Each player PICKS one (Settings ▸ Powers; saved in Settings powers/power).
 ##   · the SERVER decides who may: [powers] open = true (default) ⇒ anyone may pick any power; open = false ⇒ only
 ##     hosts (admins) + people a host GAVE it to (grants by name, saved in server.cfg). Hosts give/take in the menu.
+##   · a web on a FLYING CAR (city_skylanes.gd, 11-01) goes up as "car:K" + a car-local point: the server checks it
+##     against ITS OWN pose of car K from the shared clock (the point is on that car, the car is within reach of you), and
+##     every peer draws the strand to its own pose of the car — they all agree with no car traffic at all
 ##   · WEB SLINGING (web_sling.gd): the swinger's own client simulates its motion (like all locomotion here) and tells
 ##     the server when a web sticks / lets go; the server checks (has the power? anchor within reach of where it
 ##     knows that person is? rate) and relays; everyone draws that person's web lines from their hand to the anchor.
@@ -19,6 +23,8 @@ const LIST := {
 	"flight": {"name": "Flight", "desc": "Desktop: jump, then Space again in the air = fly. WASD = where you look, Space up, C down, Shift fast, nothing = hover; double-tap Space = stop.\nVR: jump (A — tap, or HOLD for a bigger jump), then A again in the air = fly. Make a FIST and punch out where you want to go (further = faster, both fists = boost); open hands = hover; left stick drifts. A twice = stop."},
 }
 const WEB_REACH_SLACK := 12.0          ## server: an anchor may be RANGE + this from where it last saw you (latency)
+const CAR_STICK_SLACK := 14.0          ## server: a web on a FLYING CAR — the reported stick point may be this far from where the
+                                       ## server's own clock puts that point of the car (22 m/s × ~0.5 s of latency + jitter)
 
 var picked := {}                       ## peer id -> power id ("" = none). Offline: key 0.
 var webs := {}                         ## peer id -> {hand: anchor Vector3}
@@ -170,6 +176,8 @@ func web_event(hand: int, on: bool, at: Vector3, body = null) -> void:
 	var ref := ""; var loc := Vector3.ZERO
 	if on and body is RigidBody3D and "prop_id" in body and is_instance_valid(body):
 		ref = str(body.prop_id); loc = body.global_transform.affine_inverse() * at
+	elif on and body is Node3D and is_instance_valid(body) and (body as Node).has_meta("flycar"):
+		ref = "car:%d" % int(body.get_meta("flycar")); loc = WebSling.body_xf(body).affine_inverse() * at
 	if Net.online() and not Net.is_server:
 		_web_up.rpc_id(1, hand, on, at)
 		if ref != "": _web_prop_up.rpc_id(1, hand, ref, loc)
@@ -203,10 +211,25 @@ func _web_up(hand: int, on: bool, at: Vector3) -> void:
 func _web_prop_up(hand: int, ref: String, loc: Vector3) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
-	if not Net.names.has(id) or hand < 0 or hand > 2 or not loc.is_finite() or loc.length() > 6.0 or not Props._props.has(ref): return
+	if not Net.names.has(id) or hand < 0 or hand > 2 or not loc.is_finite() or loc.length() > 6.0: return
 	if not (webs.has(id) and webs[id].has(hand)): return               # (only for a web the server accepted)
+	if ref.begins_with("car:"):
+		if not _car_stick_ok(id, ref, loc, webs[id][hand]): return
+	elif not Props._props.has(ref): return
 	_web_prop(id, hand, ref, loc)
 	for other in Net.names.keys(): if other != id: _web_prop_down.rpc_id(other, id, hand, ref, loc)
+
+## server: is a web on flying car "car:K" at car-local `loc` real? The car exists, the point is on it (inside its
+## size), where the SERVER's clock puts that point is within reach of the swinger + near the stick point it accepted
+func _car_stick_ok(id: int, ref: String, loc: Vector3, at: Vector3) -> bool:
+	var sl = SkyLanes.current
+	if sl == null or not is_instance_valid(sl): return false
+	var k := int(ref.substr(4))
+	if not ref.substr(4).is_valid_int() or k < 0 or k >= sl.cars.size(): return false
+	var dim: Array = SkyLanes.MODELS[sl.cars[k].model]
+	if absf(loc.x) > float(dim[0]) * 0.5 + 0.6 or absf(loc.z) > float(dim[1]) * 0.5 + 0.6 or loc.y < -0.6 or loc.y > float(dim[2]) + 0.6: return false
+	var now_at: Vector3 = sl.car_world(k) * loc
+	return now_at.distance_to(at) <= CAR_STICK_SLACK and _in_reach(id, now_at)
 
 @rpc("authority", "reliable")
 func _web_prop_down(id: int, hand: int, ref: String, loc: Vector3) -> void:
@@ -265,6 +288,8 @@ func _clear_webs(id: int) -> void:
 ## the anchor of someone's web right now (it rides a prop it's stuck to)
 func _anchor_now(id: int, h: int) -> Vector3:
 	var pk = _props_of.get("%d:%d" % [id, h])
+	if pk != null and str(pk[0]).begins_with("car:") and SkyLanes.current and is_instance_valid(SkyLanes.current):
+		return SkyLanes.current.car_world(int(str(pk[0]).substr(4))) * (pk[1] as Vector3)     # rides MY pose of that car (same clock)
 	if pk != null and Props._props.has(pk[0]): return Props._props[pk[0]].global_transform * (pk[1] as Vector3)
 	return webs[id][h]
 

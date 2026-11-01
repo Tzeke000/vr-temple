@@ -94,6 +94,20 @@ static func fling_speed(pull_mps: float) -> float:
 ## it: the strand flew its whole 55 m through the ground. Now: if the reach chest → muzzle crosses a surface, the web
 ## sticks right there (the hand is in it), and a muzzle inside a solid hits it at once (hit_from_inside).
 func find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos := Vector3.INF, vel := Vector3.ZERO, safe_from := Vector3.INF) -> Dictionary:
+	return _on_mover_node(_find_anchor(space, origin, dir, body_pos, vel, safe_from))
+
+## a hit on a KINEMATIC MOVER (crane hook, train, a flying car — city_kit.kin_move) is where its collider was at the last
+## physics step; its node (+ cmd_xf, which the anchor rides) is already at this step's pose. Same body-local point,
+## expressed at the node's pose — else the anchor starts a step behind (11-01: 0.24 m on a 22 m/s flying car).
+static func _on_mover_node(hit: Dictionary) -> Dictionary:
+	if hit.is_empty(): return hit
+	var col = hit.get("collider")
+	if col is AnimatableBody3D and is_instance_valid(col) and (col as Node).has_meta("cmd_xf"):
+		var px: Transform3D = PhysicsServer3D.body_get_state((col as CollisionObject3D).get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM)
+		hit["pos"] = (col.get_meta("cmd_xf") as Transform3D) * (px.affine_inverse() * (hit.pos as Vector3))
+	return hit
+
+func _find_anchor(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, body_pos := Vector3.INF, vel := Vector3.ZERO, safe_from := Vector3.INF) -> Dictionary:
 	dir = dir.normalized()
 	if safe_from.is_finite() and safe_from.distance_to(origin) > 0.01:
 		var qs := PhysicsRayQueryParameters3D.create(safe_from, origin, Layers.WORLD | Layers.PROPS)
@@ -157,7 +171,7 @@ func fire(hand: int, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vec
 	if not hit.is_empty() and hit.assisted: stats.assisted += 1
 	var to: Vector3 = hit.pos if not hit.is_empty() else origin + dir.normalized() * RANGE
 	var col: Node3D = hit.get("collider") as Node3D
-	var loc: Vector3 = (col.global_transform.affine_inverse() * to) if col else to
+	var loc: Vector3 = (body_xf(col).affine_inverse() * to) if col else to
 	shots[hand] = {"from": origin, "to": to, "dir": (to - origin).normalized(), "dist": origin.distance_to(to), "travelled": 0.0,
 		"hit": hit, "hold": true, "local": loc}
 	fired.emit(hand, origin, to, not hit.is_empty())
@@ -174,7 +188,7 @@ func step_shots(dt: float, hand_pos: Array, body_pos: Vector3) -> void:
 		var s = shots[h]
 		if s == null: continue
 		var col = s.hit.get("collider") if not s.hit.is_empty() else null
-		if col != null and is_instance_valid(col): s["to"] = (col as Node3D).global_transform * (s["local"] as Vector3)   # rides a moving target
+		if col != null and is_instance_valid(col): s["to"] = body_xf(col) * (s["local"] as Vector3)   # rides a moving target
 		s["travelled"] = float(s["travelled"]) + float(T.web_speed_mps) * dt
 		if h < hand_pos.size(): s["from"] = hand_pos[h]
 		var d_now: float = (s["from"] as Vector3).distance_to(s["to"])
@@ -218,7 +232,7 @@ func _attach(hand: int, hit: Dictionary, body_pos: Vector3) -> void:
 		                                                                  #   STRAIGHT at the exact distance — zero slack, NO pull; walk toward
 		                                                                  #   it and it sags (one-sided rope), reel to pull
 		Props.claim_now(col)                                              # online: simulate it here so the rope can pull it
-	webs[hand] = {"anchor": hit.pos, "len": L, "tug": tug, "reel": 0.0, "body": col, "local": col.global_transform.affine_inverse() * hit.pos if col else hit.pos,
+	webs[hand] = {"anchor": hit.pos, "len": L, "tug": tug, "reel": 0.0, "body": col, "local": body_xf(col).affine_inverse() * hit.pos if col else hit.pos,
 		"normal": hit.get("normal", Vector3.ZERO), "arm": NAN, "peak": 0.0, "tension": 0.0, "stroke": false, "damage": 0.0, "strand_id": -1}
 	attached.emit(hand, hit.pos)
 
@@ -466,6 +480,10 @@ func _constrain(h: int, p: Vector3, v: Vector3, dt: float) -> Vector3:
 	b.linear_velocity -= dv_rad * (1.0 - share_me)
 	b.sleeping = false
 	return v + (dvr - dv_rad) + dv_rad * share_me
+
+## where something a web is on IS this step: a kinematic mover's commanded pose (city_kit.kin_move "cmd_xf"), else its node
+static func body_xf(b: Node3D) -> Transform3D:
+	return b.get_meta("cmd_xf") if b.has_meta("cmd_xf") else b.global_transform
 
 ## webs on something that moves (a door, a lift, a prop, a CRANE HOOK, the TRAIN): the anchor rides it.
 ## (Zeke 10-29 big city: the moving crane / train / ferris wheel are AnimatableBody3D — a StaticBody3D subclass, so the

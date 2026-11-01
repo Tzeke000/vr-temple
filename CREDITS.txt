@@ -30,6 +30,17 @@ THE BIG CITY (scripts/city_big.gd, Zeke 2026-10-29) — street cars (props/city_
 - Districts inspired by Iris's music videos "Be My One" (the neon rooftop city) and the police chase. Every building, crane,
   bridge, the ferris wheel and the train are generated in code (no other third-party assets; no map data).
 
+LUMEN'S FLYING CARS (scripts/city_skylanes.gd, Zeke 2026-11-01) — props/flycars, converted for VR by Iris (Blender:
+  re-oriented, scaled, decimated to ≤ 14k triangles, a vertex-colour far copy; props/flycars/SOURCES.md). All CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), downloaded from Sketchfab (free, licence checked), changes made:
+- "Hover car" by Ihor SDK — https://sketchfab.com/3d-models/hover-car-703eba5d2b60405dbeaf53552331ec24
+- "Airspeeder" by dylanheyes — https://sketchfab.com/3d-models/airspeeder-b9750cb9f120484a9c0bd9e85e0af6e6
+- "ATRA" by jah3d — https://sketchfab.com/3d-models/atra-891bc0a319ad4ac4a111c6d2b67ffd9b
+- "a8 glider hovercar" by amogusstrikesback2 — https://sketchfab.com/3d-models/a8-glider-hovercar-0b11e1f69f3249e597193a33b0967c4f
+- "Hover Car" by ReiSakisaka — https://sketchfab.com/3d-models/hover-car-6271fd53935241398adb496b5bee14f5
+- "Floating Futuristic Cyber Car JFG" by Jesus Fernandez Garcia — https://sketchfab.com/3d-models/floating-futuristic-cyber-car-jfg-7d7f9ca7082d4df0aecb7c4ac692d8d1
+- "Futuristic Car" by Dev Anand — https://sketchfab.com/3d-models/futuristic-car-61f388fc0abd44d4b811de0e5aeebf51
+
 ENGINE & ADD-ONS
 - Godot Engine (MIT) — godotengine.org
 - Godot XR Tools (MIT) — GodotVR

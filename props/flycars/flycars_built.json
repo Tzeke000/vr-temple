@@ -1,0 +1,191 @@
+{
+ "skyliner": {
+  "src_tris": 47602,
+  "tris": 13719,
+  "far_tris": 1200,
+  "materials": 3,
+  "size": [
+   3.03,
+   5.6,
+   1.56
+  ],
+  "lo": [
+   -1.51,
+   -2.8,
+   0.0
+  ],
+  "hi": [
+   1.51,
+   2.8,
+   1.56
+  ],
+  "source": {
+   "name": "Hover car",
+   "author": "Ihor SDK",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/hover-car-703eba5d2b60405dbeaf53552331ec24"
+  }
+ },
+ "airspeeder": {
+  "src_tris": 23294,
+  "tris": 13720,
+  "far_tris": 1199,
+  "materials": 7,
+  "size": [
+   3.88,
+   4.6,
+   1.03
+  ],
+  "lo": [
+   -1.94,
+   -2.3,
+   0.0
+  ],
+  "hi": [
+   1.94,
+   2.3,
+   1.03
+  ],
+  "source": {
+   "name": "Airspeeder",
+   "author": "dylanheyes",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/airspeeder-b9750cb9f120484a9c0bd9e85e0af6e6"
+  }
+ },
+ "atra": {
+  "src_tris": 24441,
+  "tris": 13719,
+  "far_tris": 1706,
+  "materials": 2,
+  "size": [
+   1.88,
+   5.4,
+   1.57
+  ],
+  "lo": [
+   -0.94,
+   -2.7,
+   0.0
+  ],
+  "hi": [
+   0.94,
+   2.7,
+   1.57
+  ],
+  "source": {
+   "name": "ATRA",
+   "author": "jah3d",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/atra-891bc0a319ad4ac4a111c6d2b67ffd9b"
+  }
+ },
+ "glider": {
+  "src_tris": 13248,
+  "tris": 13152,
+  "far_tris": 1572,
+  "materials": 3,
+  "size": [
+   2.6,
+   5.2,
+   1.12
+  ],
+  "lo": [
+   -1.3,
+   -2.6,
+   0.0
+  ],
+  "hi": [
+   1.3,
+   2.6,
+   1.12
+  ],
+  "source": {
+   "name": "a8 glider hovercar",
+   "author": "amogusstrikesback2",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/a8-glider-hovercar-0b11e1f69f3249e597193a33b0967c4f"
+  }
+ },
+ "raven": {
+  "src_tris": 16358,
+  "tris": 13720,
+  "far_tris": 3952,
+  "materials": 9,
+  "size": [
+   1.94,
+   4.9,
+   1.13
+  ],
+  "lo": [
+   -0.97,
+   -2.45,
+   0.0
+  ],
+  "hi": [
+   0.97,
+   2.45,
+   1.13
+  ],
+  "source": {
+   "name": "Hover Car",
+   "author": "ReiSakisaka",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/hover-car-6271fd53935241398adb496b5bee14f5"
+  }
+ },
+ "wedge": {
+  "src_tris": 2944,
+  "tris": 2944,
+  "far_tris": 1200,
+  "materials": 2,
+  "size": [
+   2.89,
+   4.6,
+   1.36
+  ],
+  "lo": [
+   -1.44,
+   -2.3,
+   0.0
+  ],
+  "hi": [
+   1.44,
+   2.3,
+   1.36
+  ],
+  "source": {
+   "name": "Floating Futuristic Cyber Car JFG",
+   "author": "Jesus Fernandez Garcia",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/floating-futuristic-cyber-car-jfg-7d7f9ca7082d4df0aecb7c4ac692d8d1"
+  }
+ },
+ "davis": {
+  "src_tris": 21558,
+  "tris": 13719,
+  "far_tris": 1200,
+  "materials": 14,
+  "size": [
+   2.63,
+   5.0,
+   1.7
+  ],
+  "lo": [
+   -1.32,
+   -2.5,
+   0.0
+  ],
+  "hi": [
+   1.32,
+   2.5,
+   1.7
+  ],
+  "source": {
+   "name": "Futuristic Car",
+   "author": "Dev Anand",
+   "licence": "CC-BY",
+   "url": "https://sketchfab.com/3d-models/futuristic-car-61f388fc0abd44d4b811de0e5aeebf51"
+  }
+ }
+}
