@@ -227,7 +227,7 @@ func decide(sender: int, to: String, head: Vector3, others: Array, sitting: bool
 ## the CLIENT side: the authority said go. Load the place first (behind the notice), then move me.
 func go(to: String, at: Vector3, face: Vector3) -> void:
 	for id in cities:
-		if Vector2(at.x - cities[id].pos.x, at.z - cities[id].pos.z).length() < SLOT_W:
+		if _slot_dist(at, cities[id].pos) == 0.0:                # (the slot you land in — not its neighbours 1 km off)
 			_say("Loading %s…" % dest_label(id))
 			await get_tree().process_frame; await get_tree().process_frame    # (the notice draws before the build stalls)
 			ensure(id)
