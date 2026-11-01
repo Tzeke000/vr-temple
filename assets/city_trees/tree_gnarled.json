@@ -1,0 +1,37 @@
+{
+ "name": "gnarled",
+ "source_gltf": "island_tree_01_1k.gltf",
+ "units": "metres, +Y up, base at origin",
+ "height_m": 11.0,
+ "crown_radius_m": 5.202,
+ "crown_base_height_m": 2.383,
+ "max_horizontal_extent_m": 6.287,
+ "trunk_radius_m_at_1.3m": 0.579,
+ "tris": {
+  "lod0": 4969,
+  "lod1": 1186
+ },
+ "impostor": {
+  "file": "tree_gnarled_impostor.png",
+  "atlas_px": [
+   1024,
+   256
+  ],
+  "tiles": [
+   "front: camera on +Z looking -Z",
+   "right: camera on +X looking -X",
+   "back: camera on -Z looking +Z",
+   "left: camera on -X looking +X"
+  ],
+  "tile_px": [
+   256,
+   256
+  ],
+  "tile_world_width_m": 13.0,
+  "tile_world_height_m": 13.0,
+  "base_anchor": "bottom-centre of each tile = tree origin",
+  "alpha": "straight"
+ },
+ "scale_from_source": 2.1879894733428955,
+ "credit": "Island Tree 01 by Rob Tuytel, Rico Cilliers \u2014 Poly Haven, CC0 1.0"
+}

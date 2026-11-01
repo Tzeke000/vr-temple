@@ -90,7 +90,7 @@ for e in els:
     try:
         poly = Polygon(pts).buffer(0)
     except Exception: continue
-    if poly.is_empty or poly.area < 20.0: continue
+    if poly.is_empty or poly.area < 0.3 or poly.area < 20.0 and (num(t.get("height")) or 0.0) < 300.0: continue   # (slim: only a supertall's spire)
     if poly.geom_type == "MultiPolygon": poly = max(poly.geoms, key=lambda g: g.area)
     if not sq.contains(poly.centroid): continue
     (parts if isp and not isb else outl).append((e["id"], t, poly))
@@ -119,10 +119,11 @@ def height(t, area):
 
 out_b = []; foot = []; polys = []
 for bid, t, poly in blds:
-    poly = poly.simplify(0.35, preserve_topology=True)
-    if poly.is_empty or poly.geom_type != "Polygon" or poly.area < 20.0: continue
+    if poly.area > 20.0: poly = poly.simplify(0.35, preserve_topology=True)     # (a slim spire would collapse)
+    if poly.is_empty or poly.geom_type != "Polygon" or poly.area < 0.3: continue
     poly = shapely.geometry.polygon.orient(poly, 1.0)
     h, mh, lv = height(t, poly.area)
+    if poly.area < 20.0 and h < 300.0: continue          # (sheds, kiosks + slivers out; a supertall's slim spire sections — the Burj's — in)
     if h - mh < 2.5: continue
     ring = [[round(x * A.scale, 2), round(z * A.scale, 2)] for x, z in list(poly.exterior.coords)[:-1]]
     d = {"id": bid, "p": ring, "h": round(h * A.scale, 1), "min_h": round(mh * A.scale, 1), "kind": kind_of(t, h, poly.area)}

@@ -15,6 +15,8 @@ func _ready() -> void:
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	_env()
+	for we in find_children("*", "WorldEnvironment", true, false):        # (a kit sheet shows pieces, not the game's dusk haze)
+		we.environment.fog_density = float(args.get("fog", "0.0025"))
 	cam = Camera3D.new(); cam.fov = 75.0; cam.far = 2000.0; add_child(cam); cam.current = true
 	city = Node3D.new(); city.name = "Kit"; add_child(city)
 	var t0 := Time.get_ticks_msec()
@@ -110,9 +112,9 @@ func _ready() -> void:
 		"taper_corner": [xc + Vector3(60, 30, 40), xc + Vector3(75, 0, -10)],
 		"prefab_row": [Vector3(-6, 8, 50), Vector3(30, 25, -20)],
 		"skins": [Vector3(-175, 40, 165), Vector3(-175, 0, 118)],
-		"catalogue": [Vector3(285, 70, 40), Vector3(285, 10, -90)],
+		"catalogue": [Vector3(285, 55, 15), Vector3(285, 15, -95)],
 		"trees": [Vector3(-100, 4, 85), Vector3(-90, 4, 60)],
-		"overview": [Vector3(160, 170, 170), Vector3(10, 0, -40)],
+		"overview": [Vector3(110, 120, 120), Vector3(10, 0, -40)],
 	}
 	_place(V.avenue_street)
 	if args.has("checks"): _checks.call_deferred()

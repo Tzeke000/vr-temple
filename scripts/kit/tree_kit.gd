@@ -8,9 +8,9 @@ extends Node3D
 ##   IMPOSTOR one camera-facing quad per tree (Y-axis billboard) — its shader picks the view tile (front/right/back/left)
 ##            from the camera's angle round the tree's own yaw … IMP_END
 ## RENDER: a MultiMesh per (species × level × CELL cell) ⇒ a street of 30 trees ≈ a handful of draws. Shadows only from
-## LOD0 + LOD1. COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
+## LOD0. COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
 ## No model files ⇒ the procedural fallback (city2.gd's trunk + crown), so the kit always works.
-const LOD0_END := 45.0
+const LOD0_END := 30.0                     ## (45 → 30 m, 11-01: a junction with 38 street trees drew 577k tris)
 const LOD1_END := 130.0
 const IMP_END := 450.0
 const CELL := 50.0
@@ -31,9 +31,13 @@ static func species() -> Array:
 			var l0 := _mesh_of(DIR.path_join(base + "_lod0.glb")); var l1 := _mesh_of(DIR.path_join(base + "_lod1.glb"))
 			var imp: Texture2D = load(DIR.path_join(base + "_impostor.png")) if ResourceLoader.exists(DIR.path_join(base + "_impostor.png")) else null
 			if l0 == null: continue
+			if l1 and l1.get_surface_count() == l0.get_surface_count():     # LOD1 shares LOD0's bark + leaf materials (one set of
+				for k in l1.get_surface_count(): l1.surface_set_material(k, l0.surface_get_material(k))   # textures in memory)
+			var im: Dictionary = meta.get("impostor", {})        # (research/city3_trees/scripts/build_tree.py writes these keys)
+			var tr = meta.get("trunk_radius_m_at_1.3m", 0.2)
 			_species.append({"name": base.trim_prefix("tree_"), "h": float(meta.get("height_m", 10.0)), "crown": float(meta.get("crown_radius_m", 3.0)),
-				"trunk": float(meta.get("trunk_radius_m", 0.18)), "lod0": l0, "lod1": l1 if l1 else l0, "imp": imp,
-				"imp_size": Vector2(float(meta.get("impostor_tile_w_m", 8.0)), float(meta.get("impostor_tile_h_m", 12.0))),
+				"trunk": clampf(float(tr if tr != null else 0.2), 0.1, 0.6), "lod0": l0, "lod1": l1 if l1 else l0, "imp": imp,
+				"imp_size": Vector2(float(im.get("tile_world_width_m", 8.0)), float(im.get("tile_world_height_m", 12.0))),
 				"credit": str(meta.get("credit", ""))})
 	if _species.is_empty():
 		_species.append({"name": "procedural", "h": 9.0, "crown": 2.5, "trunk": 0.15, "lod0": _proc_tree(), "lod1": _proc_tree(), "imp": null,
@@ -141,7 +145,7 @@ func _add(i: int, at: Vector3, yaw: float, s: float) -> void:
 	var cl := Vector2i(int(floor(at.x / CELL)), int(floor(at.z / CELL)))
 	for lvl in 3: _batches.get_or_add([i, lvl, cl], []).append(xf)
 	if body == null:
-		body = StaticBody3D.new(); body.name = "TreesSolid"; body.set_meta("surface", "wood"); add_child(body)
+		body = StaticBody3D.new(); body.name = "TreesSolid"; body.set_meta("surface", "wood")   # (into the tree after its shapes: _flush)
 	var sp: Dictionary = species()[i]
 	var cs := CollisionShape3D.new(); var cy := CylinderShape3D.new(); cy.radius = sp.trunk * s; cy.height = sp.h * 0.4 * s
 	cs.shape = cy; cs.position = at + Vector3(0, cy.height * 0.5, 0); body.add_child(cs)
@@ -170,6 +174,7 @@ func _flush() -> void:
 		mi.visibility_range_begin = r0; mi.visibility_range_end = r1
 		mi.visibility_range_begin_margin = 6.0 if r0 > 0.0 else 0.0; mi.visibility_range_end_margin = 6.0
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		if lvl == 2: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if lvl >= 1: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF     # (shadows from LOD0 only)
 		add_child(mi); Solid.decor(mi)
 	_batches.clear()
+	if body and body.get_parent() == null: add_child(body)

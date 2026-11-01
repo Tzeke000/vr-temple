@@ -1,0 +1,37 @@
+{
+ "name": "jacaranda",
+ "source_gltf": "jacaranda_tree_1k.gltf",
+ "units": "metres, +Y up, base at origin",
+ "height_m": 10.0,
+ "crown_radius_m": 6.0,
+ "crown_base_height_m": 2.073,
+ "max_horizontal_extent_m": 6.704,
+ "trunk_radius_m_at_1.3m": 0.709,
+ "tris": {
+  "lod0": 5715,
+  "lod1": 963
+ },
+ "impostor": {
+  "file": "tree_jacaranda_impostor.png",
+  "atlas_px": [
+   1024,
+   256
+  ],
+  "tiles": [
+   "front: camera on +Z looking -Z",
+   "right: camera on +X looking -X",
+   "back: camera on -Z looking +Z",
+   "left: camera on -X looking +X"
+  ],
+  "tile_px": [
+   256,
+   256
+  ],
+  "tile_world_width_m": 13.9,
+  "tile_world_height_m": 13.9,
+  "base_anchor": "bottom-centre of each tile = tree origin",
+  "alpha": "straight"
+ },
+ "scale_from_source": 0.5136403441429138,
+ "credit": "Jacaranda Tree by Rob Tuytel, Rico Cilliers \u2014 Poly Haven, CC0 1.0"
+}

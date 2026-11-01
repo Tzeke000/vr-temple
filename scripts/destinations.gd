@@ -37,9 +37,13 @@ const COOLDOWN_S := 3.0
 const ARRIVE_R := 3.2                      ## arrival spots: a ring this far round the destination pad (off the pad: no bounce)
 const ARRIVE_N := 8
 const PERSONAL_M := 1.2                    ## an arrival spot this close to someone is "taken"
+const CITY_FAR := 1000.0                   ## the camera's far plane while you're IN a real city (see _physics_process)
+const HUB_RANGE := 300.0                   ## the hub's + pads' draw distance (labels: half of it) — not drawn from Lumen's streets
 ## the real cities: id = the data file (data/city2/<id>.json), slot = index in SLOT_X. Add a city = one line here.
 const CITIES := [
 	{"id": "midtown_nyc", "label": "NEW YORK\nMidtown", "slot": 0, "col": Color(1.0, 0.72, 0.25)},
+	{"id": "dubai_downtown", "label": "DUBAI\nDowntown", "slot": 1, "col": Color(1.0, 0.85, 0.55)},
+	{"id": "shinjuku_tokyo", "label": "TOKYO\nShinjuku", "slot": 2, "col": Color(1.0, 0.4, 0.55)},
 	{"id": "loop_chicago", "label": "CHICAGO\nThe Loop", "slot": 3, "col": Color(0.35, 0.8, 1.0)},
 ]
 
@@ -48,6 +52,7 @@ var _cool := {}                           ## peer id -> last teleport (s)
 var _local_cool := 0.0
 var _check_t := 0.0
 var load_ms := {}                         ## id -> build ms (measured on this machine)
+var _far_saved := -1.0                    ## the camera's own far plane while CITY_FAR is on (-1 = off)
 
 func _ready() -> void:
 	name = "Destinations"
@@ -118,9 +123,11 @@ func _physics_process(delta: float) -> void:
 	var me = Net.world.player if Net.world else null
 	if me == null: return
 	var at := _feet(me)
+	var inside := false
 	for id in cities:
 		var c: Dictionary = cities[id]
 		var d := _slot_dist(at, c.pos)
+		if d == 0.0: inside = true
 		if c.node == null:
 			if d < 1.0: ensure(id)                          # walked/flew into its slot: load on arrival
 			continue
@@ -129,6 +136,18 @@ func _physics_process(delta: float) -> void:
 			c.shown = show
 			c.node.visible = show
 			c.node.process_mode = Node.PROCESS_MODE_INHERIT if show else Node.PROCESS_MODE_DISABLED
+	_city_far(inside)
+
+## IN a real city, Lumen + the temple (1.5–2.3 km south) still went through the renderer under the fog: the overview
+## looking back south drew 1737 calls / 2.0 M tris (VR cityperf 11-01) for pixels the fog (0.008/m: 0.03 % left at
+## 1 km) had already erased. A 1 km far plane culls them; the sky + fog colour still draw. Restored on the way out.
+func _city_far(inside: bool) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null: return
+	if inside:
+		if cam.far != CITY_FAR: _far_saved = cam.far; cam.far = CITY_FAR
+	elif _far_saved > 0.0:
+		cam.far = _far_saved; _far_saved = -1.0
 
 static func _feet(pl) -> Vector3:                       ## (weigh_scale.gd's feet_of: a VR rig's PlayerBody, else the node)
 	var b = pl.get("body")
@@ -153,8 +172,14 @@ func _open_spot(n) -> Vector3:
 		var ok := true
 		for r in rings:
 			if Geometry2D.is_point_in_polygon(p, r) or _ring_dist(p, r) < 6.0: ok = false; break
-		if ok: return Vector3(p.x, 0.0, p.y)
+		if ok: return Vector3(p.x, _ground_y(n, p), p.y)
 	return Vector3.ZERO
+
+## the walking surface at a city-local x/z: a sidewalk block / park (KERB + the grass's 1 cm) or the roadway (0)
+static func _ground_y(n, p: Vector2) -> float:
+	for blk in n.data.get("blocks", []):
+		if n._in_block(blk, p): return n.KERB + 0.01
+	return 0.0
 
 static func _spiral(k: int) -> Vector2:
 	if k == 0: return Vector2.ZERO
@@ -259,11 +284,20 @@ func _build_hub() -> void:
 		var lab: String = "LUMEN\nour city" if ids[i] == "city" else str(cities[ids[i]].def.label)
 		_pad(self, _hub_pad_at(i, ids.size()), ids[i], lab, col, "" if ids[i] == "city" else "real map · OpenStreetMap")
 	_pad(self, dest_pad("hub"), "", "← back to a city:\nstep on its pad", Color(0.5, 0.5, 0.55), "", false)
+	_ranged(hub)
+
+## a draw distance on every mesh + label under n (the hub's ~20 draws were drawn from all over Lumen)
+static func _ranged(n: Node) -> void:
+	var all: Array = n.find_children("*", "GeometryInstance3D", true, false)
+	if n is GeometryInstance3D: all.append(n)
+	for g in all:
+		(g as GeometryInstance3D).visibility_range_end = HUB_RANGE * (0.5 if g is Label3D else 1.0)
+		(g as GeometryInstance3D).visibility_range_end_margin = 10.0
 
 func _city_pad(n: Node3D, c: Dictionary) -> void:
 	_pad(self, c.pad + Vector3(0, 0.02, 0), "hub", "TELEPORT HUB\n(the temple)", Color(0.6, 0.85, 1.0), "")
 	var cr := _label(str(n.data.get("credit", "")), 28, Color(0.9, 0.9, 0.9)); cr.position = c.pad + Vector3(0, 2.9, 0)
-	cr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(cr)
+	cr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(cr); _ranged(cr)
 
 ## a glowing disc: walking onto it asks the authority to send me to `to` ("" = a sign only)
 func _pad(parent: Node3D, at: Vector3, to: String, text: String, col: Color, sub: String, live := true) -> void:
@@ -278,6 +312,7 @@ func _pad(parent: Node3D, at: Vector3, to: String, text: String, col: Color, sub
 	if sub != "":
 		var sl := _label(sub, 22, Color(0.8, 0.8, 0.8)); sl.position = Vector3(0, 1.6, 0); sl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 		g.add_child(sl)
+	_ranged(g)
 	if to == "" or not live: return
 	var ar := Area3D.new(); ar.collision_layer = 0; ar.collision_mask = Layers.PLAYER_BODY
 	var cs := CollisionShape3D.new(); var sh := CylinderShape3D.new(); sh.radius = PAD_R; sh.height = 2.0; cs.shape = sh

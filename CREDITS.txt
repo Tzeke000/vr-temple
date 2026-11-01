@@ -64,3 +64,9 @@ CITY v2 (scripts/city2*.gd, data/city2/*.json — test districts, Zeke 2026-10-3
   https://www.openstreetmap.org/copyright. data/city2/*.json are derived databases (building footprints, heights,
   roads) made from OpenStreetMap by tools/city2/osm_district.py; they are licensed under the ODbL 1.0 (see
   data/city2/SOURCES.md). Building facades, materials and everything else are generated in code (no third-party assets).
+
+CITY KIT TREES (scripts/kit/tree_kit.gd, assets/city_trees/ — reduced to ≤ 6k-tri game LODs + impostors by Iris)
+- "Tree Small 02" (tree_broadleaf) by Rico Cilliers — Poly Haven (polyhaven.com), CC0 1.0.
+- "Island Tree 01" (tree_gnarled) by Rob Tuytel, Rico Cilliers — Poly Haven, CC0 1.0.
+- "Island Tree 02" (tree_twisted) by Rob Tuytel, Rico Cilliers — Poly Haven, CC0 1.0.
+- "Jacaranda Tree" (tree_jacaranda) by Rob Tuytel, Rico Cilliers — Poly Haven, CC0 1.0.
