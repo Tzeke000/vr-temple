@@ -3,7 +3,7 @@ extends Node3D
 ## street grid come from OpenStreetMap (data/city2/<name>.json, made by tools/city2/osm_district.py — map data
 ## © OpenStreetMap contributors, ODbL; CREDITS.txt); every building is dressed by the seeded generator city2_gen.gd.
 ## Local frame: metres, +X east, +Z south, origin = the district's centre, ground = y 0 (roadway), sidewalks +0.15.
-## Not part of the live City yet: world.gd adds it only with IRIS_CITY2=<name> (or --city2=<name>), at CITY2_POS;
+## Placed + streamed by destinations.gd (a slot in the real-cities row north of our City, reached from the teleport hub);
 ## scenes/city2_test.tscn shows it alone (stills + render cost, harness city2shots.sh).
 ##
 ## RENDER COST (Quest-class, the brief: ≤ the current City):
@@ -41,24 +41,37 @@ static var _mods := {}
 static var _mats := {}
 
 func build(name_or_path: String, seed := 1031) -> bool:
-	var t0 := Time.get_ticks_msec()
 	var path := name_or_path if name_or_path.ends_with(".json") else "res://data/city2/%s.json" % name_or_path
 	var f := FileAccess.open(path, FileAccess.READ)
 	if f == null: push_warning("city2: no district %s" % path); return false
-	data = JSON.parse_string(f.get_as_text())
-	if typeof(data) != TYPE_DICTIONARY: return false
+	var d = JSON.parse_string(f.get_as_text())
+	if typeof(d) != TYPE_DICTIONARY: return false
+	return build_data(d, seed)
+
+## build from a district dict (the JSON's shape). ground = false: buildings only (a prefab / kit piece — kit/building_prefab.gd)
+func build_data(d: Dictionary, seed := 1031, ground := true) -> bool:
+	var t0 := Time.get_ticks_msec()
+	data = d
 	name = "City2"
-	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
-	gen = Gen.new(); gen.city = self; gen.seed = seed
-	_ground()
+	begin(seed)
+	if ground: _ground()
 	var t1 := Time.get_ticks_msec()
 	for b in data.buildings: gen.build(b)
 	var t2 := Time.get_ticks_msec()
-	_flush()
-	add_child(body)
+	finish()
 	print("city2 build: ground %d ms, buildings %d ms, flush %d ms" % [t1 - t0, t2 - t1, Time.get_ticks_msec() - t2])
 	built_ms = Time.get_ticks_msec() - t0
 	return true
+
+## (kit use) start an empty builder: add buildings with gen.build(b) / add(), then finish() — one batch set for all of them
+func begin(seed := 1031) -> void:
+	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
+	gen = Gen.new(); gen.city = self; gen.seed = seed
+	if data.is_empty(): data = {"buildings": [], "roads": [], "blocks": [], "marks": []}
+
+func finish() -> void:
+	_flush()
+	add_child(body)
 
 func describe() -> Dictionary:
 	var d := {"name": data.get("name", ""), "buildings": data.get("buildings", []).size(), "roads": data.get("roads", []).size(),

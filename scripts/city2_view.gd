@@ -118,8 +118,11 @@ func _place(v: Array) -> void:
 	cam.global_position = city.global_position + at
 	cam.look_at(city.global_position + look, Vector3.UP)
 
+func vantage_table() -> Dictionary:                   ## (kit_view.gd overrides)
+	return V_OLD if args.has("old") else auto_vantages(city.data)
+
 func _probe() -> void:
-	var table: Dictionary = V_OLD if args.has("old") else auto_vantages(city.data)
+	var table: Dictionary = vantage_table()
 	var names: Array = table.keys()
 	if args.has("vantages"): names = args.vantages.split(",")
 	var vp := get_viewport().get_viewport_rid()

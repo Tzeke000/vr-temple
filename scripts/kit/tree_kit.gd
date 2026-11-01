@@ -1,0 +1,175 @@
+extends Node3D
+## TREES (Zeke 10-31: "trees that look better — maybe off Sketchfab; licence-check, credit"). Real CC0/CC-BY street-tree
+## models (assets/city_trees/: tree_<name>_lod0.glb ≤ 6k tris, _lod1.glb ≤ 1.2k, _impostor.png = 4 views, tree_<name>.json
+## = height/crown/trunk + the impostor tile size; licences + credits in assets/city_trees/SOURCES.md + CREDITS.txt).
+## THREE LEVELS, swapped by visibility range (the fade margins overlap so nothing pops):
+##   LOD0  the model             0 … LOD0_END
+##   LOD1  the decimated model   LOD0_END … LOD1_END
+##   IMPOSTOR one camera-facing quad per tree (Y-axis billboard) — its shader picks the view tile (front/right/back/left)
+##            from the camera's angle round the tree's own yaw … IMP_END
+## RENDER: a MultiMesh per (species × level × CELL cell) ⇒ a street of 30 trees ≈ a handful of draws. Shadows only from
+## LOD0 + LOD1. COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
+## No model files ⇒ the procedural fallback (city2.gd's trunk + crown), so the kit always works.
+const LOD0_END := 45.0
+const LOD1_END := 130.0
+const IMP_END := 450.0
+const CELL := 50.0
+const DIR := "res://assets/city_trees"
+static var _species: Array = []
+
+## [{name, h, crown, trunk, lod0: Mesh, lod1: Mesh, imp: Texture2D, imp_size: Vector2, credit}] (cached)
+static func species() -> Array:
+	if not _species.is_empty(): return _species
+	var d := DirAccess.open(DIR)
+	if d:
+		var names: Array = Array(d.get_files()).filter(func(f): return f.begins_with("tree_") and f.ends_with(".json"))
+		names.sort()
+		for fn in names:
+			var meta = JSON.parse_string(FileAccess.get_file_as_string(DIR.path_join(fn)))
+			if typeof(meta) != TYPE_DICTIONARY: continue
+			var base: String = fn.get_basename()
+			var l0 := _mesh_of(DIR.path_join(base + "_lod0.glb")); var l1 := _mesh_of(DIR.path_join(base + "_lod1.glb"))
+			var imp: Texture2D = load(DIR.path_join(base + "_impostor.png")) if ResourceLoader.exists(DIR.path_join(base + "_impostor.png")) else null
+			if l0 == null: continue
+			_species.append({"name": base.trim_prefix("tree_"), "h": float(meta.get("height_m", 10.0)), "crown": float(meta.get("crown_radius_m", 3.0)),
+				"trunk": float(meta.get("trunk_radius_m", 0.18)), "lod0": l0, "lod1": l1 if l1 else l0, "imp": imp,
+				"imp_size": Vector2(float(meta.get("impostor_tile_w_m", 8.0)), float(meta.get("impostor_tile_h_m", 12.0))),
+				"credit": str(meta.get("credit", ""))})
+	if _species.is_empty():
+		_species.append({"name": "procedural", "h": 9.0, "crown": 2.5, "trunk": 0.15, "lod0": _proc_tree(), "lod1": _proc_tree(), "imp": null,
+			"imp_size": Vector2.ZERO, "credit": ""})
+	return _species
+
+## every mesh surface of a glTF scene merged into one Mesh (its materials kept per surface)
+static func _mesh_of(path: String) -> Mesh:
+	if not ResourceLoader.exists(path): return null
+	var ps = load(path)
+	if not ps is PackedScene: return null
+	var root: Node = ps.instantiate()
+	var out := ArrayMesh.new()
+	var stack := [[root, Transform3D()]]
+	while not stack.is_empty():
+		var it: Array = stack.pop_back(); var n: Node = it[0]; var xf: Transform3D = it[1]
+		if n is Node3D: xf = xf * (n as Node3D).transform
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			var m: Mesh = (n as MeshInstance3D).mesh
+			for s in m.get_surface_count():
+				var st := SurfaceTool.new(); st.create_from(m, s)
+				var arr := st.commit_to_arrays()
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				for i in v.size(): v[i] = xf * v[i]
+				arr[Mesh.ARRAY_VERTEX] = v
+				if arr[Mesh.ARRAY_NORMAL] != null:
+					var nn: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+					for i in nn.size(): nn[i] = (xf.basis * nn[i]).normalized()
+					arr[Mesh.ARRAY_NORMAL] = nn
+				out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+				var mat: Material = (n as MeshInstance3D).get_surface_override_material(s)
+				if mat == null: mat = m.surface_get_material(s)
+				if mat is BaseMaterial3D:                               # leaves: alpha scissor (no sorting, cheap in VR)
+					mat = mat.duplicate()
+					if (mat as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+						mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; mat.alpha_scissor_threshold = 0.5
+						mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+				out.surface_set_material(out.get_surface_count() - 1, mat)
+		for c in n.get_children(): stack.append([c, xf])
+	root.free()
+	return out
+
+## the fallback: a trunk + a 3-tier crown (vertex colours)
+static func _proc_tree() -> Mesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var trunk := CylinderMesh.new(); trunk.top_radius = 0.12; trunk.bottom_radius = 0.17; trunk.height = 3.4; trunk.radial_segments = 6
+	st.set_color(Color(0.3, 0.24, 0.18)); st.append_from(trunk, 0, Transform3D(Basis(), Vector3(0, 1.7, 0)))
+	var rng := RandomNumberGenerator.new(); rng.seed = 7
+	for k in 5:
+		var s := SphereMesh.new(); s.radius = rng.randf_range(1.4, 2.0); s.height = s.radius * 1.6; s.radial_segments = 8; s.rings = 4
+		var at := Vector3(rng.randf_range(-1.1, 1.1), rng.randf_range(4.6, 6.6), rng.randf_range(-1.1, 1.1))
+		st.append_from(s, 0, Transform3D(Basis(), at))
+	var m := st.commit()
+	var mat := StandardMaterial3D.new(); mat.vertex_color_use_as_albedo = true; mat.albedo_color = Color(0.45, 0.62, 0.32); mat.roughness = 0.95
+	m.surface_set_material(0, mat)
+	return m
+
+static var _imp_sh: Shader
+static func _imp_mat(tex: Texture2D) -> ShaderMaterial:
+	if _imp_sh == null:
+		_imp_sh = Shader.new()
+		_imp_sh.code = """shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D atlas : source_color, filter_linear_mipmap;
+varying float tile;
+void vertex() {
+	// a Y-axis billboard: the quad turns to the camera about the tree's base; the tile = the camera's side of the tree
+	vec3 base = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 to_cam = CAMERA_POSITION_WORLD - base; to_cam.y = 0.0; to_cam = normalize(to_cam);
+	vec3 fwd = normalize((MODEL_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz * vec3(1.0, 0.0, 1.0));
+	float a = atan(dot(cross(fwd, to_cam), vec3(0.0, 1.0, 0.0)), dot(fwd, to_cam));
+	tile = mod(floor((a + 0.7853982) / 1.5707963) + 4.0, 4.0);
+	vec3 right = vec3(to_cam.z, 0.0, -to_cam.x);
+	float sx = length(MODEL_MATRIX[0].xyz);
+	vec3 wp = base + right * VERTEX.x * sx + vec3(0.0, VERTEX.y * length(MODEL_MATRIX[1].xyz), 0.0);
+	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(wp, 1.0);
+	NORMAL = (VIEW_MATRIX * vec4(to_cam, 0.0)).xyz;
+}
+void fragment() {
+	vec4 c = texture(atlas, vec2((tile + UV.x) * 0.25, UV.y));
+	if (c.a < 0.5) discard;
+	ALBEDO = c.rgb; ROUGHNESS = 0.95;
+}
+"""
+	var m := ShaderMaterial.new(); m.shader = _imp_sh; m.set_shader_parameter("atlas", tex)
+	return m
+
+var _batches := {}                       ## [species, level, cell] -> [Transform3D]
+var body: StaticBody3D
+
+## plant one tree at each point (species + size + yaw from the seed)
+func plant(points: Array, seed: int) -> void:
+	var rng := RandomNumberGenerator.new(); rng.seed = seed
+	var sp := species()
+	for p in points:
+		var i := rng.randi() % sp.size()
+		_add(i, p, rng.randf() * TAU, rng.randf_range(0.85, 1.15))
+	_flush()
+
+func plant_one(i: int, at: Vector3, yaw := 0.0, scale := 1.0) -> void:
+	_add(i % species().size(), at, yaw, scale); _flush()
+
+func _add(i: int, at: Vector3, yaw: float, s: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), at)
+	var cl := Vector2i(int(floor(at.x / CELL)), int(floor(at.z / CELL)))
+	for lvl in 3: _batches.get_or_add([i, lvl, cl], []).append(xf)
+	if body == null:
+		body = StaticBody3D.new(); body.name = "TreesSolid"; body.set_meta("surface", "wood"); add_child(body)
+	var sp: Dictionary = species()[i]
+	var cs := CollisionShape3D.new(); var cy := CylinderShape3D.new(); cy.radius = sp.trunk * s; cy.height = sp.h * 0.4 * s
+	cs.shape = cy; cs.position = at + Vector3(0, cy.height * 0.5, 0); body.add_child(cs)
+
+func _flush() -> void:
+	var sp := species()
+	for key in _batches:
+		var s: Dictionary = sp[key[0]]; var lvl: int = key[1]
+		var mesh: Mesh = s.lod0 if lvl == 0 else s.lod1
+		var mat: Material = null
+		if lvl == 2:
+			if s.imp == null: continue
+			var q := QuadMesh.new(); q.size = s.imp_size; q.center_offset = Vector3(0, s.imp_size.y * 0.5, 0); mesh = q
+			mat = _imp_mat(s.imp)
+		var xs: Array = _batches[key]
+		var c := Vector3.ZERO
+		for x in xs: c += x.origin
+		c /= xs.size()
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = mesh; mm.instance_count = xs.size()
+		for j in xs.size(): mm.set_instance_transform(j, Transform3D(xs[j].basis, xs[j].origin - c))
+		var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.position = c; mi.name = "Tree_%s_%d" % [s.name, lvl]
+		if mat: mi.material_override = mat
+		var r0: float = [0.0, LOD0_END, LOD1_END][lvl]; var r1: float = [LOD0_END, LOD1_END, IMP_END][lvl]
+		var far_lod := LOD1_END if s.imp != null else IMP_END                       # (no impostor: LOD1 runs to the end)
+		if lvl == 1: r1 = far_lod
+		mi.visibility_range_begin = r0; mi.visibility_range_end = r1
+		mi.visibility_range_begin_margin = 6.0 if r0 > 0.0 else 0.0; mi.visibility_range_end_margin = 6.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		if lvl == 2: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi); Solid.decor(mi)
+	_batches.clear()

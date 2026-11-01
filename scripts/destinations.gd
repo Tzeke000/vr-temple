@@ -1,0 +1,314 @@
+extends Node3D
+## REAL CITIES + THE TELEPORT HUB (Zeke 10-31: "add real cities next to our City — side by side, ALL NORTH of it, not
+## surrounding it, so our City can keep growing — and a room near the temple that teleports you to the middle of each
+## city and back"). World.gd adds one of these as "Destinations".
+##
+## WORLD LAYOUT (world coords, +X east, −Z north; the temple is at the origin):
+##   temple + yard           r ≤ 75 m round the origin
+##   OUR CITY (custom)       city.gd + city_big.gd: x −335…335, z −68…−768 today
+##   RESERVED for its growth GROWTH_ZONE: x −1500…1500, z −68…−1500 — nothing real goes in here, ever
+##   REAL CITIES             one SLOT each, side by side along X on the row z = ROW_Z (−1950): slot k's centre at
+##                           x = SLOT_X[k]; a slot is SLOT_W (1000 m) square — a district's data is ≤ 800 m, so neighbours
+##                           keep ≥ 200 m of empty ground between them (and the fog hides one from the next)
+##   The far corner (slot ±2000, the row's north edge −2450, + an 830 m Burj) stays inside PosePack.MAX_RANGE (3600).
+##
+## STREAMING (render cost when you're not there = 0): a client builds a city the first time it's needed (a teleport there,
+## or walking/flying into its slot) — city2.gd builds Midtown in ~0.9 s — and from then on HIDES it (visible off +
+## PROCESS_MODE_DISABLED, which takes its StaticBody out of the physics space) whenever the local player is more than
+## SHOW_MARGIN outside its slot. The dedicated server builds every city at start (props + rescue need the colliders;
+## headless = no render cost).
+##
+## TELEPORT (multiplayer-safe): a pad never moves you by itself. Stepping on one asks the AUTHORITY (Net.teleport_request:
+## the server online, this game offline); the server checks the destination is real, that ITS copy of your head is on a
+## pad, your cooldown, that you're not sitting — then picks the free-est arrival spot round the destination pad (never on
+## top of someone: the personal-space rule) and sends ONLY YOU there (Net.teleport_go). Nobody can move anyone else.
+const City2 := preload("res://scripts/city2.gd")
+const ROW_Z := -1950.0
+const SLOT_W := 1000.0
+const SLOT_X := [0.0, -1000.0, 1000.0, -2000.0, 2000.0]
+const GROWTH_ZONE := Rect2(-1500.0, -1500.0, 3000.0, 1432.0)     ## x, z, w, d — reserved for our City (z −1500…−68)
+const SHOW_MARGIN := 350.0                 ## hidden past this far outside the slot (the fog has everything by ~450 m)
+const HUB_POS := Vector3(-36.0, 0.0, -34.0) ## the hub pavilion: the temple yard's north-west, between the avatar room + the City gate
+const HUB_R := 7.5
+const PAD_R := 1.0                         ## a pad's trigger radius
+const PAD_CHECK_R := 2.5                   ## the server's tolerance: its (interpolated) copy of your head within this of a pad
+const COOLDOWN_S := 3.0
+const ARRIVE_R := 3.2                      ## arrival spots: a ring this far round the destination pad (off the pad: no bounce)
+const ARRIVE_N := 8
+const PERSONAL_M := 1.2                    ## an arrival spot this close to someone is "taken"
+## the real cities: id = the data file (data/city2/<id>.json), slot = index in SLOT_X. Add a city = one line here.
+const CITIES := [
+	{"id": "midtown_nyc", "label": "NEW YORK\nMidtown", "slot": 0, "col": Color(1.0, 0.72, 0.25)},
+	{"id": "loop_chicago", "label": "CHICAGO\nThe Loop", "slot": 3, "col": Color(0.35, 0.8, 1.0)},
+]
+
+var cities := {}                          ## id -> {def, pos (slot centre), node (City2 or null), pad (world feet), shown}
+var _cool := {}                           ## peer id -> last teleport (s)
+var _local_cool := 0.0
+var _check_t := 0.0
+var load_ms := {}                         ## id -> build ms (measured on this machine)
+
+func _ready() -> void:
+	name = "Destinations"
+	for c in CITIES:
+		if not FileAccess.file_exists("res://data/city2/%s.json" % c.id): continue
+		var p := Vector3(SLOT_X[c.slot], 0.0, ROW_Z)
+		cities[c.id] = {"def": c, "pos": p, "node": null, "pad": p, "shown": false}
+	_build_hub()
+	if Net.arg("server") != "" or Net.arg("buildall") != "":
+		for id in cities: ensure(id)
+
+## every pad in the world: id -> {at (world feet), to (destination id)}. Hub pads go to cities; each city's pad goes home.
+func pad_list() -> Dictionary:
+	var out := {}
+	var ids := hub_dests()
+	for i in ids.size(): out["hub:" + ids[i]] = {"at": _hub_pad_at(i, ids.size()), "to": ids[i]}
+	for id in cities:
+		out[id + ":hub"] = {"at": cities[id].pad, "to": "hub"}     # (a city not built yet: its pad = the slot centre)
+	return out
+
+## the hub's pads, in order: our own City first, then each real city
+func hub_dests() -> Array:
+	var ids := ["city"]
+	ids.append_array(cities.keys())
+	return ids
+
+func dest_label(id: String) -> String:
+	if id == "hub": return "the teleport hub"
+	if id == "city": return "the City"
+	return str(cities[id].def.label).replace("\n", " — ") if cities.has(id) else id
+
+## the destination pad's world position (arrivals ring round it)
+func dest_pad(id: String) -> Variant:
+	if id == "hub":                                        # the front of the pavilion (toward the temple), off the city pads
+		var f := atan2(-HUB_POS.x, -HUB_POS.z)
+		return HUB_POS + Vector3(sin(f), 0.0, cos(f)) * 4.0 + Vector3(0, 0.12, 0)
+	if id == "city":
+		var cy = get_parent().get_node_or_null("City")
+		return cy.to_global(cy.ARRIVE_LOCAL) if cy else null
+	if cities.has(id): return cities[id].pad
+	return null
+
+# ---------------------------------------------------------------- streaming
+## build a city now (if not yet) — synchronous, ~1 s for Midtown; then it's kept and only hidden/shown
+func ensure(id: String) -> bool:
+	if not cities.has(id): return false
+	var c: Dictionary = cities[id]
+	if c.node != null: return true
+	var t0 := Time.get_ticks_msec()
+	var n := Node3D.new(); n.set_script(City2); add_child(n)
+	n.position = c.pos
+	if not n.build(id):
+		n.queue_free(); return false
+	n.name = "City_" + id
+	c.node = n
+	c.pad = c.pos + _open_spot(n)
+	_city_pad(n, c)
+	load_ms[id] = Time.get_ticks_msec() - t0
+	print("[dest] built %s in %d ms (%d buildings) pad %s" % [id, load_ms[id], n.data.buildings.size(), JSON.stringify([c.pad.x, c.pad.y, c.pad.z])])
+	c.shown = true
+	return true
+
+func _physics_process(delta: float) -> void:
+	_check_t -= delta
+	if _check_t > 0.0: return
+	_check_t = 0.5
+	if Net.arg("server") != "": return                     # the server keeps every city live (no render cost headless)
+	var me = Net.world.player if Net.world else null
+	if me == null: return
+	var at := _feet(me)
+	for id in cities:
+		var c: Dictionary = cities[id]
+		var d := _slot_dist(at, c.pos)
+		if c.node == null:
+			if d < 1.0: ensure(id)                          # walked/flew into its slot: load on arrival
+			continue
+		var show := d < SHOW_MARGIN
+		if show != c.shown:
+			c.shown = show
+			c.node.visible = show
+			c.node.process_mode = Node.PROCESS_MODE_INHERIT if show else Node.PROCESS_MODE_DISABLED
+
+static func _feet(pl) -> Vector3:                       ## (weigh_scale.gd's feet_of: a VR rig's PlayerBody, else the node)
+	var b = pl.get("body")
+	if b is Node3D and is_instance_valid(b): return (b as Node3D).global_position
+	return (pl as Node3D).global_position
+
+## how far `p` is outside a slot (0 inside), horizontally
+static func _slot_dist(p: Vector3, centre: Vector3) -> float:
+	var dx: float = max(abs(p.x - centre.x) - SLOT_W * 0.5, 0.0)
+	var dz: float = max(abs(p.z - centre.z) - SLOT_W * 0.5, 0.0)
+	return Vector2(dx, dz).length()
+
+## city-local: the open ground nearest the district's centre — ≥ 6 m from every footprint (room for the pad + arrivals)
+func _open_spot(n) -> Vector3:
+	var rings := []
+	for b in n.data.buildings:
+		var r := PackedVector2Array()
+		for q in b.p: r.append(Vector2(q[0], q[1]))
+		rings.append(r)
+	for k in 400:                                          # a square spiral of 4 m steps out from the centre
+		var p := _spiral(k) * 4.0
+		var ok := true
+		for r in rings:
+			if Geometry2D.is_point_in_polygon(p, r) or _ring_dist(p, r) < 6.0: ok = false; break
+		if ok: return Vector3(p.x, 0.0, p.y)
+	return Vector3.ZERO
+
+static func _spiral(k: int) -> Vector2:
+	if k == 0: return Vector2.ZERO
+	var r := int(ceil((sqrt(k + 1.0) - 1.0) / 2.0)); var t := 2 * r + 1; var m := t * t; t -= 1
+	if k >= m - t: return Vector2(r - (m - k), -r)
+	m -= t
+	if k >= m - t: return Vector2(-r, -r + (m - k))
+	m -= t
+	if k >= m - t: return Vector2(-r + (m - k), r)
+	return Vector2(r, r - (m - k - t))
+
+static func _ring_dist(p: Vector2, r: PackedVector2Array) -> float:
+	var best := INF
+	for i in r.size():
+		best = min(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, r[i], r[(i + 1) % r.size()])))
+	return best
+
+# ---------------------------------------------------------------- teleport (authority side: Net calls these)
+## the AUTHORITY's decision. `head` = its own copy of the requester's head (the server's remote, or my own offline),
+## `others` = everyone else's head (arrival spots avoid them), `sitting`. Returns {ok, at, face, why}.
+func decide(sender: int, to: String, head: Vector3, others: Array, sitting: bool) -> Dictionary:
+	var now := Time.get_ticks_msec() / 1000.0
+	if dest_pad(to) == null: return {"ok": false, "why": "there's no such place"}
+	if sitting: return {"ok": false, "why": "stand up first"}
+	if now - float(_cool.get(sender, -99.0)) < COOLDOWN_S: return {"ok": false, "why": "teleport is cooling down"}
+	var on_pad := false
+	for pid in pad_list().values():
+		var a: Vector3 = pid.at
+		if pid.to == to and Vector2(head.x - a.x, head.z - a.z).length() < PAD_CHECK_R and head.y - a.y < 4.0 and head.y - a.y > -1.0:
+			on_pad = true
+	if not on_pad: return {"ok": false, "why": "step onto that city's pad first"}
+	if cities.has(to): ensure(to)                           # the authority needs the arrival pad (+ colliders)
+	var pad: Vector3 = dest_pad(to)
+	var best := Vector3.ZERO; var best_free := -1.0
+	for i in ARRIVE_N:
+		var a := TAU * (i + 0.5) / ARRIVE_N
+		var s := pad + Vector3(sin(a), 0.0, cos(a)) * ARRIVE_R
+		var free := INF
+		for o in others: free = min(free, Vector2(o.x - s.x, o.z - s.z).length())
+		if free > best_free + 0.01: best_free = free; best = s
+		if free >= PERSONAL_M * 3.0: break                 # the first clearly free spot (spot 0 faces the pad from the south)
+	_cool[sender] = now
+	return {"ok": true, "at": best, "face": pad, "why": ""}
+
+## the CLIENT side: the authority said go. Load the place first (behind the notice), then move me.
+func go(to: String, at: Vector3, face: Vector3) -> void:
+	for id in cities:
+		if Vector2(at.x - cities[id].pos.x, at.z - cities[id].pos.z).length() < SLOT_W:
+			_say("Loading %s…" % dest_label(id))
+			await get_tree().process_frame; await get_tree().process_frame    # (the notice draws before the build stalls)
+			ensure(id)
+			if not cities[id].shown:
+				cities[id].shown = true; cities[id].node.visible = true; cities[id].node.process_mode = Node.PROCESS_MODE_INHERIT
+	_local_cool = Time.get_ticks_msec() / 1000.0
+	var me = Net.world.player if Net.world else null
+	if me == null: return
+	var f := face - at; f.y = 0
+	var yaw := atan2(-f.x, -f.z) if f.length() > 0.01 else 0.0
+	var cy = get_parent().get_node_or_null("City")
+	if (me is CharacterBody3D or me.get("body") != null and me.body.has_method("teleport")) and cy:
+		cy.send_player(at, face)                             # the desktop body / VR rig (drops webs, zeroes velocity)
+	elif "_pos" in me and "_target" in me:                  # my bot (rig_iris): an eye that floats EYE_R over the floor
+		var p: Vector3 = at + Vector3(0, 1.5, 0)
+		me._pos = p; me._target = p; me.global_position = p
+	elif me is Node3D:
+		me.global_position = at
+	_say("→ " + dest_label(to))
+	print("[dest] arrived %s at %s (yaw %.2f)" % [to, at, yaw])
+
+func _say(t: String) -> void:
+	var me = Net.world.player if Net.world else null
+	if me and me.has_method("show_notice"): me.show_notice(t)
+
+# ---------------------------------------------------------------- the hub pavilion + the pads
+func _hub_pad_at(i: int, n: int) -> Vector3:
+	# an arc across the back half of the pavilion (the open front faces the temple)
+	var face := atan2(-HUB_POS.x, -HUB_POS.z)               # yaw toward the temple
+	var spread := PI * 0.9
+	var a := face + PI + (0.0 if n <= 1 else (float(i) / (n - 1) - 0.5) * spread)
+	return HUB_POS + Vector3(sin(a), 0.0, cos(a)) * 4.6 + Vector3(0, 0.12, 0)
+
+func _build_hub() -> void:
+	var hub := Node3D.new(); hub.name = "TeleportHub"; add_child(hub); hub.position = HUB_POS
+	var stone := _mat(Color(0.58, 0.55, 0.52), 0.85)
+	var floor_mi := MeshInstance3D.new(); var cyl := CylinderMesh.new(); cyl.top_radius = HUB_R; cyl.bottom_radius = HUB_R + 0.15
+	cyl.height = 0.12; cyl.radial_segments = 32; floor_mi.mesh = cyl; floor_mi.position = Vector3(0, 0.06, 0)
+	floor_mi.material_override = stone; hub.add_child(floor_mi); Solid.exact(floor_mi)
+	var face := atan2(-HUB_POS.x, -HUB_POS.z)
+	for k in 10:                                              # pillars round the back 3/4 + a ring beam: a room you can see into
+		var a := face + PI * 0.3 + k * (PI * 1.4 / 9.0)
+		var mi := MeshInstance3D.new(); var b := BoxMesh.new(); b.size = Vector3(0.45, 3.6, 0.45); mi.mesh = b
+		mi.position = Vector3(sin(a), 0, cos(a)) * (HUB_R - 0.35) + Vector3(0, 1.92, 0); mi.rotation.y = a
+		mi.material_override = stone; hub.add_child(mi); Solid.box(mi)
+	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = HUB_R - 0.7; tm.outer_radius = HUB_R; tm.rings = 32
+	ring.mesh = tm; ring.position = Vector3(0, 3.85, 0); ring.scale = Vector3(1, 0.5, 1); ring.material_override = stone
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; hub.add_child(ring); Solid.decor(ring)
+	var title := _label("TELEPORT HUB", 72, Color(0.85, 0.92, 1.0)); title.position = Vector3(0, 4.6, 0)
+	title.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; hub.add_child(title)
+	var ids := hub_dests()
+	for i in ids.size():
+		var col: Color = Color(0.6, 1.0, 0.7) if ids[i] == "city" else cities[ids[i]].def.col
+		var lab: String = "OUR CITY" if ids[i] == "city" else str(cities[ids[i]].def.label)
+		_pad(self, _hub_pad_at(i, ids.size()), ids[i], lab, col, "" if ids[i] == "city" else "real map · OpenStreetMap")
+	_pad(self, dest_pad("hub"), "", "← back to a city:\nstep on its pad", Color(0.5, 0.5, 0.55), "", false)
+
+func _city_pad(n: Node3D, c: Dictionary) -> void:
+	_pad(self, c.pad + Vector3(0, 0.02, 0), "hub", "TELEPORT HUB\n(the temple)", Color(0.6, 0.85, 1.0), "")
+	var cr := _label(str(n.data.get("credit", "")), 28, Color(0.9, 0.9, 0.9)); cr.position = c.pad + Vector3(0, 2.9, 0)
+	cr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(cr)
+
+## a glowing disc: walking onto it asks the authority to send me to `to` ("" = a sign only)
+func _pad(parent: Node3D, at: Vector3, to: String, text: String, col: Color, sub: String, live := true) -> void:
+	var g := Node3D.new(); parent.add_child(g); g.global_position = at; g.name = "Pad_" + (to if to != "" else "sign")
+	var mi := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = PAD_R; cm.bottom_radius = PAD_R + 0.08
+	cm.height = 0.06; cm.radial_segments = 24; mi.mesh = cm; mi.position = Vector3(0, 0.03, 0)
+	var m := StandardMaterial3D.new(); m.albedo_color = col.darkened(0.4); m.emission_enabled = live; m.emission = col
+	m.emission_energy_multiplier = 1.6; mi.material_override = m; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.add_child(mi); Solid.decor(mi)
+	var lb := _label(text, 44, col.lightened(0.3)); lb.position = Vector3(0, 2.15, 0); lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	g.add_child(lb)
+	if sub != "":
+		var sl := _label(sub, 22, Color(0.8, 0.8, 0.8)); sl.position = Vector3(0, 1.6, 0); sl.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		g.add_child(sl)
+	if to == "" or not live: return
+	var ar := Area3D.new(); ar.collision_layer = 0; ar.collision_mask = Layers.PLAYER_BODY
+	var cs := CollisionShape3D.new(); var sh := CylinderShape3D.new(); sh.radius = PAD_R; sh.height = 2.0; cs.shape = sh
+	cs.position = Vector3(0, 1.0, 0); ar.add_child(cs); g.add_child(ar)
+	ar.body_entered.connect(func(b): _on_pad(b, to))
+
+func _on_pad(b: Node, to: String) -> void:
+	var me = Net.world.player if Net.world else null
+	if me == null or not (b == me or (me.get("body") != null and b == me.get("body"))): return
+	if Time.get_ticks_msec() / 1000.0 - _local_cool < 1.5: return     # (just arrived next to this pad's twin)
+	Net.teleport_request(to)
+
+func _label(t: String, size: int, col: Color) -> Label3D:
+	var lb := Label3D.new(); lb.text = t; lb.pixel_size = 0.008; lb.font_size = size; lb.outline_size = 10; lb.modulate = col
+	return lb
+
+func _mat(c: Color, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new(); m.albedo_color = c; m.roughness = rough; return m
+
+## for tests: the layout + the streaming state
+func describe() -> Dictionary:
+	var d := {"growth_zone": [GROWTH_ZONE.position.x, GROWTH_ZONE.position.y, GROWTH_ZONE.end.x, GROWTH_ZONE.end.y],
+		"hub": [HUB_POS.x, HUB_POS.y, HUB_POS.z], "cities": {}, "pads": {}}
+	for id in cities:
+		var c: Dictionary = cities[id]
+		d.cities[id] = {"pos": [c.pos.x, c.pos.z], "built": c.node != null, "shown": c.shown, "pad": [c.pad.x, c.pad.y, c.pad.z],
+			"load_ms": load_ms.get(id, -1), "tallest": _tallest(c.node) if c.node else 0.0}
+	var pl := pad_list()
+	for k in pl: d.pads[k] = [pl[k].at.x, pl[k].at.y, pl[k].at.z, pl[k].to]
+	return d
+
+static func _tallest(n) -> float:
+	var t := 0.0
+	for b in n.data.buildings: t = max(t, float(b.h))
+	return t

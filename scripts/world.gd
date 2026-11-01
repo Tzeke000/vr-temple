@@ -294,16 +294,16 @@ func _auto_join() -> void:
 		host = j.rsplit(":", true, 1)[0]; port = int(j.rsplit(":", true, 1)[1])
 	Net.join(host, port)
 
-## CITY v2 (branch city2-1031, NOT live): a real district from OpenStreetMap + the seeded building generator, only when
-## asked for — IRIS_CITY2=<district> or --city2=<district> (data/city2/<district>.json). Every peer must use the same flag.
+## REAL CITIES (10-31, destinations.gd): real districts from OpenStreetMap in a row NORTH of our City (its growth zone kept
+## clear), reached from the TELEPORT HUB pavilion in the yard's north-west; each is built the first time someone goes there
+## and hidden whenever you're not. IRIS_NO_CITIES=1 = none. IRIS_CITY2=<id> / --city2=<id> = build that one at start.
 func _city2() -> void:
+	if OS.get_environment("IRIS_NO_CITIES") != "": return
+	var ds := Node3D.new(); ds.set_script(load("res://scripts/destinations.gd")); add_child(ds)
 	var d := OS.get_environment("IRIS_CITY2")
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--city2="): d = a.trim_prefix("--city2=")
-	if d == "": return
-	var c2 := Node3D.new(); c2.set_script(load("res://scripts/city2.gd")); add_child(c2)
-	c2.position = CITY2_POS
-	if not c2.build(d): c2.queue_free()
+	if d != "": ds.ensure(d)
 
 func _build_sky_and_light() -> void:
 	var we := WorldEnvironment.new()
@@ -713,7 +713,6 @@ func _build_playground() -> void:
 
 ## ---------- torches + overgrowth (Zeke 10-22: "torches for lighting… overgrown grass in areas") ----------
 const GALLERY_POS := Vector3(0, -0.02, 33.0)   # just outside the ring behind the spawn, doorway facing the temple
-const CITY2_POS := Vector3(0.0, 0.0, 520.0)              ## CITY v2 test district (opt-in, below): south of the temple, clear of everything
 const AVATAR_ROOM_POS := Vector3(-40.0, -0.02, 4.0)
 const CITY_POS := Vector3(0.0, 0.0, -190.0)             # the city (city.gd): north of the yard; its gate stands at (0,0,-44)
 const BARRACKS_POS := Vector3(40.0, -0.02, 4.0)        # Zeke's barracks room (east, mirror of the avatar room)   # own building outside the ring (west), door toward the temple
