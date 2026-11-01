@@ -90,6 +90,18 @@
 #   lumenshots.sh OUTDIR [spots]  Lumen stills (shot.gd lumen_*: street / swing / rooftop+pad / car / market / night / noon /
 #                                 dusk) on Xvfb :79 → OUTDIR/sheet.jpg ≤ 900 px (VR_PROJECT=<worktree>)
 #   city_lights (project.godot shader global, set by daynight.gd): every window/neon/holo shader dims by day — 0 noon … 1 night
+# ── added 11-01 (FLYING CARS: 7 different CC-BY models on a pad-to-pad network, web-able; branch flycars-1101) ──
+#   vr.sh test city_big           CB13 THE PAD NETWORK: 7 cars / 7 models / 6–8 pads, a r 3 m sphere sweep along every leg hits
+#                                 nothing, poses = f(clock), every car parks ON each pad deck for its 20 s dwell, every leg lands
+#                                 on a DIFFERENT pad, no pad double-booked + cars ≥ 8 m apart over a whole lap;
+#                                 CB14 WEBBING A FLYING CAR: two rides (3 s / 1.2 s before lift-off) — holds 14 s, never snaps,
+#                                 the car untouched on its clock path, the anchor rides it, I'm carried, no jump / crazy speed
+#   vr.sh mp flycarmp             a client webs a PARKED car on the REAL clock + rides it 16 s: Tester draws the anchor on the
+#                                 rider's own anchor path (the server accepted "car:K" against ITS clock pose); a forged stick on
+#                                 a far car is refused (~2 min; in mp all)
+#   lumenshots.sh OUTDIR flycar_skyliner,…,flycar_davis,flycar_landing,flycar_skyline,flycar_webbed   the flying-car stills
+#   world_objects/flycars/build_flycars.py (Blender, ONE job): the 7 models → project/props/flycars (near PBR + far vcol)
+#   Layers.SKY_CAR (L25): flying cars — web rays + props hit them, people's bodies pass through (ride the strand, not the hull)
 # ── added 10-30 (Zeke 10-29 01:45 headset bugs) ──
 #   vr.sh xr remount              HEADSET OFF → ON: standing height + view restored after a re-mount (floor came back 30 cm off,
 #                                 recentre while in his hands, a tracking jump), a real squat stays a squat, sitting left alone,
@@ -160,7 +172,7 @@ cd $H
 RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big button chest"
-MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback eyeclear reconnect"
+MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback eyeclear reconnect flycarmp"
 REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling touch heavy quiver"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
