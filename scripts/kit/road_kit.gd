@@ -89,6 +89,7 @@ static func _shader() -> Shader:
 	if _sh: return _sh
 	_sh = Shader.new()
 	_sh.code = """shader_type spatial;
+global uniform float city_lights;
 uniform vec4 c_asphalt : source_color; uniform vec4 c_walk : source_color; uniform vec4 c_kerb : source_color;
 uniform vec4 c_white : source_color; uniform vec4 c_yellow : source_color; uniform float glow = 0.0;
 varying vec3 wp; varying float cls;
@@ -100,8 +101,8 @@ void fragment() {
 	if (k == 0) { c *= 0.9 + 0.2 * h21(floor(wp.xz * 6.0)) - 0.06 * h21(floor(wp.xz * 0.7)); }
 	else if (k == 1) { vec2 g = abs(fract(wp.xz / 1.5) - 0.5); c = c_walk.rgb * (0.95 + 0.08 * h21(floor(wp.xz / 1.5))) * (min(g.x, g.y) > 0.49 ? 0.8 : 1.0); r = 0.88; }
 	else if (k == 2) { c = c_kerb.rgb; r = 0.85; }
-	else if (k == 3) { c = c_white.rgb; r = 0.6; EMISSION = c * glow; }
-	else { c = c_yellow.rgb; r = 0.6; EMISSION = c * glow; }
+	else if (k == 3) { c = c_white.rgb; r = 0.6; EMISSION = c * glow * mix(0.3, 1.0, city_lights); }
+	else { c = c_yellow.rgb; r = 0.6; EMISSION = c * glow * mix(0.3, 1.0, city_lights); }
 	ALBEDO = c; ROUGHNESS = r;
 }
 """

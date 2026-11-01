@@ -18,6 +18,7 @@ var sky_mat: Material
 var _sync := 0.0
 var _target := -1.0                      ## a phase we're gliding to (server resync / cheat), -1 = none
 var _glide_rate := 0.0                   ## phase units per second while gliding
+var city_lights := 1.0                   ## the window/neon shaders' global (0 noon … 1 night)
 var elev_deg := 0.0                      ## the sun's elevation right now (degrees; < 0 = below the horizon)
 
 # keyframes by sun elevation (deg): [h, sun_energy, sun_rgb, ambient, sky_energy, fog_rgb, moon_energy]
@@ -107,6 +108,9 @@ func _apply() -> void:
 	env.ambient_light_energy = k[3]
 	env.fog_light_color = k[5]
 	env.background_energy_multiplier = lerpf(0.6, 1.0, smoothstep(-6.0, 3.0, h))
+	# (11-01 Lumen) the city's lit windows / neon follow the day: 0 by full day (sun ≥ 8°) … 1 from 4° under the horizon
+	city_lights = 1.0 - smoothstep(-4.0, 8.0, h)
+	RenderingServer.global_shader_parameter_set("city_lights", city_lights)
 
 ## OFFLINE TEST (rig_iris "call" path DayNight): sweep a whole cycle at 1-game-second steps → the largest jump of any
 ## light value between two seconds (must be tiny: nothing steps) + the twilight lengths in game minutes + noon elevation

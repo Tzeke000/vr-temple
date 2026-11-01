@@ -138,6 +138,7 @@ func _window_material() -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
+global uniform float city_lights;   // 0 noon … 1 night (daynight.gd)
 varying vec3 wpos;
 varying vec3 wnrm;
 void vertex() {
@@ -158,7 +159,7 @@ void fragment() {
 	ALBEDO = mix(base * (side > 0.5 ? 1.0 : 0.55), glass, win);
 	ROUGHNESS = mix(0.85, 0.12, win);
 	METALLIC = win * 0.4;
-	EMISSION = win * step(0.62, r) * vec3(1.0, 0.78, 0.48) * 0.9;
+	EMISSION = win * step(mix(0.9, 0.62, city_lights), r) * vec3(1.0, 0.78, 0.48) * 0.9 * mix(0.15, 1.0, city_lights);
 }
 """
 	var m := ShaderMaterial.new(); m.shader = sh

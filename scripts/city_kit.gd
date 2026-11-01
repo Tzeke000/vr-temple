@@ -19,6 +19,7 @@ const TWIST_SEG := 10
 var root: Node3D
 var body: StaticBody3D
 var cell := 110.0                   ## m — batch cell (culling granularity)
+var cell_origin := Vector3.ZERO     ## where the cell grid starts (a huge cell + an origin far outside = ONE batch per material)
 var vis_end := 0.0                  ## m — cells hidden beyond this (0 = never; fog hides ~400 m+ anyway)
 var _batches := {}                  ## key -> {mesh, mat, xf: [], col: [], shadow, vis}
 var shapes := 0                     ## colliders added (tests / report)
@@ -97,8 +98,9 @@ static func mat(kind: String) -> Material:
 			m = _std(0.35, 0.25)
 		"neon":
 			var sh := Shader.new()
-			sh.code = "shader_type spatial;\nrender_mode unshaded, shadows_disabled;\nvoid fragment() { ALBEDO = COLOR.rgb * 2.2; }\n"
+			sh.code = "shader_type spatial;\nrender_mode unshaded, shadows_disabled;\nglobal uniform float city_lights;\nvoid fragment() { ALBEDO = COLOR.rgb * mix(1.1, 2.2, city_lights); }\n"
 			var s := ShaderMaterial.new(); s.shader = sh; m = s
+		"holo": m = _holo()
 		"water":
 			var w := StandardMaterial3D.new(); w.albedo_color = Color(0.05, 0.09, 0.12); w.roughness = 0.06; w.metallic = 0.3; m = w
 	_mats[kind] = m
@@ -118,6 +120,7 @@ static func _facade(mapping: int) -> ShaderMaterial:
 shader_type spatial;
 const int MAPPING = %d;
 const float TWIST = %f;
+global uniform float city_lights;   // 0 noon … 1 night (daynight.gd): fewer + dimmer lit windows by day
 varying vec3 wpos;
 varying vec3 lpos;
 varying vec3 lnrm;
@@ -158,9 +161,52 @@ void fragment() {
 	ALBEDO = mix(wall, glass, win);
 	ROUGHNESS = mix(0.85, 0.12, win);
 	METALLIC = win * 0.4;
-	EMISSION = win * step(lit, r) * litc * 0.9;
+	EMISSION = win * step(mix(max(lit, 0.9), lit, city_lights), r) * litc * 0.9 * mix(0.15, 1.0, city_lights);
 }
 """ % [mapping, TWIST]
+	var m := ShaderMaterial.new(); m.shader = sh
+	return m
+
+## HOLO ADS (Lumen 11-01, "younger cyberpunk"): a thin box drawn see-through + unshaded (additive vanished in the day fog) — a frame, rows of glyph blocks
+## that scroll (shop text at a distance), a soft scanline drifting up, a slow shimmer; colour = the instance colour.
+## The panel's own face coordinates (its two longest axes, in metres) so every size gets the same glyph pitch.
+## Dimmer by day (city_lights). No collider ever: webs pass through to the wall behind.
+static func _holo() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled;
+global uniform float city_lights;
+varying vec2 fc;
+varying vec2 fs;
+varying float seed;
+void vertex() {
+	vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	vec3 p = VERTEX * s;
+	// the panel's face = its two longest local axes (y is always one: the panels stand upright)
+	if (s.x > s.z) { fc = vec2(p.x, p.y); fs = vec2(s.x, s.y); } else { fc = vec2(p.z, p.y); fs = vec2(s.z, s.y); }
+	seed = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
+}
+float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void fragment() {
+	vec2 q = fc + fs * 0.5;                                   // 0 … size (m)
+	float edge = min(min(q.x, fs.x - q.x), min(q.y, fs.y - q.y));
+	float frame = 1.0 - smoothstep(0.08, 0.16, edge);
+	float pitch = clamp(fs.y / 7.0, 0.3, 1.2);                // ~3 text rows + gaps per panel
+	float row = floor(q.y / pitch); float ry = fract(q.y / pitch);
+	float speed = (h21(vec2(row, seed)) - 0.5) * 0.6;
+	float cx = floor(q.x / (pitch * 0.62) + TIME * speed);
+	float glyph = step(0.42, h21(vec2(cx, row + seed * 31.0))) * step(0.2, ry) * step(ry, 0.8) * step(0.5, mod(row, 2.0));
+	float logo = 1.0 - smoothstep(0.0, 0.08, abs(length(q - vec2(fs.x * 0.2, fs.y * 0.62)) - fs.y * 0.18));
+	float scan = 0.65 + 0.35 * smoothstep(0.0, 0.5, abs(fract(q.y * 0.35 - TIME * 0.25) - 0.5));
+	float shimmer = 0.9 + 0.1 * sin(TIME * 7.0 + seed * 40.0);
+	float inside = step(0.16, edge);
+	float a = clamp(frame + inside * (0.22 + glyph * 0.65 + logo * 0.75), 0.0, 1.0) * scan * shimmer;
+	vec3 deep = COLOR.rgb * 0.08 + vec3(0.01, 0.015, 0.03);   // the panel's dark ground (reads against a bright day sky)
+	ALBEDO = mix(deep, COLOR.rgb * mix(1.35, 1.8, city_lights), smoothstep(0.2, 0.6, a));
+	ALPHA = clamp(0.62 + a * 0.38, 0.0, 1.0) * mix(0.85, 0.92, city_lights);
+}
+"""
 	var m := ShaderMaterial.new(); m.shader = sh
 	return m
 
@@ -219,7 +265,7 @@ func _shape(s: Shape3D, xf: Transform3D) -> void:
 func _add(mesh_kind: String, material: String, xf: Transform3D, col: Color, shadow: bool, vis: float) -> void:
 	# (draw calls: every distinct range splits a batch — quantise to 3 classes: detail 220 m, mid 400 m, the district's)
 	if vis > 0.0: vis = 220.0 if vis < 250.0 else (400.0 if vis < 450.0 else -1.0)
-	var cx := int(floor(xf.origin.x / cell)); var cz := int(floor(xf.origin.z / cell))
+	var cx := int(floor((xf.origin.x - cell_origin.x) / cell)); var cz := int(floor((xf.origin.z - cell_origin.z) / cell))
 	var key := "%s|%s|%d|%d|%s|%s" % [mesh_kind, material, cx, cz, shadow, vis]
 	if not _batches.has(key): _batches[key] = {"mesh": mesh_kind, "mat": material, "xf": [], "col": [], "shadow": shadow, "vis": vis, "cx": cx, "cz": cz}
 	var bt: Dictionary = _batches[key]
@@ -231,7 +277,7 @@ func flush() -> int:
 	var n := 0
 	for key in _batches:
 		var bt: Dictionary = _batches[key]
-		var centre := Vector3((bt.cx + 0.5) * cell, 0, (bt.cz + 0.5) * cell)
+		var centre := Vector3((bt.cx + 0.5) * cell + cell_origin.x, 0, (bt.cz + 0.5) * cell + cell_origin.z)
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
 		mm.mesh = mesh(bt.mesh); mm.instance_count = bt.xf.size()
 		for i in bt.xf.size():

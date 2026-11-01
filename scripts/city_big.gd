@@ -76,7 +76,7 @@ func build() -> void:
 	name = "BigCity"
 	_t_mark = Time.get_ticks_msec()
 	for step in [_train_path, _ground, _north, _kowloon, _precinct, _eastgate, _site, _interstate, _waterfront, _river_and_bridge,
-			_steelworks, _train, _cars]:
+			_steelworks, _train, _cars, _skylanes, _lumen]:
 		await step.call()
 		await _yield(step.get_method())
 	built = true
@@ -170,8 +170,9 @@ func _north_block(k: Kit, rng: RandomNumberGenerator, c: Vector3, kind: String, 
 		"box":
 			var w := rng.randf_range(17.0, 22.0); var dd := rng.randf_range(17.0, 22.0)
 			k.box(c + Vector3(0, h * 0.5, 0), Vector3(w, h, dd), col, "facade")
-			_tower(c, Vector3(w, h, dd), col, "box", "north"); boxy.append({"c": c, "hx": w * 0.5, "hz": dd * 0.5, "h": h})
-			if rng.randf() < 0.4: k.box(c + Vector3(0, h + 3.0, 0), Vector3(w * 0.45, 6.0, dd * 0.45), _c(col, 0.0), "concrete")
+			var tb := _tower(c, Vector3(w, h, dd), col, "box", "north"); boxy.append({"c": c, "hx": w * 0.5, "hz": dd * 0.5, "h": h})
+			if rng.randf() < 0.4:
+				k.box(c + Vector3(0, h + 3.0, 0), Vector3(w * 0.45, 6.0, dd * 0.45), _c(col, 0.0), "concrete"); tb["pent"] = 6.0   # (a plant room: no landing pad here)
 		"pair":
 			for sgn in [-1.0, 1.0]:
 				var hh := maxf(40.0, h * rng.randf_range(0.7, 1.0)); var cc := c + (Vector3(sgn * 6.75, 0, 0) if ax else Vector3(0, 0, sgn * 6.75))
@@ -374,7 +375,7 @@ func _kowloon_roof(k: Kit, rng: RandomNumberGenerator, c: Vector3, sz: Vector3) 
 	var top := sz.y
 	if rng.randf() < 0.55:                                        # a water tank on a stand
 		var tp := c + Vector3(rng.randf_range(-sz.x, sz.x) * 0.25, top, rng.randf_range(-sz.z, sz.z) * 0.25)
-		k.box(tp + Vector3(0, 0.6, 0), Vector3(2.6, 1.2, 2.6), DARK, "steel", true, Basis(), true, 220.0)
+		k.box(tp + Vector3(0, 0.6, 0), Vector3(2.6, 1.2, 2.6), DARK, "steel", true, Basis(), true, 260.0)   # (11-01: joins the walkways' range class — one steel batch per cell)
 		k.cyl(tp + Vector3(0, 2.4, 0), 1.3, 2.4, Color(0.6, 0.6, 0.62, 0.0), "concrete", true, true, 220.0)
 	for i in rng.randi_range(1, 3):                               # AC units
 		var ap := c + Vector3(rng.randf_range(-0.4, 0.4) * sz.x, top + 0.45, rng.randf_range(-0.4, 0.4) * sz.z)
@@ -404,7 +405,7 @@ func _kowloon_signs(k: Kit, rng: RandomNumberGenerator, t: Dictionary) -> void:
 			for s2 in [-1.0, 1.0]: k.box(p + along * (s2 * 0.2), Vector3(1.6, sh - 0.4, 0.04), nc, "neon", false, _face_basis(nrm), false, 260.0)
 		if rng.randf() < 0.5:
 			var p2 := c + nrm * (face + 0.06) + along * rng.randf_range(-span + 3.0, span - 3.0) + Vector3(0, rng.randf_range(3.6, 7.0), 0)
-			k.box(p2, Vector3(0.1, 1.2, rng.randf_range(3.0, 6.0)), NEON[rng.randi() % NEON.size()], "neon", false, _face_basis(nrm), false, 200.0)
+			k.box(p2, Vector3(0.1, 1.2, rng.randf_range(3.0, 6.0)), NEON[rng.randi() % NEON.size()], "neon", false, _face_basis(nrm), false, 260.0)   # (11-01: 200 → the blade signs' range class: one neon batch per cell, not two)
 
 ## a basis whose local X = the facade normal (a blade sign sticks OUT along x, is thin across)
 static func _face_basis(nrm: Vector3) -> Basis:
@@ -459,7 +460,7 @@ func _alley_run(k: Kit, rng: RandomNumberGenerator) -> void:
 			0: k.beam(Vector3(x0 - 0.2, y, z), Vector3(x1 + 0.2, y, z), 0.45, Color(0.35, 0.36, 0.38, 0.0), "steel", true, true, 200.0)
 			1:
 				var sgn := -1.0 if rng.randf() < 0.5 else 1.0
-				k.box(Vector3(xm + sgn * 1.05, y, z), Vector3(0.9, 0.75, 1.0), Color(0.72, 0.72, 0.7, 0.0), "concrete", true, Basis(), true, 200.0)
+				k.box(Vector3(xm + sgn * 1.05, y, z), Vector3(0.9, 0.75, 1.0), Color(0.72, 0.72, 0.7, 0.0), "concrete", true, Basis(), false, 200.0)   # (11-01: no shadow in a 3 m alley — joins the roof AC units' batch)
 			2:
 				var sgn := -1.0 if rng.randf() < 0.5 else 1.0
 				k.box(Vector3(xm + sgn * 0.85, y, z), Vector3(1.3, 2.4, 0.22), NEON[rng.randi() % NEON.size()], "neon", true, Basis(), false, 200.0)
@@ -971,6 +972,23 @@ func _cars() -> void:
 
 func _car(model: String, at: Vector3, yaw: float, tint := Color.WHITE) -> void:
 	cars.append({"model": model, "at": at, "yaw": yaw, "tint": tint})
+
+# ================================================================ SKY LANES (Lumen 11-01: rare flying cars + landing pads)
+const SkyLanes := preload("res://scripts/city_skylanes.gd")
+var skylanes                     ## SkyLanes (city_skylanes.gd)
+func _skylanes() -> void:
+	if OS.get_environment("IRIS_NO_LUMEN") == "1": return            # (A/B perf: Lumen as it was before 11-01)
+	skylanes = SkyLanes.new(); skylanes.name = "SkyLanes"; add_child(skylanes)
+	var core: Array = get_parent().get("towers") if get_parent() and get_parent().get("towers") != null else []
+	skylanes.build(self, towers + core)
+
+# ================================================================ LUMEN'S DISTRICTS dressed "younger cyberpunk" (city_lumen.gd, 11-01)
+const LumenStyle := preload("res://scripts/city_lumen.gd")
+var lumen                        ## LumenStyle
+func _lumen() -> void:
+	if OS.get_environment("IRIS_NO_LUMEN") == "1": return
+	lumen = LumenStyle.new(); lumen.build(self)
+	features.lumen = lumen.describe()
 
 # ================================================================ for tests
 func describe() -> Dictionary:

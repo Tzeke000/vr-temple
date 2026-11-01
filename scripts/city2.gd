@@ -362,13 +362,14 @@ static func module_mat(nine: bool) -> Material:
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
+global uniform float city_lights;   // 0 noon … 1 night (daynight.gd)
 %s
 void fragment() {
 	float a = COLOR.a;   // 1 matte · 0.75 metal · 0.5 wood/canvas · 0.25 lit sign · 0 road paint
 	ALBEDO = COLOR.rgb;
 	ROUGHNESS = a > 0.875 ? 0.85 : (a > 0.625 ? 0.45 : (a > 0.375 ? 0.92 : (a > 0.125 ? 0.5 : 0.7)));
 	METALLIC = a > 0.625 && a < 0.875 ? 0.55 : 0.0;
-	EMISSION = a > 0.125 && a < 0.375 ? COLOR.rgb * 0.35 : vec3(0.0);
+	EMISSION = a > 0.125 && a < 0.375 ? COLOR.rgb * 0.35 * mix(0.4, 1.0, city_lights) : vec3(0.0);
 }
 """ % ["""void vertex() {
 	vec3 s = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
@@ -402,6 +403,7 @@ static func facade_mat() -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
+global uniform float city_lights;   // 0 noon … 1 night (daynight.gd)
 varying flat vec4 c0;      // FLAT: per-face constants — interpolated, the seed's float error × the hash = per-pixel noise
 varying flat vec4 c1;
 const float FW[6] = float[](%s);
@@ -458,7 +460,7 @@ void fragment() {
 		}
 	}
 	float r = h21(id + sd * 0.013);
-	float lit = step(0.66, r) * (1.0 - step(0.5, shop) * step(v, gh)) + step(0.5, shop) * step(v, gh) * step(0.3, r) * 0.5;
+	float lit = step(mix(0.9, 0.66, city_lights), r) * (1.0 - step(0.5, shop) * step(v, gh)) + step(0.5, shop) * step(v, gh) * step(0.3, r) * 0.5;
 	// sub-pixel windows (far / grazing): blend to the cell's AVERAGE (coverage, 1/3 lit) — no shimmer in the headset
 	if (bay > 0.0 && blank < 0.5) {
 		float k = clamp(max(fwidth(u / bay), fwidth(v / fh)) * 3.0 - 0.4, 0.0, 1.0);
@@ -470,7 +472,7 @@ void fragment() {
 	ALBEDO = mix(wall, glass, win);
 	ROUGHNESS = mix(rough, 0.2, win);           // dielectric glass: metallic glass sparkled per pixel (sky radiance)
 	METALLIC = 0.0;
-	EMISSION = win * lit * lamp * 0.55;
+	EMISSION = win * lit * lamp * 0.55 * mix(0.15, 1.0, city_lights);
 	}
 }
 """ % [", ".join(fw), ", ".join(sl), ", ".join(hd)]

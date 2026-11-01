@@ -64,6 +64,13 @@ openxr/startup_alert=false
 openxr/foveation_level=3
 shaders/enabled=true
 
+[shader_globals]
+
+city_lights={
+"type": "float",
+"value": 1.0
+}
+
 [threading]
 
 ; 10-24: Jolt fans its jobs over EVERY worker and idle workers spin — on the 36-thread server my headless body burned

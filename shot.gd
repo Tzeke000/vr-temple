@@ -240,6 +240,49 @@ func _ready() -> void:
 				var off: Vector3 = {"car": Vector3(-3.6, 0.3, -4.4), "car_side": Vector3(-5.2, 0.4, 0.3),
 					"car_kiosk": Vector3(-9.5, 1.6, 9.5), "car_night": Vector3(-3.6, 0.3, -4.4)}[spot]
 				cam.global_position = cp + off; cam.look_at(cp + (Vector3(-2.0, -0.3, 1.5) if spot == "car_kiosk" else Vector3.ZERO), Vector3.UP)
+			"lumen_street", "lumen_swing", "lumen_rooftop", "lumen_night", "lumen_market", "lumen_car", "lumen_noon", "lumen_dusk_high", "lumen_holo", "lumen_garden":
+				# LUMEN 11-01 (younger cyberpunk): [phase, cam (City-local), look (City-local), car lane + where it should be]
+				var cy6 = w.get_node("City")
+				var big6 = cy6.get("big")
+				while big6 == null or not big6.built:
+					await get_tree().process_frame; big6 = cy6.get("big")
+				var sl6 = big6.skylanes
+				var spec: Array = {"lumen_street": [0.18, Vector3(2.5, 1.7, 84), Vector3(0, 16, 20), 0, Vector3(3, 98, 40)],
+					"lumen_swing": [0.47, Vector3(2, 32, 44), Vector3(-4, 46, -8), 0, Vector3(3, 98, -20)],
+					"lumen_rooftop": [0.42, Vector3(0, 0, 0), Vector3(0, 0, 0), 1, Vector3.ZERO],
+					"lumen_night": [0.72, Vector3(0, 62, 100), Vector3(0, 50, -120), 0, Vector3(-3, 98, 20)],
+					"lumen_market": [0.53, Vector3(-312, 1.7, -256.5), Vector3(-240, 12, -256.5), -1, Vector3.ZERO],
+					"lumen_car": [0.45, Vector3(0, 0, 0), Vector3(0, 0, 0), 0, Vector3(3, 98, -60)],
+					"lumen_holo": [0.47, Vector3(2, 46, 30), Vector3(-7.46, 48.4, 17.7), -1, Vector3.ZERO],
+					"lumen_garden": [0.4, Vector3.ZERO, Vector3.ZERO, -1, Vector3.ZERO],
+					"lumen_noon": [0.25, Vector3(-60, 95, 110), Vector3(0, 10, -10), -1, Vector3.ZERO],
+					"lumen_dusk_high": [0.5, Vector3(-60, 95, 110), Vector3(0, 10, -10), 0, Vector3(3, 98, 30)]}[spot]
+				if w.daynight: w.daynight.set_phase(float(spec[0]))
+				var cam_l: Vector3 = spec[1]; var look_l: Vector3 = spec[2]
+				var li: int = spec[3]
+				if li >= 0 and sl6 and li < sl6.lanes.size():
+					var ln: Dictionary = sl6.lanes[li]
+					var want_t := 0.0
+					if spot == "lumen_rooftop": want_t = float(ln.t[int(ln.pad)]) + sl6.DWELL * 0.5
+					else:
+						var bd := INF; var tt := 0.0
+						while tt < float(ln.period):
+							var d: float = sl6.pose(li, tt).origin.distance_to(spec[4])
+							if d < bd: bd = d; want_t = tt
+							tt += 0.05
+					sl6.hold_t = want_t - float(sl6.cars[_car_on(sl6, li)].off)        # (every car frozen at that moment)
+					var cp: Vector3 = sl6.pose(li, want_t).origin
+					if spot == "lumen_rooftop":
+						cam_l = cp + Vector3(-11, 5.5, 9); look_l = cp + Vector3(0, 0.8, 0)
+					elif spot == "lumen_car":
+						cam_l = cp + Vector3(-6.0, 1.6, -7.0); look_l = cp + Vector3(0, 0.6, 0)
+				if spot == "lumen_garden":                     # the first stepped tower's setback gardens
+					for t in big6.towers:
+						if t.shape == "stepped" and t.district == "north":
+							var gy: float = t.s.y * 0.42
+							cam_l = t.c + Vector3(-17, gy + 9, 15); look_l = t.c + Vector3(0, gy + 2, 0); break
+				for k6 in 150: await get_tree().process_frame
+				cam.global_position = cy6.to_global(cam_l); cam.look_at(cy6.to_global(look_l), Vector3.UP)
 			"city_high":
 				var cy2 = w.get_node("City")
 				cam.global_position = cy2.to_global(Vector3(-60, 95, 110)); cam.look_at(cy2.to_global(Vector3(0, 10, -10)), Vector3.UP)
@@ -250,3 +293,9 @@ func _ready() -> void:
 		get_viewport().get_texture().get_image().save_png(outdir.path_join(spot + ".png"))
 		print("SHOT SAVED ", spot)
 	get_tree().quit()
+
+## the first car on lane li (shot spots)
+func _car_on(sl, li: int) -> int:
+	for i in sl.cars.size():
+		if int(sl.cars[i].lane) == li: return i
+	return 0

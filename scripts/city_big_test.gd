@@ -14,6 +14,9 @@ extends Node
 ##   CB9 spawn + rescue still work from the far districts
 ##   CB10 nothing floats or is buried: every tower + car stands on the ground; the line's deck is under its rails
 ##   CB11 every rooftop (+25 m) inside the pose limit; CB12 the cars are real models
+##   CB13 SKY LANES (Lumen 11-01): flying cars RARE (≤ MAX_CARS), every lane planned clear; a real sphere sweep (the car's
+##        bounding sphere) along every lane touches no collider; a pose is a pure function of the clock (determinism,
+##        cruise speed); each pad car sits ON its pad (a solid deck you can land on) for its dwell
 const WebSling := preload("res://scripts/web_sling.gd")
 const Movers := preload("res://scripts/city_movers.gd")
 const Kit := preload("res://scripts/city_kit.gd")
@@ -45,6 +48,7 @@ func run(n, _which: String) -> void:
 		await _train()
 		await _rescue()
 		await _ground_contact()
+		await _skylanes()
 	for line in info: print("[citytest] info ", line)
 	for k in T: print("[citytest] %s %s" % ["PASS" if T[k] else "FAIL", k])
 
@@ -87,6 +91,10 @@ func _layout() -> void:
 	var bad := []
 	var by := {}
 	for t in big.towers: by[t.district] = by.get(t.district, []) + [t]
+	var roof_dress := []
+	for nm in ["Lumen"]: if big.district_info.has(nm): roof_dress.append(big.district_info[nm].body)
+	if big.get("skylanes"): roof_dress.append(big.skylanes._kit.body)
+	info.append("lumen dressing: %s" % [big.features.get("lumen", {})])
 	var dist_body := {"north": "North", "eastgate": "Eastgate", "kowloon": "Kowloon", "precinct": "Precinct", "site": "Site"}
 	for dn in dist_body:
 		var lst: Array = by.get(dn, [])
@@ -96,7 +104,8 @@ func _layout() -> void:
 			var top: Vector3 = _w(t.c + Vector3(0, t.s.y + 30.0, 0))
 			var h := _ray(top, top - Vector3(0, t.s.y + 29.0, 0))
 			var above: float = h.position.y - _w(t.c).y - t.s.y if not h.is_empty() else -99.0        # (roof gear — tanks, billboards — sits up to ~9 m higher)
-			if h.is_empty() or h.collider != big.district_info[dist_body[dn]].body or above < -1.5 or above > 9.0: bad.append([dn, t.c, h.get("position")])
+			var own: bool = not h.is_empty() and (h.collider == big.district_info[dist_body[dn]].body or h.collider in roof_dress)   # (11-01: or a roof garden / landing pad ON it)
+			if not own or above < -1.5 or above > 9.0: bad.append([dn, t.c, h.get("position")])
 	info.append("roof rays that missed their building: %s" % [bad.slice(0, 4)])
 	T["CB2 rays from above land on each district's roofs (its own solid body, at the roof height)"] = bad.is_empty()
 	T["CB11 every rooftop (+25 m of swinging) inside the pose limit (%.0f m)" % PosePack.MAX_RANGE] = float(city.describe().farthest_reach_m) < PosePack.MAX_RANGE - 5.0
@@ -300,3 +309,49 @@ func _ground_contact() -> void:
 			if deck_first == null: deck_first = [tr.pts[i], h.get("position"), str(h.collider.name) if not h.is_empty() else ""]
 	info.append("ground contact: %d checked, %d off the ground (first: %s); line deck misses %d (first %s)" % [n, bad.size(), bad.slice(0, 3), deck_bad, deck_first])
 	T["CB10 nothing floats or is buried: every tower + car on the ground (%d checked), the line's deck under its rails" % n] = bad.is_empty() and deck_bad == 0
+
+# ---------------------------------------------------------------- CB13 the sky lanes + pads
+func _skylanes() -> void:
+	var sl = big.get("skylanes")
+	if sl == null: T["CB13a sky lanes exist"] = false; return
+	var d: Dictionary = sl.describe()
+	info.append("skylanes: %s" % d)
+	T["CB13a flying cars are RARE: %d cars ≤ %d on %d lanes, %d landing pads, no planning conflicts %s" % [d.cars, d.max_cars, d.lanes.size(), d.pads.size(), d.conflicts]] = \
+		d.cars >= 1 and d.cars <= d.max_cars and d.cars <= 8 and d.lanes.size() >= 2 and d.pads.size() >= 1 and d.conflicts.is_empty()
+	# the sweep: the car's bounding sphere every 2 m of every lane vs every collider on the world layer (pad decks excepted
+	# on the last metres down onto them: there a 1 m sphere round the car's body, which sits on the deck)
+	var sp := SphereShape3D.new(); var small := SphereShape3D.new(); small.radius = 1.0; sp.radius = sl.CAR_R
+	var q := PhysicsShapeQueryParameters3D.new(); q.collision_mask = Layers.WORLD; q.exclude = [pl.get_rid()]
+	var hits := []; var n := 0
+	for li in sl.lanes.size():
+		var ln: Dictionary = sl.lanes[li]
+		var pts: PackedVector3Array = ln.pts
+		for i in range(0, pts.size(), 2):
+			var p: Vector3 = pts[i]
+			var low := false
+			for pd in sl.pads: low = low or (Vector2(p.x - pd.top.x, p.z - pd.top.z).length() < pd.r and p.y < pd.top.y + sl.CAR_R + 1.0)
+			q.shape = small if low else sp
+			q.transform = Transform3D(Basis(), _w(p + (Vector3(0, 1.6, 0) if low else Vector3.ZERO)))
+			n += 1
+			var r := _space().intersect_shape(q, 1)
+			if not r.is_empty() and hits.size() < 6: hits.append("%s@%s:%s" % [ln.name, p.round(), (r[0].collider as Node).name])
+			elif not r.is_empty(): hits.append("")
+	T["CB13b no lane touches a building: %d sphere casts (r %.1f m) along %d lanes, %d hits %s" % [n, sl.CAR_R, sl.lanes.size(), hits.size(), hits.slice(0, 6)]] = hits.is_empty() and n > 300
+	# determinism + speed: the same t → the same pose; 1 s on → about SPEED metres on a cruise stretch
+	var t0 := 1000.0
+	var a: Transform3D = sl.pose(0, t0); var b: Transform3D = sl.pose(0, t0)
+	var mv: float = sl.pose(0, t0 + 1.0).origin.distance_to(a.origin)
+	T["CB13c a car's pose is a pure function of the clock (same t ⇒ same pose; %.1f m in 1 s on the express)" % mv] = a.is_equal_approx(b) and mv > sl.SPEED * 0.8 and mv < sl.SPEED * 1.05
+	# the pad: the car's pose at its pad sample (+ half the dwell) is ON the deck; a ray from above lands on the deck
+	var ok_pad: bool = not sl.pads.is_empty(); var msg := []
+	for li in sl.lanes.size():
+		var ln: Dictionary = sl.lanes[li]
+		if int(ln.pad) < 0: continue
+		var tp: float = ln.t[int(ln.pad)] + sl.DWELL * 0.5
+		var on: Vector3 = sl.pose(li, tp).origin
+		var top: Vector3 = ln.pad_top
+		var hit := _ray(_w(top + Vector3(0, 6, 0)), _w(top - Vector3(0, 3, 0)))
+		var deck_y: float = city.to_local(hit.position).y if not hit.is_empty() else -999.0
+		msg.append("%s car %.2f m off the pad, deck at %.2f (top %.2f)" % [ln.name, on.distance_to(top), deck_y, top.y])
+		ok_pad = ok_pad and on.distance_to(top) < 0.05 and abs(deck_y - top.y) < 0.1
+	T["CB13d each pad car parks ON its pad (a solid deck): %s" % [msg]] = ok_pad
