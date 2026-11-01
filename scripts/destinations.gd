@@ -62,7 +62,7 @@ func _ready() -> void:
 		var p := Vector3(SLOT_X[c.slot], 0.0, ROW_Z)
 		cities[c.id] = {"def": c, "pos": p, "node": null, "pad": p, "shown": false}
 	_build_hub()
-	TreeKit.prefetch()                                      # (the cities' trees load on threads now, not on the first hop)
+	if DisplayServer.get_name() != "headless": TreeKit.prefetch()   # (the cities' trees load on threads now, not on the first hop)
 	if Net.arg("server") != "" or Net.arg("buildall") != "":
 		for id in cities: ensure(id)
 
