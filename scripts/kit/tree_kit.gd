@@ -11,7 +11,7 @@ extends Node3D
 ## LOD0's range, cast by a LOD1 proxy (level 3). COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
 ## No model files ⇒ the procedural fallback (city2.gd's trunk + crown), so the kit always works.
 const LOD0_END := 16.0                     ## (45 → 16 m, 11-01: a junction with 38 street trees drew 577k tris)
-const LOD1_END := 130.0
+const LOD1_END := 90.0                     ## (130 → 90 m, 11-01: ~30 LOD1 trees added 34k tris to Midtown's worst VR street)
 const IMP_END := 450.0
 const CELL := 50.0
 ## per LEVEL: a range applies to a whole MultiMesh, so LOD0's cells must be small next to its 30 m range (50 m cells drew
