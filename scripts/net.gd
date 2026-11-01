@@ -76,9 +76,9 @@ var _last_port := DEFAULT_PORT
 var _retry_delay := 2.0
 var _retry_pending := false
 ## (client-1031) a DEAD server (crash, power cut — no goodbye packet) used to go unnoticed for up to ENet's default 30 s per
-## peer timeout: the server peer is dropped after 3–8 s of unacknowledged traffic instead (ENet pings every 0.5 s, so a live
+## peer timeout: the server peer is dropped after 2.5–6 s of unacknowledged traffic instead (ENet pings every 0.5 s, so a live
 ## but slow link never comes close). [limit, min ms, max ms] — ENetPacketPeer.set_timeout
-const SERVER_TIMEOUT := [32, 3000, 8000]
+const SERVER_TIMEOUT := [32, 2500, 6000]
 var _dropped := false            ## lost the server while online — the next welcome says "back online"
 
 func _ready() -> void:
@@ -760,7 +760,7 @@ func _schedule_retry() -> void:
 	if not _want_online or _refused or _retry_pending or _last_host == "": return
 	_retry_pending = true
 	var wait := _retry_delay * randf_range(0.8, 1.2)   # ±20 % jitter: every friend's client doesn't knock on the same tick
-	_retry_delay = min(_retry_delay * 2.0, 30.0)
+	_retry_delay = min(_retry_delay * 2.0, 15.0)              # (client-1031) 30 → 15 s: back within ~15 s of the server
 	_set_status("connection lost - retrying in %ds…" % int(wait))
 	await get_tree().create_timer(wait).timeout
 	_retry_pending = false
