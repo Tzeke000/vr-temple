@@ -26,6 +26,7 @@ ap.add_argument("osm"); ap.add_argument("out")
 ap.add_argument("--lat", type=float, required=True); ap.add_argument("--lon", type=float, required=True)
 ap.add_argument("--size", type=float, default=600.0); ap.add_argument("--scale", type=float, default=1.0)
 ap.add_argument("--hcap", type=float, default=260.0); ap.add_argument("--name", default="district")
+ap.add_argument("--region", default="nyc", help="the generator's per-city flavour: nyc | chicago | gulf | japan (city2_gen.gd REGIONS)")
 A = ap.parse_args()
 KX = 111320.0 * math.cos(math.radians(A.lat)); KY = 110574.0
 HALF = A.size * 0.5
@@ -324,7 +325,7 @@ marks = [m for m in marks if not any(bl[i].contains(Point(m[0] / A.scale, m[1] /
 for r in roads: r.pop("_ln"); r.pop("_nodes")
 kinds = {}
 for b in out_b: kinds[b["kind"]] = kinds.get(b["kind"], 0) + 1
-res = {"name": A.name, "centre": [A.lat, A.lon], "size": A.size * A.scale, "scale": A.scale, "hcap": A.hcap,
+res = {"name": A.name, "centre": [A.lat, A.lon], "size": A.size * A.scale, "scale": A.scale, "hcap": A.hcap, "region": A.region,
        "credit": "Map data © OpenStreetMap contributors (ODbL 1.0) — https://www.openstreetmap.org/copyright",
        "buildings": out_b, "roads": roads, "blocks": blocks, "marks": marks, "grass": grass, "trees": trees, "lamps": lamps}
 json.dump(res, open(A.out, "w"), separators=(",", ":"))

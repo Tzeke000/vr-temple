@@ -50,6 +50,17 @@ const AWNING_COLS := [Color(0.55, 0.12, 0.12), Color(0.12, 0.3, 0.2), Color(0.12
 
 var city                             ## the city2.gd builder: add(kind, mat, xf, col, tier), solid_box(c, size, basis), shell arrays
 var seed := 1031
+## PER-CITY FLAVOUR (11-01: Tokyo had NYC fire escapes + water tanks, Dubai read as brick). The district JSON's "region"
+## (osm_district.py --region; default nyc). nyc keeps its exact rng sequence (Midtown unchanged); the others re-weight:
+##   brick   chance a brick pick stays brick (else concrete / pale stone) · glass_h/glass_p: office + residential above
+##   glass_h go glass with glass_p · fe / tank: × the NYC fire-escape / water-tank odds · balc: × balcony odds
+const REGIONS := {
+	"nyc": {"brick": 1.0, "glass_h": INF, "glass_p": 0.0, "fe": 1.0, "tank": 1.0, "balc": 1.0},
+	"chicago": {"brick": 0.8, "glass_h": 90.0, "glass_p": 0.3, "fe": 0.4, "tank": 0.15, "balc": 1.0},
+	"gulf": {"brick": 0.0, "glass_h": 35.0, "glass_p": 0.75, "fe": 0.0, "tank": 0.0, "balc": 1.4},
+	"japan": {"brick": 0.15, "glass_h": 60.0, "glass_p": 0.6, "fe": 0.0, "tank": 0.0, "balc": 1.6},
+}
+var region := "nyc"
 var stats := {"buildings": 0, "modules": 0, "styles": {}, "kinds": {}, "doors": 0, "balconies": 0, "fire_escapes": 0, "tanks": 0}
 
 ## the style + numbers for one building (also what tests / Iris read back: describe())
@@ -64,6 +75,10 @@ func plan(b: Dictionary) -> Dictionary:
 		"industrial": style = S_BRICK if rng.randf() < 0.5 else S_METAL
 		"civic": style = S_STONE
 		"house": style = S_WOOD
+	var R: Dictionary = REGIONS.get(region, REGIONS.nyc)
+	if region != "nyc":                                     # (no extra rng draws for NYC: Midtown stays as it was)
+		if style == S_BRICK and rng.randf() >= R.brick: style = S_CONCRETE if rng.randf() < 0.6 else S_STONE
+		if kind in ["office", "residential"] and h > R.glass_h and rng.randf() < R.glass_p: style = S_GLASS
 	var m: String = str(b.get("mat", "")).to_lower()
 	if m in ["glass", "mirror"]: style = S_GLASS
 	elif m in ["brick"]: style = S_BRICK
@@ -99,8 +114,8 @@ func plan(b: Dictionary) -> Dictionary:
 	return {"style": style, "kind": kind, "fh": fh, "ground_h": ground_h, "shop": shop, "col": col, "nf": nf,
 		"top_win": ground_h + nf * fh, "parapet": parapet, "crown": crown,
 		"belt": (0 if style == S_GLASS or style == S_METAL else [0, 0, 3, 4, 5, 6][rng.randi() % 6]),
-		"balcony": kind == "residential" and style == S_CONCRETE and rng.randf() < 0.55,
-		"fire_escape": kind == "residential" and style == S_BRICK and h < 40.0 and rng.randf() < 0.6,
+		"balcony": kind == "residential" and style == S_CONCRETE and rng.randf() < 0.55 * R.balc,
+		"fire_escape": kind == "residential" and style == S_BRICK and h < 40.0 and rng.randf() < 0.6 * R.fe,
 		"pilaster": style in [S_BRICK, S_STONE] and rng.randf() < 0.6,
 		"trim": TRIM_WHITE if (style == S_BRICK and rng.randf() < 0.4) or style == S_WOOD else (col * 0.8 if style != S_GLASS else TRIM_DARK),
 		"rng": rng}
@@ -300,7 +315,7 @@ func _roof(b: Dictionary, P: Dictionary, rng: RandomNumberGenerator, ring: Packe
 	city.add("box", "trim", Transform3D(rb * Basis.from_scale(bs), bc), P.col * 0.85 if P.style != S_GLASS else Color(0.35, 0.36, 0.38), 1)
 	city.solid_box(bc, bs, rb)
 	# a wooden NYC water tank on a steel stand
-	if tank_ok and spots.size() > 1 and rng.randf() < 0.6:
+	if tank_ok and spots.size() > 1 and rng.randf() < 0.6 * float(REGIONS.get(region, REGIONS.nyc).tank):
 		var tp: Vector2 = spots[1]
 		var r := rng.randf_range(1.6, 2.4); var th := rng.randf_range(3.5, 5.0); var leg := 2.6
 		var tc := Vector3(tp.x, h + leg + th * 0.5, tp.y)

@@ -10,10 +10,13 @@ extends Node3D
 ## RENDER: a MultiMesh per (species × level × CELL cell) ⇒ a street of 30 trees ≈ a handful of draws. Shadows only from
 ## LOD0. COLLIDERS: a trunk cylinder each (web anchors) in one StaticBody.
 ## No model files ⇒ the procedural fallback (city2.gd's trunk + crown), so the kit always works.
-const LOD0_END := 30.0                     ## (45 → 30 m, 11-01: a junction with 38 street trees drew 577k tris)
+const LOD0_END := 24.0                     ## (45 → 24 m, 11-01: a junction with 38 street trees drew 577k tris)
 const LOD1_END := 130.0
 const IMP_END := 450.0
 const CELL := 50.0
+## per LEVEL: a range applies to a whole MultiMesh, so LOD0's cells must be small next to its 30 m range (50 m cells drew
+## a whole cell's trees at full detail + shadows once its centre came within 30 m: 248k tris at one Dubai street tree)
+const LVL_CELL := [16.0, 50.0, 120.0]
 const DIR := "res://assets/city_trees"
 static var _species: Array = []
 
@@ -128,22 +131,33 @@ void fragment() {
 var _batches := {}                       ## [species, level, cell] -> [Transform3D]
 var body: StaticBody3D
 
-## plant one tree at each point (species + size + yaw from the seed)
-func plant(points: Array, seed: int) -> void:
+## plant one tree at each point (species + size + yaw from the seed). sizes[k] scales tree k (default 1); max_crown caps
+## the crown radius (a street tree on a 4.5 m sidewalk: the wide island trees shrink to fit); colliders = false when the
+## caller already has trunk colliders (city2.gd keeps them in its own merged body)
+func plant(points: Array, seed: int, sizes := [], max_crown := INF, colliders := true) -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = seed
 	var sp := species()
-	for p in points:
+	for k in points.size():
 		var i := rng.randi() % sp.size()
-		_add(i, p, rng.randf() * TAU, rng.randf_range(0.85, 1.15))
+		var s := rng.randf_range(0.85, 1.15) * (float(sizes[k]) if k < sizes.size() else 1.0)
+		s = minf(s, max_crown / maxf(float(sp[i].crown), 0.1))
+		_add(i, points[k], rng.randf() * TAU, s, colliders)
 	_flush()
 
 func plant_one(i: int, at: Vector3, yaw := 0.0, scale := 1.0) -> void:
 	_add(i % species().size(), at, yaw, scale); _flush()
 
-func _add(i: int, at: Vector3, yaw: float, s: float) -> void:
+## the trunk's collider (height 40 % of the tree) — for callers with their own body: city2.gd
+static func trunk_of(i: int, s: float) -> Vector2:
+	var sp: Dictionary = species()[i]
+	return Vector2(sp.trunk * s, sp.h * 0.4 * s)
+
+func _add(i: int, at: Vector3, yaw: float, s: float, collider := true) -> void:
 	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), at)
-	var cl := Vector2i(int(floor(at.x / CELL)), int(floor(at.z / CELL)))
-	for lvl in 3: _batches.get_or_add([i, lvl, cl], []).append(xf)
+	for lvl in 3:
+		var cl := Vector2i(int(floor(at.x / LVL_CELL[lvl])), int(floor(at.z / LVL_CELL[lvl])))
+		_batches.get_or_add([i, lvl, cl], []).append(xf)
+	if not collider: return
 	if body == null:
 		body = StaticBody3D.new(); body.name = "TreesSolid"; body.set_meta("surface", "wood")   # (into the tree after its shapes: _flush)
 	var sp: Dictionary = species()[i]

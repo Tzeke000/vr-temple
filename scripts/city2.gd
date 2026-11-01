@@ -38,6 +38,7 @@ var _shell := {}                               ## cell -> {st: SurfaceTool}
 var _shell_col := {}                           ## cell -> PackedVector3Array (collider triangles)
 var counts := {"batches": 0, "instances": 0, "shells": 0, "shapes": 0, "shell_tris": 0}
 static var _mods := {}
+const TreeKit := preload("res://scripts/kit/tree_kit.gd")
 static var _mats := {}
 
 func build(name_or_path: String, seed := 1031) -> bool:
@@ -66,7 +67,7 @@ func build_data(d: Dictionary, seed := 1031, ground := true) -> bool:
 ## (kit use) start an empty builder: add buildings with gen.build(b) / add(), then finish() — one batch set for all of them
 func begin(seed := 1031) -> void:
 	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
-	gen = Gen.new(); gen.city = self; gen.seed = seed
+	gen = Gen.new(); gen.city = self; gen.seed = seed; gen.region = str(data.get("region", "nyc"))
 	if data.is_empty(): data = {"buildings": [], "roads": [], "blocks": [], "marks": []}
 
 func finish() -> void:
@@ -116,11 +117,15 @@ func _ground() -> void:
 	if not data.get("grass", []).is_empty():
 		var gm := MeshInstance3D.new(); gm.name = "Grass"; gm.mesh = gst.commit(); gm.material_override = _std(Color.WHITE, 0.95, true)
 		gm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(gm); Solid.decor(gm)
+	# street + park trees: the kit's real CC0 trees (kit/tree_kit.gd — LOD0 / LOD1 / impostor MultiMeshes); the trunk
+	# colliders stay in this body (one compound). Crowns capped at 3.5 m so a sidewalk tree doesn't fill the street.
+	var pts := []; var sizes := []
 	for t in data.get("trees", []):
-		var k: float = t[2]; var at := Vector3(t[0], KERB, t[1])
-		add("box", "wood", Transform3D(Basis.from_scale(Vector3(0.28, 3.2, 0.28) * k), at + Vector3(0, 1.6 * k, 0)), Color(0.3, 0.24, 0.18), 2)
-		add("crown", "wood", Transform3D(Basis.from_scale(Vector3(5.0, 4.2, 5.0) * k), at + Vector3(0, 5.0 * k, 0)), Color(0.24, 0.36, 0.16).lerp(Color(0.3, 0.4, 0.15), fmod(t[0] * 0.37, 1.0)), 1)
-		solid_cyl(at + Vector3(0, 1.6 * k, 0), 0.15 * k, 3.2 * k)
+		pts.append(Vector3(t[0], KERB, t[1])); sizes.append(float(t[2]))
+		solid_cyl(Vector3(t[0], KERB + 1.6 * float(t[2]), t[1]), 0.18 * float(t[2]), 3.2 * float(t[2]))
+	if not pts.is_empty():
+		var tk := Node3D.new(); tk.set_script(TreeKit); tk.name = "Trees"; add_child(tk)
+		tk.plant(pts, int(gen.seed) + 7, sizes, 3.5, false)
 	for l in data.get("lamps", []):
 		var at := Vector3(l[0], KERB, l[1]); var d := Vector3(l[2], 0, l[3])
 		add("box", "metal", Transform3D(Basis.from_scale(Vector3(0.16, 8.0, 0.16)), at + Vector3(0, 4.0, 0)), Color(0.22, 0.24, 0.25), 2)
