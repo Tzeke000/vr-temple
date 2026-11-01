@@ -83,6 +83,7 @@ func _ready() -> void:
 	var city := Node3D.new(); city.set_script(load("res://scripts/city.gd")); city.name = "City"   # POWERS 10-25: the skyline
 	city.position = CITY_POS                                         # course to web-swing through (north, past the yard)
 	add_child(city)
+	_city2()
 	await _bstep("city", 0.55)
 	var phys := Node3D.new(); phys.set_script(load("res://scripts/physics_stage.gd")); phys.name = "PhysicsPlayground"
 	phys.position = Vector3(12.0, 0, 6.0)
@@ -373,6 +374,17 @@ func _auto_join() -> void:
 	if ":" in j:
 		host = j.rsplit(":", true, 1)[0]; port = int(j.rsplit(":", true, 1)[1])
 	Net.join(host, port)
+
+## REAL CITIES (10-31, destinations.gd): real districts from OpenStreetMap in a row NORTH of our City (its growth zone kept
+## clear), reached from the TELEPORT HUB pavilion in the yard's north-west; each is built the first time someone goes there
+## and hidden whenever you're not. IRIS_NO_CITIES=1 = none. IRIS_CITY2=<id>[,<id>..] / --city2=… = build those at start.
+func _city2() -> void:
+	if OS.get_environment("IRIS_NO_CITIES") != "": return
+	var ds := Node3D.new(); ds.set_script(load("res://scripts/destinations.gd")); add_child(ds)
+	var d := OS.get_environment("IRIS_CITY2")
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--city2="): d = a.trim_prefix("--city2=")
+	for id in d.split(",", false): ds.ensure(id)
 
 func _build_sky_and_light() -> void:
 	var we := WorldEnvironment.new()

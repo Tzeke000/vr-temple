@@ -1,0 +1,37 @@
+{
+ "name": "twisted",
+ "source_gltf": "island_tree_02_1k.gltf",
+ "units": "metres, +Y up, base at origin",
+ "height_m": 8.0,
+ "crown_radius_m": 6.746,
+ "crown_base_height_m": 3.623,
+ "max_horizontal_extent_m": 7.813,
+ "trunk_radius_m_at_1.3m": 0.9,
+ "tris": {
+  "lod0": 5682,
+  "lod1": 931
+ },
+ "impostor": {
+  "file": "tree_twisted_impostor.png",
+  "atlas_px": [
+   1024,
+   256
+  ],
+  "tiles": [
+   "front: camera on +Z looking -Z",
+   "right: camera on +X looking -X",
+   "back: camera on -Z looking +Z",
+   "left: camera on -X looking +X"
+  ],
+  "tile_px": [
+   256,
+   256
+  ],
+  "tile_world_width_m": 16.1,
+  "tile_world_height_m": 16.1,
+  "base_anchor": "bottom-centre of each tile = tree origin",
+  "alpha": "straight"
+ },
+ "scale_from_source": 2.3483786582946777,
+ "credit": "Island Tree 02 by Rob Tuytel, Rico Cilliers \u2014 Poly Haven, CC0 1.0"
+}

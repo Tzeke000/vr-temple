@@ -1,0 +1,37 @@
+{
+ "name": "broadleaf",
+ "source_gltf": "tree_small_02_1k.gltf",
+ "units": "metres, +Y up, base at origin",
+ "height_m": 9.0,
+ "crown_radius_m": 5.188,
+ "crown_base_height_m": 3.997,
+ "max_horizontal_extent_m": 5.779,
+ "trunk_radius_m_at_1.3m": 0.223,
+ "tris": {
+  "lod0": 5950,
+  "lod1": 1186
+ },
+ "impostor": {
+  "file": "tree_broadleaf_impostor.png",
+  "atlas_px": [
+   1024,
+   256
+  ],
+  "tiles": [
+   "front: camera on +Z looking -Z",
+   "right: camera on +X looking -X",
+   "back: camera on -Z looking +Z",
+   "left: camera on -X looking +X"
+  ],
+  "tile_px": [
+   256,
+   256
+  ],
+  "tile_world_width_m": 12.0,
+  "tile_world_height_m": 12.0,
+  "base_anchor": "bottom-centre of each tile = tree origin",
+  "alpha": "straight"
+ },
+ "scale_from_source": 1.9750958681106567,
+ "credit": "Tree Small 02 by Rico Cilliers \u2014 Poly Haven, CC0 1.0"
+}

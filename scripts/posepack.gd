@@ -3,8 +3,9 @@ class_name PosePack
 ##   t f32 · head pos f32×3 · head quat i16×4 · per hand: pos rel. head i16×3 (mm) + quat i16×4 · curl u8×4
 const SIZE := 56
 ## the farthest a head/prop may be from the world origin (a sanity gate on every pose/prop packet). 300 m until the
-## city grew ×8 (Zeke 10-29): its far districts reach ~850 m (+ rooftops) — floats are still ~0.1 mm there
-const MAX_RANGE := 1200.0
+## city grew ×8 (Zeke 10-29): its far districts reach ~850 m (+ rooftops). 1200 until the REAL CITIES (10-31,
+## destinations.gd): a row at z −2000 (±500), slots to x ±2000, Dubai's 828 m Burj ⇒ ~2.9 km. Floats are ~0.25 mm out there.
+const MAX_RANGE := 3600.0
 ## + an OPTIONAL full-body-tracking block (10-26, fbt.gd): mask u8, then per set bit (FBT_KEYS order) the position rel.
 ## head i16×3 (mm); the waist adds its yaw i16 (×1e4 rad) + its standing height u16 (mm). Old 56-byte packets still parse.
 const FBT_KEYS := ["waist", "l_foot", "r_foot", "l_knee", "r_knee", "chest", "l_elbow", "r_elbow"]

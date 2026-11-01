@@ -1034,6 +1034,7 @@ func tell(text: String) -> void:
 ## ---------- world actions ----------
 ## Called for local player actions. Online => ask the server; offline/host => decide here.
 func do_action(action: String) -> void:
+	if action.begins_with("tp:"): teleport_request(action.trim_prefix("tp:")); return     # (a pad, or a bot's "action")
 	var data := {}
 	if world and world.player: data["head"] = world.player.get_pose()["head"]
 	if _accepted: request_action.rpc_id(1, action, data)
@@ -1085,6 +1086,49 @@ func _server_do(action: String, data: Dictionary, sender: int) -> void:
 		"car_hoist", "car_reset":           # POWERS: the city car (web glue strength test, city.gd)
 			var cy = world.get_node_or_null("City") if world else null
 			if cy: cy.call(action)
+
+## ---------- TELEPORT HUB (10-31, destinations.gd): a pad asks; the AUTHORITY decides + sends only the asker ----------
+func teleport_request(to: String) -> void:
+	if _accepted: teleport_up.rpc_id(1, to)
+	else: _teleport_decide(0, to)
+
+@rpc("any_peer", "reliable")
+func teleport_up(to: String) -> void:
+	if not is_server: return
+	var id := multiplayer.get_remote_sender_id()
+	if not names.has(id) or not _rate_ok(id, "action") or to.length() > 40: return
+	_teleport_decide(id, to)
+
+func _teleport_decide(sender: int, to: String) -> void:
+	var ds = world.get_node_or_null("Destinations") if world else null
+	if ds == null: return
+	var head := Vector3.INF
+	var others := []
+	if sender == 0:
+		if world.player: head = world.player.get_pose()["head"].origin
+		for rid in _remotes: others.append(_remote_head(rid))
+	else:
+		head = _remote_head(sender)
+		for rid in _remotes:
+			if rid != sender: others.append(_remote_head(rid))
+	if not head.is_finite(): return
+	var r: Dictionary = ds.decide(sender, to, head, others, sits.has(sender) if sender != 0 else false)
+	print("[net] teleport %d -> %s: %s" % [sender, to, "ok" if r.ok else r.why])
+	if not r.ok: _notify(sender, "Teleport: " + r.why); return
+	if sender == 0: ds.go(to, r.at, r.face)
+	else: teleport_go.rpc_id(sender, to, r.at, r.face)
+
+@rpc("authority", "reliable")
+func teleport_go(to: String, at: Vector3, face: Vector3) -> void:
+	if not at.is_finite() or at.length() > PosePack.MAX_RANGE: return
+	var ds = world.get_node_or_null("Destinations") if world else null
+	if ds: ds.go(to, at, face)
+
+## the server's (newest) copy of a peer's head — what it believes, not what the peer claims now
+func _remote_head(id: int) -> Vector3:
+	var ra = _remotes.get(id)
+	if ra == null or ra._buf.is_empty(): return Vector3.INF
+	return (ra._buf.back()[1] as Transform3D).origin
 
 func _notify(sender: int, text: String) -> void:
 	print("[net] notice -> %d: %s" % [sender, text])
