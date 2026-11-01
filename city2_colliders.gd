@@ -24,7 +24,12 @@ func _run() -> void:
 	for i in 3: await physics_frame
 	var space: PhysicsDirectSpaceState3D = city.get_world_3d().direct_space_state
 	var rng := RandomNumberGenerator.new(); rng.seed = 7
-	var roof_ok := 0; var roof_n := 0; var wall_ok := 0; var wall_n := 0; var worst := []
+	var roof_ok := 0; var roof_n := 0; var wall_ok := 0; var wall_n := 0; var worst := []; var blocked := 0
+	var rings := []                                       # (K2: every footprint, to tell a neighbour in the ray's way)
+	for b in city.data.buildings:
+		var r := PackedVector2Array()
+		for p in b.p: r.append(Vector2(p[0], p[1]))
+		rings.append([b, r])
 	for b in city.data.buildings:
 		var ring := PackedVector2Array()
 		for p in b.p: ring.append(Vector2(p[0], p[1]))
@@ -55,10 +60,12 @@ func _run() -> void:
 		var y: float = minf(b.h * 0.5, b.h - 2.0)
 		var from := Vector3(m.x + n.x * 3.0, y, m.y + n.y * 3.0); var to := Vector3(m.x - n.x * 1.0, y, m.y - n.y * 1.0)
 		var hw := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, to))
+		if hw and Vector2(hw.position.x, hw.position.z).distance_to(m) >= 1.45 and _on_other(rings, b, Vector2(hw.position.x, hw.position.z), y):
+			blocked += 1; continue                       # another real building stands < 3 m off this wall (Tokyo, Dubai's towers)
 		wall_n += 1
 		if hw and Vector2(hw.position.x, hw.position.z).distance_to(m) < 1.45: wall_ok += 1
 	T["K1 roofs where the real height is (%d/%d)" % [roof_ok, roof_n]] = roof_ok >= roof_n * 0.97
-	T["K2 walls where the real footprint edge is (%d/%d)" % [wall_ok, wall_n]] = wall_ok >= wall_n * 0.95
+	T["K2 walls where the real footprint edge is (%d/%d; %d rays blocked by a neighbour < 3 m away)" % [wall_ok, wall_n, blocked]] = wall_ok >= wall_n * 0.95
 	# K3 kerb + roadway
 	var kerb_ok := 0; var kerb_n := 0; var road_ok := 0; var road_n := 0
 	for blk in city.data.blocks:
@@ -85,3 +92,13 @@ func _run() -> void:
 	for k in T: print("%s %s" % ["PASS" if T[k] else "FAIL", k])
 	for w in worst: print("info ", w)
 	quit()
+
+## a point on (≤ 1.5 m outside — its modules) or inside ANOTHER building's footprint, at a height that building reaches
+static func _on_other(rings: Array, me: Dictionary, p: Vector2, y: float) -> bool:
+	for e in rings:
+		if e[0] == me or y > float(e[0].h) or y < float(e[0].get("min_h", 0.0)): continue
+		var r: PackedVector2Array = e[1]
+		if Geometry2D.is_point_in_polygon(p, r): return true
+		for i in r.size():
+			if Geometry2D.get_closest_point_to_segment(p, r[i], r[(i + 1) % r.size()]).distance_to(p) < 1.5: return true
+	return false

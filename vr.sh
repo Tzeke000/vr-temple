@@ -63,6 +63,15 @@
 #                                 stills + render cost at street/30 m/60 m/rooftop vantages → OUTDIR/sheet.jpg (≤ 900 px);
 #                                 --old = the current City through the same probe (A/B)
 #   godot --headless --path <project> -s city2_colliders.gd -- [district]   K1–K5: roofs/walls/kerbs where the real data says, determinism
+# ── added 11-01 (CITY v3: real cities north of LUMEN + the teleport hub + the kit; branch city2-1031 — not in regress) ──
+#   vr.sh mp teleport             THE TELEPORT HUB (destinations.gd): server decides every hop — off-pad / wrong pad / cooldown
+#                                 refused, land in Midtown's slot on the ground by its return pad, Tester sees it + lands ≥ 1.2 m
+#                                 away, home to the hub, the server built the cities at start + clients on arrival (~3 min)
+#   CITYPERF_SET=lumen,midtown,dubai,tokyo,chicago IRIS_CITY2=<ids,..> vr.sh xr cityperf   the real cities' vantages in VR
+#   godot --path <project> res://scenes/kit_test.tscn -- [--checks] [--shots=DIR --perf=F --day]   THE KIT: road pieces snap
+#                                 (KIT1–2), prefab catalogue/fit/determinism (KIT3–5), road colliders (KIT6) + stills
+#   godot --path <project> res://scenes/hub_test.tscn -- --desktop DIR    stills of the hub + Midtown's return pad (real world)
+#   ★ trees (research/city3_trees/scripts/build_tree.py, Blender): ONE AT A TIME — a scan needs 2.6–10 GB (OOM 10-31)
 # ── added 10-30 (Zeke 10-29 01:45 headset bugs) ──
 #   vr.sh xr remount              HEADSET OFF → ON: standing height + view restored after a re-mount (floor came back 30 cm off,
 #                                 recentre while in his hands, a tracking jump), a real squat stays a squat, sitting left alone,
