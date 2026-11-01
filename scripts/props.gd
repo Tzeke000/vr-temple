@@ -386,7 +386,9 @@ var _awake := {}
 const KILL_Y := -30.0
 const KILL_R := 250.0
 var _oob_t := 0.0
+var oob_on := true                    ## (subway2 tests: harness/tempered.py throws props at a train window 2 km out — off)
 func _out_of_bounds(delta: float) -> void:
+	if not oob_on: return
 	_oob_t += delta
 	if _oob_t < 0.5: return
 	_oob_t = 0.0

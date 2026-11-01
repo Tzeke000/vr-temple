@@ -24,26 +24,62 @@ func _ready() -> void:
 	if args.has("shots") or args.has("perf"): _shots.call_deferred()
 
 ## [camera, look-at, clock time in the period] per vantage (world coordinates)
+## (subway2 11-01) + the station's concrete close up, the street stair from the sidewalk, down the stair, the passage,
+## BOTH trains at the platform, the view OUT of a car's window
 func _table() -> Dictionary:
 	var i: int = line.station_index("midtown_nyc")
 	var st: Dictionary = line.stations[i]
+	var s0: float = st.s
 	var dwell := 0.0; var run_leg = null
 	for L in line.legs:
 		if L.kind == "dwell" and int(L.station) == i and dwell == 0.0: dwell = float(L.t0) + 8.0
 		if L.kind == "run" and run_leg == null and int(L.s1) == int(st.s): run_leg = L
 	var t_run: float = float(run_leg.t0) + float(run_leg.T) * 0.45
 	var s_run: float = line.state(t_run).s
-	var a: Array = line.at(float(st.s)); var nv := Vector3(-a[1].z, 0, a[1].x) * float(st.side)
-	var eye := Vector3(0, Subway.FLOOR_H + 1.65, 0)
+	var a: Array = line.at(s0); var du: Vector3 = a[1]; var nv := Vector3(-du.z, 0, du.x)
+	var side: float = st.plan.side
+	var py := Subway.RAIL_Y + Subway.FLOOR_H
 	var V := {}
-	V["platform_train"] = [line.platform_spot(i, -42.0) + Vector3(0, 1.65, 0) - nv * 1.2, line.platform_spot(i, 0.0) + Vector3(0, 1.4, 0) - nv * 3.6, dwell]
-	V["platform_empty"] = [line.platform_spot(i, 30.0) + Vector3(0, 1.65, 0), line.platform_spot(i, -10.0) + Vector3(0, 1.0, 0) - nv * 1.5, t_run]
+	# BOTH trains: they run half a period apart on a time-symmetric timetable, so they never stand in the same station at
+	# once — they PASS in a tunnel. The moment their fronts are 40 m apart, seen from the tunnel wall ahead of the eastbound
+	var t_both := 0.0; var best := INF
+	var tt := 0.0
+	while tt < line.period:
+		var S0: Dictionary = line.state(tt, 0); var S1: Dictionary = line.state(tt, 1)
+		var gap: float = float(S1.s) - float(S0.s)
+		if S0.station < 0 and S1.station < 0 and float(S0.v) > 10.0 and absf(gap) < best: best = absf(gap); t_both = tt   # (passing)
+		tt += 0.25
+	var sb: float = (float(line.state(t_both, 0).s) + float(line.state(t_both, 1).s)) * 0.5
+	var ab: Array = line.at(sb); var nvb := Vector3(-ab[1].z, 0, ab[1].x)
+	var P0: Vector3 = a[0] + Vector3(0, py - Subway.RAIL_Y, 0)
+	V["platform_train"] = [P0 - du * side * 40.0 + nv * 1.0 + Vector3(0, 1.65, 0), P0 + du * side * 5.0 + nv * 4.0 + Vector3(0, 1.2, 0), dwell]
+	V["both_trains"] = [line.at(sb + 46.0)[0] + nvb * 0.0 + Vector3(0, 3.7, 0), line.at(sb + 10.0)[0] + Vector3(0, 1.4, 0), t_both - 0.6]
+	V["platform_empty"] = [P0 - du * side * 30.0 - nv * 1.0 + Vector3(0, 1.65, 0), P0 + du * side * 10.0 - nv * 2.5 + Vector3(0, 1.0, 0), t_run]
+	V["concrete_close"] = [P0 - du * side * 20.0 - nv * 1.6 + Vector3(0, 2.3, 0), P0 - du * side * 17.6 - nv * 2.4 + Vector3(0, 3.3, 0), t_run]
 	var ah: Array = line.at(s_run + 45.0)
-	V["tunnel_train"] = [ah[0] + Vector3(0, 2.6, 0) + Vector3(-ah[1].z, 0, ah[1].x) * 0.9, line.at(s_run + 10.0)[0] + Vector3(0, 1.8, 0), t_run]
-	var cx: Transform3D = line.car_xf(s_run + (1 - (Subway.CARS - 1) * 0.5) * (Subway.CAR_L + Subway.CAR_GAP))
+	V["tunnel_train"] = [line.track_pt(s_run + 45.0, 1.0) + Vector3(0, 2.6, 0) + Vector3(-ah[1].z, 0, ah[1].x) * 1.2, line.track_pt(s_run + 10.0, 1.0) + Vector3(0, 1.8, 0), t_run]
+	var cx: Transform3D = line.train_xfs(t_run, 0)[1]
 	V["in_car"] = [cx * Vector3(0.6, Subway.FLOOR_H + 1.6, 6.5), cx * Vector3(-0.3, Subway.FLOOR_H + 1.2, -8.5), t_run]
+	# out of the window: a car standing at the platform, looking out of its platform-side window
+	var S: Dictionary = line.state(dwell, 0)
+	var ds: int = line.door_side(S)
+	if ds == 0: ds = -1
+	var cw: Transform3D = line.train_xfs(dwell, 0)[1]
+	V["window_view"] = [cw * Vector3(ds * 0.75, Subway.FLOOR_H + 1.5, -0.2), cw * Vector3(ds * 6.0, Subway.FLOOR_H + 1.2, -5.0), dwell + 9.0]
+	# the street stair
+	if not st.stairs.is_empty():
+		var sr: Dictionary = st.stairs[0]; var d1: Vector3 = sr.d; var x1 := Vector3.UP.cross(d1).normalized()
+		var head: Vector3 = sr.c - d1 * (Subway.OPEN_L * 0.5)
+		V["stairs_street"] = [head - d1 * 2.6 + x1 * 2.4 + Vector3(0, 1.8, 0), sr.c + d1 * 0.5 + Vector3(0, -1.6, 0), dwell]
+		V["stairs_down"] = [head + d1 * 0.4 + Vector3(0, 1.75, 0), head + d1 * 7.0 + Vector3(0, -3.0, 0), dwell]
+		var route: Array = st.route
+		var p1: Vector3 = route[-2] if route.size() > 2 else route[0]
+		V["passage"] = [p1 + Vector3(0, 1.6, 0) + (p1 - route[-1]).normalized() * 1.0, route[-1] + Vector3(0, 1.3, 0), dwell]
+		var h2: Vector3 = a[0] + du * float(st.plan.u_head) + nv * float(st.plan.vc); h2.y = Subway.MEZZ_Y
+		var f2: Vector3 = -du * float(st.plan.out)
+		V["platform_stair"] = [h2 + f2 * 10.5 + nv * 2.6 + Vector3(0, -8.0 - Subway.MEZZ_Y + 1.65, 0), h2 + Vector3(0, -1.5, 0), dwell]
 	var lift: Vector3 = st.lift + Vector3(0, 0.16, 0)
-	V["street_lift"] = [lift + (-nv * 7.0 + a[1] * 6.0) + Vector3(0, 1.7, 0), lift + Vector3(0, 1.8, 0), dwell]
+	V["street_lift"] = [lift + (-nv * 7.0 + du * 6.0) + Vector3(0, 1.7, 0), lift + Vector3(0, 1.8, 0), dwell]
 	return V
 
 func _shots() -> void:
@@ -58,7 +94,7 @@ func _shots() -> void:
 		var v: Array = T[nm]
 		line._apply(float(v[2]))
 		cam.global_position = v[0]; cam.look_at(v[1], Vector3.UP)
-		mid.visible = cam.global_position.y > Subway.RAIL_Y + 6.0      # (destinations.gd hides the city above you underground)
+		mid.visible = not (cam.global_position.y - 1.65 < -3.0 and not line.near_opening(cam.global_position))   # (as destinations.gd: by the feet)
 		Subway.underground_env(get_viewport().find_world_3d().environment, not mid.visible)
 		for k in 20: await get_tree().process_frame
 		var acc := {"draws": 0.0, "prims": 0.0}
@@ -68,6 +104,9 @@ func _shots() -> void:
 			acc.prims += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
 		res[nm] = {"draws": int(acc.draws / 30), "prims": int(acc.prims / 30), "gpu": snappedf(RenderingServer.viewport_get_measured_render_time_gpu(vp), 0.01)}
 		print("VANTAGE %-16s draws %5d  prims %8d" % [nm, res[nm].draws, res[nm].prims])
+		var nearest := INF
+		for c in line.cars: nearest = minf(nearest, (c as Node3D).global_position.distance_to(cam.global_position))
+		print("   cam %s t %.1f nearest car %.1f m" % [cam.global_position, float(v[2]), nearest])
 		if args.has("shots"): get_viewport().get_texture().get_image().save_png(args.shots.path_join(nm + ".png"))
 	if args.has("perf"):
 		var f := FileAccess.open(args.perf, FileAccess.WRITE); f.store_string(JSON.stringify(res, " ")); f.close()

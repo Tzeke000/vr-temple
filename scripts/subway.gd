@@ -400,17 +400,22 @@ func mean_wait(i: int, dir: int, trains := TRAINS) -> float:
 const TEX := {"concrete": [2.0, 0.0], "lining": [2.5, 0.0], "floor": [1.6, 0.0], "tile": [0.6, 0.0], "terrazzo": [1.2, 0.0],
 	"tactile": [0.6, 0.0], "ballast": [0.9, 0.0], "steel": [1.2, 0.8], "rail": [0.6, 0.85], "dark": [0.8, 0.6]}
 static var _smats := {}
-static func smat(kind: String) -> Material:
+## the boxes carry real UVs (_uv_mesh: metres along each face, world-anchored) → ONE sample per map; `tri` = world-triplanar
+## (the MultiMesh rails/ties: a unit box's own UVs) — 3 samples per map, kept to those few small pixels (VR cityperf 11-01:
+## triplanar everywhere put the platform view at 2.0 ms GPU vs 0.87 before)
+static func smat(kind: String, tri := false) -> Material:
 	if not TEX.has(kind): return K.mat(kind)
-	if _smats.has(kind): return _smats[kind]
+	var key := kind + ("_tri" if tri else "")
+	if _smats.has(key): return _smats[key]
 	var m := StandardMaterial3D.new(); m.vertex_color_use_as_albedo = true
 	var base := "res://textures/subway/" + kind
 	m.albedo_texture = load(base + "_albedo.jpg")
 	m.normal_enabled = true; m.normal_texture = load(base + "_normal.jpg")
 	m.roughness_texture = load(base + "_rough.jpg"); m.roughness = 1.0; m.metallic = float(TEX[kind][1])
-	m.uv1_triplanar = true; m.uv1_world_triplanar = true; m.uv1_scale = Vector3.ONE / float(TEX[kind][0]); m.uv1_triplanar_sharpness = 8.0
+	m.uv1_scale = Vector3.ONE / float(TEX[kind][0])
+	if tri: m.uv1_triplanar = true; m.uv1_world_triplanar = true; m.uv1_triplanar_sharpness = 8.0
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_smats[kind] = m
+	_smats[key] = m
 	return m
 
 ## the windows: TEMPERED GLASS — clear, a faint green edge tint, a sharp reflection
@@ -418,13 +423,13 @@ static var _tglass: StandardMaterial3D
 static func tempered_mat() -> StandardMaterial3D:
 	if _tglass: return _tglass
 	var m := StandardMaterial3D.new(); m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.78, 0.9, 0.86, 0.1); m.roughness = 0.03; m.metallic = 0.0; m.metallic_specular = 0.75
+	m.albedo_color = Color(0.78, 0.9, 0.86, 0.07); m.roughness = 0.03; m.metallic = 0.0; m.metallic_specular = 0.75
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_tglass = m
 	return m
 
 func _mesh(parent: Node3D, list: Array, mat: String, vis: float) -> MeshInstance3D:
-	var mi := MeshInstance3D.new(); mi.mesh = K.boxes_mesh(list); mi.material_override = smat(mat)
+	var mi := MeshInstance3D.new(); mi.mesh = _uv_mesh(list, parent.position) if TEX.has(mat) else K.boxes_mesh(list); mi.material_override = smat(mat)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF          # (underground: no shadowed lights)
 	mi.visibility_range_end = vis; mi.visibility_range_end_margin = vis * 0.08
 	parent.add_child(mi); Solid.decor(mi)
@@ -434,10 +439,37 @@ func _multimesh(it: Dictionary) -> void:
 	var mmesh := MultiMesh.new(); mmesh.transform_format = MultiMesh.TRANSFORM_3D; mmesh.mesh = K.mesh("box")
 	mmesh.instance_count = it.xfs.size()
 	for k in it.xfs.size(): mmesh.set_instance_transform(k, it.xfs[k])
-	var mi := MultiMeshInstance3D.new(); mi.multimesh = mmesh; mi.position = it.c; mi.material_override = smat(it.mat)
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mmesh; mi.position = it.c; mi.material_override = smat(it.mat, true)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visibility_range_end = float(it.vis); mi.visibility_range_end_margin = float(it.vis) * 0.1
 	add_child(mi); Solid.decor(mi)
+
+## K.boxes_mesh + UVs + tangents: each face mapped in METRES along the box's own axes, anchored in the world (origin = the
+## mesh node's position) — a wall reads continuous across its pieces and every texture keeps its real size
+static func _uv_mesh(list: Array, origin: Vector3) -> ArrayMesh:
+	var src: Array = (K.mesh("box") as BoxMesh).surface_get_arrays(0)
+	var sv: PackedVector3Array = src[Mesh.ARRAY_VERTEX]; var sn: PackedVector3Array = src[Mesh.ARRAY_NORMAL]; var si: PackedInt32Array = src[Mesh.ARRAY_INDEX]
+	var v := PackedVector3Array(); var n := PackedVector3Array(); var c := PackedColorArray(); var uv := PackedVector2Array()
+	var tg := PackedFloat32Array(); var idx := PackedInt32Array()
+	for it in list:
+		var xf: Transform3D = it[0]; var col: Color = it[1]
+		var base := v.size()
+		var nb := xf.basis.inverse().transposed()
+		var ax := xf.basis.x.normalized(); var ay := xf.basis.y.normalized(); var az := xf.basis.z.normalized()
+		for i in sv.size():
+			var p := xf * sv[i]; var nn := (nb * sn[i]).normalized(); var w := p + origin
+			var T: Vector3; var B: Vector3
+			if absf(sn[i].x) > 0.5: T = az; B = -ay
+			elif absf(sn[i].y) > 0.5: T = ax; B = az
+			else: T = ax; B = -ay
+			v.append(p); n.append(nn); c.append(col); uv.append(Vector2(w.dot(T), w.dot(B)))
+			tg.append_array([T.x, T.y, T.z, 1.0 if nn.cross(T).dot(B) >= 0.0 else -1.0])
+		for i in si: idx.append(base + i)
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = n; arr[Mesh.ARRAY_COLOR] = c; arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TANGENT] = tg; arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 # ---------------------------------------------------------------- tunnel + track
 func _cell_put(cells: Dictionary, mat: String, item: Array) -> void:
@@ -878,7 +910,7 @@ func _tube(cells: Dictionary, p: Vector3, q: Vector3, S: Dictionary) -> void:
 	_wbox(cells, c + Vector3(0, PASS_H - 0.03, 0), bas, Vector3(0.16, 0.04, L * 0.9), Color(1.0, 0.98, 0.94), "neon", false)
 	if DisplayServer.get_name() != "headless":
 		var n := maxi(1, int(L / 12.0))
-		for k in n: _lamp(p + f * (L * (k + 0.5) / n) + Vector3(0, PASS_H - 0.4, 0), 9.0, 0.7)
+		for k in n: _lamp(p + f * (L * (k + 0.5) / n) + Vector3(0, PASS_H - 0.4, 0), 9.0, 0.45)
 
 ## a square passage room at c with its connections [[dir, open half-width]]: floor, ceiling, walls where nothing joins
 func _room(cells: Dictionary, c: Vector3, conn: Array, S: Dictionary) -> void:
@@ -895,7 +927,7 @@ func _room(cells: Dictionary, c: Vector3, conn: Array, S: Dictionary) -> void:
 			if sp[1] - sp[0] < 0.02: continue
 			var wc: Vector3 = c + n * (R + 0.15) + t * ((sp[0] + sp[1]) * 0.5) + Vector3(0, PASS_H * 0.5, 0)
 			_wbox(cells, wc, Basis(t, Vector3.UP, n), Vector3(sp[1] - sp[0], PASS_H, 0.3), S.wall, "tile")
-	if DisplayServer.get_name() != "headless": _lamp(c + Vector3(0, PASS_H - 0.4, 0), 8.0, 0.7)
+	if DisplayServer.get_name() != "headless": _lamp(c + Vector3(0, PASS_H - 0.4, 0), 8.0, 0.45)
 
 func _lamp(p: Vector3, rng: float, e: float) -> void:
 	var l := OmniLight3D.new(); l.position = p; l.omni_range = rng; l.light_energy = e; l.light_color = Color(1.0, 0.96, 0.9)
@@ -907,7 +939,7 @@ func ground_y(_i: int) -> float: return 0.16
 
 ## the street openings near p (horizontal, m) — destinations.gd keeps the city above drawn while you're in a stair shaft
 ## or its passage mouth and can look up and out
-func near_opening(p: Vector3, r := 14.0) -> bool:
+func near_opening(p: Vector3, r := 9.0) -> bool:
 	for o in openings:
 		if Vector2(p.x - o.c.x, p.z - o.c.z).length() < r: return true
 	return false
@@ -1016,7 +1048,7 @@ func _car(tr: int, k: int, headless: bool) -> void:
 			var zz := z0
 			for w in wins:                                                                                            # piers + panes
 				if w[0] - zz > 0.01: K.body_box(b, Vector3(sx * wx, (WIN_Y[0] + WIN_Y[1]) * 0.5, (zz + w[0]) * 0.5), Vector3(0.1, WIN_Y[1] - WIN_Y[0], w[0] - zz))
-				panes.append([Vector3(sx * wx, (WIN_Y[0] + WIN_Y[1]) * 0.5, (w[0] + w[1]) * 0.5), Vector3(0.06, WIN_Y[1] - WIN_Y[0], w[1] - w[0])])
+				panes.append([Vector3(sx * wx, (WIN_Y[0] + WIN_Y[1]) * 0.5, (w[0] + w[1]) * 0.5), Vector3(0.12, WIN_Y[1] - WIN_Y[0], w[1] - w[0])])   # (12 cm: a fast thin prop mustn't tunnel)
 				zz = w[1]
 			if z1 - zz > 0.01: K.body_box(b, Vector3(sx * wx, (WIN_Y[0] + WIN_Y[1]) * 0.5, (zz + z1) * 0.5), Vector3(0.1, WIN_Y[1] - WIN_Y[0], z1 - zz))
 	# the GLASS: its own kinematic body (material class "tempered_glass" — Breaks judges hits on it), moved with the car
@@ -1050,6 +1082,7 @@ func _car(tr: int, k: int, headless: bool) -> void:
 				for si in mi.mesh.get_surface_count():
 					var sm: Material = mi.mesh.surface_get_material(si)
 					if sm and sm.resource_name == "window_glass": mi.set_surface_override_material(si, tempered_mat())
+					elif sm is StandardMaterial3D: mi.set_surface_override_material(si, _car_mat(sm))
 				if nm.begins_with("door_"):
 					var parts := nm.split("_")                                  # door_<L|R>_<k>_<a|b>
 					var sx := -1 if parts[1] == "L" else 1
@@ -1069,6 +1102,16 @@ func _car(tr: int, k: int, headless: bool) -> void:
 			K.mesh_node(b, [K.bx(Vector3(0, 0.9, (-1.0 if k == 0 else 1.0) * (CAR_L * 0.5 + 0.02)), Vector3(2.0, 0.2, 0.05), Color(1.0, 0.95, 0.8))], "neon", false, VIS)
 		_glass_rebuild(idx)
 	cars.append(b); _door_shapes.append(doors); _door_nodes.append(dnodes)
+
+## the model's paint underground: its scanned metal maps make the body a near-perfect mirror — and down here there is no
+## sky to mirror (underground_env turns reflections off), so it rendered black. Brushed stainless: metallic ≤ 0.45, rough ≥ 0.35
+static var _car_mats := {}
+static func _car_mat(src: StandardMaterial3D) -> StandardMaterial3D:
+	if _car_mats.has(src): return _car_mats[src]
+	var m: StandardMaterial3D = src.duplicate()
+	m.metallic = minf(m.metallic, 0.45); m.roughness = maxf(m.roughness, 0.35)
+	_car_mats[src] = m
+	return m
 
 ## (no model file) the old box car with real glass panes
 func _fallback_car(b: Node3D, dnodes: Dictionary, fy: float, ry: float, wx: float) -> void:
@@ -1251,6 +1294,28 @@ func _punches(dt: float) -> void:
 			if vn < 2.0: continue
 			_hand_cool[key] = Time.get_ticks_msec() + 300
 			if br: br.pane_punch(g, pid, hp, vn)
+
+## TESTS (offline bot, harness/tempered.py via the "call" command): hold every train still at clock moment t (or let them
+## run again); the first dwell moment (+8 s, doors open) at a station; a window's world centre, outward normal, state
+func test_hold(t: float, on := true) -> bool:
+	K.frozen = on
+	if on: _apply(t)
+	return true
+
+func test_dwell(city: String) -> float:
+	var i := station_index(city)
+	for L in legs: if L.kind == "dwell" and int(L.station) == i: return float(L.t0) + 8.0
+	return -1.0
+
+func test_pane(idx: int, pid: int) -> Dictionary:
+	var g: Node3D = glass[idx]; var p: Dictionary = _panes[idx][pid]
+	var at: Vector3 = g.global_transform * p.c
+	var n: Vector3 = (g.global_transform.basis * Vector3(signf(p.c.x), 0, 0)).normalized()
+	return {"at": [at.x, at.y, at.z], "n": [n.x, n.y, n.z], "broken": p.broken_at >= 0.0, "cls": str(g.get_meta("pane_class")), "path": str(g.get_path())}
+
+func test_class(idx: int, cls: String) -> bool:
+	glass[idx].set_meta("pane_class", cls)
+	return true
 
 ## UNDERGROUND LIGHT: the world's environment lights everything from the SKY (ambient + reflections) and fogs it — down
 ## here that washed the tunnel out white and the silver cars mirrored the sky. While you're below ground
