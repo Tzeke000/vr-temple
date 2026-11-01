@@ -37,6 +37,25 @@ def run():
         down = st["palm_r_z"][1]                      # palm +Z · up; fingers (−Z) point down when this is max
         if best is None or down > best[1]: best = (a, down)
     with R.edit(): R.ctrl[1].rot = quat_axis_angle((1, 0, 0), best[0])
+    fired = press(xr, R, top)
+    check("B2 the button fires when the fingertip is AT the cap (−3 cm … +1 cm of its top)",
+          fired is not None and -0.03 <= fired["tip_above_top"] <= 0.01, "pitch %d°, fired %s" % (best[0], fired))
+    # (pedcap 11-01) the water bar's FLUSH REFILL cap (top level with the stone, 1.2 cm travel): the same fingertip press
+    n = len(xr.marks); xr.cmd(cmd="btn", flush=True)
+    t0 = time.time(); mk = None
+    while time.time() - t0 < 5 and mk is None:
+        xr.poll(); mm = [m for m in xr.marks[n:] if m.get("name") == "btn"]; mk = mm[0] if mm else None; time.sleep(0.05)
+    if mk is not None and "top" in mk:
+        fired = press(xr, R, mk["top"])
+        check("B3 the FLUSH REFILL cap fires when the fingertip is AT it (−3 cm … +1 cm of its top)",
+              fired is not None and -0.03 <= fired["tip_above_top"] <= 0.01, "%s, fired %s" % (mk, fired))
+    else:
+        check("B3 the FLUSH REFILL cap fires when the fingertip is AT it", False, "no flush button: %s" % mk)
+    xr.close()
+
+
+def press(xr, R, top):
+    """fingertip 6 cm over the cap's centre, then lowered 2 mm a step → the btn_fired mark (or None)"""
     st = xr.fresh(0.3)
     # put the fingertip 6 cm above the cap's centre
     for _ in range(4):
@@ -52,9 +71,7 @@ def run():
         xr.poll()
         mm = [m for m in xr.marks[n:] if m.get("name") == "btn_fired"]
         if mm: fired = mm[0]; break
-    check("B2 the button fires when the fingertip is AT the cap (−3 cm … +1 cm of its top)",
-          fired is not None and -0.03 <= fired["tip_above_top"] <= 0.01, "pitch %d°, fired %s" % (best[0], fired))
-    xr.close()
+    return fired
 
 
 if __name__ == "__main__":
