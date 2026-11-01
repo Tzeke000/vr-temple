@@ -61,11 +61,14 @@ func build_data(d: Dictionary, seed := 1031, ground := true) -> bool:
 ## city's first shell / module batch made them inside its build — 40–57 ms frames each on arrival (cities4 hitch probe)
 ## …and every render PIPELINE they need (mesh format × material — Godot compiles one when an instance first appears: the
 ## sidewalks' 60 ms and the trees' 85 ms steps): a TINY district (a few of Midtown's buildings, one block, three trees)
-## built under the ground at `parent` for 2 s, then freed. Call after TreeKit's loads have had a moment (it waits on them).
+## built under the ground at `parent` for 2 s, then freed — once the tree species are ready (a coroutine: never blocks).
 static func warm(parent: Node3D = null) -> void:
 	facade_mat(); module_mat(true); module_mat(false)
 	TreeKit.prefetch()
 	if parent == null: return
+	await TreeKit.warm_species(parent.get_tree())                  # (the species table on a worker, once the loads are in)
+	while not TreeKit.species_ready(): await parent.get_tree().create_timer(0.25).timeout
+	if not is_instance_valid(parent): return
 	var f := FileAccess.open("res://data/city2/midtown_nyc.json", FileAccess.READ)
 	if f == null: return
 	var d: Dictionary = JSON.parse_string(f.get_as_text())

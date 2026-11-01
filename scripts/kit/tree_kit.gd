@@ -21,19 +21,36 @@ const LVL_CELL := [16.0, 50.0, 120.0, 16.0]
 ## drawn again into the shadow map took Midtown's side street to 323k tris in VR; the ~1k proxy casts the same crown)
 const DIR := "res://assets/city_trees"
 static var _species: Array = []
-static var _warm_task := -1                ## the worker task building _species (prefetch); -2 = done + collected
+static var _warm_task := -1                ## the worker task building _species (warm_species); -2 = done + collected
+static var _pending: Array = []            ## the prefetched paths
 
 ## start loading every tree model + impostor on the loader's threads (destinations.gd at start): the first city you
 ## teleport to then doesn't wait for them (species() → load() picks the finished/ongoing threaded load up)
 static func prefetch() -> void:
+	if not _pending.is_empty(): return
 	var d := DirAccess.open(DIR)
 	if d == null: return
 	for f in d.get_files():
 		if f.begins_with("tree_") and (f.ends_with(".glb") or f.ends_with("_impostor.png")):
 			ResourceLoader.load_threaded_request(DIR.path_join(f), "", true)
-	# …and merge them into the species table on a WORKER thread too (cities4 11-01: _mesh_of's per-vertex loops ran on the
-	# main thread inside the first city build — a 200 ms frame on arrival, after the async build had cut every other step)
-	if _warm_task == -1: _warm_task = WorkerThreadPool.add_task(_build_species, false, "tree species")
+			_pending.append(DIR.path_join(f))
+
+## …then merge them into the species table on a WORKER thread (cities4 11-01: _mesh_of's per-vertex loops ran on the main
+## thread inside the first city build — a 200 ms frame on arrival). Started only once every threaded load has FINISHED:
+## a worker waiting on a load that needs the main thread, while the main thread waits on the worker, is a deadlock
+## (the VR client building a city at start hung exactly so). Polls every 0.5 s; species() before that builds on the
+## main thread as it always did.
+static func warm_species(tree: SceneTree) -> void:
+	while _warm_task == -1 and _species.is_empty():
+		var ready := true
+		for p in _pending:
+			if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: ready = false; break
+		if ready: _warm_task = WorkerThreadPool.add_task(_build_species, false, "tree species"); return
+		await tree.create_timer(0.5).timeout
+
+## the species table is built (or the worker building it has finished): species() won't block
+static func species_ready() -> bool:
+	return not _species.is_empty() or (_warm_task >= 0 and WorkerThreadPool.is_task_completed(_warm_task))
 
 ## a prefetched resource (waits for its thread if still loading), else a plain load
 static func _res(path: String) -> Resource:

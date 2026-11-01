@@ -146,9 +146,7 @@ func vantage_table() -> Dictionary:                   ## (kit_view.gd overrides)
 ## --hitch[=async|sync|both]: the worst frame while a district builds (trees prefetched + 4 s settle, as destinations.gd
 ## does at start) → "HITCH {mode, worst_frame_ms, frames, build_ms}" per mode, then quit
 func _hitch() -> void:
-	City2.warm()
-	await get_tree().create_timer(3.0).timeout
-	City2.warm(self)
+	await City2.warm(self)
 	await get_tree().create_timer(2.5).timeout
 	var modes: Array = ["sync", "async"] if args.hitch in ["1", "both"] else [args.hitch]
 	for mode in modes:
