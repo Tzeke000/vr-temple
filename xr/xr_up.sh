@@ -9,7 +9,7 @@ export IRIS_HEARD_PATH=${IRIS_HEARD_PATH:-/tmp/iris_test_heard.jsonl}   # (10-26
 #        (the stock remote driver). Quest Touch per XR Tools' table: "0.02,0.05,-0.10,-60" (xrlib.TOUCH_AIM)
 # Probe output: the game writes JSON lines to $XR_PROBE (rig_xr.gd, env IRIS_XR_PROBE) and reads one-line JSON
 # commands from $XR_PROBE.cmd. Stop everything with xr_down.sh.
-X=/data/projects/vr_iris/harness/xr
+X=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)   # (cities4) this harness copy (a worktree's probe lives here)
 M=/data/projects/vr_iris/tools/monado-inst
 P=${VR_PROJECT:-/data/projects/vr_iris/project}
 G=$HOME/.local/bin/godot
