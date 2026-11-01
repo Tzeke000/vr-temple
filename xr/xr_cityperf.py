@@ -7,6 +7,8 @@ process + physics step ms, and what the frame drew (draw calls / objects / primi
 the tower renders the real headset view at Quest resolution, the V100 only stands in).
 
     python3 xr_cityperf.py [out.json]      (~3 min)   →  a table + run/cityperf_last.json
+    CITYPERF_SET=midtown[,chicago,lumen]   the REAL CITIES (destinations.gd slots; run with IRIS_CITY2=<id> so the district
+                                           is built before the first vantage — else it builds on arrival, inside the warm-up)
     CITYPERF_BASE=run/cityperf_base.json python3 xr_cityperf.py   → also the checks against a saved baseline:
   CP1 every vantage: GPU mean ≤ 1.5 × the baseline's WORST vantage (never halves the headroom)
   CP2 every vantage: draw calls ≤ 2 × the baseline's worst vantage
@@ -48,15 +50,69 @@ VANTAGE = [
 ]
 
 
+def district_vantages(name, centre):
+    """A real city (destinations.gd slot `centre`, world x/z): the same kinds of view as the City v2 desktop probe —
+    street level on its widest + narrowest long roads, 30/60 m swinging height, a rooftop, 200 m over it, and the
+    overview looking back south toward Lumen (everything in view)."""
+    proj = os.environ.get("VR_PROJECT", "/data/projects/vr_iris/project")
+    d = json.load(open(os.path.join(proj, "data", "city2", name + ".json")))
+    S = d["size"] * 0.5
+    W = lambda x, y, z: [centre[0] + x, y, centre[1] + z]
+    yaw = lambda dx, dz: math.atan2(-dx, -dz)
+
+    def along(pts, f):
+        segs = [math.dist(pts[i], pts[i + 1]) for i in range(len(pts) - 1)]
+        t = sum(segs) * f
+        for i, L in enumerate(segs):
+            if t <= L or i == len(segs) - 1:
+                k = t / L if L else 0
+                return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * k, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * k], i
+            t -= L
+    info = []
+    for r in d["roads"]:
+        if r["cls"] == "service" or len(r["pts"]) < 2: continue
+        L = sum(math.dist(r["pts"][i], r["pts"][i + 1]) for i in range(len(r["pts"]) - 1))
+        m, _ = along(r["pts"], 0.5)
+        if abs(m[0]) < S * 0.6 and abs(m[1]) < S * 0.6: info.append((r, L))
+    info = [x for x in info if x[1] > 0.4 * max(L for _, L in info)]       # (OSM splits streets per block: the long ones)
+    wide = max(info, key=lambda x: x[0]["w"])[0]
+    narrow = min([x for x in info if x[0] is not wide] or info, key=lambda x: x[0]["w"])[0]
+    out = [("%s_pad" % name[:3], W(0, 0.2, 0), 0.0)]
+    for tag, r in (("avenue", wide), ("side", narrow)):
+        p, _ = along(r["pts"], 0.38); q, _ = along(r["pts"], 0.62)
+        dx, dz = q[0] - p[0], q[1] - p[1]; n = math.hypot(dx, dz); dx, dz = dx / n, dz / n
+        wx, wz = p[0] - dz * (r["w"] * 0.5 + 2.0), p[1] + dx * (r["w"] * 0.5 + 2.0)
+        out.append(("%s_street_%s" % (name[:3], tag), W(wx, 0.2, wz), yaw(dx, dz)))
+        out.append(("%s_swing_%s" % (name[:3], "30m" if tag == "avenue" else "60m"), W(p[0], 30 if tag == "avenue" else 60, p[1]), yaw(dx, dz)))
+    bs = [b for b in d["buildings"] if 60 <= b["h"] <= 140 and b.get("min_h", 0) < 0.5]
+    if bs:
+        b = min(bs, key=lambda b: math.hypot(*[sum(c) / len(b["p"]) for c in zip(*b["p"])]))
+        cx, cz = [sum(c) / len(b["p"]) for c in zip(*b["p"])]
+        out.append(("%s_rooftop" % name[:3], W(cx, b["h"] + 0.3, cz), yaw(-cx, -cz)))
+    out.append(("%s_high_200" % name[:3], W(0, 200, S * 0.5), 0.0))
+    out.append(("%s_overview_back" % name[:3], W(0, 300, -S * 0.9), math.pi))   # looking south over all of it toward Lumen
+    return out
+
+
+SETS = {"lumen": lambda: VANTAGE,
+        "midtown": lambda: district_vantages("midtown_nyc", (0.0, -2000.0)),
+        "chicago": lambda: district_vantages("loop_chicago", (-2000.0, -2000.0)),
+        "dubai": lambda: district_vantages("dubai_downtown", (-1000.0, -2000.0)),
+        "tokyo": lambda: district_vantages("shinjuku_tokyo", (1000.0, -2000.0))}
+
+
 def run():
+    vantages = []
+    for k in os.environ.get("CITYPERF_SET", "lumen").split(","):
+        vantages += SETS[k]()
     out_path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "run", "cityperf_last.json")
-    xr = XR(ctrl="touch", no_palm=True, secs=420)
+    xr = XR(ctrl="touch", no_palm=True, secs=max(420, 120 + 20 * len(vantages)))   # (the sim runs ~22 fps: ~15 s a vantage)
     s = xr.wait(lambda s: s["left"]["aim"] and s["t"] > 6.0, 90)
     if not check("CP0 rig up", s is not None):
         xr.close(); return
     time.sleep(4.0)
     res = {}
-    for tag, pos, yaw in VANTAGE:
+    for tag, pos, yaw in vantages:
         n = len(xr.marks)
         xr.cmd(cmd="perf", tag=tag, pos=pos, yaw=yaw, frames=240, warm=90)
         t0 = time.time(); m = None
@@ -86,7 +142,7 @@ def run():
         check("CP3 every vantage: process p95 ≤ baseline worst + 2 ms (%.2f)" % bp, res[wp]["proc"][1] <= bp + 2.0,
               "worst now %s %.2f ms" % (wp, res[wp]["proc"][1]))
     else:
-        check("CP0 every vantage measured", len(res) == len(VANTAGE), "%d/%d" % (len(res), len(VANTAGE)))
+        check("CP0 every vantage measured", len(res) == len(vantages), "%d/%d" % (len(res), len(vantages)))
 
 
 if __name__ == "__main__":
