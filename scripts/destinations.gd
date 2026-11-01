@@ -24,11 +24,13 @@ extends Node3D
 ## pad, your cooldown, that you're not sitting — then picks the free-est arrival spot round the destination pad (never on
 ## top of someone: the personal-space rule) and sends ONLY YOU there (Net.teleport_go). Nobody can move anyone else.
 const City2 := preload("res://scripts/city2.gd")
+const Subway := preload("res://scripts/subway.gd")
 const TreeKit := preload("res://scripts/kit/tree_kit.gd")
 const ROW_Z := -2000.0
 const SLOT_W := 1000.0
 const SLOT_X := [0.0, -1000.0, 1000.0, -2000.0, 2000.0]
 const GROWTH_ZONE := Rect2(-1500.0, -1500.0, 3000.0, 1432.0)     ## x, z, w, d — reserved for our City (z −1500…−68)
+const PREBUILD_M := 250.0                  ## a client starts building a city (over frames) this far outside its slot
 const SHOW_MARGIN := 350.0                 ## hidden past this far outside the slot (the fog has everything by ~450 m)
 const HUB_POS := Vector3(-36.0, 0.0, -34.0) ## the hub pavilion: the temple yard's north-west, between the avatar room + the City gate
 const HUB_R := 7.5
@@ -38,7 +40,13 @@ const COOLDOWN_S := 3.0
 const ARRIVE_R := 3.2                      ## arrival spots: a ring this far round the destination pad (off the pad: no bounce)
 const ARRIVE_N := 8
 const PERSONAL_M := 1.2                    ## an arrival spot this close to someone is "taken"
-const CITY_FAR := 1000.0                   ## the camera's far plane while you're IN a real city (see _physics_process)
+const CITY_FAR := 1200.0                   ## (cities4: 1000 → 1200 so the Burj's top, ~900 m off from the pad, is inside it)
+## THINNER FOG in the real cities (Zeke 11-01 "yes": the skylines — the 828 m Burj — were washed out by Lumen's 0.008/m,
+## 91 % gone at 300 m). In a real city's slot the density drops to CITY_FOG: 0.0022/m leaves 52 % at 300 m, 17 % at 800 m.
+## Fog never culled anything (Godot draws what's in range, fogged or not), so the cost is only the longer shell range on
+## tall-tower cells (city2.gd SHELL_RANGE_TALL) — measured in VR cityperf (research/cities4_1101/perf/).
+const CITY_FOG := 0.0022
+const UNDER_Y := -3.0                      ## feet below this in a real city's slot = in the subway: the city above is hidden                   ## the camera's far plane while you're IN a real city (see _physics_process)
 const HUB_RANGE := 300.0                   ## the hub's + pads' draw distance (labels: half of it) — not drawn from Lumen's streets
 ## the real cities: id = the data file (data/city2/<id>.json), slot = index in SLOT_X. Add a city = one line here.
 const CITIES := [
@@ -46,7 +54,10 @@ const CITIES := [
 	{"id": "dubai_downtown", "label": "DUBAI\nDowntown", "slot": 1, "col": Color(1.0, 0.85, 0.55)},
 	{"id": "shinjuku_tokyo", "label": "TOKYO\nShinjuku", "slot": 2, "col": Color(1.0, 0.4, 0.55)},
 	{"id": "loop_chicago", "label": "CHICAGO\nThe Loop", "slot": 3, "col": Color(0.35, 0.8, 1.0)},
+	# (cities4) a REAL interstate interchange from OSM (highway.gd, data/highway/): its own destination in the row
+	{"id": "nj_turnpike_15e", "label": "INTERSTATE\nNJ Turnpike 15E", "slot": 4, "col": Color(0.3, 0.85, 0.45), "kind": "highway"},
 ]
+const Highway := preload("res://scripts/highway.gd")
 
 var cities := {}                          ## id -> {def, pos (slot centre), node (City2 or null), pad (world feet), shown}
 var _cool := {}                           ## peer id -> last teleport (s)
@@ -54,15 +65,21 @@ var _local_cool := 0.0
 var _check_t := 0.0
 var load_ms := {}                         ## id -> build ms (measured on this machine)
 var _far_saved := -1.0                    ## the camera's own far plane while CITY_FAR is on (-1 = off)
+var _fog_saved := -1.0                    ## the world's own fog density while CITY_FOG is on (-1 = off)
+var line: Node3D                          ## the Row Line (subway.gd): stations under each city + the train between them
+var underground := false
 
 func _ready() -> void:
 	name = "Destinations"
 	for c in CITIES:
-		if not FileAccess.file_exists("res://data/city2/%s.json" % c.id): continue
+		if not FileAccess.file_exists(_data_path(c)): continue
 		var p := Vector3(SLOT_X[c.slot], 0.0, ROW_Z)
-		cities[c.id] = {"def": c, "pos": p, "node": null, "pad": p, "shown": false}
+		cities[c.id] = {"def": c, "pos": p, "node": null, "pad": p + _pad_of(c), "shown": false, "building": false}
 	_build_hub()
-	if DisplayServer.get_name() != "headless": TreeKit.prefetch()   # (the cities' trees load on threads now, not on the first hop)
+	_build_line()
+	if DisplayServer.get_name() != "headless":             # the cities' trees load on threads + their shaders/pipelines compile
+		City2.warm()                                         # now (+ a tiny warm-up district 3 s in), not inside the first hop
+		get_tree().create_timer(3.0).timeout.connect(func(): City2.warm(self))
 	if Net.arg("server") != "" or Net.arg("buildall") != "":
 		for id in cities: ensure(id)
 
@@ -73,6 +90,11 @@ func pad_list() -> Dictionary:
 	for i in ids.size(): out["hub:" + ids[i]] = {"at": _hub_pad_at(i, ids.size()), "to": ids[i]}
 	for id in cities:
 		out[id + ":hub"] = {"at": cities[id].pad, "to": "hub"}     # (a city not built yet: its pad = the slot centre)
+	if line:                                                # the Row Line: street lift → platform; platform → street / hub
+		for i in line.stations.size():
+			var st: Dictionary = line.stations[i]
+			out[st.city + ":sub"] = {"at": st.lift + Vector3(0, line.ground_y(i), 0), "to": "sub_" + st.city}
+			for pp in line.platform_pads(i): out["sub_%s:%s" % [st.city, pp.to]] = {"at": pp.at, "to": pp.to}
 	return out
 
 ## the hub's pads, in order: our own City first, then each real city
@@ -84,6 +106,8 @@ func hub_dests() -> Array:
 func dest_label(id: String) -> String:
 	if id == "hub": return "the teleport hub"
 	if id == "city": return "Lumen"
+	if id.begins_with("sub_") and line and line.station_index(id.substr(4)) >= 0:
+		return "the subway — " + str(line.stations[line.station_index(id.substr(4))].name)
 	return str(cities[id].def.label).replace("\n", " — ") if cities.has(id) else id
 
 ## the destination pad's world position (arrivals ring round it)
@@ -95,27 +119,74 @@ func dest_pad(id: String) -> Variant:
 		var cy = get_parent().get_node_or_null("City")
 		return cy.to_global(cy.ARRIVE_LOCAL) if cy else null
 	if cities.has(id): return cities[id].pad
+	if id.begins_with("sub_") and line and line.station_index(id.substr(4)) >= 0: return line.platform_spot(line.station_index(id.substr(4)))
 	return null
 
 # ---------------------------------------------------------------- streaming
-## build a city now (if not yet) — synchronous, ~1 s for Midtown; then it's kept and only hidden/shown
+## the district's return-pad spot (city-local) from its JSON's last key ("pad": tools/city2/add_pad.gd) — read off the
+## file's tail, not by parsing 0.4 MB at boot
+static func _data_path(c: Dictionary) -> String:
+	return ("res://data/highway/%s.json" if c.get("kind", "") == "highway" else "res://data/city2/%s.json") % c.id
+
+static func _pad_of(c: Dictionary) -> Vector3:
+	if c.get("kind", "") == "highway":                      # (98 kB: parsed; "pad": [x, z] on the grass — osm_highway.py)
+		var hp: Array = JSON.parse_string(FileAccess.get_file_as_string(_data_path(c))).get("pad", [0, 0])
+		return Vector3(hp[0], 0.0, hp[1])
+	var f := FileAccess.open(_data_path(c), FileAccess.READ)
+	if f == null: return Vector3.ZERO
+	f.seek(maxi(0, f.get_length() - 200))
+	var m := RegEx.create_from_string('"pad":\\s*\\[([-0-9.]+),\\s*([-0-9.]+),\\s*([-0-9.]+)\\]').search(f.get_buffer(200).get_string_from_utf8())
+	return Vector3(float(m.get_string(1)), float(m.get_string(2)), float(m.get_string(3))) if m else Vector3.ZERO
+
+## build a city NOW (if not yet) — synchronous, ~1 s for Midtown (the server at start; tests); then it's kept and only
+## hidden/shown. A client uses ensure_async (a frozen headset otherwise).
 func ensure(id: String) -> bool:
 	if not cities.has(id): return false
 	var c: Dictionary = cities[id]
 	if c.node != null: return true
+	if c.building: return false                          # (an async build is under way: ensure_async waits for it)
 	var t0 := Time.get_ticks_msec()
-	var n := Node3D.new(); n.set_script(City2); add_child(n)
-	n.position = c.pos
+	var n := _new_city(c)
 	if not n.build(id):
 		n.queue_free(); return false
+	_adopt(id, n, Time.get_ticks_msec() - t0)
+	return true
+
+signal _built(id: String)
+
+## the same over frames (city2.gd build_async: ≤ 4 ms of building a frame, hidden until done) — a client's arrival + walk-in.
+## cities4 11-01: Midtown's arrival was a 0.9 s frozen frame; the hitch probe (city2_test --hitch) measures ≤ ~30 ms now.
+func ensure_async(id: String) -> bool:
+	if not cities.has(id): return false
+	var c: Dictionary = cities[id]
+	if c.node != null: return true
+	if c.building:
+		while c.building: await _built
+		return c.node != null
+	c.building = true
+	var t0 := Time.get_ticks_msec()
+	var n := _new_city(c)
+	var ok: bool = await n.build_async(id) if n.has_method("build_async") else n.build(id)
+	c.building = false
+	if not ok: n.queue_free(); _built.emit(id); return false
+	_adopt(id, n, Time.get_ticks_msec() - t0)
+	_built.emit(id)
+	return true
+
+func _new_city(c: Dictionary) -> Node3D:
+	var n := Node3D.new(); n.set_script(Highway if c.def.get("kind", "") == "highway" else City2); add_child(n)
+	n.position = c.pos
+	return n
+
+func _adopt(id: String, n: Node3D, ms: int) -> void:
+	var c: Dictionary = cities[id]
 	n.name = "City_" + id
 	c.node = n
-	c.pad = c.pos + _open_spot(n)
+	c.pad = c.pos + (n.pad_spot() if n.has_method("pad_spot") else open_spot(n.data))
 	_city_pad(n, c)
-	load_ms[id] = Time.get_ticks_msec() - t0
-	print("[dest] built %s in %d ms (%d buildings) pad %s" % [id, load_ms[id], n.data.buildings.size(), JSON.stringify([c.pad.x, c.pad.y, c.pad.z])])
+	load_ms[id] = ms
+	print("[dest] built %s in %d ms (%d buildings) pad %s" % [id, ms, n.data.buildings.size(), JSON.stringify([c.pad.x, c.pad.y, c.pad.z])])
 	c.shown = true
-	return true
 
 func _physics_process(delta: float) -> void:
 	_check_t -= delta
@@ -126,14 +197,15 @@ func _physics_process(delta: float) -> void:
 	if me == null: return
 	var at := _feet(me)
 	var inside := false
+	underground = at.y < UNDER_Y
 	for id in cities:
 		var c: Dictionary = cities[id]
 		var d := _slot_dist(at, c.pos)
 		if d == 0.0: inside = true
 		if c.node == null:
-			if d < 1.0: ensure(id)                          # walked/flew into its slot: load on arrival
+			if d < PREBUILD_M and not c.building: ensure_async(id)   # walking/flying toward it: build it on the way (over frames)
 			continue
-		var show := d < SHOW_MARGIN
+		var show := d < SHOW_MARGIN and not underground     # (in the subway: the street level above isn't drawn at all)
 		if show != c.shown:
 			c.shown = show
 			c.node.visible = show
@@ -150,6 +222,13 @@ func _city_far(inside: bool) -> void:
 		if cam.far != CITY_FAR: _far_saved = cam.far; cam.far = CITY_FAR
 	elif _far_saved > 0.0:
 		cam.far = _far_saved; _far_saved = -1.0
+	var w := get_viewport().find_world_3d()
+	var env: Environment = w.environment if w else null           # (world.gd's WorldEnvironment registers it on the World3D)
+	if env == null: return
+	if inside and not underground:
+		if env.fog_density != CITY_FOG: _fog_saved = env.fog_density; env.fog_density = CITY_FOG
+	elif _fog_saved > 0.0:
+		env.fog_density = _fog_saved; _fog_saved = -1.0
 
 static func _feet(pl) -> Vector3:                       ## (weigh_scale.gd's feet_of: a VR rig's PlayerBody, else the node)
 	var b = pl.get("body")
@@ -162,10 +241,13 @@ static func _slot_dist(p: Vector3, centre: Vector3) -> float:
 	var dz: float = max(abs(p.z - centre.z) - SLOT_W * 0.5, 0.0)
 	return Vector2(dx, dz).length()
 
-## city-local: the open ground nearest the district's centre — ≥ 6 m from every footprint (room for the pad + arrivals)
-func _open_spot(n) -> Vector3:
+## city-local: the open ground nearest the district's centre — ≥ 6 m from every footprint (room for the pad + arrivals).
+## Stored in the district JSON as "pad" (cities4: the authority picks an arrival spot WITHOUT building the city first —
+## tools/city2/add_pad.gd writes it; computed here only if missing)
+static func open_spot(d: Dictionary) -> Vector3:
+	if d.has("pad"): return Vector3(d.pad[0], d.pad[1], d.pad[2])
 	var rings := []
-	for b in n.data.buildings:
+	for b in d.buildings:
 		var r := PackedVector2Array()
 		for q in b.p: r.append(Vector2(q[0], q[1]))
 		rings.append(r)
@@ -174,13 +256,13 @@ func _open_spot(n) -> Vector3:
 		var ok := true
 		for r in rings:
 			if Geometry2D.is_point_in_polygon(p, r) or _ring_dist(p, r) < 6.0: ok = false; break
-		if ok: return Vector3(p.x, _ground_y(n, p), p.y)
+		if ok: return Vector3(p.x, _ground_y(d, p), p.y)
 	return Vector3.ZERO
 
 ## the walking surface at a city-local x/z: a sidewalk block / park (KERB + the grass's 1 cm) or the roadway (0)
-static func _ground_y(n, p: Vector2) -> float:
-	for blk in n.data.get("blocks", []):
-		if n._in_block(blk, p): return n.KERB + 0.01
+static func _ground_y(d: Dictionary, p: Vector2) -> float:
+	for blk in d.get("blocks", []):
+		if City2._in_block(blk, p): return City2.KERB + 0.01
 	return 0.0
 
 static func _spiral(k: int) -> Vector2:
@@ -199,6 +281,22 @@ static func _ring_dist(p: Vector2, r: PackedVector2Array) -> float:
 		best = min(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, r[i], r[(i + 1) % r.size()])))
 	return best
 
+# ---------------------------------------------------------------- the Row Line (subway.gd)
+func _build_line() -> void:
+	var slot_of := {}
+	for id in cities: slot_of[id] = cities[id].pos
+	var n := Node3D.new(); n.set_script(Subway); add_child(n)
+	var t0 := Time.get_ticks_msec()
+	if not n.build(slot_of): n.queue_free(); return
+	line = n
+	print("[dest] row line: %d stations, %.0f m, period %.0f s, built in %d ms" % [line.stations.size(), line.length, line.period, Time.get_ticks_msec() - t0])
+	for i in line.stations.size():
+		var st: Dictionary = line.stations[i]
+		var col: Color = cities[st.city].def.col if cities.has(st.city) else Color.WHITE
+		_pad(self, st.lift + Vector3(0, line.ground_y(i) + 0.02, 0), "sub_" + st.city, "SUBWAY ↓\nRow Line", col, str(st.name))
+		for pp in line.platform_pads(i):
+			_pad(self, pp.at + Vector3(0, 0.02, 0), pp.to, pp.label, Color(0.6, 0.85, 1.0) if pp.to == "hub" else col, "")
+
 # ---------------------------------------------------------------- teleport (authority side: Net calls these)
 ## the AUTHORITY's decision. `head` = its own copy of the requester's head (the server's remote, or my own offline),
 ## `others` = everyone else's head (arrival spots avoid them), `sitting`. Returns {ok, at, face, why}.
@@ -213,12 +311,17 @@ func decide(sender: int, to: String, head: Vector3, others: Array, sitting: bool
 		if pid.to == to and Vector2(head.x - a.x, head.z - a.z).length() < PAD_CHECK_R and head.y - a.y < 4.0 and head.y - a.y > -1.0:
 			on_pad = true
 	if not on_pad: return {"ok": false, "why": "step onto that city's pad first"}
-	if cities.has(to): ensure(to)                           # the authority needs the arrival pad (+ colliders)
+	# (the arrival pad is known from the data — no build here: offline, this game IS the authority, and a synchronous build
+	#  froze it; the client builds over frames in go() before it moves. The server built every city at start.)
 	var pad: Vector3 = dest_pad(to)
 	var best := Vector3.ZERO; var best_free := -1.0
-	for i in ARRIVE_N:
-		var a := TAU * (i + 0.5) / ARRIVE_N
-		var s := pad + Vector3(sin(a), 0.0, cos(a)) * ARRIVE_R
+	var spots := []
+	if to.begins_with("sub_"): spots = line.arrive_spots(line.station_index(to.substr(4)))   # (along the platform, never across the track)
+	else:
+		for i in ARRIVE_N:
+			var a := TAU * (i + 0.5) / ARRIVE_N
+			spots.append(pad + Vector3(sin(a), 0.0, cos(a)) * ARRIVE_R)
+	for s in spots:
 		var free := INF
 		for o in others: free = min(free, Vector2(o.x - s.x, o.z - s.z).length())
 		if free > best_free + 0.01: best_free = free; best = s
@@ -230,9 +333,8 @@ func decide(sender: int, to: String, head: Vector3, others: Array, sitting: bool
 func go(to: String, at: Vector3, face: Vector3) -> void:
 	for id in cities:
 		if _slot_dist(at, cities[id].pos) == 0.0:                # (the slot you land in — not its neighbours 1 km off)
-			_say("Loading %s…" % dest_label(id))
-			await get_tree().process_frame; await get_tree().process_frame    # (the notice draws before the build stalls)
-			ensure(id)
+			if cities[id].node == null: _say("Loading %s…" % dest_label(id))
+			await ensure_async(id)                               # (over frames: the headset keeps drawing the hub meanwhile)
 			if not cities[id].shown:
 				cities[id].shown = true; cities[id].node.visible = true; cities[id].node.process_mode = Node.PROCESS_MODE_INHERIT
 	_local_cool = Time.get_ticks_msec() / 1000.0

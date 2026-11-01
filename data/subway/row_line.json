@@ -1,0 +1,77 @@
+{
+ "credit": "Map data © OpenStreetMap contributors (ODbL 1.0) — https://www.openstreetmap.org/copyright",
+ "stations": [
+  {
+   "city": "loop_chicago",
+   "name": "Monroe",
+   "label": "MONROE\nBlue Line",
+   "style": "cta",
+   "osm_node": 289821002,
+   "x": 34.29,
+   "z": -3.52,
+   "axis": 1.544,
+   "level": "-1",
+   "track_dist": 1.6,
+   "lift": [
+    43.94,
+    -56.5
+   ],
+   "entrance": "OSM subway_entrance 1511149999",
+   "entrances_near": 18
+  },
+  {
+   "city": "dubai_downtown",
+   "name": "Burj Khalifa / Dubai Mall",
+   "label": "BURJ KHALIFA / DUBAI MALL\nبرج خليفة / دبي مول",
+   "style": "rta",
+   "osm_node": 604304348,
+   "x": -297.63,
+   "z": -158.86,
+   "axis": -0.8568,
+   "level": null,
+   "track_dist": 2.8,
+   "lift": [
+    -281.04,
+    -147.37
+   ],
+   "entrance": "(no OSM entrance on a sidewalk here: the nearest free sidewalk)",
+   "entrances_near": 0
+  },
+  {
+   "city": "midtown_nyc",
+   "name": "42nd Street–Bryant Park",
+   "label": "42 St–Bryant Park\nB D F M",
+   "style": "mta",
+   "osm_node": 597928316,
+   "x": -115.44,
+   "z": -68.78,
+   "axis": -1.0641,
+   "level": "-2",
+   "track_dist": 1.7,
+   "lift": [
+    -54.98,
+    -107.94
+   ],
+   "entrance": "all B,D,F,<F>,M,7,<7> trains",
+   "entrances_near": 17
+  },
+  {
+   "city": "shinjuku_tokyo",
+   "name": "Tochomae",
+   "label": "都庁前  Tochōmae\nE  Ōedo Line",
+   "style": "toei",
+   "osm_node": 6203591949,
+   "x": -152.44,
+   "z": -67.06,
+   "axis": -0.2012,
+   "level": null,
+   "track_dist": 2.0,
+   "lift": [
+    -160.43,
+    -42.47
+   ],
+   "entrance": "都庁前",
+   "entrances_near": 8
+  }
+ ]
+}
