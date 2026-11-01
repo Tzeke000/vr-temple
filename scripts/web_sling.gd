@@ -401,7 +401,10 @@ func step(p: Vector3, v: Vector3, dt: float, g: Vector3, steer: Vector3, on_floo
 		var low_ok: float = _ground_y + SWING_H + CLEAR_M
 		# (not while I'm PAYING OUT to lower myself, nor hanging slowly — Zeke 10-29 "stick down should give me extra web": the
 		#  clearance rule reeled it straight back in at 12 m/s, so letting out never worked near the ground)
-		if not on_floor and r >= 0.0 and spd > 4.0 and a.y - float(w["len"]) < low_ok and a.y > low_ok + MIN_LEN and v.y < 0.0 and _dyn_body(w) == null:
+		# (nor on a FLYING CAR, 11-01: it carries you — coming down onto a roof it reeled the rope in at 12 m/s round a rider still
+		#  swinging at 15–20 m/s and snapped the strand at touchdown; over tall roofs it pumped the swing. You settle on the roof.)
+		var on_car: bool = w["body"] != null and is_instance_valid(w["body"]) and (w["body"] as Node).has_meta("flycar")
+		if not on_floor and r >= 0.0 and spd > 4.0 and a.y - float(w["len"]) < low_ok and a.y > low_ok + MIN_LEN and v.y < 0.0 and _dyn_body(w) == null and not on_car:
 			w["len"] = max(a.y - low_ok, float(w["len"]) - CLEAR_REEL * dt)
 		# never shorten faster than the rope can pull me in this step (else it would sit stretched)
 		w["len"] = max(float(w["len"]), p.distance_to(a) - MAX_PULL_IN * dt * 0.9)
