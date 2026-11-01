@@ -602,7 +602,7 @@ func _glue() -> void:
 	T["G5 LIFT CAR: hoisted 2.5 m against the wall, unglued it drops back down"] = abs(y_up - y_home - city.HOIST_UP) < 0.15 and y_after - y_home < 0.3
 	# ---- G6 STRENGTH: how many blobs along the roof seam (car ↔ wall) hold a 1300 kg car once the hoist lets go
 	var rows := []
-	for n in [6, 10, 11, 12, 13, 16]:
+	for n in [6, 8, 9, 10, 11, 12, 13, 16]:
 		var r: Dictionary = await _car_trial(n, "roof")
 		rows.append(r)
 	var rows2 := []
@@ -615,7 +615,19 @@ func _glue() -> void:
 	info.append("car strength (blob S = %.0f N, roof seam): %s" % [float(TUNE.blob_strength_n), rows.map(func(r): return "%d→%s(drop %.2f m, peak use %.2f)" % [r.n, "HOLDS" if r.held else "falls", r.drop, r.util])])
 	info.append("car strength (grid over the side): %s" % [rows2.map(func(r): return "%d→%s(bonded %d, drop %.2f m)" % [r.n, "HOLDS" if r.held else "falls", r.bonded, r.drop])])
 	info.append("car threshold %d blobs" % thr)
-	T["G6 a 1300 kg car on a wall needs ~12 web blobs (threshold 11–14; every count below it falls, every count above holds)"] = thr >= 11 and thr <= 14 and below_fail and above_hold
+	# (bugpass-1101) the band comes from THIS car's statics, not a fixed 11–14 (that was the toy car's): _car_statics() predicts
+	# each count's blob use from the box, the COM, the gap and the glue's spring law; the measured threshold must be the
+	# model's n* (±1: a count within ~5 % of the line is a coin flip on a dynamic release), clear counts must agree
+	var cm: Dictionary = _car_statics(car, rows[0].gap)
+	var nstar: int = -1
+	for n in range(1, 41):
+		if _car_use(cm, n) <= 1.0: nstar = n; break
+	var clear_ok := rows.all(func(r): return (r.held if _car_use(cm, r.n) < 0.95 else (not r.held if _car_use(cm, r.n) > 1.05 else true)))
+	var agree := rows.filter(func(r): return r.held).all(func(r): return abs(r.util - _car_use(cm, r.n)) <= 0.08)
+	info.append("car statics: box %.2f × %.2f m, COM %.2f m in from the wall side, gap %.3f m, μ %.2f (car %.2f, wall %s %.2f) ⇒ model use %s ⇒ n* %d (measured %d)" % [cm.w, cm.h, cm.d, cm.gap, cm.mu, cm.mu_car, cm.wall, cm.mu_wall,
+		rows.map(func(r): return "%d:%.2f" % [r.n, _car_use(cm, r.n)]), nstar, thr])
+	T["G6 a 1300 kg car on a wall: the threshold is the statics model's n* for this car (±1), clear counts fall/hold as it says, held counts' blob use within 0.08 of it"] = \
+		thr > 0 and nstar > 0 and abs(thr - nstar) <= 1 and below_fail and above_hold and clear_ok and agree
 	city.car_reset(); await _wait_s(0.5)
 	# ---- G7 a web on a PROP is a rope between two bodies: a pull brings a light crate to you, but a car pulls YOU
 	await _put(city.to_global(Vector3(-3, 0.05, 56)), Vector3.ZERO)
@@ -835,13 +847,45 @@ func _car_trial(n: int, layout: String) -> Dictionary:
 	await _frames(2)
 	var bonded: int = glue.glue_count(car)
 	var y0: float = car.global_position.y
+	var gap: float = city.to_global(Vector3(city.wall_x, 0, 0)).x - (car.global_transform * Vector3(ab.end.x, 0, 0)).x   # (as G5 measures it)
 	city._hoist_t = -1.0                                              # the hoist lets go
 	var util := 0.0; var t := 0.0
 	while t < 6.0:
 		await get_tree().physics_frame; t += get_physics_process_delta_time()
 		for d in glue.describe(): util = max(util, float(d.util))
 	var drop: float = y0 - car.global_position.y
-	return {"n": n, "bonded": bonded, "held": drop < 0.25 and glue.glue_count(car) > 0, "drop": snappedf(drop, 0.01), "util": snappedf(util, 0.01)}
+	return {"n": n, "bonded": bonded, "held": drop < 0.25 and glue.glue_count(car) > 0, "drop": snappedf(drop, 0.01), "util": snappedf(util, 0.01), "gap": gap}
+
+## (bugpass-1101) THE CAR ON THE WALL BY ITS ROOF SEAM — quasi-static, small angles, a frictionless wall (the conservative
+## case: friction at the foot would only take load off the glue). n blobs at the roof seam, inset e from the wall side, each a
+## spring (linear k = S/s, twist k_θ = S·L/θ_T — web_glue.gd). Let go, the car's foot closes the gap g and it leans out by θ
+## about that foot (the pivot P): the blobs stretch X = θ·h − g sideways + δ down, and all twist by θ. The foot presses the
+## wall with N = n·k·X and SLIDES down it as the glue stretches ⇒ wall friction μN carries part of the weight (μ = √(μ_car·μ_wall),
+## Jolt's combine; a frictionless wall — μ 0 — would put ~0.3 more use on every blob, measured 11-01).
+##   moments about P:  m·g·d = n·(k·h·X + k·e·δ + k_θ·θ)      (d = COM in from the wall side, h = seam height above P; e·δ ≈ 0)
+##   ⇒ with W = mg/(nS):  X·(h/s + L/(θ_T·h)) = W·(d − e) − g·L/(θ_T·h);   down: δ/s = W − μ·X/s
+##   one blob's use (web_glue's break law)  u = √((X/s)² + (δ/s)²) + θ/θ_T,  θ = (X + g)/h  — it holds while u ≤ 1
+## The gap term g/(θ_T·h) is a FLOOR every count pays (the twist of the lean) — why 3 cm pried the real sedan off (10-31).
+func _car_statics(car: RigidBody3D, gap: float) -> Dictionary:
+	var ab: AABB = city._car_aabb()
+	var st := PhysicsServer3D.body_get_direct_state(car.get_rid())
+	var com_local: Vector3 = car.global_basis.inverse() * st.center_of_mass
+	var glue = net.powers.glue
+	var q := PhysicsRayQueryParameters3D.create(car.global_transform * ab.get_center(), car.global_transform * (ab.get_center() + Vector3(ab.size.x * 0.5 + 0.3, 0, 0)))
+	q.exclude = [car.get_rid()]
+	var hit := car.get_world_3d().direct_space_state.intersect_ray(q)
+	var mw: float = hit.collider.physics_material_override.friction if not hit.is_empty() and hit.collider is StaticBody3D and hit.collider.physics_material_override else 1.0
+	var mc: float = car.physics_material_override.friction if car.physics_material_override else 1.0
+	return {"m": car.mass, "S": float(TUNE.blob_strength_n), "s": float(TUNE.sticky_stretch_m), "L": glue.BLOB_LEVER, "tt": glue.TWIST_AT_T,
+		"w": ab.size.x, "h": ab.size.y, "d": ab.end.x - com_local.x, "e": 0.02, "gap": max(gap, 0.0), "mu": sqrt(mw * mc), "mu_car": mc, "mu_wall": mw,
+		"wall": str(hit.collider.name) if not hit.is_empty() else "none"}
+
+func _car_use(c: Dictionary, n: int) -> float:
+	var W: float = c.m * Strength.G / (n * c.S)
+	var X: float = (W * (c.d - c.e) - c.gap * c.L / (c.tt * c.h)) / (c.h / c.s + c.L / (c.tt * c.h))
+	X = max(X, -c.gap)                                                  # (never leans INTO the wall)
+	var V: float = max(W - c.mu * max(X, 0.0) / c.s, 0.0)
+	return sqrt(pow(X / c.s, 2) + V * V) + (X + c.gap) / c.h / c.tt
 
 # ================================================================ MULTIPLAYER: webs + balls + glue + the car (mp/gluemp.py)
 func _online_wait() -> void:
@@ -861,10 +905,20 @@ func _glue_mp() -> void:
 	print("[webtest] READY")
 	await get_tree().create_timer(1.0).timeout
 	var bridge: Vector3 = city.to_global(Vector3(0, 32.8, 28))
+	var gaps := [Time.get_ticks_msec(), 0, 0]                          # (bugpass-1101) [last frame, longest gap ms, its offset ms]
+	var t_put := Time.get_ticks_msec()
+	var watch_gap := func():
+		var now := Time.get_ticks_msec()
+		if now - gaps[0] > gaps[1]: gaps[1] = now - gaps[0]; gaps[2] = gaps[0] - t_put
+		gaps[0] = now
+	get_tree().process_frame.connect(watch_gap)
 	await _put(city.to_global(Vector3(0, 0.05, 40)), Vector3.ZERO)
 	_aim_at(bridge)
 	pl.web_shoot(1)                                                  # held: it flies, then sticks
 	print("[webtest] FIRED")
+	get_tree().create_timer(2.0).timeout.connect(func():
+		get_tree().process_frame.disconnect(watch_gap)
+		print("[webtest] info after the teleport into the city: longest frame %d ms, starting %d ms after the put" % [gaps[1], gaps[2]]))
 	for k in 60:
 		if pl._web.is_on(1): break
 		await get_tree().physics_frame

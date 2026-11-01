@@ -192,10 +192,8 @@ func _web_up(hand: int, on: bool, at: Vector3) -> void:
 	var seq: int = _web_seq[k]
 	if on:
 		if power_of(id) != "web": return
-		if not _in_reach(id, at):
-			# just teleported (a gate)? the pose from there may not be here yet: look again in a moment, once
-			await get_tree().create_timer(0.3).timeout
-			if int(_web_seq.get(k, 0)) != seq or not Net.names.has(id) or power_of(id) != "web" or not _in_reach(id, at): return
+		if not await _reach_wait(id, at, func(): return int(_web_seq.get(k, 0)) == seq and Net.names.has(id) and power_of(id) == "web"):
+			return
 	_web_state(id, hand, on, at)
 	for other in Net.names.keys(): if other != id: _web_down.rpc_id(other, id, hand, on, at)
 
@@ -221,15 +219,40 @@ func _fire_up(hand: int, to: Vector3) -> void:
 	var id := multiplayer.get_remote_sender_id()
 	if not Net.names.has(id) or not Net._rate_ok(id, "web") or hand < 0 or hand > 1 or not to.is_finite(): return
 	if power_of(id) != "web": return
-	if not _in_reach(id, to):                                  # (just teleported? its pose may lag: look again once)
-		await get_tree().create_timer(0.3).timeout
-		if not Net.names.has(id) or not _in_reach(id, to): return
+	if not await _reach_wait(id, to, func(): return Net.names.has(id)): return
 	for other in Net.names.keys(): if other != id: _fire_down.rpc_id(other, id, hand, to)
 
 @rpc("authority", "reliable")
 func _fire_down(id: int, hand: int, to: Vector3) -> void:
 	_flying["%d:%d" % [id, hand]] = {"to": to, "t": 0.0}
 	if OS.get_environment("GLUE_DEBUG") != "": print("[gluedbg] fire_down %d %d at %d" % [id, hand, Time.get_ticks_msec()])
+
+## just teleported (a gate, the hub)? the pose from there may not be here yet: keep looking at the NEWEST pose for up to
+## REACH_WAIT_S (bugpass-1101: the old single look after 0.3 s lost the shot + stick of a player who webbed right after a
+## teleport whenever that pose took longer — mp/gluemp G2 7/9 on a busy server; the Watcher saw no strand at all). The rule
+## is unchanged — only how long the server waits for proof. still_ok() = the event still stands (no newer one, still here)
+const REACH_WAIT_S := 1.5
+func _reach_wait(id: int, at: Vector3, still_ok: Callable) -> bool:
+	var t0 := Time.get_ticks_msec()
+	var r0 = Net._remotes.get(id); var n0: int = r0._buf.size() if r0 else 0; var last := t0; var worst := 0
+	var b0: float = float(r0._buf.back()[0]) if r0 and not r0._buf.is_empty() else -1.0
+	while not _in_reach(id, at):
+		if Time.get_ticks_msec() - t0 >= REACH_WAIT_S * 1000.0:
+			print("[powers] web from %d refused: %.1f m from its newest pose (range %.0f)" % [id, _reach_dist(id, at), WebSling.RANGE + WEB_REACH_SLACK])
+			return false
+		await get_tree().create_timer(0.05).timeout
+		worst = max(worst, Time.get_ticks_msec() - last); last = Time.get_ticks_msec()
+		if not still_ok.call(): return false
+	if Time.get_ticks_msec() > t0:
+		var r1 = Net._remotes.get(id)
+		print("[powers] web from %d: waited %d ms for its pose from there (server's longest step %d ms; newest pose t %.3f → %.3f, buf %d → %d, dropped %d)" % [id, Time.get_ticks_msec() - t0, worst,
+			b0, float(r1._buf.back()[0]) if r1 and not r1._buf.is_empty() else -1.0, n0, r1._buf.size() if r1 else 0, int(r1.pushes_dropped) if r1 else -1])
+	return true
+
+func _reach_dist(id: int, at: Vector3) -> float:
+	var r = Net._remotes.get(id)
+	if r == null: return INF
+	return (r._buf.back()[1].origin if not r._buf.is_empty() else r._head.global_position).distance_to(at)
 
 ## a web can't reach further than RANGE (+ latency slack) from where I last heard that person was (the NEWEST pose, not
 ## the 0.1 s-late interpolated copy)

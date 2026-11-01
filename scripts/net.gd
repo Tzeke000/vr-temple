@@ -773,6 +773,7 @@ func _schedule_retry() -> void:
 		_schedule_retry()
 
 func _on_server_gone() -> void:
+	_hb_last = -1.0                                   # (re-armed by the next server's first heartbeat)
 	tugs.clear()
 	for id in _remotes.keys(): _remove_remote(id)
 	names.clear(); _accepted = false; is_admin = false
@@ -783,6 +784,46 @@ func _on_server_gone() -> void:
 		_dropped = true
 		_notice("lost the temple server — you're in your own copy of the temple; reconnecting…")
 	_schedule_retry()
+
+## ---------- SERVER HEARTBEAT (bugpass-1101, mp/reconnect D1) ----------
+## ENet only checks its timeout when a retransmit falls due, and the retransmit timer DOUBLES from the measured round trip
+## (+ 4× its variance) — so a silent server is noticed anywhere from ~3 s to past 9 s depending on the RTO when it went
+## quiet (D1 missed 9 s 1 of 2 under load). The server says hb() to every player once a second; a client that has heard
+## one and then hears none for HB_DEAD_S drops the link itself (≤ HB_DEAD_S + 1 frame). Armed by the FIRST heartbeat (an
+## older server never sends one: no false drops), and a long frame of my own (a load, a hitch) restarts the clock — the
+## heartbeats that queued meanwhile are still in the socket, not lost.
+const HB_EVERY_S := 1.0
+const HB_DEAD_S := 4.5
+const HB_OWN_GAP_S := 1.0          ## a frame of mine longer than this ⇒ not the server's silence
+var _hb_sent := 0.0                ## server: when the last round went out (s)
+var _hb_last := -1.0               ## client: when the last heartbeat arrived (s); −1 = not armed
+var _hb_frame := 0.0               ## client: when my last _process ran (s)
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	if is_server:
+		if now - _hb_sent < HB_EVERY_S: return
+		_hb_sent = now
+		for id in names.keys():
+			if id != multiplayer.get_unique_id(): hb.rpc_id(id)
+		return
+	if not _accepted or _hb_last < 0.0:
+		_hb_frame = now; return
+	if now - _hb_frame > HB_OWN_GAP_S: _hb_last = now
+	_hb_frame = now
+	if now - _hb_last > HB_DEAD_S: _hb_lost(now)
+
+@rpc("authority", "unreliable")
+func hb() -> void:
+	_hb_last = Time.get_ticks_msec() / 1000.0
+
+func _hb_lost(now: float) -> void:
+	print("[net] no heartbeat from the server for %.1f s — dropping the link" % (now - _hb_last))
+	_hb_last = -1.0
+	if multiplayer.multiplayer_peer and not (multiplayer.multiplayer_peer is OfflineMultiplayerPeer):
+		multiplayer.multiplayer_peer.close()
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()      # (the dead peer's signals can't fire a second drop)
+	_on_server_gone()
 
 func _rig_kind() -> String:
 	return world.player.rig_kind if world and world.player else "none"
