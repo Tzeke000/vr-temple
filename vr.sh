@@ -69,6 +69,17 @@
 #                                 away, home to the hub, the server built the cities at start + clients on arrival (~3 min)
 #   CITYPERF_SET=lumen,midtown,dubai,tokyo,chicago IRIS_CITY2=<ids,..> vr.sh xr cityperf   the real cities' vantages in VR
 #   (cities4 11-01) + CITYPERF_SET=…,interstate,subway; XR_TIMEOUT=secs lifts the 900 s cap of an xr suite (48 vantages ≈ 16 min)
+# ── added 11-01 (CITIES v4, branch cities4-1101 — not in regress): thinner city fog, the interstate, the Row Line subway ──
+#   vr.sh mp teleport             + TP9 Midtown's street LIFT → down on the subway platform, TP10 platform → hub (6 hub pads now)
+#   godot --headless --path <project> -s <harness>/subway_checks.gd     THE ROW LINE S1–S6: real stations + bearings, curves
+#                                 ≥ 150 m, growth zone untouched, timetable, collision-free over a period, a RIDER carried ≥ 150 m,
+#                                 pads on the platforms, determinism (~60 s, no ports/lock)
+#   godot --headless --path <project> -s <harness>/highway_checks.gd -- nj_turnpike_15e   THE INTERSTATE H1–H6 (decks, barriers,
+#                                 clearance, grades, determinism, pad)
+#   godot --path <project> res://scenes/subway_test.tscn -- --shots=DIR [--perf=F]   stills: platform + train, tunnel, in a car, lift
+#   godot --path <project> res://scenes/highway_test.tscn -- --shots=DIR [--perf=F]  stills of the interchange
+#   godot --path <project> res://scenes/city2_test.tscn -- --city2=ID --hitch[=sync|async]   the ARRIVAL HITCH (worst frame while a
+#                                 district builds); --fog=D (the real cities use 0.0022) · --occ (occlusion culling) · --splits=2
 #   godot --path <project> res://scenes/kit_test.tscn -- [--checks] [--shots=DIR --perf=F --day]   THE KIT: road pieces snap
 #                                 (KIT1–2), prefab catalogue/fit/determinism (KIT3–5), road colliders (KIT6) + stills
 #   godot --path <project> res://scenes/hub_test.tscn -- --desktop DIR    stills of the hub + Midtown's return pad (real world)

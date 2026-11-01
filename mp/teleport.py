@@ -9,13 +9,16 @@ city and back"; destinations.gd). Local MP world (server :7801, me :7795, Tester
   TP6 the wrong pad: standing on Midtown's return pad but asking for Chicago is refused
   TP7 home: from Midtown's pad back to the hub (≤ 6 m from the hub, near the temple)
   TP8 the server built Midtown once at start (ok, < 5 s) and the clients only on the hop (me + Tester logs)
+  TP9 (cities4) THE ROW LINE: Tester steps into Midtown's street LIFT kiosk (subway.gd, at the real 42 St–Bryant Park
+      entrance) → lands DOWN on the platform (eye 0.4–3 m over the platform top at −8.0, ≤ 25 m from its arrival spot)
+  TP10 from the platform's hub pad → back at the hub (≤ 6 m from its arrival pad)
 """
 import json, math, re, time
 B = "/tmp/iris_phys/mp"
 exec(open(B + "/m.py").read().split("me=Bot(7795)")[0])
 me = Bot(7795); t = Bot(7796); W = time.sleep; D = math.dist; R = {}
 HUB = (-36.0, 0.0, -34.0); FACE = math.atan2(36.0, 34.0)
-def hub_pad(i, n=5):        # (destinations.gd hub_dests: Lumen, Midtown, Dubai, Tokyo, Chicago)
+def hub_pad(i, n=6):        # (destinations.gd hub_dests: Lumen, Midtown, Dubai, Tokyo, Chicago, the NJ interstate)
     a = FACE + math.pi + ((i / (n - 1)) - 0.5) * math.pi * 0.9
     return [HUB[0] + math.sin(a) * 4.6, 1.5, HUB[2] + math.cos(a) * 4.6]
 HUB_ARRIVE = [HUB[0] + math.sin(FACE) * 4.0, 0, HUB[2] + math.cos(FACE) * 4.0]
@@ -60,4 +63,10 @@ R["TP6 the wrong pad (Midtown's) for Chicago: refused (moved %.2f m)" % D(b0, b1
 sm = re.findall(r"\[dest\] built midtown_nyc in (\d+) ms", log("srv.log")); tm, _ = city_pad("tester.log")
 print("server build", sm, "me", ms, "tester", tm)
 R["TP8 server built Midtown once at start (%s ms); clients on the hop (me %s, Tester %s ms)" % (sm, ms, tm)] = len(sm) == 1 and int(sm[0]) < 5000 and ms is not None and tm is not None
+# TP9 / TP10 (cities4): the subway — Midtown's street lift down to the platform, the platform's hub pad home
+LIFT = [-54.98, 1.66, -2107.94]; ARRIVE = [-114.33, -8.0, -2061.09]; PLAT_HUB = [-101.71, -6.5, -2083.83]
+W(3.5); goto(t, LIFT, speed=12, secs=60); t.c({"cmd": "action", "name": "tp:sub_midtown_nyc"}); W(5); s9 = t.st()["me"]
+R["TP9 Midtown's street lift → down on the platform (%s)" % s9] = -7.6 < s9[1] < -5.0 and D([s9[0], 0, s9[2]], [ARRIVE[0], 0, ARRIVE[2]]) < 25.0
+W(3.5); goto(t, PLAT_HUB, speed=6, secs=40); t.c({"cmd": "action", "name": "tp:hub"}); W(5); s10 = t.st()["me"]
+R["TP10 the platform's hub pad → home at the hub (%.2f m)" % D([s10[0], 0, s10[2]], HUB_ARRIVE)] = D([s10[0], 0, s10[2]], HUB_ARRIVE) < 6.0
 print("\nRESULTS"); [print(("PASS " if v else "FAIL ") + k) for k, v in R.items()]
