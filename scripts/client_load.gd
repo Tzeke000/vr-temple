@@ -18,7 +18,8 @@ extends Node3D
 ##   * then a FADE_S fade to the world. reasons/timings are kept for tests (`report()`).
 const FADE_S := 0.35
 const QUIET_FRAMES := 20
-const HITCH_MS := 50.0
+const HITCH_MS := 50.0                   ## a frame under this is always calm…
+const HITCH_X := 1.6                     ## …and so is one under 1.6× the median of the last 30
 const MIN_HOLD_S := 0.5
 const MAX_HOLD_S := 20.0
 const JOIN_WAIT_S := 10.0
@@ -54,6 +55,7 @@ var compiles_under_cover := 0
 var _t := 0.0
 var _quiet := 0
 var _calm := 0
+var _recent: Array = []
 var _prev := -1
 var _last_us := 0
 var _fade := 0.0
@@ -168,7 +170,13 @@ func _warm(ms: float) -> void:
 	if _prev >= 0 and c != _prev: compiles_under_cover += c - _prev; _quiet = 0
 	else: _quiet += 1
 	_prev = c
-	_calm = _calm + 1 if ms < HITCH_MS else 0
+	# calm = no frame far above THIS machine's normal: a slow box (the XR sim draws ~60 ms frames all the time) never meets
+	# a fixed 50 ms line — 10-31: every simulated-headset cover ran into the 20 s cap
+	_recent.append(ms)
+	if _recent.size() > 30: _recent.pop_front()
+	var srt := _recent.duplicate(); srt.sort()
+	var normal: float = srt[srt.size() / 2]
+	_calm = _calm + 1 if ms < maxf(HITCH_MS, normal * HITCH_X) else 0
 	var held := _t - t_built
 	var city = world.get_node_or_null("City") if world else null
 	var big_ok: bool = city == null or city.get("big") == null or bool(city.big.get("built"))
@@ -179,7 +187,7 @@ func _warm(ms: float) -> void:
 	_update_text()
 	var ready := held >= MIN_HOLD_S and _quiet >= QUIET_FRAMES and _calm >= QUIET_FRAMES and big_ok and (not joining or held >= JOIN_WAIT_S)
 	if ready or held >= MAX_HOLD_S:
-		why_done = "warm" if ready else "max hold %.0f s" % MAX_HOLD_S
+		why_done = "warm" if ready else "max hold %.0f s (quiet %d, calm %d, city %s, joining %s)" % [MAX_HOLD_S, _quiet, _calm, big_ok, joining]
 		if joining and ready: why_done = "join wait over"
 		state = "fading"
 
