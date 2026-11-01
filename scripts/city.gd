@@ -339,7 +339,7 @@ func describe() -> Dictionary:
 const CAR_ID := "city_car"
 const CAR_KG := 1300.0                      ## a mid-size sedan's kerb mass (~1.2–1.5 t)
 const CAR_SCALE := 1.6                      ## Kenney's toy sedan → 2.4 × 1.84 × 4.1 m
-const CAR_GAP := 0.03                       ## m between the car's side and the wall (the glue bridges it)
+const CAR_GAP := 0.01                       ## m between the car's side and the wall (the glue bridges it; 10-31: the real 1.34 m sedan pries off a 3 cm gap — 1 cm holds)
 const HOIST_UP := 2.5
 const HOIST_S := 12.0
 var car: RigidBody3D
