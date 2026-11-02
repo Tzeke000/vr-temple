@@ -171,6 +171,13 @@
 #                                 it's back, roster resynced, the player told (in mp all)
 #   + unit/quality_governor_unit (auto quality: hysteresis, floor, ladder, recovery) + unit/client_guard_unit (crash marker)
 #   client/bootprobe.sh OUT.json  one boot + area tour with the frame/compile probe; client/carshots.sh DIR  the city car stills
+# ── added 11-02 (HAND JOINT, branch handjoint-1102: the hold is a Jolt Generic6DOF spring joint; IRIS_HAND_JOINT=0 = the old law) ──
+#   vr.sh xr throw                HOLD → SWING → THROW with real Touch input (sim clock): a light can leaves at 0.75–1.25 × the
+#                                 hand's speed, a 9 kg crate lags the swing, a held can driven into the floor stays above it,
+#                                 two hands lift the crate, a left → right hand-off never jumps (~45 s)
+#   vr.sh probe probes/heldpair_squeeze.gd   JOINT=game = prop.gd's hand joint (main→branch: >5 mm 7.1 % → 0); probes/
+#                                 handjoint_follow.gd (springs vs velocity motors under Godot-Jolt) + handjoint_swing.gd (9 kg swing)
+#   IRIS_HJ_DEBUG=1               per-tick [hj] line in the game log (gap, speed, anchor speed, strength fraction λ)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
