@@ -719,6 +719,8 @@ static var _hj_debug := OS.get_environment("IRIS_HJ_DEBUG") != ""   ## per-tick 
 static var hj_press_d := float(OS.get_environment("IRIS_HJ_PRESS_D")) if OS.get_environment("IRIS_HJ_PRESS_D") != "" else 0.01
 const HJ_PRESS_HOLD_S := 0.25             ## …for this long after the last contact (a slip that breaks it for a tick doesn't unwind me)
 var _hj_touch_t := 1.0
+const HJ_CAUGHT_M := 0.05
+var _hj_caught := false                   ## the grip has been at the hand since this joint was built (not a summon / catch-up)
 const HJ_HZ := 15.0
 const HJ_ZETA := 1.0
 var _hj_anchor := RID()
@@ -758,7 +760,7 @@ func _hj_build(lp: Vector3, cl: Vector3, com: Vector3) -> void:
 		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_ANGULAR_LIMIT, false)
 		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING, true)
 		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING, true)
-	_hj_lp = lp; _hj_cl = cl; _hj_set = here; _hj_s = Vector2(-1, -1)
+	_hj_lp = lp; _hj_cl = cl; _hj_set = here; _hj_s = Vector2(-1, -1); _hj_caught = false
 
 ## the spring gains × s (1 = full; < 1 = strength-limited this tick: x linear, y angular). Only touched when s moves
 ## (a stiffness/damping change doesn't rebuild the Jolt constraint; a limit change would)
@@ -795,12 +797,20 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 	var h := minf(since + delta, HJ_LEAD_MAX)
 	var lead := Transform3D((Basis(_hj_w.normalized(), _hj_w.length() * h) if _hj_w.length() > 1e-6 else Basis()) * aim.basis,
 		aim.origin + _hj_v * h)
-	# PRESSED, NOT WOUND UP (bugpass3 11-02, xr/hold H2): while I touch something the anchor stays within HJ_PRESS_D of me
+	# PRESSED, NOT WOUND UP (bugpass3 11-02, xr/hold H2): while I touch something the anchor stays within HJ_PRESS_D of me —
+	# but only once the hand has CAUGHT me (grip within HJ_CAUGHT_M since the joint was built): a quiver draw pulls an arrow
+	# out of the range rack 13 m away, still touching its neighbours — clamped, it never came (xr/quiver Q4, 0/3)
 	if hj_press_d > 0.0:
 		if not contact_monitor: contact_monitor = true; max_contacts_reported = 8   # (Impacts turns it on only while I move)
+		if (grip_want - grip_now).length() < HJ_CAUGHT_M: _hj_caught = true
 		_hj_touch_t = 0.0 if st.get_contact_count() > 0 else _hj_touch_t + delta
-		if _hj_touch_t < HJ_PRESS_HOLD_S and (lead.origin - com).length() > hj_press_d:
-			lead.origin = com + (lead.origin - com).normalized() * hj_press_d
+		if _hj_caught and _hj_touch_t < HJ_PRESS_HOLD_S and (lead.origin - com).length() > hj_press_d:
+			# …and only while the hold is NOT strength-limited (λ = 1): a heavy thing is already capped by Strength.max_force — clamped
+			# too, the 139 kg boulder held on the floor rocked (xr/heavy K3b 0.068 m/s, K4 moved 0.054 m: 2 fails in 6, main 0/3)
+			var w0 := TAU * HJ_HZ; var a0 := 2.0 * HJ_ZETA * w0 * delta + w0 * w0 * delta * delta
+			var f0 := maxf(mass, 0.01) * w0 * w0 * (lead.origin - com) / (1.0 + a0)    # the spring wound to the hand's target, + the lift
+			if (f0 - maxf(mass, 0.01) * grav).length() <= fmax:
+				lead.origin = com + (lead.origin - com).normalized() * hj_press_d
 	var from := _hj_set; _hj_set = lead
 	ps.body_set_state(_hj_anchor, PhysicsServer3D.BODY_STATE_TRANSFORM, lead)
 	# what the springs are about to do this step (start-of-step error, anchor's velocity over the step) — for the strength cap.
