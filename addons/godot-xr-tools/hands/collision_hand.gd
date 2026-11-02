@@ -276,12 +276,23 @@ func _move_to_target(delta):
 
 	# (IRIS TEMPLE PATCH 10-26) the controller's own speed, for mass-aware pushes (force_body.hand_velocity)
 	# over a ~45 ms window, not one tick (pose updates can arrive in bursts — one tick then sees a jump as a huge speed)
+	# (bugpass2 11-01) samples are the moments the POSE CHANGED, not every tick: the tracked pose only changes once per render
+	# frame (the sim headset renders ~30 fps = every 3rd 90 Hz tick; a dropped frame does the same on a real one), so a
+	# 45 ms window laid over per-tick stamps held 1 or 2 pose changes depending on where the frames fell — a steady 5 m/s
+	# slap read 3.9–11.0 m/s (xr/slap IRIS_PUSH_DEBUG) and the can flew off at that. Each sample = [first seen, pose, last
+	# seen]: the move from pose A to pose B happened between A's LAST tick and B's first (A may have sat still for seconds),
+	# so v = (newest − oldest) ÷ (newest first-seen − oldest last-seen), the oldest being the newest one ≥ 45 ms back
 	var tp: Vector3 = _target.global_position
 	var now := Time.get_ticks_usec() / 1e6
-	_vel_hist.append([now, tp])
-	while _vel_hist.size() > 2 and now - float(_vel_hist[0][0]) > 0.045: _vel_hist.pop_front()
-	var t0: float = _vel_hist[0][0]
-	hand_velocity = (((tp - (_vel_hist[0][1] as Vector3)) / (now - t0)) if now - t0 > 0.004 else Vector3.ZERO).limit_length(15.0)
+	if _vel_hist.is_empty() or not tp.is_equal_approx(_vel_hist[-1][1]):
+		_vel_hist.append([now, tp, now])
+		while _vel_hist.size() > 2 and now - float(_vel_hist[1][2]) >= 0.045: _vel_hist.pop_front()
+	var last: Array = _vel_hist[-1]
+	if now - float(last[0]) > 0.1: hand_velocity = Vector3.ZERO; _vel_hist = [last]     # no new pose for 0.1 s: still
+	elif _vel_hist.size() >= 2:
+		var first: Array = _vel_hist[0]
+		hand_velocity = (((last[1] as Vector3) - (first[1] as Vector3)) / maxf(float(last[0]) - float(first[2]), 0.004)).limit_length(15.0)
+	last[2] = now
 
 	# Orient the hand
 	rotate_and_collide(_target.global_basis)
