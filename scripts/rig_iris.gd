@@ -1722,7 +1722,8 @@ func _state() -> Dictionary:
 		if not _can_see(hp): continue
 		var row := {"name": ra.display_name, "head": [snappedf(hp.x, 0.01), snappedf(hp.y, 0.01), snappedf(hp.z, 0.01)], "dist_m": snappedf(hp.distance_to(me), 0.01),
 			"facing_me": (-ra._head.global_transform.basis.z).dot((me - hp).normalized()) > 0.7, "avatar": Net.looks.get(id, ["?"])[0],
-			"hands": [_v3(ra._hands[0].global_position), _v3(ra._hands[1].global_position)]}
+			"hands": [_v3(ra._hands[0].global_position), _v3(ra._hands[1].global_position)],
+			"play_t": snappedf(ra._play_t, 0.0001)}      # (bugpass3) the SENDER's clock I'm drawing them at (mp/handshake S4)
 		if Net.powers.power_of(id) != "": row["power"] = Net.powers.power_of(id)
 		if ra.get_meta("iris_gun", false): row["gun_out"] = true
 		if ra.has_meta("iris_gun_heat"):                     # what I see of Iris's gun gauge (her shots carry their heat)
@@ -1742,6 +1743,7 @@ func _state() -> Dictionary:
 			near.append(row)
 	near.sort_custom(func(a, b): return a.dist_m < b.dist_m)
 	return {"ok": true, "me": [snappedf(me.x, 0.001), snappedf(me.y, 0.001), snappedf(me.z, 0.001)], "online": Net.online(), "admin": Net.is_admin,
+		"sim_t": snappedf(Net.sim_t, 0.0001),   # (bugpass3) my simulation clock — the stamp my poses carry (mp/handshake S4 judges on it)
 		"sight": "everything (omniscient)" if omniscient else "field of view %.0f×%.0f°, %d m, line of sight" % [FOV_H, FOV_V, SIGHT_M],
 		"daytime": ("day" if Net.world.daynight.is_day() else "night") if Net.world and Net.world.daynight else "?",
 		"people": people, "props_near": near.slice(0, 20), "depth": depth_view(), "builds_near": _builds_near(me), "stage_on": Net.stage_on, "stage_at": _v3(Net.stage_xf.origin) if Net.stage_on else null, "events_pending": _events.size(),

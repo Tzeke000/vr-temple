@@ -716,6 +716,9 @@ func _hold_step(delta: float) -> void:
 ## Off-switch: IRIS_HAND_JOINT=0 (the explicit law above). Hinged things (jointed) keep the explicit law (their own gains).
 static var hand_joint := OS.get_environment("IRIS_HAND_JOINT") != "0"
 static var _hj_debug := OS.get_environment("IRIS_HJ_DEBUG") != ""   ## per-tick [hj] line: gap, speed, anchor speed, λ force/torque
+static var hj_press_d := float(OS.get_environment("IRIS_HJ_PRESS_D")) if OS.get_environment("IRIS_HJ_PRESS_D") != "" else 0.01
+const HJ_PRESS_HOLD_S := 0.25             ## …for this long after the last contact (a slip that breaks it for a tick doesn't unwind me)
+var _hj_touch_t := 1.0
 const HJ_HZ := 15.0
 const HJ_ZETA := 1.0
 var _hj_anchor := RID()
@@ -792,6 +795,12 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 	var h := minf(since + delta, HJ_LEAD_MAX)
 	var lead := Transform3D((Basis(_hj_w.normalized(), _hj_w.length() * h) if _hj_w.length() > 1e-6 else Basis()) * aim.basis,
 		aim.origin + _hj_v * h)
+	# PRESSED, NOT WOUND UP (bugpass3 11-02, xr/hold H2): while I touch something the anchor stays within HJ_PRESS_D of me
+	if hj_press_d > 0.0:
+		if not contact_monitor: contact_monitor = true; max_contacts_reported = 8   # (Impacts turns it on only while I move)
+		_hj_touch_t = 0.0 if st.get_contact_count() > 0 else _hj_touch_t + delta
+		if _hj_touch_t < HJ_PRESS_HOLD_S and (lead.origin - com).length() > hj_press_d:
+			lead.origin = com + (lead.origin - com).normalized() * hj_press_d
 	var from := _hj_set; _hj_set = lead
 	ps.body_set_state(_hj_anchor, PhysicsServer3D.BODY_STATE_TRANSFORM, lead)
 	# what the springs are about to do this step (start-of-step error, anchor's velocity over the step) — for the strength cap.
