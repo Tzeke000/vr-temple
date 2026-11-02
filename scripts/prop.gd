@@ -658,6 +658,7 @@ func _hold_step(delta: float) -> void:
 	var grip_want: Vector3 = T * lp
 	var com: Vector3 = global_position + st.center_of_mass
 	if hand_joint and not jointed:
+		_hj_rig = rig as Node3D if rig is XROrigin3D else null
 		_hj_step(st, T, lp, grip_now, grip_want, com, grav, fmax, tmax, delta, pl); return
 	# ── linear: bring the grip to the hand (force at the centre of mass; rotation handled below)
 	var err := grip_want - grip_now
@@ -735,6 +736,21 @@ var _hj_w := Vector3.ZERO
 var _hj_dtc := 0.0                        ## the interval between the last two pose changes (≈ a render frame)
 const HJ_LEAD_MAX := 0.1                  ## never dead-reckon further than this past the last real pose (s; ~1 sim render frame)
 var _hj_set := Transform3D()              ## where the anchor was sent last tick (= where it starts this step)
+## (bugpass4 11-02) THE LEAD IS DEAD-RECKONED IN MY RIG'S FRAME. On a moving platform (Zeke on the boat) the rig moves EVERY tick
+## while the hand's own pose changes once per render frame: in world space the target then stepped every tick AND jumped on a
+## pose — the "velocity since the last change" mixed 1-tick and 1-frame intervals and the lead spiked (xr/bow2 B4, main: a
+## two-hand bow on a sailing raft jittered 4.1 mm/tick² against the hand, the hand itself 1.4). Now: the hand's want in the rig's
+## frame is extrapolated exactly as before, and the rig's own motion this tick is carried one tick ahead separately.
+## …and the RIG'S OWN MOTION goes into me directly (first branch run: the lead change alone left B4 at 4.0 mm — the raft carries
+## the PlayerBody unevenly, 1.4 mm/tick² of the hand's own world jerk, which a sprung anchor can only chase a tick late): each tick
+## my velocity gets the change in the rig's carrying velocity at my centre of mass (+ its spin change) — I'm carried in the rig's
+## frame like the hands are, the joint only does the hand-relative part. Capped by the strength limit (a heavy thing still has to
+## be accelerated by your arms). On a still floor dR = identity ⇒ nothing changes.
+var _hj_rig: Node3D = null
+var _hj_R := Transform3D()                ## the rig's transform at my last hold tick …
+var _hj_R_fr := -10                       ## … on this physics frame
+var _hj_dR_prev := Transform3D()          ## the rig's motion over the previous tick (what my velocity already carries)
+var _hj_dR_ok := false
 var _hj_s := Vector2(-1, -1)             ## spring scales last set (linear, angular — the strength limit)
 
 func _hj_free() -> void:
@@ -779,12 +795,28 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 	var ps := PhysicsServer3D
 	var bi := global_basis.orthonormalized()
 	var cl: Vector3 = bi.inverse() * (com - global_position)
-	var aim := Transform3D(T.basis.orthonormalized(), T * cl)            # where the hand wants my centre of mass
+	var R: Transform3D = _hj_rig.global_transform if _hj_rig and is_instance_valid(_hj_rig) else Transform3D()
+	var aim := R.affine_inverse() * Transform3D(T.basis.orthonormalized(), T * cl)   # where the hand wants my centre of mass — RIG frame
 	_hj_t += delta
+	var fr := Engine.get_physics_frames()
+	var dR := Transform3D(); var dR_ok := false
+	if _hj_R_fr == fr - 1:
+		dR = R * _hj_R.affine_inverse()                              # the rig's motion over this tick (a platform, walking)
+		dR_ok = dR.origin.length() <= JUMP_M and _rotvec(dR.basis.orthonormalized()).length() <= 0.15
+	_hj_R = R; _hj_R_fr = fr
+	var rebuilt := false
 	if not _hj_joint.is_valid() or _hj_lp.distance_to(lp) > 0.001 or _hj_cl.distance_to(cl) > 0.001:
 		_hj_build(lp, cl, com)                                       # (no lead until the hand's velocity is known again)
 		_hj_aim = aim; _hj_aim_t = _hj_t; _hj_v = Vector3.ZERO; _hj_w = Vector3.ZERO; _hj_dtc = 0.0
-	elif not aim.is_equal_approx(_hj_aim):                         # a new hand pose: its velocity since the last one
+		rebuilt = true
+	if dR_ok and _hj_dR_ok and not rebuilt:                          # carried with the rig: its velocity CHANGE at my COM, this tick
+		var dv := ((dR * com - com) - (_hj_dR_prev * com - com)) / delta
+		var dw := (_rotvec(dR.basis.orthonormalized()) - _rotvec(_hj_dR_prev.basis.orthonormalized())) / delta
+		var cap := fmax * delta / maxf(mass, 0.01)                   # what your arms could add in a tick
+		if dv.length() > cap: dv = dv.normalized() * cap
+		st.linear_velocity += dv; st.angular_velocity += dw
+	_hj_dR_prev = dR; _hj_dR_ok = dR_ok                             # (only CHANGES are added: whatever I carried before stays)
+	if not aim.is_equal_approx(_hj_aim) and _hj_aim_t < _hj_t:      # a new hand pose: its velocity since the last one
 		var dtc := _hj_t - _hj_aim_t
 		_hj_v = (aim.origin - _hj_aim.origin) / dtc if dtc <= 0.1 else Vector3.ZERO     # (from rest: no lead on the first)
 		_hj_w = _rotvec((aim.basis * _hj_aim.basis.inverse()).orthonormalized()) / dtc if dtc <= 0.1 else Vector3.ZERO
@@ -797,6 +829,7 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 	var h := minf(since + delta, HJ_LEAD_MAX)
 	var lead := Transform3D((Basis(_hj_w.normalized(), _hj_w.length() * h) if _hj_w.length() > 1e-6 else Basis()) * aim.basis,
 		aim.origin + _hj_v * h)
+	lead = R * lead                                                  # back to world (the rig has already moved this tick)
 	# PRESSED, NOT WOUND UP (bugpass3 11-02, xr/hold H2): while I touch something the anchor stays within HJ_PRESS_D of me —
 	# but only once the hand has CAUGHT me (grip within HJ_CAUGHT_M since the joint was built): a quiver draw pulls an arrow
 	# out of the range rack 13 m away, still touching its neighbours — clamped, it never came (xr/quiver Q4, 0/3)

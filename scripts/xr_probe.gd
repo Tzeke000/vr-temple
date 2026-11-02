@@ -662,13 +662,23 @@ func _track_step() -> void:
 	if d == null or not is_instance_valid(d.primary):
 		_trk.lost += 1
 	else:
+		# (11-02) the prop's pose read here is the END OF THE LAST physics step; the rig/controllers have ALREADY moved this tick.
+		# So it's judged against the hand + target as they were LAST tick (what the step it just finished was solving toward;
+		# what a frame renders together). Same-tick reads put a fake v·dt offset + the platform's jerk into anything on a moving rig.
 		var T: Transform3D = d.global_transform
 		var lp: Vector3 = d.primary.transform.origin
-		_trk.gap.append((p.global_transform * lp).distance_to(T * lp))
-		_trk.ang.append(rad_to_deg((T.basis.orthonormalized() * p.global_basis.orthonormalized().inverse()).get_rotation_quaternion().get_angle()))
 		var ctl: Node3D = d.primary.controller if d.primary.controller else rig
-		var rel: Transform3D = ctl.global_transform.affine_inverse() * p.global_transform
+		var prevT: Transform3D = _trk.get("pT", T); var prevC: Transform3D = _trk.get("pC", ctl.global_transform)
+		_trk.pT = T; _trk.pC = ctl.global_transform
+		_trk.gap.append((p.global_transform * lp).distance_to(prevT * lp))
+		_trk.ang.append(rad_to_deg((prevT.basis.orthonormalized() * p.global_basis.orthonormalized().inverse()).get_rotation_quaternion().get_angle()))
+		var rel: Transform3D = prevC.affine_inverse() * p.global_transform
 		_trk.rel.append(rel.origin); _trk.relr.append(rel.basis.orthonormalized().get_rotation_quaternion())
+		if not _trk.has("cw"): _trk["cw"] = []; _trk["bw"] = []
+		_trk.cw.append(prevC.origin); _trk.bw.append(p.global_position)
+		if p.get("_hj_R") != null:                       # did the hold see THIS tick's rig pose? (0 = yes; v·dt = a tick stale)
+			if not _trk.has("stale"): _trk["stale"] = []
+			_trk.stale.append((rig.global_position - (p._hj_R as Transform3D).origin).length())
 		_trk.hands.append(2 if d.secondary else 1)
 		var hd := _free_hand_depth(p)
 		if hd > 0.002: _trk.hand_ct += 1
@@ -693,6 +703,13 @@ func _track_step() -> void:
 		var q0: Quaternion = rq[i - 2]; var q1: Quaternion = rq[i - 1]; var q2: Quaternion = rq[i]
 		var w1 := (q1 * q0.inverse()).get_angle(); var w2 := (q2 * q1.inverse()).get_angle()
 		jr.append(rad_to_deg(abs(w2 - w1)))
+	var cj := []; var bj := []
+	var cw: Array = _trk.get("cw", []); var bw: Array = _trk.get("bw", [])
+	for i in range(2, cw.size()):
+		cj.append(((cw[i] - cw[i - 1]) - (cw[i - 1] - cw[i - 2])).length()); bj.append(((bw[i] - bw[i - 1]) - (bw[i - 1] - bw[i - 2])).length())
+	out["hand_jit_w"] = [pq.call(cj, 0.5), pq.call(cj, 0.95), pq.call(cj, 1.0)]      # the holding controller's own world 2nd difference
+	out["prop_jit_w"] = [pq.call(bj, 0.5), pq.call(bj, 0.95), pq.call(bj, 1.0)]
+	out["rig_stale"] = [pq.call(_trk.get("stale", []), 0.5), pq.call(_trk.get("stale", []), 0.95), pq.call(_trk.get("stale", []), 1.0)]
 	out["dev"] = [pq.call(dev, 0.5), pq.call(dev, 0.95), pq.call(dev, 1.0)]       # m from its mean pose in the hand frame
 	out["jit"] = [pq.call(jit, 0.5), pq.call(jit, 0.95), pq.call(jit, 1.0)]       # m, 2nd difference per tick
 	out["jit_deg"] = [pq.call(jr, 0.5), pq.call(jr, 0.95), pq.call(jr, 1.0)]

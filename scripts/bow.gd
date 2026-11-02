@@ -51,7 +51,12 @@ func _init() -> void:
 func _ready() -> void:
 	super._ready()
 	grips = [{"at": Vector3.ZERO, "curl": Vector2(0.95, 0.85), "reach": 0.25}]   # grab it anywhere near the middle → hand on the riser (B&S)
-	second_hand_grab = SecondHandGrab.IGNORE          # your other hand draws the STRING, it doesn't grab the bow
+	# TWO HANDS ON THE BOW (bugpass4 11-02, Zeke 10-29 00:30/00:32 + 11-02 on the boat: "grabbing the bottom wood part with both
+	# hands makes his hand glitch out"): this was IGNORE — a second hand on the body couldn't hold it, so its collision hand
+	# just pressed into the held bow and shoved it 4–9 cm off the bow hand (xr/bow2, main). Now a second hand on the BODY holds it
+	# like any two-hand thing (prop.gd's joint, the second hand aims); a hand at the NOCK of a loaded bow still draws
+	# (can_pick_up refuses it there, rig_xr._try_draw takes it)
+	second_hand_grab = SecondHandGrab.SECOND
 	add_to_group("bow")
 	_im = ImmediateMesh.new()
 	_string = MeshInstance3D.new(); _string.mesh = _im
@@ -163,6 +168,81 @@ func geom_check() -> Dictionary:
 func _held() -> bool:
 	return is_picked_up() or desktop_held or held_by_test
 
+## ── TWO HANDS ON THE BODY vs A HAND ON THE STRING (bugpass4 11-02) ──────────────────────────────────────────────────────
+const DRAW_R := 0.14                   ## a palm this close to the nock of a LOADED bow grips the STRING (try_draw)
+const STRING_KEEP_R := DRAW_R + 0.04   ## …and a second-hand grab on the body is refused a little wider (the pickup point ≠ the palm)
+const LIMB_MIN_Y := 0.10               ## a second hand closing on the riser where the bow hand is slides out to here along the limb
+
+## the palm the rig draws with for the hand that owns this pickup (rig_xr palm_l/_r), else the pickup itself
+static func _palm_of(by: Node3D) -> Vector3:
+	var n: Node = by
+	while n != null and not (n is XRController3D): n = n.get_parent()
+	if n != null:
+		var org: Node = n.get_parent()
+		var palm = org.get("palm_l" if (n as XRController3D).tracker == "left_hand" else "palm_r") if org else null
+		if palm is Node3D and is_instance_valid(palm): return (palm as Node3D).global_position
+	return by.global_position
+
+func can_pick_up(by: Node3D) -> bool:
+	if not super.can_pick_up(by): return false
+	if not is_picked_up() or not (by is XRToolsFunctionPickup): return true
+	if drawing_hand != null: return false                                   # mid-draw: the other hand IS on the string
+	if loaded and _palm_of(by).distance_to(nock_world()) <= STRING_KEEP_R: return false   # at the nock: that's a draw, not a hold
+	return true
+
+## the second hand is held WHERE IT CLOSED (on a limb / the riser beside the bow hand), never slid onto the bow hand's riser grip
+## (two hands at one point = no aim line for the second hand to steer)
+func _get_grab_point(grabber: Node3D, current: XRToolsGrabPoint) -> XRToolsGrabPoint:
+	if not is_picked_up() or _grab_driver.primary == null or _grab_driver.primary.by == grabber:
+		return super._get_grab_point(grabber, current)
+	var g := grips; grips = []
+	var pt := super._get_grab_point(grabber, current)
+	grips = g
+	if pt == null:
+		var rel := global_transform.affine_inverse() * grabber.global_transform
+		if absf(rel.origin.y) < LIMB_MIN_Y:
+			pt = _dyn_points.get(grabber)
+			if pt == null or not is_instance_valid(pt):
+				pt = XRToolsGrabPoint.new(); pt.name = "Grip_%d" % _dyn_points.size(); add_child(pt); _dyn_points[grabber] = pt
+			var y := LIMB_MIN_Y * (1.0 if rel.origin.y >= 0.0 else -1.0)
+			pt.transform = Transform3D(rel.basis, Vector3(rel.origin.x, y, rel.origin.z))
+	return pt
+
+## MY OTHER HAND never shoves the bow I'm holding: while either of my hands holds it, BOTH of my collision hands pass through it
+## (the free one reaches past the riser for the string / an arrow / the limb). The world still stops it.
+func _rig_hands(by: Node3D) -> Array:
+	var n: Node = by
+	while n != null and not (n is XROrigin3D): n = n.get_parent()
+	var out := []
+	if n == null: return out
+	for c in [n.get("left"), n.get("right")]:
+		if c is Node and is_instance_valid(c):
+			var ch = (c as Node).get_node_or_null("CollisionHand")
+			if ch: out.append(ch)
+	return out
+
+var _my_hands: Array = []              ## the holder's two collision hands (excepted while either holds me)
+func pick_up(by: Node3D) -> void:
+	super.pick_up(by)
+	if phys_hold and is_picked_up() and by is XRToolsFunctionPickup:
+		_my_hands = _rig_hands(by)
+		for h in _my_hands: _except_hand(h, true)
+
+## prop.gd un-excepts a hand 0.2 s after IT lets go — but the limb hand letting go of a bow the riser hand still holds is often
+## INSIDE the wood: un-excepted there it kicked the bow round 150°+ (xr/bow2 B5, first branch run). Kept while I'm held.
+func _except_hand(hand, on: bool) -> void:
+	if not on and is_picked_up() and _my_hands.has(hand): return
+	super._except_hand(hand, on)
+
+func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3) -> void:
+	var hands := _my_hands.duplicate()
+	super.let_go(by, p_linear_velocity, p_angular_velocity)
+	if not is_picked_up():
+		_my_hands = []                                   # the last hand let go: the free hand collides again after the grace too
+		get_tree().create_timer(0.2).timeout.connect(func():
+			if is_instance_valid(self) and not is_picked_up():
+				for h in hands: if is_instance_valid(h): _except_hand(h, false))
+
 ## VR: an ARROW held in the other hand, its nock end at the string ⇒ it clicks on; that hand now holds the string
 func try_nock_item(item: Node, hand: Node3D) -> bool:
 	if not _held() or loaded or drawing_hand != null: return false
@@ -178,10 +258,20 @@ func try_nock_item(item: Node, hand: Node3D) -> bool:
 func try_draw(palm: Node3D) -> bool:
 	if not _held() or not loaded or drawing_hand != null: return false
 	if palm.global_position.distance_to(nock_world()) > 0.14: return false
+	_release_body_grab_of(palm)
 	drawing_hand = palm; _s_f = Vector3.INF
 	if sigma == 0.0: sigma = _pick_sigma(palm)
 	Haptics.pulse("L", 0.2, 0.02); Haptics.pulse("R", 0.2, 0.02)
 	return true
+
+## the drawing hand can't also hold the body: if its pickup closed on the bow as a second hand in the same tick, let that go
+func _release_body_grab_of(palm: Node3D) -> void:
+	if _grab_driver == null or _grab_driver.secondary == null: return
+	var g = _grab_driver.secondary
+	if g.controller and palm is XRController3D and (g.controller as XRController3D).tracker == (palm as XRController3D).tracker:
+		var pk = g.by
+		if pk and pk.has_method("drop_object"): pk.drop_object()
+		else: let_go(pk, Vector3.ZERO, Vector3.ZERO)
 
 func vr_release() -> void:
 	if drawing_hand == null: return
