@@ -187,6 +187,13 @@
 #   mp/handshake S4               judged on MY sim clock (state "sim_t") vs Tester's playback clock ("people[].play_t")
 #   unit/voip_catchup_unit V5     the MEDIAN lag of the last second (min/p50/p90/max + the old single instant printed)
 #   xr touch                      H1 prints the first move: time, gap, how far, what I felt before it
+# ── added 11-02 (BUG PASS 4, branch bugpass4-1102: the two-hand bow) ──
+#   vr.sh xr bow2                 THE BOW IN BOTH HANDS: a second hand on the lower limb HOLDS it (B2), steady standing still (B3)
+#                                 and on a moving boat-like RAFT (B4: probe "ride"), the limb hand lets go without a jump (B5), a hand
+#                                 at the nock of a loaded bow DRAWS (B6), draw + loose (B7, launch speed), limb = hold / string = draw
+#                                 on a loaded bow (B8), still two-handed after the ride (B9) (~2.5 min; in regress)
+#   xr probe {"cmd":"track","prop":id,"secs":s}   every tick: a held prop vs LAST tick's hand target + hand frame (gap/angle/wander/
+#                                 jitter, free collision hands inside it, rig_stale) → one "track" mark; {"cmd":"ride",…} = the raft
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -201,7 +208,7 @@ RUN=$H/run; mkdir -p $RUN/raw
 KNOWN=$H/known_flakes.txt
 OFFLINE_ALL="breaktest impact lanes aero inertia joints fields dummy rope push grips cloth physdbg mugs settle rolltest relics training playcorner bee round3a round3b powers webglue irisgun voice_unit pa_range fullbreak embedded pierce bowphys mech water float2 stations textile shapes magnets city_big button chest"
 MP_ALL="m breakmp mugmp carry claim bowsync soak relicsmp beemp round3mp hear webmp gluemp gunmp handshake micvad gesteach stationsmp follow comm authgate revoke own slimeback eyeclear reconnect flycarmp"
-REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling touch heavy quiver throw"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
+REGRESS_XR="body mech hold menu web remount calib webground palmgrab wristfit mirror slap run tablecling touch heavy quiver throw bow2"   # (10-31 valespec: + the spec suites that weren't in regress — xr/slap broke unseen 10-30)
 # FAIL lines → " (known)" appended when (suite, check-id) is in known_flakes.txt. $1 = suite name as summary() prints it.
 known_mark() { awk -v S="$1" -v K="$KNOWN" 'BEGIN{while((getline l<K)>0){sub(/#.*/,"",l); n=split(l,a," "); if(n>=2) k[a[1]" "a[2]]=1}}
   /^FAIL /{ if((S" "$2) in k) $0=$0" (known)" } {print}'; }
