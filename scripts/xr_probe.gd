@@ -41,6 +41,7 @@ static func _b(b: Basis) -> Array:          # basis columns x, y, z (unit)
 func _physics_process(delta: float) -> void:
 	_cmd_t += delta
 	if _cmd_t > 0.1: _cmd_t = 0.0; _read_cmds()
+	_ride_step(delta); _track_step()
 	_n += 1
 	if _n % every != 0 or rig == null: return
 	var d := {"ev": "state", "frame": Engine.get_physics_frames(), "hz": Engine.physics_ticks_per_second, "fps": Engine.get_frames_per_second(),
@@ -199,6 +200,9 @@ func _read_cmds() -> void:
 			"cloth": _cloth(c)                            # {"cmd":"cloth","name":"Flag","near":[x,y,z]} → its centre + nearest point (10-27)
 			"watch": _watch = c.get("props", []); _watch_contacts = bool(c.get("contacts", false))
 			"place": _place(c)                            # {"cmd":"place","prop":id,"side":"left"|"right"} a prop into that palm
+			"ride": _ride_start(c)                        # (bugpass4) {"cmd":"ride","v":[..],"heave":[m,hz],"yaw":[deg,hz],"roll":[deg,hz],"secs":s} a boat-like RAFT under me
+			"bow": _bow(c)                                # (bugpass4) {"cmd":"bow","prop":id,"load":true} → loaded/drawing/draw/nock + the last arrow loosed
+			"track": _track_start(c)                      # (bugpass4) {"cmd":"track","prop":id,"secs":s} every tick: a held prop vs its hand target → one "track" mark
 			"put": _put(c)                                # (10-30) {"cmd":"put","prop":id,"at":[x,y,z],"float_s":2.5} a prop at a world point, floating, still
 			"palmgrab": _palmgrab(c)                      # (10-30) {"cmd":"palmgrab","prop":id} visible palm vs grab point / collision hand / aim (+ the prop's surface)
 			"mocap": (rig.mocap.start() if c.get("on", true) else rig.mocap.stop()); _line({"ev": "ack", "cmd": "mocap"})
@@ -609,6 +613,128 @@ func _put(c: Dictionary) -> void:
 	p.gravity_scale = 0.0
 	get_tree().create_timer(float(c.get("float_s", 2.5))).timeout.connect(func(): if is_instance_valid(p): p.gravity_scale = gs)
 	_line({"ev": "mark", "name": "put", "prop": str(c.prop)})
+
+## ── (bugpass4 11-02, the two-hand bow on the boat) ─────────────────────────────────────────────────────────────────────
+## RIDE: a 3 × 3 m kinematic RAFT (AnimatableBody3D, WORLD layer) appears under my feet and moves like a boat — surge `v`,
+## heave, yaw + roll swells — so the PlayerBody stands on a real moving platform (XR Tools carries it by ground velocity)
+var _raft: AnimatableBody3D = null
+var _ride := {}
+var _ride_t := 0.0
+var _raft0 := Transform3D()
+func _ride_start(c: Dictionary) -> void:
+	if _raft == null:
+		_raft = AnimatableBody3D.new(); _raft.sync_to_physics = false; _raft.collision_layer = Layers.WORLD; _raft.collision_mask = 0
+		var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(3.0, 0.2, 3.0); cs.shape = bs; _raft.add_child(cs)
+		var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = bs.size; mi.mesh = bm; _raft.add_child(mi)
+		rig.get_parent().add_child(_raft)
+		var feet: Vector3 = rig.body.global_position
+		_raft0 = Transform3D(Basis(), feet + Vector3(0, 0.15, 0))      # deck 0.25 m above the floor
+		_raft.global_transform = _raft0
+		rig.body.teleport(Transform3D(rig.body.global_basis, feet + Vector3(0, 0.27, 0)))
+	_ride = c; _ride_t = 0.0
+	_line({"ev": "mark", "name": "ride", "deck": _v(_raft0.origin + Vector3(0, 0.1, 0))})
+
+func _ride_step(delta: float) -> void:
+	if _raft == null or _ride.is_empty(): return
+	_ride_t += delta
+	if _ride_t > float(_ride.get("secs", 10.0)): _ride = {}; return
+	var t := _ride_t
+	var w := func(k: String) -> float:
+		var a: Array = _ride.get(k, [0.0, 1.0]); return float(a[0]) * sin(TAU * float(a[1]) * t)
+	var vv: Array = _ride.get("v", [0, 0, 0])
+	var o: Vector3 = _raft0.origin + Vector3(vv[0], vv[1], vv[2]) * t + Vector3(0, w.call("heave"), 0)
+	var b := Basis(Vector3.UP, deg_to_rad(w.call("yaw"))) * Basis(Vector3.FORWARD, deg_to_rad(w.call("roll")))
+	_raft.global_transform = Transform3D(b, o)
+
+## TRACK: every physics tick for `secs`, a held prop against where its hands want it (the grab driver's target) and against
+## the holding controller's frame (the sim's controllers are scripted STILL ⇒ in that frame the prop should be still):
+## gap / angle error p95+max, tick-to-tick jitter (2nd difference of its pose in the hand frame), contacts with MY collision
+## hands that aren't excepted (the free hand shoving it), how many hands hold it, slips
+var _trk := {}
+func _track_start(c: Dictionary) -> void:
+	_trk = {"prop": str(c.get("prop", "")), "n": int(float(c.get("secs", 3.0)) * Engine.physics_ticks_per_second), "gap": [], "ang": [],
+		"rel": [], "relr": [], "hand_ct": 0, "hands": [], "lost": 0, "tag": str(c.get("tag", ""))}
+
+func _track_step() -> void:
+	if _trk.is_empty(): return
+	var p = Props._props.get(_trk.prop)
+	var d = p._grab_driver if p and p.is_picked_up() else null
+	if d == null or not is_instance_valid(d.primary):
+		_trk.lost += 1
+	else:
+		var T: Transform3D = d.global_transform
+		var lp: Vector3 = d.primary.transform.origin
+		_trk.gap.append((p.global_transform * lp).distance_to(T * lp))
+		_trk.ang.append(rad_to_deg((T.basis.orthonormalized() * p.global_basis.orthonormalized().inverse()).get_rotation_quaternion().get_angle()))
+		var ctl: Node3D = d.primary.controller if d.primary.controller else rig
+		var rel: Transform3D = ctl.global_transform.affine_inverse() * p.global_transform
+		_trk.rel.append(rel.origin); _trk.relr.append(rel.basis.orthonormalized().get_rotation_quaternion())
+		_trk.hands.append(2 if d.secondary else 1)
+		var hd := _free_hand_depth(p)
+		if hd > 0.002: _trk.hand_ct += 1
+		_trk.hd = maxf(float(_trk.get("hd", 0.0)), hd)
+	_trk.n -= 1
+	if _trk.n > 0: return
+	var out := {"ev": "mark", "name": "track", "prop": _trk.prop, "tag": _trk.tag, "lost": _trk.lost, "hand_contact_ticks": _trk.hand_ct,
+		"hand_depth_max": snappedf(float(_trk.get("hd", 0.0)), 0.0001)}
+	var pq := func(a: Array, q: float) -> float:
+		if a.is_empty(): return -1.0
+		var b := a.duplicate(); b.sort(); return snappedf(float(b[mini(int(b.size() * q), b.size() - 1)]), 0.0001)
+	out["gap"] = [pq.call(_trk.gap, 0.5), pq.call(_trk.gap, 0.95), pq.call(_trk.gap, 1.0)]
+	out["ang"] = [pq.call(_trk.ang, 0.5), pq.call(_trk.ang, 0.95), pq.call(_trk.ang, 1.0)]
+	var jit := []; var jr := []; var dev := []
+	var r: Array = _trk.rel; var rq: Array = _trk.relr
+	var mean := Vector3.ZERO
+	for x in r: mean += x
+	if r.size(): mean /= r.size()
+	for x in r: dev.append((x - mean).length())
+	for i in range(2, r.size()):
+		jit.append(((r[i] - r[i - 1]) - (r[i - 1] - r[i - 2])).length())
+		var q0: Quaternion = rq[i - 2]; var q1: Quaternion = rq[i - 1]; var q2: Quaternion = rq[i]
+		var w1 := (q1 * q0.inverse()).get_angle(); var w2 := (q2 * q1.inverse()).get_angle()
+		jr.append(rad_to_deg(abs(w2 - w1)))
+	out["dev"] = [pq.call(dev, 0.5), pq.call(dev, 0.95), pq.call(dev, 1.0)]       # m from its mean pose in the hand frame
+	out["jit"] = [pq.call(jit, 0.5), pq.call(jit, 0.95), pq.call(jit, 1.0)]       # m, 2nd difference per tick
+	out["jit_deg"] = [pq.call(jr, 0.5), pq.call(jr, 0.95), pq.call(jr, 1.0)]
+	var h: Array = _trk.hands
+	out["two_hand_frac"] = snappedf(float(h.count(2)) / max(h.size(), 1), 0.001)
+	out["ticks"] = h.size()
+	_trk = {}
+	_line(out)
+
+func _bow(c: Dictionary) -> void:
+	var b = Props._props.get(str(c.get("prop", "")))
+	if b == null or not b.is_in_group("bow"): _line({"ev": "mark", "name": "bow", "error": "no bow"}); return
+	if c.get("load", false) and not b.loaded:          # an arrow on the string (what try_nock_item leaves; the nocking itself = nocktest/bowphys)
+		b.loaded = true; b._nocked.visible = true; b.sigma = 0.0
+	var arr = load("res://scripts/arrow.gd").newest
+	var dh = b.drawing_hand
+	_line({"ev": "mark", "name": "bow", "loaded": b.loaded, "drawing": dh != null and is_instance_valid(dh),
+		"drawing_side": ("left" if dh == rig.palm_l else ("right" if dh == rig.palm_r else "?")) if dh != null and is_instance_valid(dh) else "",
+		"draw": snappedf(b._draw_d, 0.001), "nock": _v(b.nock_world()), "at": _v(b.global_position), "basis": _b(b.global_basis),
+		"arrow": [str(arr.get_instance_id()), _v(arr.global_position), _v(arr.vel)] if arr and is_instance_valid(arr) else null,
+		"hands": (2 if b._grab_driver and b._grab_driver.secondary else (1 if b.is_picked_up() else 0))})
+
+## deepest overlap (m) between a prop and one of MY collision hands it does NOT except (= a hand not holding it)
+func _free_hand_depth(p) -> float:
+	var worst := 0.0
+	var space: PhysicsDirectSpaceState3D = (p as Node3D).get_world_3d().direct_space_state
+	var ex: Array = p.get("_except_hands") if p.get("_except_hands") != null else []
+	for c in [rig.left, rig.right]:
+		var ch = c.get_node_or_null("CollisionHand")
+		if ch == null or ex.has(ch): continue
+		for cs in (ch as Node).find_children("*", "CollisionShape3D", false, false):
+			if (cs as CollisionShape3D).shape == null or (cs as CollisionShape3D).disabled: continue
+			var q := PhysicsShapeQueryParameters3D.new(); q.shape = (cs as CollisionShape3D).shape
+			q.transform = (cs as Node3D).global_transform; q.collision_mask = 0xFFFFFFFF
+			var hits := space.intersect_shape(q, 16)
+			var exr: Array[RID] = []
+			for h in hits: if h.collider != p: exr.append(h.rid)
+			if exr.size() == hits.size(): continue
+			q.exclude = exr
+			var pts := space.collide_shape(q, 8)
+			for k in range(0, pts.size() - 1, 2): worst = max(worst, (pts[k] as Vector3).distance_to(pts[k + 1]))
+	return worst
 
 func _place(c: Dictionary) -> void:
 	var p = Props._props.get(str(c.get("prop", "")))
