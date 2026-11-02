@@ -730,7 +730,18 @@ func _bow(c: Dictionary) -> void:
 		"drawing_side": ("left" if dh == rig.palm_l else ("right" if dh == rig.palm_r else "?")) if dh != null and is_instance_valid(dh) else "",
 		"draw": snappedf(b._draw_d, 0.001), "nock": _v(b.nock_world()), "at": _v(b.global_position), "basis": _b(b.global_basis),
 		"arrow": [str(arr.get_instance_id()), _v(arr.global_position), _v(arr.vel)] if arr and is_instance_valid(arr) else null,
-		"hands": (2 if b._grab_driver and b._grab_driver.secondary else (1 if b.is_picked_up() else 0))})
+		"hands": (2 if b._grab_driver and b._grab_driver.secondary else (1 if b.is_picked_up() else 0)),
+		"v0": _arrow_v0(arr) if arr and is_instance_valid(arr) else -1.0,
+		"target": _b(b._grab_driver.global_basis) if b._grab_driver else null,
+		"g1": [_v(b._grab_driver.primary.transform.origin), _b(b._grab_driver.primary.transform.basis)] if b._grab_driver and b._grab_driver.primary else null,
+		"g2": [_v(b._grab_driver.secondary.transform.origin), _b(b._grab_driver.secondary.transform.basis)] if b._grab_driver and b._grab_driver.secondary else null,
+		"w": _v(b.angular_velocity)})
+
+## an arrow's LAUNCH speed: its first two flight-track points (one physics tick apart) — not its speed now (it may have hit)
+func _arrow_v0(arr) -> float:
+	var tr = arr.get("track")
+	if tr == null or (tr as PackedVector3Array).size() < 2: return -1.0
+	return snappedf(((tr as PackedVector3Array)[1] - (tr as PackedVector3Array)[0]).length() * Engine.physics_ticks_per_second, 0.01)
 
 ## deepest overlap (m) between a prop and one of MY collision hands it does NOT except (= a hand not holding it)
 func _free_hand_depth(p) -> float:
