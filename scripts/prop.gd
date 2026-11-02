@@ -746,7 +746,10 @@ var _hj_set := Transform3D()              ## where the anchor was sent last tick
 ## my velocity gets the change in the rig's carrying velocity at my centre of mass (+ its spin change) — I'm carried in the rig's
 ## frame like the hands are, the joint only does the hand-relative part. Capped by the strength limit (a heavy thing still has to
 ## be accelerated by your arms). On a still floor dR = identity ⇒ nothing changes.
+static var hj_rig_frame := OS.get_environment("IRIS_HJ_RIG") != "0"   ## IRIS_HJ_RIG=0 ⇒ the handjoint-1102 world-frame lead, no carry
 var _hj_rig: Node3D = null
+var _hj_mover_t := 0.0                    ## > 0 ⇒ my holder stands on a moving floor (its ground node isn't static / moves) — 0.5 s grace
+var _hj_on_mover := false
 var _hj_R := Transform3D()                ## the rig's transform at my last hold tick …
 var _hj_R_fr := -10                       ## … on this physics frame
 var _hj_dR_prev := Transform3D()          ## the rig's motion over the previous tick (what my velocity already carries)
@@ -795,7 +798,22 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 	var ps := PhysicsServer3D
 	var bi := global_basis.orthonormalized()
 	var cl: Vector3 = bi.inverse() * (com - global_position)
-	var R: Transform3D = _hj_rig.global_transform if _hj_rig and is_instance_valid(_hj_rig) else Transform3D()
+	# …only while I'm carried by a MOVING FLOOR (the boat, a raft, a train): the first branch put every hold in the rig frame and
+	# xr/throw T1 (a light can left at ×0.13 of a 5 m/s swing) went from 1/7 on main to 5/15 — on solid ground the rig still
+	# shuffles a little and the carry fed that into the throw. On a static floor this is exactly the handjoint-1102 world frame.
+	var on_mover := false
+	if hj_rig_frame and _hj_rig and is_instance_valid(_hj_rig):
+		var pb = _hj_rig.get("body")
+		if pb is Node and is_instance_valid(pb):
+			var gn = pb.get("ground_node"); var gv = pb.get("ground_velocity")
+			# (AnimatableBody3D IS a StaticBody3D in Godot 4 — the animated platforms are exactly the ones that move)
+			if (gn is PhysicsBody3D and (gn is AnimatableBody3D or not (gn is StaticBody3D))) or (gv is Vector3 and (gv as Vector3).length() > 0.02): _hj_mover_t = 0.5
+	_hj_mover_t -= delta
+	on_mover = _hj_mover_t > 0.0
+	var R: Transform3D = _hj_rig.global_transform if on_mover else Transform3D()
+	if on_mover != _hj_on_mover:                                     # frame switch: the old aim/velocity mean nothing in the new one
+		_hj_on_mover = on_mover; _hj_aim = R.affine_inverse() * Transform3D(T.basis.orthonormalized(), T * (global_basis.orthonormalized().inverse() * (com - global_position)))
+		_hj_aim_t = _hj_t + delta; _hj_v = Vector3.ZERO; _hj_w = Vector3.ZERO; _hj_R_fr = -10
 	var aim := R.affine_inverse() * Transform3D(T.basis.orthonormalized(), T * cl)   # where the hand wants my centre of mass — RIG frame
 	_hj_t += delta
 	var fr := Engine.get_physics_frames()
