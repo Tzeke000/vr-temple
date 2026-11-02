@@ -528,6 +528,7 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 	Impacts.forget(prop_id)                                         # the throw's velocity change isn't a hit (sweep 5 #1)
 	if not is_picked_up() and phys_hold:
 		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
+	if not is_picked_up(): _hj_free()                                # no hand left ⇒ no hand joint (before the throw's first tick)
 
 func _except_hand(hand, on: bool) -> void:
 	if not (hand is PhysicsBody3D) or not is_instance_valid(hand): return
@@ -603,7 +604,7 @@ func pick_up(by: Node3D) -> void:
 func _strip_copies(by) -> void:
 	if is_instance_valid(by) and by.has_method("_remove_copied_collisions") and by.get("picked_up_object") == self:
 		by._remove_copied_collisions()
-		_hold_has_prev = false; _rig_prev_ok = false; _slip_t = 0.0; hold_gap = 0.0; strain = 0.0
+		_hold_has_prev = false; _rig_prev_ok = false; _slip_t = 0.0; hold_gap = 0.0; strain = 0.0; _hj_free()
 
 func _holder():
 	return Net.world.player if Net.world else null
@@ -635,6 +636,7 @@ func _hold_step(delta: float) -> void:
 				if not jointed:
 					global_transform = dr * global_transform
 					linear_velocity = dr.basis * linear_velocity; angular_velocity = dr.basis * angular_velocity
+					_hj_free()                                      # the anchor would MoveKinematic across the jump: a fling
 				return
 		_rig_prev = rxf; _rig_prev_ok = true
 	var tv := Vector3.ZERO; var tw := Vector3.ZERO
@@ -655,6 +657,8 @@ func _hold_step(delta: float) -> void:
 	var grip_now: Vector3 = global_transform * lp
 	var grip_want: Vector3 = T * lp
 	var com: Vector3 = global_position + st.center_of_mass
+	if hand_joint and not jointed:
+		_hj_step(st, T, lp, grip_now, grip_want, com, grav, fmax, tmax, delta, pl); return
 	# ── linear: bring the grip to the hand (force at the centre of mass; rotation handled below)
 	var err := grip_want - grip_now
 	hold_gap = err.length()
@@ -684,6 +688,143 @@ func _hold_step(delta: float) -> void:
 	strain = clamp((sat - 0.85) / 0.15, 0.0, 1.0)
 	if jointed: strain *= clamp((hold_gap - 0.03) / 0.05, 0.0, 1.0)   # pressing a door into its hinge isn't strain; being left behind is
 	# dragged too far (wedged behind a wall, too heavy to follow): it slips out of your grip
+	_slip_t = _slip_t + delta if hold_gap > SLIP_M else 0.0
+	if _slip_t > SLIP_S:
+		_slip_t = 0.0
+		drop()
+		if pl and pl.has_method("show_notice"): pl.show_notice("it slipped out of your grip")
+
+## ── THE HAND JOINT (handjoint-1102, Zeke OK 11-01; known_flakes xr/hold H2) ──────────────────────────────────────────
+## The force + torque above is EXPLICIT: worked out from this tick's error and applied as a push. Two light held things
+## squeezed together (both hands at one point) fought the contact solver tick against tick — a period-2 tumble (ω ±30–44
+## rad/s), single-tick overlaps up to 48–87 mm; no gain/solver setting fixed it (harness/probes/heldpair_squeeze.gd).
+## Hurricane VR / BONELAB hold with a SOLVER joint instead: here a collisionless KINEMATIC anchor follows where the hand
+## wants my centre of mass and a Generic6DOF joint ties me to it with springs on all six axes. Under Jolt a spring is a
+## position motor — a soft constraint solved IMPLICITLY with the contacts, so the wall/other can and the hand settle together.
+##   · k = m ω², c = 2ζ m ω (angular: the inertia about each axis) ⇒ every mass gets the same 15 Hz, critically damped catch-up
+##   · the joint's point is my CENTRE OF MASS, like the old law's central force; gravity is lifted there and its torque about
+##     the GRIP added explicitly (droop), the wrist feeding forward against it — so a thing held by its end still droops by
+##     the wrist limit, and a heavy thing held off-centre isn't pulled round by a lever the old law never had (a 9 kg crate
+##     gripped 24 cm off its centre needed 44 N·m of wrist just to be swung: it twisted and left at 60 % of main's speed)
+##   · strength: Jolt's springs have no force cap reachable from Godot (spring max-force isn't bound), so when the force the
+##     spring is about to apply (+ the lift) passes Strength.max_force, this tick's spring gains and lift are scaled down to it
+##     — the same limit_length as the old law: heavy things lag, sag, can't be flung, slip out
+##   · the anchor is placed ONE TICK AHEAD (springs act on the start-of-step error: without a lead a held thing trailed a tick),
+##     dead-reckoned from the hand's velocity between REAL pose changes: a pose arrives per render frame (sim headset 20 fps,
+##     a 72 Hz headset skips every 4th 90 Hz tick) — a per-tick difference made the lead jump 2× and then pull back, braking
+##     a heavy thing two ticks in three (a 9 kg crate left a 3.5 m/s swing at 2.4 m/s; main 4.0)
+## Off-switch: IRIS_HAND_JOINT=0 (the explicit law above). Hinged things (jointed) keep the explicit law (their own gains).
+static var hand_joint := OS.get_environment("IRIS_HAND_JOINT") != "0"
+static var _hj_debug := OS.get_environment("IRIS_HJ_DEBUG") != ""   ## per-tick [hj] line: gap, speed, anchor speed, λ force/torque
+const HJ_HZ := 15.0
+const HJ_ZETA := 1.0
+var _hj_anchor := RID()
+var _hj_joint := RID()
+var _hj_lp := Vector3.ZERO                ## the grip (my frame) when built — a 2nd hand / hand-off moves it ⇒ rebuild (no lead jump)
+var _hj_cl := Vector3.ZERO                ## my centre of mass (my frame) the joint was built on
+var _hj_aim := Transform3D()              ## the target at its last real change (a new hand pose) …
+var _hj_aim_t := 0.0                      ## … and when (s, my own hold clock)
+var _hj_t := 0.0
+var _hj_v := Vector3.ZERO                 ## the target's velocity between its last two changes (linear, angular) — the lead
+var _hj_w := Vector3.ZERO
+var _hj_dtc := 0.0                        ## the interval between the last two pose changes (≈ a render frame)
+const HJ_LEAD_MAX := 0.1                  ## never dead-reckon further than this past the last real pose (s; ~1 sim render frame)
+var _hj_set := Transform3D()              ## where the anchor was sent last tick (= where it starts this step)
+var _hj_s := Vector2(-1, -1)             ## spring scales last set (linear, angular — the strength limit)
+
+func _hj_free() -> void:
+	if _hj_joint.is_valid(): PhysicsServer3D.free_rid(_hj_joint)
+	if _hj_anchor.is_valid(): PhysicsServer3D.free_rid(_hj_anchor)
+	_hj_joint = RID(); _hj_anchor = RID(); _hj_s = Vector2(-1, -1)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE: _hj_free()
+
+func _hj_build(lp: Vector3, cl: Vector3, com: Vector3) -> void:
+	_hj_free()
+	var ps := PhysicsServer3D
+	var here := Transform3D(global_basis.orthonormalized(), com)        # built where I AM (no jerk at the grab)
+	_hj_anchor = ps.body_create(); ps.body_set_mode(_hj_anchor, PhysicsServer3D.BODY_MODE_KINEMATIC)
+	ps.body_set_collision_layer(_hj_anchor, 0); ps.body_set_collision_mask(_hj_anchor, 0)
+	ps.body_set_state(_hj_anchor, PhysicsServer3D.BODY_STATE_TRANSFORM, here)   # before the space: placed, not moved there
+	ps.body_set_space(_hj_anchor, get_world_3d().space)
+	_hj_joint = ps.joint_create()
+	ps.joint_make_generic_6dof(_hj_joint, _hj_anchor, Transform3D(), get_rid(), Transform3D(Basis(), cl))
+	for ax in [Vector3.AXIS_X, Vector3.AXIS_Y, Vector3.AXIS_Z]:
+		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT, false)
+		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_ANGULAR_LIMIT, false)
+		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING, true)
+		ps.generic_6dof_joint_set_flag(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING, true)
+	_hj_lp = lp; _hj_cl = cl; _hj_set = here; _hj_s = Vector2(-1, -1)
+
+## the spring gains × s (1 = full; < 1 = strength-limited this tick: x linear, y angular). Only touched when s moves
+## (a stiffness/damping change doesn't rebuild the Jolt constraint; a limit change would)
+func _hj_gains(s: Vector2, ia: Vector3) -> void:
+	if _hj_s.x >= 0.0 and absf(s.x - _hj_s.x) < 0.01 * maxf(_hj_s.x, 0.01) and absf(s.y - _hj_s.y) < 0.01 * maxf(_hj_s.y, 0.01): return
+	_hj_s = s
+	var ps := PhysicsServer3D; var w := TAU * HJ_HZ; var m := maxf(mass, 0.01)
+	for ax in [Vector3.AXIS_X, Vector3.AXIS_Y, Vector3.AXIS_Z]:
+		ps.generic_6dof_joint_set_param(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_LINEAR_SPRING_STIFFNESS, s.x * m * w * w)
+		ps.generic_6dof_joint_set_param(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_LINEAR_SPRING_DAMPING, s.x * 2.0 * HJ_ZETA * m * w)
+		ps.generic_6dof_joint_set_param(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_ANGULAR_SPRING_STIFFNESS, s.y * ia[ax] * w * w)
+		ps.generic_6dof_joint_set_param(_hj_joint, ax, PhysicsServer3D.G6DOF_JOINT_ANGULAR_SPRING_DAMPING, s.y * 2.0 * HJ_ZETA * ia[ax] * w)
+
+func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_now: Vector3, grip_want: Vector3, com: Vector3,
+		grav: Vector3, fmax: float, tmax: float, delta: float, pl) -> void:
+	var ps := PhysicsServer3D
+	var bi := global_basis.orthonormalized()
+	var cl: Vector3 = bi.inverse() * (com - global_position)
+	var aim := Transform3D(T.basis.orthonormalized(), T * cl)            # where the hand wants my centre of mass
+	_hj_t += delta
+	if not _hj_joint.is_valid() or _hj_lp.distance_to(lp) > 0.001 or _hj_cl.distance_to(cl) > 0.001:
+		_hj_build(lp, cl, com)                                       # (no lead until the hand's velocity is known again)
+		_hj_aim = aim; _hj_aim_t = _hj_t; _hj_v = Vector3.ZERO; _hj_w = Vector3.ZERO; _hj_dtc = 0.0
+	elif not aim.is_equal_approx(_hj_aim):                         # a new hand pose: its velocity since the last one
+		var dtc := _hj_t - _hj_aim_t
+		_hj_v = (aim.origin - _hj_aim.origin) / dtc if dtc <= 0.1 else Vector3.ZERO     # (from rest: no lead on the first)
+		_hj_w = _rotvec((aim.basis * _hj_aim.basis.inverse()).orthonormalized()) / dtc if dtc <= 0.1 else Vector3.ZERO
+		_hj_aim = aim; _hj_aim_t = _hj_t; _hj_dtc = dtc
+	# where the hand will be at the END of this step — but a pose that stays put past ~1.5 of its usual interval means the
+	# hand STOPPED: no lead (dead-reckoning on after a grab's one-tick jump left the anchor 0.8 m off a still hand: the crate
+	# was pulled away and slipped out)
+	var since := _hj_t - _hj_aim_t
+	if since > 1.5 * _hj_dtc + 0.5 * delta: _hj_v = Vector3.ZERO; _hj_w = Vector3.ZERO
+	var h := minf(since + delta, HJ_LEAD_MAX)
+	var lead := Transform3D((Basis(_hj_w.normalized(), _hj_w.length() * h) if _hj_w.length() > 1e-6 else Basis()) * aim.basis,
+		aim.origin + _hj_v * h)
+	var from := _hj_set; _hj_set = lead
+	ps.body_set_state(_hj_anchor, PhysicsServer3D.BODY_STATE_TRANSFORM, lead)
+	# what the springs are about to do this step (start-of-step error, anchor's velocity over the step) — for the strength cap.
+	# Jolt solves a spring IMPLICITLY: over a step it delivers the explicit k·x + c·v divided by (1 + c·dt/m + k·dt²/m) =
+	# (1 + a) — at 15 Hz / 90 Hz a ≈ 3.2, so ¼ of the explicit figure (capping on the explicit one over-throttled heavy
+	# things). λ = the old law's limit_length fraction of (spring + lift); the gains that make the implicit spring deliver
+	# λ of its full force: s / (1 + s·a) = λ / (1 + a)  ⇒  s = λ / (1 + a·(1 − λ))
+	var w := TAU * HJ_HZ; var m := maxf(mass, 0.01)
+	var a_imp := 2.0 * HJ_ZETA * w * delta + w * w * delta * delta
+	var f_s := m * (w * w * (from.origin - com) + 2.0 * HJ_ZETA * w * ((lead.origin - from.origin) / delta - linear_velocity)) / (1.0 + a_imp)
+	var ff := -m * grav                                              # the lift
+	var f_want := f_s + ff
+	var lam_f := minf(1.0, fmax / maxf(f_want.length(), 1e-6))
+	var il: Basis = bi.inverse() * st.inverse_inertia_tensor.inverse() * bi      # inertia in my frame (the joint's axes)
+	var ia := Vector3(maxf(il.x.x, 1e-7), maxf(il.y.y, 1e-7), maxf(il.z.z, 1e-7))
+	var werr := _rotvec(from.basis * bi.inverse())
+	var w_anc := _rotvec(lead.basis * from.basis.inverse()) / delta
+	var tau_s := bi * (ia * (bi.inverse() * (w * w * werr + 2.0 * HJ_ZETA * w * (w_anc - angular_velocity)))) / (1.0 + a_imp)
+	# gravity's torque about the GRIP for the part of the weight the hand carries (the old law's tau_g × k_lift), and the
+	# wrist feeding forward against it within its limit
+	var tau_g := (com - grip_now).cross(m * grav) * lam_f
+	var tau_want := tau_s - tau_g
+	var lam_t := minf(1.0, tmax / maxf(tau_want.length(), 1e-6))
+	_hj_gains(Vector2(lam_f / (1.0 + a_imp * (1.0 - lam_f)), lam_t / (1.0 + a_imp * (1.0 - lam_t))), ia)
+	apply_central_force(ff * lam_f)
+	apply_torque(tau_g - tau_g * lam_t)
+	_hold_dv = f_want * lam_f / m * delta                           # Impacts subtracts my own hold push (#12)
+	hold_gap = (grip_want - grip_now).length()
+	if _hj_debug:
+		print("[hj] f%d %s gap %.3f v %.2f anchor_v %.2f |f| %.0f/%.0f N λf %.3f λt %.3f contacts %d" % [Engine.get_physics_frames(), prop_id, hold_gap,
+			linear_velocity.length(), (lead.origin - from.origin).length() / delta, f_want.length(), fmax, lam_f, lam_t, st.get_contact_count()])
+	var sat: float = max(f_want.length() / max(fmax, 1.0), tau_want.length() / max(tmax, 0.01))
+	strain = clamp((sat - 0.85) / 0.15, 0.0, 1.0)
 	_slip_t = _slip_t + delta if hold_gap > SLIP_M else 0.0
 	if _slip_t > SLIP_S:
 		_slip_t = 0.0
@@ -920,7 +1061,7 @@ func net_set(xf: Transform3D, lv: Vector3, av: Vector3, t := -1.0) -> void:
 func _physics_process(delta: float) -> void:
 	if phys_hold:
 		if is_picked_up(): _hold_step(delta); return
-		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
+		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0; _hj_free()
 	if docked and dock_carrier != null and is_instance_valid(dock_carrier) and not is_picked_up():
 		_pb.clear(); _play_t = -1.0; return                   # a seat carries me (socket.gd): the network pose would trail it
 	if not (_has_net_target and owner_peer != Props.me and not is_picked_up()):

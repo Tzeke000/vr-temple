@@ -224,6 +224,7 @@ func _hold_step(delta: float) -> void:
 	var F: Transform3D = _grab_driver.global_transform
 	_update_draw(F, delta)
 	if freeze: freeze = false
+	_hj_free()                                                   # carried rigidly while drawn: no hand joint pulling on it
 	linear_velocity = (_pose_bow.origin - global_position) / delta
 	angular_velocity = Vector3.ZERO
 	global_transform = _pose_bow
