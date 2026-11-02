@@ -11,7 +11,8 @@ echo exported
 bash /data/projects/vr_iris/harness/leakcheck.sh ../build/VRIris.exe ../build/VRIris.pck || { echo "LEAKCHECK FAILED — not deploying"; exit 1; }
 cd ..
 ./deploy_temple_server.sh > /tmp/iris_phys/deploy.log 2>&1 && echo deployed
-sudo systemctl stop iris-vr-presence && cp build_server/VRIrisServer.x86_64 build_server/VRIrisServer.pck bot/ && sudo systemctl start iris-vr-presence   # (10-31) SYSTEM unit, sandboxed user irisvr — the old user unit would bypass the sandbox
+sudo systemctl stop iris-vr-presence && cp build_server/VRIrisServer.x86_64 build_server/VRIrisServer.pck bot/ && \
+  { if [ -e /home/iris/IRIS/state/vr_temple/presence_deliberately_off.json ]; then echo "my VR body: files updated, left OFF (deliberately off - Zeke 11-02: only while someone is in VR)"; else sudo systemctl start iris-vr-presence; fi; }   # (10-31) SYSTEM unit, sandboxed user irisvr — the old user unit would bypass the sandbox
 running=$(timeout 20 ssh -o BatchMode=yes tower "tasklist /FI \"IMAGENAME eq VRIris.exe\"" 2>&1 | grep -c VRIris.exe || true)
 if [ "$running" = "0" ]; then timeout 150 scp -q build/VRIris.pck "tower:D:/IrisDeliver/VR/VRIris.pck" && echo tower-copied; else echo "TOWER: game is RUNNING — pck NOT copied"; fi
 sleep 18
