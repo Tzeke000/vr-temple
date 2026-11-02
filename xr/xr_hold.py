@@ -68,7 +68,7 @@ def run():
 
     # H2 a can in each hand
     hands_to([-0.25, 1.20, -0.35], [0.25, 1.20, -0.35]); xr.fresh(0.5)
-    xr.cmd(cmd="watch", props=["pp_can_0", "pp_can_1"])
+    xr.cmd(cmd="watch", props=["pp_can_0", "pp_can_1"], contacts=bool(__import__("os").environ.get("XRHOLD_DBG")))   # (bugpass3) + who touches whom
     for side, pid, i in (("left", "pp_can_0", 0), ("right", "pp_can_1", 1)):
         n = len(xr.marks); xr.cmd(cmd="place", prop=pid, side=side); mark_wait(xr, "place", n)
         time.sleep(0.25)
@@ -79,7 +79,8 @@ def run():
     print("  after grip: held", s["held"], "chand", s["chand"], "cans", s.get("watch"), "dbg", s.get("grabdbg"), flush=True)
     if not check("H2 both cans picked up", s["held"] == ["pp_can_0", "pp_can_1"], str(s["held"])):
         xr.close(); return
-    hands_to([0.0, 1.20, -0.35], [0.0, 1.20, -0.35], steps=30); s = xr.fresh(0.6)
+    xr.trace = []; t_sq = xr.last["t"] if xr.last else 0.0                 # (bugpass3) EVERY state line through the squeeze
+    hands_to([0.0, 1.20, -0.35], [0.0, 1.20, -0.35], steps=30); t_in = (xr.fresh(0.0) or {}).get("t", 0.0); s = xr.fresh(0.6)
     n = len(xr.marks)
     xr.cmd(cmd="get", section="powers", key="power")              # (just a tick marker)
     # (bug pass 1, 10-27) MEASURE THE CANS, not the hands: this used the distance between the two collision hands as a
@@ -91,11 +92,28 @@ def run():
     wc = s.get("watch", {}); pen = wc.get("pen", -1.0)
     if __import__("os").environ.get("XRHOLD_DBG"):
         for _k in range(int(__import__("os").environ.get("XRHOLD_N", "8"))):
-            s2 = xr.fresh(0.1); w2 = s2.get("watch", {}); print("  H2 dbg pen", w2.get("pen"), "t", s2.get("t"), "c0", w2["pp_can_0"][0], w2["pp_can_0"][4], w2["pp_can_0"][5], "c1", w2["pp_can_1"][0], w2["pp_can_1"][4], w2["pp_can_1"][5], flush=True)
+            s2 = xr.fresh(0.1); w2 = s2.get("watch", {}); print("  H2 dbg pen", w2.get("pen"), "t", s2.get("t"), "c0", w2["pp_can_0"][0], w2["pp_can_0"][4], w2["pp_can_0"][5], "c1", w2["pp_can_1"][0], w2["pp_can_1"][4], w2["pp_can_1"][5], "chand", s2["chand"], "gap", w2["pp_can_0"][5], w2["pp_can_1"][5], "contacts", w2.get("contacts"), flush=True)
     cc = math.dist(wc["pp_can_0"][0], wc["pp_can_1"][0]) if "pp_can_1" in wc else -1
-    check("H2 two held cans don't pass through each other (their colliders overlap ≤ 5 mm, both still held)",
-          0.0 <= pen <= 0.005 and s["held"] == ["pp_can_0", "pp_can_1"],
-          "overlap %.4f m, can centres %.3f m apart, hands %.3f m, held %s" % (pen, cc, math.dist(a, b), s["held"]))
+    held2 = s["held"]
+
+    # (bugpass3 11-02) the overlap over TIME: the 1-in-~12 H2 failure (0.0078–0.0113) was a TRANSIENT — 0.17 s later the same run
+    # read 0.0025 → 0.0020 with the cans still rolling; one sample 0.6 s after the squeeze only sometimes caught it
+    xr.fresh(1.5); tr = [(d["t"], d.get("watch", {}).get("pen", -1.0)) for d in (xr.trace or []) if d.get("watch", {}).get("pen") is not None]
+    xr.trace = None
+    pk = max(tr, key=lambda x: x[1]) if tr else (0, -1)
+    late = [p for t, p in tr if t >= t_in + 1.0]
+    print("  H2 trace: %d frames over %.1f s; overlap max %.4f at %+.2f s from the hands arriving; >5 mm in %d frames; "
+          "from 1 s after arrival max %.4f; at the check %.4f" % (len(tr), (tr[-1][0] - tr[0][0]) if tr else 0, pk[1], pk[0] - t_in,
+          sum(p > 0.005 for t, p in tr), max(late) if late else -1, pen), flush=True)
+    print("  H2 trace series (s from arrival: mm):", " ".join("%+.2f:%.1f" % (t - t_in, p * 1000) for t, p in tr), flush=True)
+    # judged over the whole HOLD (the hands' arrival → +1.6 s), every frame — main 11-02: > 5 mm in 12 of 13 runs (worst 77 mm),
+    # which the old single sample at +0.6 s caught 1 time in ~12. (The approach's first-contact frame isn't judged: two things
+    # meeting faster than Jolt's 2 mm speculative distance per tick overlap for a tick anywhere in the world, held or not.)
+    hold = [p for t, p in tr if t_in <= t <= t_in + 1.6]
+    check("H2 two held cans don't pass through each other (their colliders overlap ≤ 5 mm in every frame of the hold, both still held)",
+          len(hold) >= 8 and 0.0 <= max(hold) <= 0.005 and held2 == ["pp_can_0", "pp_can_1"],
+          "overlap max %.4f m over %d frames (at +0.6 s %.4f), can centres %.3f m apart, hands %.3f m, held %s" % (
+              max(hold) if hold else -1, len(hold), pen, cc, math.dist(a, b), held2))
 
     # H3 empty right hand into the can held by the left
     with R.edit():

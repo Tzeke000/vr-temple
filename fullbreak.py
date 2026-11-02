@@ -31,9 +31,15 @@ g0=c({"cmd":"propat","prop":"water_glass_0"})["at"]; j0=c({"cmd":"propat","prop"
 ax=[j0[0]-g0[0], 0.0, j0[2]-g0[2]]; L=(ax[0]**2+ax[2]**2)**0.5; ax=[ax[0]/L,0.0,ax[2]/L]; az=[-ax[2],0.0,ax[0]]   # bar +X; z = X × up
 org=[g0[0]+0.1*ax[0]-0.12*az[0], 0.0, g0[2]+0.1*ax[2]-0.12*az[2]]                   # the bar's origin (glass_0 sits at local −0.1, 0.12)
 def bar(x,y,z): return [org[0]+x*ax[0]+z*az[0], y, org[2]+x*ax[2]+z*az[2]]
-c({"cmd":"place","prop":"water_glass_0","at":bar(1.0,0.28,0.1),"v":[6.0*ax[0],0.0,6.0*ax[2]]}); time.sleep(1.0)
+# (bugpass3 11-02) the throw used to START at bar(1.0, 0.28, 0.1) — INSIDE the REFILL pedestal's collider (pedestal at bar (0.95, 0.3),
+# 0.46 square ⇒ x 0.72–1.18, z 0.07–0.53; the glass is r 0.038). The depenetration kick was part of the break: eff 4.84 with the
+# old pedestal, 4.56–4.58 after pedcap (dd16a13) shortened it. Now it starts clear of the pedestal, on the same line to the tub
+FB_AT = [float(x) for x in __import__("os").environ.get("FB_F4_AT", "1.25,0.28,0.1").split(",")]
+FB_V = float(__import__("os").environ.get("FB_F4_V", "6.0"))
+c({"cmd":"place","prop":"water_glass_0","at":bar(*FB_AT),"v":[FB_V*ax[0],0.0,FB_V*ax[2]]}); time.sleep(1.0)
 r=c({"cmd":"impacts","n":30}); jh=[x for x in r.get("judged",[]) if x.get("id")=="water_glass_0"]
-print("flat throw into the tub wall:", jh[:2], "broken" if "water_glass_0" in r["broken"] else "whole")
+print("flat throw into the tub wall from bar%s at %.2f m/s:" % (FB_AT, FB_V), jh[:2], "broken" if "water_glass_0" in r["broken"] else "whole")
+print("F4 eff", max([x["eff"] for x in jh] or [-1]), "lim", (jh[0]["lim"] if jh else -1))
 R["F4 horizontal speed COUNTS through Δv: a glass thrown flat (6 m/s) into the tub wall breaks on a mostly HORIZONTAL Δv (dv_h > |dv_v|)"]= \
     "water_glass_0" in r["broken"] and any(x["outcome"]=="broke" and x["dv_h"]>abs(x["dv_v"]) for x in jh)
 print("RESULTS"); [print("PASS" if v else "FAIL", k) for k,v in R.items()]

@@ -178,6 +178,15 @@
 #   vr.sh probe probes/heldpair_squeeze.gd   JOINT=game = prop.gd's hand joint (main→branch: >5 mm 7.1 % → 0); probes/
 #                                 handjoint_follow.gd (springs vs velocity motors under Godot-Jolt) + handjoint_swing.gd (9 kg swing)
 #   IRIS_HJ_DEBUG=1               per-tick [hj] line in the game log (gap, speed, anchor speed, strength fraction λ)
+# ── added 11-02 (BUG PASS 3, branch bugpass3-1102) ──
+#   vr.sh xr hold                 H2 judged over EVERY frame of the squeeze-hold (arrival → +1.6 s; "H2 trace series" printed),
+#                                 not one sample at +0.6 s; XRHOLD_DBG=1 (+XRHOLD_N) also prints who touches whom (contacts)
+#   IRIS_HJ_PRESS_D=metres        prop.gd: while a held thing TOUCHES something its hand-joint anchor stays within this of it
+#                                 (default 0.01; 0 = off, the handjoint-1102 behaviour)
+#   FB_F4_AT=x,y,z FB_F4_V=m/s    fullbreak F4's flat throw start (bar frame; default 1.25,0.28,0.1 — clear of the REFILL pedestal)
+#   mp/handshake S4               judged on MY sim clock (state "sim_t") vs Tester's playback clock ("people[].play_t")
+#   unit/voip_catchup_unit V5     the MEDIAN lag of the last second (min/p50/p90/max + the old single instant printed)
+#   xr touch                      H1 prints the first move: time, gap, how far, what I felt before it
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy

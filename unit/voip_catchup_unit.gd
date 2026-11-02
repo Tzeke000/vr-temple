@@ -105,15 +105,23 @@ func _init() -> void:
 	var t_end := t0 + 2_500_000
 	var sent_until := t0
 	var after := PackedVector2Array()
+	var settle: Array[float] = []; var gap_max := 0.0; var t_prev := Time.get_ticks_usec()
 	while Time.get_ticks_usec() < t_end:
 		await physics_frame
+		gap_max = maxf(gap_max, (Time.get_ticks_usec() - t_prev) * 1e-6); t_prev = Time.get_ticks_usec()
 		pitch_max = maxf(pitch_max, player.pitch_scale); pitch_min = minf(pitch_min, player.pitch_scale)
 		while sent_until + 20000 <= Time.get_ticks_usec():
 			spk.receive_audio_packet(next_packet()); sent_until += 20000
 		if t_back < 0.0 and lag() <= bound: t_back = (Time.get_ticks_usec() - t0) * 1e-6
+		if Time.get_ticks_usec() >= t_end - 1_000_000: settle.append(lag())    # (bugpass3) the whole last second, not one instant
 		after.append_array(grab_capture())
 	var after_hz := captured_hz(after)
-	var lag_after := lag()
+	var lag_now := lag()
+	settle.sort()
+	var lag_after: float = settle[settle.size() / 2] if not settle.is_empty() else lag_now
+	print("  settled (last 1 s, %d samples): lag min %.3f p50 %.3f p90 %.3f max %.3f s; the instant at the end %.3f s; frame gaps max %.0f ms"
+		% [settle.size(), settle[0] if settle.size() else -1.0, lag_after, settle[int(settle.size() * 0.9)] if settle.size() else -1.0,
+		settle[-1] if settle.size() else -1.0, lag_now, gap_max * 1000.0])
 	print("  after the stall: lag %.2f s (bound %.2f), back under the bound after %.2f s, now %.2f s; pitch_scale %.2f..%.2f; played %.0f Hz"
 		% [lag_burst, bound, t_back, lag_after, pitch_min, pitch_max, after_hz])
 	t("V2 catching up after a 1 s stall never changes the pitch (pitch_scale stays 1.0)", pitch_max == 1.0 and pitch_min == 1.0,
@@ -121,7 +129,9 @@ func _init() -> void:
 	t("V3 what plays after the stall is still 440 Hz (main: ~616 Hz at 1.4x)", absf(after_hz - 440.0) < 15.0, "%.0f Hz" % after_hz)
 	t("V4 the latency is back under the bound within 0.1 s of the backlog arriving (old audio dropped, not sped through)",
 		t_back >= 0.0 and t_back < 0.1, "%.2f s" % t_back)
-	t("V5 and it settles at the target, not starved (%.2f s ≤ lag ≤ %.2f s)" % [target - 0.1, target + 0.1],
+	# (bugpass3 11-02) judged on the MEDIAN of the last second: one instant read 0.30 s on its boundary in a regress (0.21 on rerun) —
+	# a packet the loop delivers late under load sits in the queue for a frame, then plays out; that is jitter, not a lag that stayed
+	t("V5 and it settles at the target, not starved (%.2f s ≤ lag ≤ %.2f s, median of the last 1 s)" % [target - 0.1, target + 0.1],
 		lag_after >= target - 0.1 and lag_after <= target + 0.1, "%.2f s" % lag_after)
 
 	# a small hiccup (120 ms of packets in a bunch — normal network jitter) is NOT dropped

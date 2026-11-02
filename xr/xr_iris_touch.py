@@ -166,10 +166,23 @@ def main():
         with rm.edit():
             rm.head_pos = add(h0, w2s(mul(toward, k)))
         time.sleep(0.05)
-        xr.poll(); st = xr.last; mm = me.st()["me"]
+        xr.poll(); st = xr.last; mst = me.st(); mm = mst["me"]
         g = dist(st["head"], st["iris"]["eye"]) - EYE_MESH_R
-        hrows.append({"k": k, "eyes_gap": g, "moved": dist(mm, m0)})
-        if head_moved is None and dist(mm, m0) >= 0.01: head_moved = g
+        hev = [e["type"] + ":" + e.get("part", "") for e in me.ev()]          # (bugpass3) what I FELT this step
+        wh = next((p["head"] for p in mst.get("people", []) if p.get("name") == "Watcher"), None)   # his head as I (the bot) draw it
+        hrows.append({"k": k, "eyes_gap": g, "moved": dist(mm, m0), "ev": hev, "me": mm, "t": round(tt, 2), "his_head_mine": wh,
+                      "his_head": st["head"], "eye_seen": st["iris"]["eye"]})
+        if head_moved is None and dist(mm, m0) >= 0.01:
+            # (bugpass3 11-02) how close the face got BEFORE I'd been moved 1 cm — not the gap at the sample that crossed it: a
+            # face pressing into me makes the VR client's own body push its head back out (XR Tools), and on 11-02 that 7.3 cm
+            # jump landed on the crossing sample → "0.103 m" while I'd been nudged from 0.038 → 0.033 like every passing run
+            head_moved = min(r["eyes_gap"] for r in hrows)
+            print("  H first move: t %.2f s, eyes gap %.3f, moved %.3f %s→%s, felt so far %s" % (tt, g, dist(mm, m0), m0, mm,
+                  [x for r in hrows for x in r["ev"]]), flush=True)
+            for r in hrows[-6:]:      # the steps before it: his head (his own · as I draw it), my eye (as he draws it · mine)
+                print("    t %.2f gap %.3f moved %.3f his head %s · mine %s (Δ %s) eye seen %s · me %s" % (r["t"], r["eyes_gap"], r["moved"],
+                      r["his_head"], r["his_head_mine"], round(dist(r["his_head"], r["his_head_mine"]), 3) if r["his_head_mine"] else "?",
+                      r["eye_seen"], r["me"]), flush=True)
         if g < 0.0 or k > 0.75: break                          # (contact ≈ eyes 3 cm from my surface: the face is ahead of them)
     out["H"] = {"head_moved_eyes_gap": head_moved, "min_eyes_gap": min(r["eyes_gap"] for r in hrows), "rows": hrows[::4]}
     print("H head: I first moved when the player's eyes were %s m from my surface (closest reached %.3f)" % (
