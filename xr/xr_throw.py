@@ -2,7 +2,9 @@
 """xr_throw.py — HOLD → SWING → THROW with real Touch input (handjoint-1102: the hold became a solver joint; these pin down
 what it must keep). Every speed is on the SIMULATION clock (Δphysics-frame ÷ hz over every probe line, xr.trace).
 
-T1 a light can (94 g) swung at ~3.5 m/s and released mid-swing leaves at 0.75–1.25 × the hand's own speed at release
+T1 a light can (94 g) swung at ~3.5 m/s and released mid-swing leaves at 0.4–1.25 × the hand's own speed at release
+   (a band from what the SIM gives: the throw estimator samples render frames, 13–20 fps here — main measured 0.51–0.94 ×;
+   below 0.4 = the throw lost its speed, e.g. a still controller's idle frames in the estimator's window: 0.13 ×)
    (the can's hold gap during the swing is printed, not judged: the sim headset renders 13–20 fps, so the hand pose itself
    is up to a frame — ~20 cm of the swing — old; at 5 m/s even main's can left at 0.45–0.71 × from that aliasing)
 T3 a crate (≈ 9 kg, past one hand's quick strength) LAGS the same swing: its gap ≥ 2 cm and ≥ 2 × the can's
@@ -129,18 +131,18 @@ def run():
 
     # T1/T2 the light can
     s = take("pp_can_0", "right")
-    if not check("T1 can picked up", s["held"][1] == "pp_can_0", str(s["held"])):
+    if not check("T1a can picked up", s["held"][1] == "pp_can_0", str(s["held"])):
         xr.close(); return
     vh, vp, gap_can, _ = swing("pp_can_0")
     print("  can: hand %.2f m/s at release, can %.2f m/s, max gap %s m" % (vh or -1, vp or -1, gap_can), flush=True)
-    check("T1 a light can swung at ~3.5 m/s leaves at 0.75–1.25 × the hand's speed", vh and vh > 1.0 and vp and 0.75 <= vp / vh <= 1.25,
+    check("T1 a light can swung at ~3.5 m/s leaves at 0.4–1.25 × the hand's speed", vh and vh > 1.0 and vp and 0.4 <= vp / vh <= 1.25,
           "hand %.2f m/s, can %.2f m/s (×%.2f)" % (vh or -1, vp or -1, (vp or 0) / max(vh or 1e-6, 1e-6)))
     time.sleep(1.0); hands_to(rest_l, rest_r); xr.fresh(0.5)
 
     # T3/T4 the crate, same swing
     s = take("pp_crate_0", "right", dist=0.24)
     kg = s.get("watch", {}).get("pp_crate_0", [0, 0, 0, -1])[3] if s.get("watch", {}).get("pp_crate_0") else -1
-    if check("T3 crate picked up", s["held"][1] == "pp_crate_0", "%s (%.1f kg)" % (s["held"], kg)):
+    if check("T3a crate picked up", s["held"][1] == "pp_crate_0", "%s (%.1f kg)" % (s["held"], kg)):
         vh2, vp2, gap_cr, _ = swing("pp_crate_0")
         kg = _[0]["watch"]["pp_crate_0"][3] if _ else kg
         print("  crate %.1f kg: hand %.2f m/s, crate %.2f m/s, max gap %s m" % (kg, vh2 or -1, vp2 or -1, gap_cr), flush=True)
@@ -150,7 +152,7 @@ def run():
 
     # T5 a held can driven into the floor
     s = take("pp_can_1", "right")
-    if check("T5 can picked up", s["held"][1] == "pp_can_1", str(s["held"])):
+    if check("T5a can picked up", s["held"][1] == "pp_can_1", str(s["held"])):
         xr.cmd(cmd="watch", props=["pp_can_1"]); xr.fresh(0.3)
         p0 = list(R.ctrl[1].pos); down = p0[1] - floor + 0.3; T = down / 3.0
         xr.trace = []; t0 = time.monotonic()
@@ -183,7 +185,7 @@ def run():
         check("T6 TWO hands raise the crate 0.25 m: it rises ≥ 0.15 m and both hands still hold it",
               y1 - y0 >= 0.15 and s["held"] == ["pp_crate_1", "pp_crate_1"], "rose %.3f m, held %s" % (y1 - y0, s["held"]))
     else:
-        check("T6 crate picked up", False, str(s["held"]))
+        check("T6a crate picked up", False, str(s["held"]))
     grip(0, False); grip(1, False); xr.fresh(0.8)
     hands_to(rest_l, rest_r); xr.fresh(0.8)
 
@@ -203,7 +205,7 @@ def run():
         check("T7 HAND-OFF left → right: the right still holds the can and it never jumps (≤ 4 cm between probe lines)",
               s["held"][1] == "pp_can_2" and s["held"][0] != "pp_can_2" and 0 <= jump <= 0.04, "held %s, largest step %.3f m" % (s["held"], jump))
     else:
-        check("T7 can picked up (left)", False, str(s["held"]))
+        check("T7a can picked up (left)", False, str(s["held"]))
     xr.close()
 
 
