@@ -671,7 +671,7 @@ func _track_step() -> void:
 		var prevT: Transform3D = _trk.get("pT", T); var prevC: Transform3D = _trk.get("pC", ctl.global_transform)
 		_trk.pT = T; _trk.pC = ctl.global_transform
 		_trk.gap.append((p.global_transform * lp).distance_to(prevT * lp))
-		_trk.ang.append(rad_to_deg((prevT.basis.orthonormalized() * p.global_basis.orthonormalized().inverse()).get_rotation_quaternion().get_angle()))
+		_trk.ang.append(rad_to_deg(_qang((prevT.basis.orthonormalized() * p.global_basis.orthonormalized().inverse()).get_rotation_quaternion())))
 		var rel: Transform3D = prevC.affine_inverse() * p.global_transform
 		_trk.rel.append(rel.origin); _trk.relr.append(rel.basis.orthonormalized().get_rotation_quaternion())
 		if not _trk.has("cw"): _trk["cw"] = []; _trk["bw"] = []
@@ -701,7 +701,7 @@ func _track_step() -> void:
 	for i in range(2, r.size()):
 		jit.append(((r[i] - r[i - 1]) - (r[i - 1] - r[i - 2])).length())
 		var q0: Quaternion = rq[i - 2]; var q1: Quaternion = rq[i - 1]; var q2: Quaternion = rq[i]
-		var w1 := (q1 * q0.inverse()).get_angle(); var w2 := (q2 * q1.inverse()).get_angle()
+		var w1 := _qang(q1 * q0.inverse()); var w2 := _qang(q2 * q1.inverse())
 		jr.append(rad_to_deg(abs(w2 - w1)))
 	var cj := []; var bj := []
 	var cw: Array = _trk.get("cw", []); var bw: Array = _trk.get("bw", [])
@@ -742,6 +742,10 @@ func _arrow_v0(arr) -> float:
 	var tr = arr.get("track")
 	if tr == null or (tr as PackedVector3Array).size() < 2: return -1.0
 	return snappedf(((tr as PackedVector3Array)[1] - (tr as PackedVector3Array)[0]).length() * Engine.physics_ticks_per_second, 0.01)
+
+## a rotation's angle the SHORT way (get_angle() of a −w quaternion reads a 2° turn as 358°)
+static func _qang(q: Quaternion) -> float:
+	return 2.0 * acos(clampf(absf(q.w), 0.0, 1.0))
 
 ## deepest overlap (m) between a prop and one of MY collision hands it does NOT except (= a hand not holding it)
 func _free_hand_depth(p) -> float:
