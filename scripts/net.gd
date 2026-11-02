@@ -738,7 +738,17 @@ func leave() -> void:
 func online() -> bool:
 	return _accepted or is_server
 
+## (bugpass2 11-01) ENet's PACKET THROTTLE off for unreliable traffic. ENet drops unreliable packets AT THE SENDER while its
+## throttle is below 32 — and it lowers the throttle whenever the round trip rises above its recent mean + 2 variances, which
+## a link serviced once a frame does all the time (loopback test worlds: RTT 24–29 ms, throttle 18–20 ⇒ ~40 % of poses never
+## sent; ENet's loss figure doesn't count them). A pose sent right after a teleport was routinely dropped: the server checked
+## a web against the OLD place for 0.1–1 s (mp/gluemp G2) and watchers saw the jump late (mp/webmp swing 0). Congestion
+## control buys nothing here (poses 30 Hz × ~0.2 kB, voice ~2 kB/s per player): deceleration 0 ⇒ the throttle stays at 32.
+static func no_throttle(pp: ENetPacketPeer) -> void:
+	if pp: pp.throttle_configure(5000, 2, 0)            # (ENet's default interval + acceleration; never decelerate)
+
 func _on_connected() -> void:      # (after the auth step: the hello went in _on_peer_authenticating)
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: no_throttle((multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1))
 	_set_status("handshake done — waiting for the welcome…")
 	if arg("nettest") == "noauth": _noauth_spam()
 
@@ -1036,14 +1046,27 @@ func player_left(id: int) -> void:
 	roster_changed.emit()
 	_set_status("online — %d here" % names.size())
 
+## (bugpass2, TESTS: IRIS_POSE_TRACE=1) every pose I send: my sim stamp, wall time, where, and my link to the server as ENet
+## sees it (unreliable packets are dropped at the SENDER when its packet throttle is below 32) — and on the server every pose
+## that arrives / is refused by the rate bucket. To find where a pose sent right after a teleport spends its 0.5–1 s.
+var _pose_trace := OS.get_environment("IRIS_POSE_TRACE") != ""
+func _trace_send(at: Vector3) -> void:
+	var sp = (multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1) if multiplayer.multiplayer_peer is ENetMultiplayerPeer else null
+	print("[posesend] %.4f %.4f %.1f %.1f %.1f thr %d rtt %d loss %d" % [sim_t, Time.get_unix_time_from_system(), at.x, at.y, at.z,
+		int(sp.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE)) if sp else -1, int(sp.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)) if sp else -1,
+		int(sp.get_statistic(ENetPacketPeer.PEER_PACKET_LOSS)) if sp else -1])
+
 @rpc("any_peer", "unreliable_ordered")
 func pose(pk: PackedByteArray) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id): return
 	_last_seen[id] = Time.get_ticks_msec() / 1000.0
-	if not _rate_ok(id, "pose"): return
+	if not _rate_ok(id, "pose"):
+		if _pose_trace: print("[poserecv] %d RATE-DROPPED %.4f" % [id, Time.get_unix_time_from_system()])
+		return
 	var u := PosePack.unpack(pk)
+	if _pose_trace and u[0]: print("[poserecv] %d %.4f %.4f %.1f %.1f %.1f" % [id, u[4], Time.get_unix_time_from_system(), u[1].origin.x, u[1].origin.y, u[1].origin.z])
 	if not u[0] or not (_xf_ok(u[1]) and _xf_ok(u[2]) and _xf_ok(u[3])): return
 	_ensure_remote(id, names[id]).push_pose(u[4], u[1], u[2], u[3], u[5], u[6], u[7], u[8])   # the server keeps a copy too
 	for other in names.keys():
@@ -1564,6 +1587,7 @@ func _on_peer_connected(id: int) -> void:   # (server: only ever an AUTHENTICATE
 	if a == null:
 		print("[net] SECURITY drop %d: admitted without an accepted hello" % id)
 		multiplayer.multiplayer_peer.disconnect_peer(id); return
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer: no_throttle((multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(id))
 	_admit(id, a)
 
 func _on_peer_disconnected(id: int) -> void:
@@ -1624,6 +1648,7 @@ func _physics_process(delta: float) -> void:
 	if _send_accum < 1.0 / SEND_HZ: return
 	_send_accum = 0.0
 	var p: Dictionary = world.player.get_pose()
+	if _pose_trace: _trace_send(p["head"].origin)
 	pose.rpc_id(1, PosePack.pack(p["head"], p["left"], p["right"], sim_t, p.get("curl", Vector4(0.15, 0.15, 0.15, 0.15)), p.get("fbt", {}), p.get("gest", [0, 0]),
 		(p["head"].origin.y - float(p["floor"])) if p.has("floor") else -1.0))
 

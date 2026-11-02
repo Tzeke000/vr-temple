@@ -1310,7 +1310,9 @@ func _handle(r: Dictionary) -> Dictionary:
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
-			return {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "judged": Breaks.judged.slice(-int(r.get("n", 8))), "rollers": Impacts.rollers_state()}
+			var out := {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "judged": Breaks.judged.slice(-int(r.get("n", 8))), "rollers": Impacts.rollers_state()}
+			if r.get("clear_judged", false): Breaks.judged.clear()          # (bugpass2, tests) the next read = only what came after
+			return out
 		"blade_sfx":                          # blade sounds heard (bug pass 3, blade_sfx.gd): category, material, intensity, dB, pitch, haptic
 			var BS = load("res://scripts/blade_sfx.gd")
 			if r.get("clear", false): BS.heard.clear()
@@ -2073,16 +2075,20 @@ func _track_cmd(r: Dictionary) -> Dictionary:
 	_track = {}
 	# (bug pass 6) the poses as RECEIVED: is the sender's stamp the simulation time of each pose? Between consecutive poses at
 	# swing speed the apparent speed (Δposition ÷ Δstamp) must change smoothly; frame-bunched wall stamps make it jump.
-	var push_jit := -1.0; var push_n := 0; var push_drop := 0
+	var push_jit := -1.0; var push_n := 0; var push_drop := 0; var push_miss := 0
 	for id in Net._remotes:
 		var ra = Net._remotes[id]
 		if ra.display_name != nm: continue
 		ra.log_pushes = false; push_drop = ra.pushes_dropped
 		var P: Array = ra.pushes; var rel := []
 		var vprev := -1.0
+		# (bugpass2) only poses ONE send interval apart: a pair spanning a LOST pose (under load 101 of ~130 pairs arrived)
+		# averages two intervals — not a stamping error — and alone pushed p90 to 0.046. Those are counted, not judged
+		var gap := 1.0 / Net.SEND_HZ
 		for i in range(1, P.size()):
 			var dts: float = P[i][0] - P[i - 1][0]
 			if dts <= 0.0: continue
+			if dts > gap * 1.5: push_miss += 1; vprev = -1.0; continue
 			var v: float = (P[i][1] as Vector3).distance_to(P[i - 1][1]) / dts
 			if vprev > 10.0 and v > 10.0 and v < 60.0: rel.append(absf(v - vprev) / vprev)
 			vprev = v
@@ -2090,7 +2096,7 @@ func _track_cmd(r: Dictionary) -> Dictionary:
 		if not rel.is_empty(): rel.sort(); push_jit = rel[int(rel.size() * 0.9)]
 	if r.has("dump") and str(r.dump).begins_with("/tmp/"):      # TEST: the raw samples (t, x, y, z, webs) to a file
 		var f := FileAccess.open(str(r.dump), FileAccess.WRITE)
-		if f: for x in S: f.store_line("%.6f %.4f %.4f %.4f %d %.4f" % [x[0], x[1].x, x[1].y, x[1].z, x[2], x[3]])
+		if f: for x in S: f.store_line("%.6f %.4f %.4f %.4f %d %.4f %.6f %.6f" % [x[0], x[1].x, x[1].y, x[1].z, x[2], x[3], x[4], x[5]])
 	if S.size() < 3: return {"ok": false, "error": "no samples (%d)" % S.size()}
 	var max_step := 0.0; var max_acc := 0.0; var speeds := []; var path := 0.0; var stalls := 0; var webs := 0
 	var sw_speed := 0.0; var sw_acc := 0.0
@@ -2115,15 +2121,18 @@ func _track_cmd(r: Dictionary) -> Dictionary:
 		"max_speed": snappedf(speeds[-1], 0.01), "median_speed": snappedf(speeds[speeds.size() / 2], 0.01), "max_step_m": snappedf(max_step, 0.001),
 		"max_accel": snappedf(max_acc, 0.1), "stalls_while_fast": stalls, "frames_with_web": webs,
 		"swing_max_speed": snappedf(sw_speed, 0.01), "swing_max_accel": snappedf(sw_acc, 0.1),
-		"from": _v3(S[0][1]), "to": _v3(S[-1][1]), "push_speed_jitter_p90": snappedf(push_jit, 0.001), "push_pairs": push_n, "pushes_dropped": push_drop}
+		"from": _v3(S[0][1]), "to": _v3(S[-1][1]), "push_speed_jitter_p90": snappedf(push_jit, 0.001), "push_pairs": push_n, "pushes_dropped": push_drop, "pushes_missing": push_miss}
 
+var _track_fc := 0.0                       ## (bugpass2) my frame clock (Σ process delta — what playback advances by)
 func _process(_delta: float) -> void:
 	if _track.is_empty(): return
+	_track_fc += _delta
 	for id in Net._remotes:
 		var ra = Net._remotes[id]
 		if ra.display_name == _track.name:
 			_track.s.append([Time.get_unix_time_from_system(), ra._head.global_position, Net.powers.webs_of(id).size(),
-				(ra._buf.back()[0] - ra._play_t) if not ra._buf.is_empty() else -1.0])   # (bug pass 6) my playback lag
+				(ra._buf.back()[0] - ra._play_t) if not ra._buf.is_empty() else -1.0,   # (bug pass 6) my playback lag
+				ra._play_t, _track_fc])                                                  # (bugpass2) HIS clock I'm drawing + MY frame clock
 
 
 var _gt: Node

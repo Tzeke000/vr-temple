@@ -36,6 +36,7 @@ func _frames(k: int) -> void:
 func _put(at: Vector3, v := Vector3.ZERO, face := Vector3.ZERO) -> void:
 	pl._web.release_all(Vector3.ZERO)
 	pl.global_position = at; pl.velocity = v
+	if net._pose_trace: print("[webtest] PUT %.4f %.4f %.1f %.1f %.1f" % [net.sim_t, Time.get_unix_time_from_system(), at.x, at.y, at.z])
 	if face != Vector3.ZERO:
 		var f: Vector3 = face - at; pl._yaw = atan2(-f.x, -f.z); pl._pitch = 0.0; pl._apply_look()
 	await get_tree().physics_frame
@@ -55,7 +56,7 @@ func _physics_process(_d: float) -> void:
 	# (bug pass 6) stamped on the SIMULATION clock (Net.sim_t, the same one my poses carry), anchored to the wall clock at the
 	# first line: a frame that runs 2–4 catch-up ticks used to stamp them all with ~one wall time (pairs 1 ms apart, 0.2 m apart)
 	if _truth_w0 < 0.0: _truth_w0 = Time.get_unix_time_from_system(); _truth_s0 = Net.sim_t
-	print("[truth] %.6f %.4f %.4f %.4f" % [_truth_w0 + (Net.sim_t - _truth_s0), pl._cam.global_position.x, pl._cam.global_position.y, pl._cam.global_position.z])
+	print("[truth] %.6f %.4f %.4f %.4f %.6f" % [_truth_w0 + (Net.sim_t - _truth_s0), pl._cam.global_position.x, pl._cam.global_position.y, pl._cam.global_position.z, Net.sim_t])   # (bugpass2) + my raw sim clock
 var swing_tag := ""                      ## online: printed the moment a swing starts (the watchers start tracking then)
 func _swing(start: Vector3, v0: Vector3, target: Vector3, release_when: Callable, max_s := 6.0) -> Dictionary:
 	await _put(start, v0)

@@ -232,13 +232,24 @@ static func _piece_mesh(P: Dictionary) -> ArrayMesh:
 
 static var last_mode := ""          ## (tests) "mesh" | "box" — how the last break was cut
 static var last_ms := 0.0           ## (tests) how long cutting it took
+## (bugpass2, tests) the same cut on THIS THREAD'S CPU clock (Linux /proc/thread-self/schedstat, ns on-CPU): wall time also
+## counts the time the OS ran other processes instead — a loaded box made unit/fracture_unit F8 fail with no slower code
+## (the kernel brings that sum up to date at scheduler events: a reading can lag ≤ 1 tick, ~4 ms)
+static var measure_cpu := false
+static var last_cpu_ms := -1.0
+
+static func _thread_cpu_ns() -> int:
+	var f := FileAccess.open("/proc/thread-self/schedstat", FileAccess.READ)
+	return int(f.get_line().get_slice(" ", 0)) if f else -1
 
 static func spawn(p: RigidBody3D, at: Vector3, v: Vector3, seed: int, fam: String, look: Material) -> Array:
 	var rng := RandomNumberGenerator.new(); rng.seed = seed
+	var c0 := _thread_cpu_ns() if measure_cpu else -1
 	var t0 := Time.get_ticks_usec()
 	var mp := mesh_pieces(p, count_for(fam), p.to_local(at), rng)
 	if not mp.is_empty():
 		last_mode = "mesh"; last_ms = (Time.get_ticks_usec() - t0) / 1000.0
+		if c0 > 0: var c1 := _thread_cpu_ns(); last_cpu_ms = (c1 - c0) / 1e6 if c1 > 0 else -1.0
 		return _spawn_pieces(p, at, v, rng, mp)
 	last_mode = "box"
 	var box := _local_box(p)
