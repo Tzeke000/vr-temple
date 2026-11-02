@@ -123,4 +123,8 @@ for nm, ls in (("Webby", bl), ("Watcher", wl)):
     if any('SCRIPT ERROR' in l for l in ls): R[nm + " had no script errors"] = False; print([l for l in ls if 'SCRIPT ERROR' in l][:3])
 srv = open(B + '/srv.log').read()
 if 'SCRIPT ERROR' in srv: R["server had no script errors"] = False; print(srv[srv.find('SCRIPT ERROR'):][:500])
+if os.environ.get("IRIS_POSE_TRACE"):          # (bugpass2) keep the pose trace: Webby's sends + the server's arrivals
+    keep = "/tmp/bp2_trace/gluemp_%d" % int(time.time()); os.makedirs(keep, exist_ok=True)
+    open(keep + "/webby.log", "w").write("\n".join(bl)); open(keep + "/watcher.log", "w").write("\n".join(wl)); shutil.copy(B + "/srv.log", keep)
+    print("pose trace kept:", keep)
 print("\nRESULTS"); [print(("PASS " if v else "FAIL ") + k) for k, v in R.items()]

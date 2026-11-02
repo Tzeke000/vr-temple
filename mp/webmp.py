@@ -59,8 +59,11 @@ R["W2 Tester sees Webby's web line while he swings (at the sky bridge)"] = len(w
 R["W2b …and it's gone after he lets go"] = bool(seen) and not seen[-1][1]
 R["W3 I see him swing a long way at speed (path ≥ 80 m, top speed ≥ 15 m/s)"] = tr.get("ok") and tr["path_m"] >= 80 and tr["max_speed"] >= 15
 print("combined:", tr)
-R["W3b …smoothly: no jumps (max step < 1.5 m/frame), no stalls while fast"] = tr.get("ok") and tr["max_step_m"] < 1.5 and tr["stalls_while_fast"] == 0
-R["W3c both swings seen WITH their web line"] = tr["web_frames"] >= 30
+# (bugpass2 11-01) W3b/W3c/W3d are judged ON HIS CLOCK below (sim_view): "max step < 1.5 m per MY frame" / "≥ 30 of MY
+# frames" / "vs truth on MY wall clock" measured this headless observer's own frame rate — under load (36 burners, load ~45)
+# its frames reached 137 ms ⇒ 2.2 m steps + p95 0.84 m, while what it drew matched his truth at the drawn instant to 1 mm
+R["W3b …smoothly ON HIS CLOCK: no jumps (no step between my frames longer than his true path + 5 cm), my playback clock never skips > 50 ms or stalls while he moves, no stalls while fast (both swings)"] = False
+R["W3c both swings seen WITH their web line (≥ 1.0 s of his clock), and never without playback once tracking began"] = False
 # GROUND TRUTH: Webby logged where he really was ([truth] lines, wall clock); what I saw must be the same path, a constant
 # short delay behind (interpolation), within a few cm — that's "smooth" in the only sense that matters
 def interp(T, t):
@@ -91,15 +94,71 @@ for rep in range(2):
     lag = [o[5] for o in O if len(o) > 5]
     if lag: print("swing %d my playback lag behind his newest pose: min %.3f max %.3f s (DELAY 0.1)" % (rep, min(lag), max(lag)))
     res.append(best); print("swing %d vs truth: delay %.3f s, mean err %.3f m, p95 %.3f m, max %.3f m (%d samples)" % ((rep,) + best))
+# (bugpass2 11-01) THE SAME COMPARISON ON HIS CLOCK: every sample I draw carries the sender time I'm drawing (my playback
+# clock, col 7) and his truth carries his raw sim clock (col 5) ⇒ drawn vs truth at the SAME instant of his simulation, no
+# wall clock anywhere (one constant offset fitted: which tick a pose / a truth line is taken in). A JUMP = a step between two
+# of my frames longer than his true path over that stretch of his clock (+ 5 cm); a STALL = my clock stood still while
+# frames went by and he was moving.
+def sim_view(rep):
+    O = [[float(x) for x in l.split()] for l in open('/tmp/webmp_track_%d.txt' % rep).read().split('\n') if l.strip()]
+    T = [[x[4], x[1], x[2], x[3]] for x in truth if len(x) > 4]
+    i0 = next((i for i, o in enumerate(O) if len(o) > 6 and o[6] > 0), len(O))
+    gaps = sum(1 for o in O[i0:] if len(o) < 7 or o[6] <= 0 or o[5] < 0)    # no playback (a re-made avatar, an empty buffer)
+    O = [o for o in O[i0:] if len(o) > 6 and o[6] > 0]
+    if len(O) < 20 or len(T) < 20: return None
+    T.sort()
+    best = None
+    for k in range(-20, 21):
+        off = k * 0.0055; errs = []
+        for o in O:
+            p = interp(T, o[6] + off)
+            if p: errs.append(math.dist(p, o[1:4]))
+        if len(errs) > 20 and (best is None or sum(errs) / len(errs) < best[1]):
+            se = sorted(errs); best = (off, sum(errs) / len(errs), se[int(len(se) * 0.95)], max(errs), len(errs))
+    off = best[0]; jumps = 0; worst_extra = 0.0
+    for a, b in zip(O, O[1:]):
+        pa, pb = interp(T, a[6] + off), interp(T, b[6] + off)
+        if not (pa and pb): continue
+        true_path = 0.0; prev = pa
+        for x in T:                                       # his true path between the two clock readings
+            if a[6] + off < x[0] < b[6] + off: true_path += math.dist(prev, x[1:4]); prev = x[1:4]
+        true_path += math.dist(prev, pb)
+        extra = math.dist(a[1:4], b[1:4]) - true_path
+        worst_extra = max(worst_extra, extra)
+        if extra > 0.05: jumps += 1
+    lag = [o[5] for o in O]
+    # my playback clock vs MY FRAME CLOCK (Σ frame delta, col 8 — what it advances by; the wall stamps are taken mid-frame and
+    # jitter by the frame's own work, the first try at this counted that as "skips"): a SKIP = > 50 ms more of his clock in one
+    # frame than the frame lasted (a re-sync snap), a STALL = a frame that lasted > 20 ms with his clock not moving while he did
+    fc = lambda o: o[7] if len(o) > 7 else o[0]
+    skips = sum(1 for a, b in zip(O, O[1:]) if (b[6] - a[6]) - (fc(b) - fc(a)) > 0.05)
+    stalls = sum(1 for a, b in zip(O, O[1:]) if fc(b) - fc(a) > 0.02 and b[6] - a[6] <= 0.0
+                 and (lambda p, q: p and q and math.dist(p, q) > 0.05)(interp(T, a[6] + off), interp(T, a[6] + off + (fc(b) - fc(a)))))
+    web_s = sum(b[6] - a[6] for a, b in zip(O, O[1:]) if a[4] > 0 and b[4] > 0)
+    return {"skips": skips, "stalls": stalls, "web_s": web_s, "gaps": gaps,"off": off, "mean": best[1], "p95": best[2], "max": best[3], "n": best[4], "jumps": jumps, "worst_extra": worst_extra,
+            "lag_max": max(lag), "wall_dt_max": max(b[0] - a[0] for a, b in zip(O, O[1:]))}
+SV = []
+for rep in range(2):
+    sv = sim_view(rep); SV.append(sv)
+    if sv: print("swing %d ON HIS CLOCK: offset %+.4f s, err mean %.3f p95 %.3f max %.3f m (%d), jumps %d (worst +%.3f m), clock skips %d / stalls %d, web %.2f s, no-playback samples %d, my lag max %.3f s, my longest frame %.3f s"
+                 % (rep, sv["off"], sv["mean"], sv["p95"], sv["max"], sv["n"], sv["jumps"], sv["worst_extra"], sv["skips"], sv["stalls"], sv["web_s"], sv["gaps"], sv["lag_max"], sv["wall_dt_max"]))
 # (single-frame outliers of ~0.4-0.6 m happen: this headless bot's sample clock (wall time, mid-frame) vs the frame clock the
 #  interpolation runs on, × 20 m/s; under load (a full regress + a VR session on the GPU) p95 reached ~0.35 — hence p95 < 0.5:
 #  25 ms of clock jitter, while any real hitch (a 100 ms stall = 2 m at swing speed) still fails it. Typical: mean 3-10 cm.)
-R["W3d what I saw = where he really was: mean error < 0.2 m, p95 < 0.5 m, delay < 0.25 s (both swings)"] = all(b and b[1] < 0.2 and b[2] < 0.5 and b[0] < 0.25 for b in res)
+print("(wall-clock view, for comparison — my frame times are in it):", ["delay %.3f mean %.3f p95 %.3f" % b[:3] if b else None for b in res])
+R["W3b …smoothly ON HIS CLOCK: no jumps (no step between my frames longer than his true path + 5 cm), my playback clock never skips > 50 ms or stalls while he moves, no stalls while fast (both swings)"] = all(sv and sv["jumps"] == 0 and sv["skips"] == 0 and sv["stalls"] == 0 for sv in SV) and tr["stalls_while_fast"] == 0
+R["W3c both swings seen WITH their web line (≥ 1.0 s of his clock), and never without playback once tracking began"] = all(sv and sv["web_s"] >= 1.0 and sv["gaps"] == 0 for sv in SV)
+R["W3d what I saw = where he really was AT THE MOMENT OF HIS CLOCK I drew: mean error < 0.2 m, p95 < 0.5 m; my lag behind his newest pose < 0.25 s (both swings)"] = all(sv and sv["mean"] < 0.2 and sv["p95"] < 0.5 and sv["lag_max"] < 0.25 for sv in SV)
+if not all(R[k] for k in ("W3b …smoothly ON HIS CLOCK: no jumps (no step between my frames longer than his true path + 5 cm), my playback clock never skips > 50 ms or stalls while he moves, no stalls while fast (both swings)", "W3c both swings seen WITH their web line (≥ 1.0 s of his clock), and never without playback once tracking began", "W3d what I saw = where he really was AT THE MOMENT OF HIS CLOCK I drew: mean error < 0.2 m, p95 < 0.5 m; my lag behind his newest pose < 0.25 s (both swings)")):      # keep the evidence (the 11-01 14:56 fail: Webby's avatar re-made mid-swing?)
+    keep = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "run", "raw", "webmp_fail_%d" % int(time.time())); os.makedirs(keep, exist_ok=True)
+    for f in [B + "/me.log", B + "/srv.log", B + "/tester.log", "/tmp/webmp_truth.txt", "/tmp/webmp_track_0.txt", "/tmp/webmp_track_1.txt"]:
+        if os.path.exists(f): shutil.copy(f, keep)
+    open(keep + "/webby.log", "w").write("\n".join(lines)); print("kept the logs:", keep)
 # W3e (bug pass 6) the poses I RECEIVE carry his SIMULATION time: at swing speed the apparent speed between consecutive poses
 # (Δpos ÷ Δstamp) changes by < 4.5 % (p90) — what's left is the swing's real acceleration. Measured, 8 swings each: sim-clock
 # stamps 0.035–0.038 (idle and on 2 cores); the old wall-clock stamps 0.046–0.128 (catch-up ticks run back-to-back share a
 # frame's start time) — every old-code run had a swing over 0.045.
-jit = [x.get("push_speed_jitter_p90", -1) for x in tracks]; print("received-pose apparent-speed change p90:", jit, "pairs", [x.get("push_pairs") for x in tracks], "dropped", [x.get("pushes_dropped") for x in tracks])
+jit = [x.get("push_speed_jitter_p90", -1) for x in tracks]; print("received-pose apparent-speed change p90:", jit, "pairs", [x.get("push_pairs") for x in tracks], "dropped", [x.get("pushes_dropped") for x in tracks], "lost", [x.get("pushes_missing") for x in tracks])
 R["W3e the poses I receive are stamped on his simulation clock: apparent speed between poses steady (p90 change < 4.5 %, both swings)"] = all(0 <= j < 0.045 for j in jit) and all(x.get("push_pairs", 0) >= 20 for x in tracks)
 ok1 = wait_for('[webtest] CHEAT_FAR', 20); W(1.0); far = webby(t)
 print("after CHEAT_FAR:", far)

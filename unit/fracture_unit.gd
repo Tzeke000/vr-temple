@@ -39,6 +39,10 @@ func _init() -> void:
 		props.append(_prop(c[0], c[1], c[2], Vector3(i * 1.0, 0.5, 0)))
 	for k in 6: await physics_frame
 	var worst_ms := 0.0; var worst_again := 0.0
+	# (bugpass2 11-01) F8 judges the cut on the thread's CPU clock (Shards.last_cpu_ms); wall time also counts the OS running
+	# other processes — under load it failed with the same code (puddlelag 10-31, main + branch). Wall ms printed beside it
+	Shards.measure_cpu = true
+	var wall_ms := 0.0; var wall_again := 0.0
 	for i in cases.size():
 		var p: RigidBody3D = props[i]; var c: Array = cases[i]; var nm: String = str(c[0]).get_file().get_basename()
 		# the source surface: every triangle vertex (prop-local) + total area + the materials it's drawn with
@@ -54,7 +58,7 @@ func _init() -> void:
 			mats.append(S.mat)
 		var hit := p.global_position + Vector3(0.03, 0.02, 0.0)
 		var made: Array = Shards.spawn(p, hit, Vector3.ZERO, 1234 + i, str(c[1]), null)
-		worst_ms = maxf(worst_ms, Shards.last_ms)
+		worst_ms = maxf(worst_ms, Shards.last_cpu_ms if Shards.last_cpu_ms >= 0.0 else Shards.last_ms); wall_ms = maxf(wall_ms, Shards.last_ms)
 		var a_sum := 0.0; var kg := 0.0; var on_surface := 0; var verts := 0; var mat_ok := true; var curved := 0; var near := []
 		for b in made:
 			a_sum += float(b.get_meta("shard_area", 0.0)); kg += (b as RigidBody3D).mass
@@ -95,7 +99,7 @@ func _init() -> void:
 		for b in made: if is_instance_valid(b): b.queue_free()
 		for extra in 3:                                      # the near/far contrast over 3 more breaks (one break of 9 pieces is noisy)
 			var m2: Array = Shards.spawn(p, hit, Vector3.ZERO, 777 + 31 * extra + i, str(c[1]), null)
-			worst_again = maxf(worst_again, Shards.last_ms)
+			worst_again = maxf(worst_again, Shards.last_cpu_ms if Shards.last_cpu_ms >= 0.0 else Shards.last_ms); wall_again = maxf(wall_again, Shards.last_ms)
 			var nr := []
 			for b in m2: nr.append([(b as Node3D).global_position.distance_to(hit), float(b.get_meta("shard_area", 0.0))])
 			nr.sort_custom(func(x, y): return x[0] < y[0])
@@ -103,7 +107,8 @@ func _init() -> void:
 			for k in th: a_near += nr[k][1]; a_far += nr[nr.size() - 1 - k][1]
 			for b in m2: if is_instance_valid(b): b.queue_free()
 		t("F7 %s: finer where it was hit (over 4 breaks the nearest third of the pieces add up smaller than the farthest third: %.4f < %.4f m²)" % [nm, a_near, a_far], a_near < a_far)
-	t("F8 cutting is quick: slowest FIRST break of a prop %.1f ms (≤ 40; up to 9 k triangles), slowest repeat break %.1f ms (≤ 30)" % [worst_ms, worst_again], worst_ms <= 40.0 and worst_again <= 30.0)
+	print("F8 wall clock (for comparison — includes time the OS ran other processes): first %.1f ms, repeat %.1f ms" % [wall_ms, wall_again])
+	t("F8 cutting is quick (thread CPU time): slowest FIRST break of a prop %.1f ms (≤ 40; up to 9 k triangles), slowest repeat break %.1f ms (≤ 30)" % [worst_ms, worst_again], worst_ms <= 40.0 and worst_again <= 30.0)
 	# a primitive prop (no model) still breaks the old way: box cells
 	var q := RigidBody3D.new(); q.set_script(load("res://scripts/prop.gd")); q.prop_id = "fx_box"; q.shape_kind = "box"; q.size = Vector3(0.1, 0.1, 0.1)
 	q.material_name = "glass"; root.add_child(q); q.global_position = Vector3(-2, 0.5, 0)

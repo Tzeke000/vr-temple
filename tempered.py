@@ -17,22 +17,32 @@ t = call("test_dwell", "midtown_nyc"); call("test_hold", t, True); time.sleep(0.
 CAR = 1
 def pane(pid=0): return call("test_pane", CAR, pid)
 print("windows", pane(0), pane(1))
-def throw(prop, v, pid=0):
+import math
+def throw(prop, v, pid=0, head_first=False):
     P = pane(pid); at, n = P["at"], P["n"]
     o = [at[0] + n[0] * 0.8, at[1], at[2] + n[2] * 0.8]                       # 0.8 m out, flying straight at the glass
-    r = c({"cmd": "place", "prop": prop, "at": o, "v": [-n[0] * v, 0.6, -n[2] * v], "unfreeze": True}); time.sleep(1.2)
+    # (bugpass2 11-01) A FIXED POSE, no spin: the prop used to keep whatever pose it last landed in (G4's mic after G2's 15 m/s
+    # throw), so it met the pane head-, handle- or side-on — the index swung 1.55 ↔ ≥ 2.45. Measured per pose (mic 10 m/s,
+    # scratch probe): side-on (±X/±Z back) 1.86–2.16 (5.1–5.8 m/s into the pane), handle first 1.25–1.53, HEAD FIRST (its
+    # local +Y back along the pane normal) 3.69 (9.0 m/s), identical on repeats ⇒ the mic flies head first. (The plate, beaker and
+    # ball start from their resting pose as before — the same every run; forcing it took G1's plate from 19.2 to 3.12 = easier)
+    yaw = math.degrees(math.atan2(-n[2], n[0]))
+    c({"cmd": "impacts", "n": 1, "clear_judged": True})                          # judge THIS throw only
+    pose = {"rot": [0, yaw, 90], "w": [0, 0, 0]} if head_first else {}
+    r = c(dict({"cmd": "place", "prop": prop, "at": o, "v": [-n[0] * v, 0.6, -n[2] * v], "unfreeze": True}, **pose)); time.sleep(1.2)
     imp = c({"cmd": "impacts", "n": 30}); J = imp.get("judged", [])
     panes = [j for j in J if j.get("pane") and j.get("kg") == round(float(r.get("kg") or 0), 3)]
+    if panes: print("  every pane hit judged (index):", [j.get("eff") for j in panes]); panes = [max(panes, key=lambda j: j.get("eff") or 0)]   # the hit, not its last bounce
     print("  now at", c({"cmd": "propat", "prop": prop}).get("at"))
     print("  %s %.1f m/s (%s kg) → pane %s · broken props %s" % (prop, v, r.get("kg"), panes[-1] if panes else None, imp.get("broken")))
     return r.get("kg"), prop in imp.get("broken", []), panes[-1] if panes else None
 for name, prop, v in [("G1 a ceramic plate at 12 m/s", "t_plate", 12.0), ("G2 the metal PA mic at 15 m/s", "pa_mic", 15.0)]:
-    kg, _, pj = throw(prop, v)
+    kg, _, pj = throw(prop, v, head_first=(prop == "pa_mic"))
     R["%s (%s kg): judged a pane hit + the window HOLDS (index %s < 44)" % (name, kg, (pj or {}).get("eff"))] = pj is not None and pj.get("outcome") == "held" and not pane()["broken"]
 kg, broke, pj = throw("water_glass_0", 7.0)
 R["G3 an ordinary glass beaker at 7 m/s breaks ON the window, which holds"] = broke and not pane()["broken"]
 call("test_class", CAR, "glass"); time.sleep(0.2)
-kg, _, pj = throw("pa_mic", 10.0)
+kg, _, pj = throw("pa_mic", 10.0, head_first=True)
 R["G4 an ORDINARY pane (class glass) breaks from the mic at 10 m/s (index %s ≥ 2.45)" % (pj or {}).get("eff")] = pane()["broken"]
 call("test_class", CAR, "tempered_glass")
 kg, _, pj = throw("pp_ball_metal", 15.0, 1)

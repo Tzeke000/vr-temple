@@ -67,10 +67,18 @@ t.c({"cmd": "hold_iris_hand", "on": True, "hand": 1, "side": "D"}); W(0.8)
 ev = me.ev(); print("   grabbed:", [(x["type"], x.get("by"), x.get("hand")) for x in ev], me.st()["body"]["hand_held_by"])
 R["B1 Tester takes my BOTTOM plug → I feel it (hand_grabbed: bottom hand by Tester)"] = any(x["type"] == "hand_grabbed" and x.get("hand") == "bottom hand" and x.get("by") == "Tester" for x in ev)
 pulled = [th[0] + 0.15, th[1] + 0.05, th[2]]
+dg = me.st()["body"]["hands"]["D"]; tg = t.st()["body"]["hands"]["R"]          # (bugpass2) both, the moment before the pull
 t.c({"cmd": "hand", "side": "R", "to": pulled}); W(1.5)
 dh = me.st()["body"]["hands"]["D"]; th2 = t.st()["body"]["hands"]["R"]
-print("   pulled to", pulled, "-> my bottom hand", dh, "tester hand", th2)
-R["B2 …it goes with Tester's hand (my bottom plug ≤ 6 cm from where it pulled it, it was hanging before)"] = isinstance(dh, list) and D(dh, th2) <= 0.06 and st["hands"]["D"] == "hanging"
+# (bugpass2 11-01) "goes with" = my plug MOVES AS his hand moves. It was judged as plug-to-hand distance after the pull — that is
+# just the gap he grabbed it at (it keeps its grip offset, as a held hand should): grabbed 0.045 → 0.047 PASS, grabbed 0.075 →
+# 0.079 FAIL (11-01 history: B2 2 of the last 3 regresses). Now: the plug's move vs his hand's move ≤ 6 cm, and it moved ≥ 10 cm
+ok_lists = all(isinstance(x, list) for x in (dg, tg, dh, th2))
+follow = D([dh[i] - dg[i] for i in range(3)], [th2[i] - tg[i] for i in range(3)]) if ok_lists else 9.9
+moved = D(dh, dg) if ok_lists else 0.0
+print("   pulled to", pulled, "-> my bottom hand", dh, "tester hand", th2, "| grabbed at gap %.3f, plug moved %.3f vs his hand %.3f, follow error %.3f m"
+      % (D(dg, tg) if ok_lists else -1, moved, D(th2, tg) if ok_lists else -1, follow))
+R["B2 …it goes with Tester's hand (my bottom plug moves with his hand: ≤ 6 cm off his hand's move, moved ≥ 10 cm; it was hanging before)"] = ok_lists and follow <= 0.06 and moved >= 0.10 and st["hands"]["D"] == "hanging"
 t.c({"cmd": "hold_iris_hand", "on": False, "hand": 1, "side": "D"}); W(1.5)
 ev = me.ev(); print("   released:", [(x["type"], x.get("hand"), x.get("why")) for x in ev], "state", me.st()["body"]["hands"]["D"])
 R["B3 let go → hand_released (bottom hand) and it hangs free again"] = any(x["type"] == "hand_released" and x.get("hand") == "bottom hand" for x in ev) and me.st()["body"]["hands"]["D"] == "hanging"
