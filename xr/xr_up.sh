@@ -42,6 +42,12 @@ SCFG="$X/data/godot/app_userdata/VR Iris/settings.cfg"
 # later suite's boot RESTORED it over the baseline above (xr/web W11–W11c "tie to the wall at my hand" tied to the torso
 # from then on — the 'pre-existing on main' W11). Every launch starts with no saved calibration.
 rm -f "$X/data/godot/app_userdata/VR Iris/calibration.cfg"
+# (friends2-1103) …and the AVATAR. Nothing pinned it: `XR_AVATAR=anna vr.sh xr shots` left avatar="anna" here (≥ 10-29) and
+# every suite since was tuned on her — then xr/setup's cleanup put back the DEFAULT "kyle" and xr/body C2 (knees 17/16 cm
+# ahead of the eyes crouched) + xr/mech L2 (the rope in 5 regions) failed on main's code too, byte-identical. A fresh
+# harness checkout (no settings.cfg yet) gets the same baseline instead of the game's default.
+[ -f "$SCFG" ] || { mkdir -p "$(dirname "$SCFG")"; printf '[profile]\n\navatar="anna"\navatar_public="base_male"\n\n[graphics]\n\npreset="custom"\n' > "$SCFG"; }
+sed -i '/^\[profile\]$/,/^\[/{s/^name=.*/name="Zeke"/;s/^avatar=.*/avatar="anna"/;s/^avatar_public=.*/avatar_public="base_male"/}' "$SCFG"
 # (friends-1103) the first-launch SETUP WIZARD: every suite is a returning player ([setup] done) — except xr/setup, which
 # asks for a fresh one (XR_SETUP_FRESH=1 + IRIS_SETUP=1 in its env: the wizard opens by itself once the cover is off)
 if [ -f "$SCFG" ]; then

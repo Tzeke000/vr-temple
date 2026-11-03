@@ -194,8 +194,8 @@ def run(name, cfg):
     check(name + " Z9d the menu opens on its tabs again", u.get("ctl", {}).get("Tabs", {}).get("vis") is True and not xr.last["setup"]["on"], str(u)[:160])
     xr.cmd(cmd="menu", on=False)
 
-    # the shared XR settings back to the baseline every other suite expects (name / avatar)
-    for sec, k, v in [("profile", "name", "Zeke"), ("profile", "avatar", "kyle"), ("profile", "avatar_public", "base_male"), ("comfort", "turn_mode", "snap")]:
+    # the shared XR settings back to the baseline every other suite expects (name / avatar — xr_up.sh pins the same)
+    for sec, k, v in [("profile", "name", "Zeke"), ("profile", "avatar", "anna"), ("profile", "avatar_public", "base_male"), ("comfort", "turn_mode", "snap")]:
         xr.cmd(cmd="set", section=sec, key=k, value=v)
     xr.fresh(0.5)
     pts = {k: v for k, v in places.items()}
