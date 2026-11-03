@@ -68,6 +68,15 @@ def run():
     if not check("X0 rig + avatar up", s is not None):
         xr.close(); return
     xr.cmd(cmd="phase", value=0.2)
+    # (night-1103) the hand I SEE follows the controller: the async build spawns the rig ~20 s into the XR session and a stale
+    # palm sample kept the palm fallback off — the visible + physics hands stayed at their spawn while the laser moved
+    p0 = xr.fresh(0.3)["palm_r_pos"]
+    with xr.r.edit(): xr.r.ctrl[1].pos = [0.22, 1.25, -0.25]
+    s1 = xr.wait(lambda s: math.dist(s["palm_r_pos"], p0) > 0.15, 4)
+    check("X0b the visible hand follows the controller (moved 0.2 m → the palm moves ≥ 15 cm within 4 s)", s1 is not None,
+          "palm %s → %s" % (p0, xr.last["palm_r_pos"]))
+    with xr.r.edit(): xr.r.ctrl[1].pos = [0.22, 1.05, -0.25]
+    xr.fresh(0.5)
 
     # ---------------- T: touch grades on my eye ----------------
     xr.cmd(cmd="iris", at=[0.25, 1.35, -0.78], face=[0.0, 1.5, 0.0]); time.sleep(1.5)
