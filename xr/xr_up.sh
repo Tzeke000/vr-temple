@@ -25,8 +25,11 @@ rm -f $X/run/monado_comp_ipc
 ( cd $X && exec env XRT_NO_STDIN=1 XDG_CONFIG_HOME=$X/cfg XDG_RUNTIME_DIR=$X/run XRT_COMPOSITOR_NULL=1 XRT_COMPOSITOR_NULL_FPS=${XR_FPS:-72} \
   REMOTE_CONTROLLER=${XR_CTRL:-touch} REMOTE_NO_PALM=${XR_NO_PALM:-1} REMOTE_AIM_OFS=${XR_AIM_OFS:-} XRT_LOG=${XRT_LOG:-info} \
   $M/bin/monado-service ) < /dev/null > $X/run/monado.log 2>&1 &
-for i in $(seq 1 40); do ss -ltn | grep -q "127.0.0.1:4242" && [ -S $X/run/monado_comp_ipc ] && break; sleep 0.25; done
+MPID=$!
+# (night-1103) the controller port must be THIS Monado's (an old one still holding it = frozen controllers, see xr_down.sh)
+for i in $(seq 1 40); do ss -ltnp 2>/dev/null | grep "127.0.0.1:4242 " | grep -q "pid=$MPID," && [ -S $X/run/monado_comp_ipc ] && break; sleep 0.25; done
 [ -S $X/run/monado_comp_ipc ] || { echo "MONADO FAILED"; tail -20 $X/run/monado.log; exit 1; }
+ss -ltnp 2>/dev/null | grep "127.0.0.1:4242 " | grep -q "pid=$MPID," || { echo "MONADO FAILED: 127.0.0.1:4242 isn't the new Monado's ($(ss -ltnp 2>/dev/null | grep '127.0.0.1:4242 ' | grep -o 'pid=[0-9]*'))"; exit 1; }
 # 3) the game, in VR (isolated user:// so tests never touch real settings; no --join ⇒ offline)
 # 10-30: suites share this isolated settings.cfg, so a test that fails mid-toggle (W14d: triple-tap mic) used to
 # leave mic_on=false and break the NEXT suite (M7). Every launch starts from the baseline mic_on=true.
