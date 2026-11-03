@@ -8,6 +8,8 @@ extends SceneTree
 ##     VR client start: an empty ViewportTexture in the template material — the panel assigns its real one at runtime)
 ##  C4 (bugpass8) Settings.get_value of a key with no default and nothing saved (debug/break_log, read by breaks.gd on every
 ##     judged hit) returns null WITHOUT ConfigFile's "Couldn't find the given section" error (~1000 lines per MP suite)
+##  C5 (bugpass8) Net.self_id() with a DISCONNECTED ENet peer (dropped, before a rejoin) → 0 without "The multiplayer instance
+##     isn't currently active" (my body's cable pull asks every tick: 2–4k lines per MP run); a CONNECTING one keeps its id
 var fails := 0
 func t(name: String, ok: bool, detail := "") -> void:
 	print(("PASS " if ok else "FAIL ") + name + (("  — " + detail) if detail != "" else "")); if not ok: fails += 1
@@ -64,6 +66,20 @@ func _init() -> void:
 	var v = st.get_value("debug", "break_log") if st else "no Settings autoload"
 	var e4 := c.take("Couldn't find the given section")
 	t("C4 Settings: an unset key without a default → null, no ConfigFile error", st != null and v == null and e4.is_empty(), "value %s, %d errors" % [v, e4.size()])
+	# C5
+	var net := root.get_node_or_null("Net")
+	var cl := ENetMultiplayerPeer.new(); cl.create_client("127.0.0.1", 7899)
+	var old_peer := net.multiplayer.multiplayer_peer
+	net.multiplayer.multiplayer_peer = cl
+	var id_conn: int = net.self_id()
+	cl.close()
+	var ids := []
+	for i in 5: ids.append(net.self_id())
+	var e5 := c.take("isn't currently active")
+	t("C5 Net.self_id(): connecting keeps its id; disconnected → 0, no 'multiplayer instance isn't currently active'",
+		id_conn > 1 and ids.all(func(x): return x == 0) and e5.is_empty(),
+		"connecting id %d · disconnected status %d ids %s errors %d" % [id_conn, cl.get_connection_status(), ids, e5.size()])
+	net.multiplayer.multiplayer_peer = old_peer; cl.close()
 	OS.remove_logger(c)
 	print("boot_clean_unit: %d fail" % fails)
 	quit(1 if fails else 0)
