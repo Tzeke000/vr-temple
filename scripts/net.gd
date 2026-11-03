@@ -1673,6 +1673,11 @@ var tugs := {}                  ## "by:hand" -> [by, target, chain]  (server: au
 var _air_sent := false
 
 func self_id() -> int:
+	# (night-1103) once an ENet peer is DISCONNECTED (dropped / closed, before a rejoin) get_unique_id() errors "The multiplayer
+	# instance isn't currently active" and returns 0 — my body's cable pull asks every tick: ~2–4k log lines per MP run. Same 0,
+	# quietly. (A CONNECTING client already has its id: unchanged.)
+	var mp := multiplayer.multiplayer_peer
+	if mp is ENetMultiplayerPeer and mp.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED: return 0
 	return multiplayer.get_unique_id()
 
 func tug(target: int, chain: int, hand: int, on: bool) -> void:
