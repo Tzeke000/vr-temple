@@ -55,6 +55,14 @@ js() { grep -a -m1 "^$1 " <<<"$2" | cut -d' ' -f2-; }
 echo "installer test: $(basename "$SETUP") ($(du -m "$SETUP" | cut -f1) MB) on $HOST, test server $MYIP:$PORT here"
 CHK uninstall >/dev/null                              # (a leftover from a run that died)
 
+# ---- I0 the installer's key + server checks (keycheck.nsh) as a tiny NSIS test exe: 23 cases
+NS=/data/projects/vr_iris/tools/nsis_pkg/root
+(cd $I/test && NSISDIR=$NS/usr/share/nsis $NS/usr/bin/makensis -V1 -DOUT=$B/keycheck_test.exe "-X!addincludedir .." keycheck_test.nsi) \
+  && scp -q $B/keycheck_test.exe "$HOST:$WDF/keycheck_test.exe" \
+  && kc=$(ssh $HOST "del $WD\\keycheck_out.txt 2>nul & $WD\\keycheck_test.exe /S & ping -n 3 127.0.0.1 >nul & type $WD\\keycheck_out.txt" 2>/dev/null | tr -d '\r')
+kp=$(grep -c '^PASS' <<<"${kc:-}"); kf=$(grep -c '^FAIL' <<<"${kc:-}")
+[ "$kp" -ge 23 ] && [ "$kf" = 0 ] && pass "I0 the installer's key/server checks: $kp cases (lower case, spaces, quotes, 0/O/1/I, ports…)" || { fail "I0 key/server checks: $kp pass, $kf fail"; grep '^FAIL' <<<"${kc:-}"; }
+
 # ---- I1 refusals
 o=$(CHK refuse "$WD\\VRIris-Setup.exe" "$WD\\bad.irisinvite"); r=$(js REFUSE "$o")
 "$PY" -I -c '

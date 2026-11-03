@@ -50,7 +50,7 @@ fi
 
 VERSION=${INSTALLER_VERSION:-$(date +%-y.%-m.%-d)}
 mkdir -p "$OUT"
-cp $I/iris_setup.nsi $I/wg_setup.ps1 $W/
+cp $I/iris_setup.nsi $I/keycheck.nsh $I/wg_setup.ps1 $W/
 ARGS=(-V2 -DBUILD_DIR="$BUILD" -DWG_MSI="$WG" -DOUT_FILE="$OUT/VRIris-Setup.exe" -DVERSION="$VERSION")
 [ -n "$JOIN" ] && ARGS+=(-DDEFAULT_JOIN="$JOIN")
 [ -n "$ICON" ] && ARGS+=(-DICON="$ICON")
