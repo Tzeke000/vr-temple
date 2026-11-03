@@ -280,6 +280,7 @@ func _place_pedestal() -> void:
 	if _pedestal: return
 	_pedestal = Node3D.new(); _pedestal.set_script(load("res://scripts/pedestal.gd"))
 	_pedestal.name = "StagePedestal"
+	print_verbose("[build] pedestal placed after %s" % [build_steps.keys().back() if not build_steps.is_empty() else "nothing"])
 	_pedestal.position = PEDESTAL_POS
 	_pedestal.rotation.y = atan2(SPAWN.x - PEDESTAL_POS.x, SPAWN.z + 0.3 - PEDESTAL_POS.z)   # label faces the spawn
 	add_child(_pedestal)
@@ -636,6 +637,10 @@ func rescue_player() -> void:
 	print("[rescue] fell out of the world -> back at the temple spawn")
 
 func _process(delta: float) -> void:
+	# (night-1103) a player's world builds across frames (client-load-1102: _ready awaits the cover, then yields between
+	# steps), so this ran from the FIRST frame — the REFILL pedestal was placed into an empty world before the sky/temple
+	# (and with physics off). Nothing here until the build is done.
+	if is_instance_valid(_load) and not _load.built: return
 	_t += delta
 	var _pp := _player_pos()
 	if player and (_pp.y < RESCUE_Y or not _pp.is_finite()): rescue_player()
