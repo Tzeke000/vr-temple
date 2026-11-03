@@ -253,6 +253,8 @@ func _spawn_player() -> void:
 		p.position = SPAWN + Vector3(sin(a) * 1.2, 0.6, 0.3 + (1.0 - cos(a)) * 0.6)
 		if picked[1].begins_with("VR was requested"):
 			p.hud_note = picked[1]
+		elif LaunchMode.requested() == "auto" and OS.has_feature("template"):
+			p.hud_note = LaunchMode.NO_XR_HELP           # (friends2-1103) a friend's exported build with no headset found: say how
 		add_child(p)
 		player = p
 	player.action_pressed.connect(_on_player_action)

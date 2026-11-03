@@ -35,6 +35,7 @@ const HITCH_X := 1.6                     ## …and so is one under 1.6× the med
 const MIN_HOLD_S := 0.5
 const MAX_HOLD_S := 20.0
 const JOIN_WAIT_S := 10.0
+var join_note := ""                                 ## (friends2-1103) "waiting for Zeke to approve your key — …" under the cover
 const SHOW_WAIT_S := 6.0                 ## VR: longest wait for the session to become visible before building anyway
 const SLOW_S := 45.0                     ## slower than this (and than 2× the last load) ⇒ the details lines appear
 const COVER_LAYER := 1 << 19             ## render layer 20: the cover's meshes; its stand-in cameras see only this
@@ -184,7 +185,7 @@ func _update_text() -> void:
 	if _sub:
 		var slow := up > maxf(SLOW_S, expected_s * 2.0)
 		if slow and not details: details = true; Watchdog.mark("loading slow (%.0f s)" % up)
-		var lines := PackedStringArray([hint])
+		var lines := PackedStringArray([hint] if join_note == "" else [join_note, hint])
 		if slow: lines.append("Slower than usual — this is what it's doing (F9 on a keyboard: debug panel + copy for Iris):")
 		if slow or OS.get_environment("IRIS_LOAD_DETAILS") == "1": lines.append_array(ClientDebug.status_lines(true))
 		_sub.text = "\n".join(lines)
@@ -262,7 +263,11 @@ func _warm(ms: float) -> void:
 	var city = world.get_node_or_null("City") if world else null
 	var big_ok: bool = city == null or city.get("big") == null or bool(city.big.get("built"))
 	var joining: bool = Net._want_online and not Net.online() and Net.arg("server") == ""
-	if joining and held < JOIN_WAIT_S: text = "Joining the temple… (%s)" % Net.status
+	join_note = ""
+	if joining and held < JOIN_WAIT_S and Net.status.begins_with("waiting for Zeke"):
+		# (friends2-1103) the private-network key isn't approved yet: short on the big line, the how-to underneath
+		text = "Waiting for Zeke to approve your key…"; var u: String = Net._unreachable(); join_note = u.left(1).to_upper() + u.substr(1) + ". The game keeps trying on its own."
+	elif joining and held < JOIN_WAIT_S: text = "Joining the temple… (%s)" % Net.status
 	elif not big_ok: text = "Building the city…"
 	elif _quiet < QUIET_FRAMES: text = "Compiling shaders… (%d so far)" % compiles_under_cover
 	else: text = "Warming up…"

@@ -31,7 +31,11 @@ static func pick() -> Array:
 			XRServer.find_interface("OpenXR").uninitialize()   # don't hold the headset in desktop mode
 		return [DESKTOP, "desktop mode (forced)"]
 	if req == "vr" and not xr:
-		return [DESKTOP, "VR was requested but no headset/OpenXR runtime was found — running desktop"]
+		return [DESKTOP, "VR was requested but no headset/OpenXR runtime was found — running desktop. " + NO_XR_HELP]
 	if xr:
 		return [VR, "VR mode (headset detected)" if req == "auto" else "VR mode (forced)"]
-	return [DESKTOP, "desktop mode (no headset detected)"]
+	return [DESKTOP, "desktop mode (no headset detected). " + NO_XR_HELP]
+
+## (friends2-1103) the usual first-install miss: the headset's PC app isn't running, or isn't the active OpenXR runtime
+## (Windows keeps ONE: HKLM\SOFTWARE\Khronos\OpenXR\1 ActiveRuntime). Godot can't say which, so say what fixes both.
+const NO_XR_HELP := "For VR: connect the headset, start its PC app first (Meta Quest Link, SteamVR or Virtual Desktop), make it the OpenXR runtime in that app's settings, then restart VR Iris."

@@ -25,7 +25,7 @@ const DEFAULTS := {
 		"run_mode": "both", "run_dir": "blend", "run_needs_stick": true, "sprint_speed": 6.0, "floor_offset_m": 0.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
 	"input": {"mouse_sens": 1.0, "invert_y": false},
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},
-	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": ""},
+	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": "", "tunnel_ok": ""},   ## tunnel_ok (friends2-1103): the private-network key the temple once let in (net.gd tunnel_hint)
 	"archery": {"rest_side": "draw_hand"},       ## arrow side: draw_hand (Zeke 10-26, thumb-draw) | bow_hand (Western 3-finger)
 	"powers": {"power": ""},                     ## my chosen superpower (powers.gd LIST) — the server still decides
 	"setup": {"done": false, "version": 0, "skipped": false},   ## (friends-1103) the first-launch wizard (setup_wizard.gd)
@@ -128,6 +128,8 @@ func auto_graphics(info: Dictionary) -> String:
 		gpu_note = "%s — preset %s%s" % [info.get("name", "?"), preset, (" (%s)" % get_value("graphics", "auto_pick")) if preset == "auto" else ""]
 	_cfg.set_value("graphics", "gpu_seen", str(info.get("name", "")))
 	_sync_renderer(str(info.get("api", "")))
+	if info.has("threads"): print("[gpu] CPU %s · %d threads · RAM %.1f GB%s" % [info.get("cpu", "?"), int(info.threads), float(info.get("ram_gb", 0.0)),
+		("" if GpuProfile.below_minimum(info).is_empty() else " · BELOW THE MINIMUM: " + "; ".join(GpuProfile.below_minimum(info)))])
 	print("[gpu] %s · %s %s · %s" % [gpu_note, info.get("api", "?"), info.get("api_version", ""), renderer_note if renderer_note != "" else "renderer " + str(get_value("graphics", "renderer"))])
 	_save()
 	return gpu_note

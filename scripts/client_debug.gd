@@ -89,6 +89,9 @@ static func status_lines(short: bool) -> PackedStringArray:
 		RenderingServer.get_current_rendering_method(), preset, Engine.get_main_loop().root.scaling_3d_scale, ["off", "2×", "4×", "8×"][clampi(int(Engine.get_main_loop().root.msaa_3d), 0, 3)]])
 	if st and str(st.renderer_note) != "": L.append("  ! " + str(st.renderer_note))
 	if st and str(st.gpu_note) != "": L.append("  auto-detect: " + str(st.gpu_note))
+	L.append("CPU: %s · %d threads · RAM %.1f GB" % [g.get("cpu", OS.get_processor_name()), int(g.get("threads", OS.get_processor_count())), float(g.get("ram_gb", 0.0))])
+	for b in GpuProfile.below_minimum(g): L.append("  ! below the minimum: " + b)
+	for tip in GpuProfile.tips(g): L.append("  tip: " + tip)
 	L.append("video memory used %.0f MB · RAM free %.0f MB" % [Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		float(OS.get_memory_info().get("available", -1)) / 1048576.0])
 	L.append("net: %s · XR: %s" % [net.status if net else "?", _xr_state(wd)])

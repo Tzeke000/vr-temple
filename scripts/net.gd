@@ -111,6 +111,39 @@ func _ready() -> void:
 			Settings.override.call_deferred("net", "address", join_file.rsplit(":", true, 1)[0] if join_file.count(":") == 1 else join_file)
 			if join_file.count(":") == 1: Settings.override.call_deferred("net", "port", int(join_file.get_slice(":", 1)))
 		else: push_warning("[net] join.txt: not a HOST[:PORT] line — ignored")
+	var tun_path := dir.path_join("tunnel.txt")
+	if FileAccess.file_exists(tun_path): tunnel_pub = read_tunnel(FileAccess.get_file_as_string(tun_path))
+
+## ---------- THE PRIVATE NETWORK (friends2-1103) ----------
+## The installer made this PC's WireGuard keypair and wrote tunnel.txt next to the game ("tunnel=…", "pubkey=<the PUBLIC
+## key>"). Until Zeke adds that key on the server (wg_add_pubkey.sh) the tunnel can't handshake, and a connect just times
+## out — which must read "waiting for Zeke to approve your key", not a bare "couldn't reach the server". We can't ask
+## WireGuard (its pipe is admin-only), so: a key the temple has never let us in with = not approved yet; once welcomed
+## through it (Settings net/tunnel_ok) a failure means the temple itself isn't answering.
+const CODE_FILE := "VR Iris - send this code to Zeke.txt"
+var tunnel_pub := ""
+
+## tunnel.txt → the public key ("" = not one)
+static func read_tunnel(t: String) -> String:
+	for l in t.split("\n"):
+		var kv := l.strip_edges()
+		if kv.begins_with("pubkey="):
+			var k := kv.substr(7).strip_edges()
+			if RegEx.create_from_string("^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$").search(k): return k
+	return ""
+
+## what an unreachable server means. pub = this PC's tunnel key ("" = no tunnel), ok_tag = Settings net/tunnel_ok
+static func unreachable_text(pub: String, ok_tag: String) -> String:
+	if pub == "": return "couldn't reach the server"
+	if ok_tag != tunnel_tag(pub):
+		return "waiting for Zeke to approve your key — send Zeke the code in \"%s\" on your desktop (it starts %s…)" % [CODE_FILE, pub.left(6)]
+	return "the private network is set up, but the temple isn't answering (it may be offline)"
+
+static func tunnel_tag(pub: String) -> String:
+	return pub.sha256_text().left(16)               # (not the key itself: settings.cfg gets copied into bug reports)
+
+func _unreachable() -> String:
+	return unreachable_text(tunnel_pub, str(Settings.get_value("net", "tunnel_ok")))
 
 ## join.txt's first line → "host[:port]" ("" if it isn't one: letters, digits, . - only, port 1-65535)
 var join_file := ""
@@ -712,7 +745,7 @@ func join(host: String, port := DEFAULT_PORT) -> int:
 	_lock_down_multiplayer()
 	var sp := peer.get_peer(1)
 	if sp: sp.set_timeout(SERVER_TIMEOUT[0], SERVER_TIMEOUT[1], SERVER_TIMEOUT[2])
-	_set_status("connecting to %s:%d…" % [host, port])
+	_set_status("connecting to %s:%d%s…" % [host, port, " through the private network" if tunnel_pub != "" else ""])
 	return OK
 
 ## Pin the server: handshake succeeds only against the holder of the temple key (CN iris-temple).
@@ -762,8 +795,12 @@ func _noauth_spam() -> void:
 		n += 3; await get_tree().create_timer(0.1).timeout
 	print("[nettest] noauth: sent %d rpcs" % n)
 
+var _approval_told := false
 func _on_connect_failed() -> void:
-	_set_status("couldn't reach the server")
+	_set_status(_unreachable())
+	if tunnel_pub != "" and not _approval_told and _unreachable().begins_with("waiting"):
+		_approval_told = true                         # (once a run: the status line keeps saying it while it retries)
+		_notice(_unreachable() + " — you can play offline meanwhile; the game keeps trying on its own")
 	_schedule_retry()
 
 func _schedule_retry() -> void:
@@ -771,7 +808,7 @@ func _schedule_retry() -> void:
 	_retry_pending = true
 	var wait := _retry_delay * randf_range(0.8, 1.2)   # ±20 % jitter: every friend's client doesn't knock on the same tick
 	_retry_delay = min(_retry_delay * 2.0, 15.0)              # (client-1031) 30 → 15 s: back within ~15 s of the server
-	_set_status("connection lost - retrying in %ds…" % int(wait))
+	_set_status(("%s — retrying in %ds…" % [_unreachable(), int(wait)]) if tunnel_pub != "" and not _accepted else "connection lost - retrying in %ds…" % int(wait))
 	await get_tree().create_timer(wait).timeout
 	_retry_pending = false
 	if not _want_online or _refused: return
@@ -1013,6 +1050,7 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 	is_admin = admin
 	Props.reset_owners()
 	_retry_delay = 2.0
+	if tunnel_pub != "": Settings.set_value("net", "tunnel_ok", tunnel_tag(tunnel_pub))   # approved: in through the tunnel once
 	if _dropped: _dropped = false; _notice("back online — the temple is synced again")
 	names = roster
 	nicks.clear()
