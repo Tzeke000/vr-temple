@@ -74,5 +74,22 @@ func _init() -> void:
 	t("E6 the Bee: my camera sits ON its compound eyes (the build's LookOffset), not 8 cm back where the head meets the fur collar",
 		str(bee.get("eye_source")) == "look_offset" and beye.distance_to(want) < 0.01, "%s %s vs %s (%.3f m)" % [bee.get("eye_source"), beye, want, beye.distance_to(want)])
 	bee.queue_free()
+	# CROUCH ON EVERY BODY (kylecrouch-1103): the crouch model was tuned on anna; kyle (the default) put his knees 15–17 cm
+	# ahead of the eyes, bruno 18–19. The model's own knee (xr/body C2 measures the IK'd bone ~1 cm off it) at the two
+	# xr/body depths for a 1.74 m player, every bundled avatar: ≤ 8 cm ahead, the lean within LEAN_LIMIT.
+	var badc := []; var worst := ""
+	var wk := -1.0
+	for id in ["anna", "base_male", "bruno", "jennifer", "jimmy", "kate", "kyle", "oldmoustache", "olivia", "seed_san", "sendagaya_shino", "bee_warrior", "vrm1_constraint_twist_sample"]:
+		var a := Node3D.new(); a.set_script(load("res://scripts/avatar_body.gd")); a.is_self = true
+		root.add_child(a)
+		if not a.setup(id, 1.74): badc.append(id + ":load"); a.queue_free(); continue
+		for eh in [1.15, 0.95]:
+			var hd := Transform3D(Basis(), Vector3(0, eh, 0))
+			a.drive(hd, hd, hd, 0.0, 0.016)
+			var c: Dictionary = a.crouch
+			if float(c.knee_x_pred) > 0.08 or float(c.lean_deg) > a.LEAN_LIMIT + 0.1: badc.append("%s@%.2f knee %.3f lean %.0f" % [id, eh, c.knee_x_pred, c.lean_deg])
+			if float(c.knee_x_pred) > wk: wk = float(c.knee_x_pred); worst = "%s@%.2f %.3f" % [id, eh, wk]
+		a.queue_free()
+	t("C1 crouched to 1.15 / 0.95 m, every bundled avatar's knees ≤ 8 cm ahead of its eyes (kyle was 17, bruno 19)", badc.is_empty(), "%s worst %s" % [badc, worst])
 	print("RESULTS %d fail" % fails)
 	quit(1 if fails else 0)
