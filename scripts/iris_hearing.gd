@@ -14,6 +14,13 @@ extends Node
 ## max +6 dB, -9 dB when they face away, their local volume) — and nothing beyond HEAR_RANGE_M is spooled at all.
 ## On by default ONLY in the bot whose invite name is "Iris" (test bots stay deaf); --hear=on|off overrides;
 ## spool dir: --hear-dir=… > env IRIS_VR_HEAR_DIR > DEFAULT_DIR.
+## WHERE (Zeke 11-02: "this person spoke and they were to the left … really close behind me … far behind me … through
+## the intercom that me and you have — that way you know where to turn"): every sidecar also says where the talker is
+## from MY HEAD (my gaze, not my travel): bearing_deg (0 = straight ahead, + = to my right, ±180 = behind), elev_deg,
+## dir (8-way word), dist_now_m + at — sampled through the line, the LAST sample wins (= where to turn now).
+## INTERCOM: the other half of my in-ear comm (remote_avatar.gd). A talker on my intercom roster (default the names in
+## DEFAULT_INTERCOM; rig_iris cmd "intercom") who is past where their spatial voice falls to the comm level still
+## reaches me, at that fixed comm level, with no range limit ⇒ via "intercom". Anyone else out there stays unheard.
 const DEFAULT_DIR := "/tmp/iris_vr_hear"
 const HEAR_RANGE_M := 15.0       ## beyond this (at their closest during the line) I don't transcribe it at all
 const MAX_UTT_S := 15.0          ## a longer stream is cut into ≤15 s pieces
@@ -23,14 +30,17 @@ const MAX_SPOOL_FILES := 400     ## the transcriber is down ⇒ stop writing ins
 const FRAME_S := 0.02            ## Opus frame (voice.gd: 48 kHz, 20 ms)
 const UNIT_M := 3.0              ## remote_avatar.gd voice.unit_size / max_db
 const MAX_DB := 6.0
+const _RA := preload("res://scripts/remote_avatar.gd")
+const DEFAULT_INTERCOM := ["zeke"]   ## the private Zeke↔Iris channel (lower-case invite names; [] = none, ["*"] = anyone)
 
 var rig: Node3D                  ## rig_iris (my eye = rig._pos)
 var dir := DEFAULT_DIR
 var _mode := ""                  ## "", "on", "off"
 var _open := {}                  ## peer id -> utterance dict
 var _seq := 0
-var stats := {"written": 0, "dropped_far": 0, "dropped_short": 0, "dropped_spool_full": 0, "cut_long": 0, "write_errors": 0}
+var stats := {"written": 0, "dropped_far": 0, "dropped_short": 0, "dropped_spool_full": 0, "cut_long": 0, "write_errors": 0, "intercom": 0}
 var last := {}                   ## the last utterance closed (written or not) — for tests / `hearing`
+var intercom_to: Array = DEFAULT_INTERCOM.duplicate()
 
 func _ready() -> void:
 	_mode = Net.arg("hear").to_lower()
@@ -89,7 +99,8 @@ func _begin(ra, h: Dictionary, now: float, start_frame: int) -> void:
 		"header": h, "prefix": int(h.get("lenchunkprefix", 2)), "parity": (int(h.get("opusstreamcount", 0)) % 2) * 128,
 		"rate": int(h.get("opussamplerate", 48000)), "channels": int(h.get("opuschannels", 1)), "frame_size": int(h.get("opusframesize", 960)),
 		"base_frame": start_frame, "last_raw": start_frame, "t0": now, "last_t": now, "frames": 0, "packets": 0,
-		"buf": StreamPeerBuffer.new(), "best_db": -INF, "best_d": INF, "min_d": INF, "d0": -1.0, "facing_n": 0, "samples": 0, "facing_sum": 0.0, "seq": _seq}
+		"buf": StreamPeerBuffer.new(), "best_db": -INF, "best_d": INF, "min_d": INF, "d0": -1.0, "facing_n": 0, "samples": 0, "facing_sum": 0.0, "seq": _seq,
+		"where": {}}
 	_open[ra.peer_id] = u
 	_sample(u, ra)
 
@@ -108,6 +119,46 @@ func _sample(u: Dictionary, ra) -> void:
 	if db > u.best_db: u.best_db = db; u.best_d = d
 	u.samples += 1; u.facing_sum += facing
 	if facing > 0.5: u.facing_n += 1
+	u.where = where_from(me, gaze(), hp)
+
+## my head's forward = my gaze (it turns smoothly toward what I look at); before the first tick, where it wants to go
+func gaze() -> Vector3:
+	var g: Vector3 = rig.get("_gaze") if rig else Vector3.ZERO
+	if g == Vector3.ZERO and rig and rig.has_method("_gaze_want"): g = rig._gaze_want()
+	return g if g != Vector3.ZERO else Vector3.FORWARD
+
+## where `at` is, seen from a head at `me` looking along `fwd`: bearing (+ = right), elevation, distance, 8-way word
+static func where_from(me: Vector3, fwd: Vector3, at: Vector3) -> Dictionary:
+	var f := Vector3(fwd.x, 0.0, fwd.z)
+	if f.length() < 1e-3: f = Vector3.FORWARD          # looking straight up/down: no yaw to speak of
+	f = f.normalized()
+	var right := f.cross(Vector3.UP)
+	var v := at - me
+	var flat := Vector3(v.x, 0.0, v.z)
+	var b := rad_to_deg(atan2(flat.dot(right), flat.dot(f))) if flat.length() > 0.05 else 0.0
+	var e := rad_to_deg(atan2(v.y, flat.length())) if v.length() > 0.05 else 0.0
+	return {"bearing_deg": snappedf(b, 1.0), "elev_deg": snappedf(e, 1.0), "dist_now_m": snappedf(v.length(), 0.01),
+		"dir": dir_word(b, e), "at": [snappedf(at.x, 0.01), snappedf(at.y, 0.01), snappedf(at.z, 0.01)]}
+
+static func dir_word(b: float, e: float = 0.0) -> String:
+	var a := absf(b)
+	var side := "right" if b > 0.0 else "left"
+	var w := "front" if a <= 22.5 else ("front-" + side if a <= 67.5 else (side if a <= 112.5 else ("behind-" + side if a <= 157.5 else "behind")))
+	if e > 40.0: w = "above, " + w
+	elif e < -40.0: w = "below, " + w
+	return w
+
+## is this talker on my intercom? (lower-case invite names, "*" = anyone)
+func on_intercom(speaker: String) -> bool:
+	return "*" in intercom_to or speaker.to_lower() in intercom_to
+
+static func comm_level_db() -> float:
+	return clampf(float(Settings.get_value("audio", "iris_comm_db")), -40.0, 0.0)
+
+## the same switch distance my outgoing comm uses (their spatial voice has fallen to the comm level, ~10.2 m at −14 dB):
+## closer than that for the whole line ⇒ I heard them through the air
+static func intercom_switch_m() -> float:
+	return _RA.comm_switch_m()
 
 func _process(_dt: float) -> void:
 	if _open.is_empty(): return
@@ -120,11 +171,16 @@ func _close(id: int, why: String) -> void:
 	var u = _open.get(id)
 	if u == null: return
 	_open.erase(id)
+	if is_instance_valid(u.ra): _sample(u, u.ra)       # where they are as the line ENDS (= where I'd turn)
 	var secs: float = u.frames * FRAME_S
-	var info := {"speaker": u.speaker, "secs": snappedf(secs, 0.01), "min_dist_m": snappedf(u.min_d, 0.01), "why": why, "kept": false}
+	# out of earshot but on my intercom ⇒ I still hear them, at the comm's fixed level (no falloff, no range)
+	var via := "intercom" if on_intercom(u.speaker) and u.min_d > intercom_switch_m() else "air"
+	var atten: float = maxf(u.best_db, comm_level_db()) if via == "intercom" else u.best_db
+	var info := {"speaker": u.speaker, "secs": snappedf(secs, 0.01), "min_dist_m": snappedf(u.min_d, 0.01), "why": why, "kept": false,
+		"via": via, "dir": u.where.get("dir", "")}
 	last = info
 	if secs < MIN_UTT_S: stats.dropped_short += 1; info["drop"] = "short"; return
-	if u.min_d > HEAR_RANGE_M: stats.dropped_far += 1; info["drop"] = "far"; return
+	if u.min_d > HEAR_RANGE_M and via != "intercom": stats.dropped_far += 1; info["drop"] = "far"; return
 	if not DirAccess.dir_exists_absolute(dir): DirAccess.make_dir_recursive_absolute(dir)
 	var da := DirAccess.open(dir)
 	if da == null: stats.write_errors += 1; info["drop"] = "no spool dir"; return
@@ -138,15 +194,17 @@ func _close(id: int, why: String) -> void:
 		"opus": {"rate": u.rate, "channels": u.channels, "frame_size": u.frame_size, "frame_s": FRAME_S, "format": "u32 frame, u16 len, bytes (LE)"},
 		"dist_m": snappedf(u.best_d, 0.01), "min_dist_m": snappedf(u.min_d, 0.01), "dist_start_m": snappedf(u.d0, 0.01),
 		"facing": u.samples > 0 and u.facing_n * 2 >= u.samples, "facing_avg": snappedf(u.facing_sum / max(u.samples, 1), 0.01),
-		"atten_db": snappedf(u.best_db, 0.1) if is_finite(u.best_db) else -120.0, "range_m": HEAR_RANGE_M, "closed_by": why,
+		"atten_db": snappedf(atten, 0.1) if is_finite(atten) else -120.0, "range_m": HEAR_RANGE_M, "closed_by": why, "via": via,
 		"me": [snappedf(rig._pos.x, 0.01), snappedf(rig._pos.y, 0.01), snappedf(rig._pos.z, 0.01)] if rig else null}
 	var j := FileAccess.open(base + ".json.tmp", FileAccess.WRITE)
 	if j == null: stats.write_errors += 1; info["drop"] = "write"; return
+	side.merge(u.where)
 	j.store_string(JSON.stringify(side)); j.close()
 	DirAccess.rename_absolute(base + ".json.tmp", base + ".json")      # the sidecar appearing = the line is complete
 	stats.written += 1; info["kept"] = true; info["file"] = base
+	if via == "intercom": stats.intercom += 1
 
 func status() -> Dictionary:
 	var open := []
 	for id in _open: open.append({"speaker": _open[id].speaker, "secs": snappedf(_open[id].frames * FRAME_S, 0.01)})
-	return {"ok": true, "enabled": enabled(), "dir": dir, "range_m": HEAR_RANGE_M, "open": open, "stats": stats, "last": last}
+	return {"ok": true, "enabled": enabled(), "dir": dir, "range_m": HEAR_RANGE_M, "intercom": intercom_to, "open": open, "stats": stats, "last": last}
