@@ -91,8 +91,10 @@ switch ($mode) {
         if ($log -match "\[net\] online" -and $log -match "\[setup\] wizard (finished|skipped)") { Start-Sleep 4; break }
         if ($p.HasExited) { break }
       }
-      # (11-03: once the game died 5 s in, before its log opened - WER 0xc06d007f, a delay-load failure in engine start-up on this
-      #  GPU-less VM; not reproducible after. Report it and retry once rather than call the install broken.)
+      # (11-03: 3 of ~10 first starts on win101 died 2-5 s in, before the log opened - WER 0xc06d007f. A full dump: dinput8.dll
+      #  (DirectInput, the engine's gamepad layer) on a thread-pool thread delay-loads ext-ms-win-mininput-inputhost-l1-1-1.dll
+      #  !CreateInputHostForProcess, which this VM's inputhost.dll doesn't export - a Windows component mismatch + a race, not
+      #  the game. Report it and retry once rather than call the install broken.)
       if ($p.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 20 -and $log -eq "") { $crashes += "exit 0x{0:x} at start" -f $p.ExitCode; continue }
       break
     }
