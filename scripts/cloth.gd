@@ -80,7 +80,14 @@ func sigma() -> float:                   ## areal density, kg/m²
 	return float(TEXTILES.get(textile, TEXTILES["poplin"]).sigma)
 
 func _notification(what: int) -> void:
-	if what != NOTIFICATION_PARENTED or mesh != null or skip(): return
+	if what != NOTIFICATION_PARENTED or mesh != null: return
+	if skip():
+		# (night-1103) a SoftBody3D with NO mesh gets no Jolt space and errors "Failed to set transform … without a physics
+		# space" on entering the tree (×7 per server/headless boot; bare probe). A 1-quad stand-in, no collisions — _ready
+		# frees it before any physics step.
+		var stub := PlaneMesh.new(); stub.size = Vector2(0.01, 0.01)
+		collision_layer = 0; collision_mask = 0; mesh = stub
+		return
 	if not TEXTILES.has(textile): push_warning("cloth %s: unknown textile '%s' — poplin" % [name, textile]); textile = "poplin"
 	var par := get_parent() as Node3D
 	_xf0 = (par.global_transform * transform) if par and par.is_inside_tree() else transform

@@ -65,7 +65,7 @@ func _ready() -> void:
 	for j in 3:
 		var f: Node3D = fi.get_node_or_null("arm_finger%d" % j)
 		if f == null: continue
-		fi.remove_child(f)
+		fi.remove_child(f); f.owner = null                       # (night-1103) else add_child warns: owner 'robot_arm' inconsistent
 		for c in f.find_children("COL_*", "MeshInstance3D", true, false):
 			var cs := CollisionShape3D.new(); cs.shape = (c as MeshInstance3D).mesh.create_convex_shape(true, true)
 			cs.transform = Transform3D(Basis(), FINGERS[j][0] - P_WRIST) * c.transform; claw.add_child(cs); c.get_parent().remove_child(c); c.free()
