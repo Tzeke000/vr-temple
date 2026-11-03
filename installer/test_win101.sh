@@ -42,7 +42,8 @@ printf '; not an invite\n[stuff]\nx=1\n' > $B/bad.irisinvite
 head -1 "$UD/invites/winfriend/invite.txt" | tr -d '\r\n ' > $B/goodkey.txt; chmod 600 $B/goodkey.txt
 
 # ---- files onto the VM (Setup.exe only when it changed)
-ssh $HOST "if not exist $WD mkdir $WD & if not exist $WD\\gui mkdir $WD\\gui & if not exist $WD\\b mkdir $WD\\b & del $WD\\*.irisinvite 2>nul" >/dev/null
+# (cmd: everything after '&' in an "if … cmd" line belongs to the if — so plain mkdirs, errors hidden)
+ssh $HOST "mkdir $WD 2>nul & mkdir $WD\\gui 2>nul & mkdir $WD\\b 2>nul & del /q $WD\\*.irisinvite 2>nul & echo ok" >/dev/null
 lsum=$(md5sum "$SETUP" | cut -c1-32)
 rsum=$(echo "if (Test-Path $WD\\VRIris-Setup.exe) { (Get-FileHash $WD\\VRIris-Setup.exe -Algorithm MD5).Hash.ToLower() }" | bash $RPS $HOST - 2>/dev/null | tr -d '\r')
 [ "$lsum" = "$rsum" ] || { scp -q "$SETUP" "$HOST:$WDF/VRIris-Setup.exe" && echo "  (copied Setup.exe)"; ssh $HOST "copy /Y $WD\\VRIris-Setup.exe $WD\\gui\\VRIris-Setup.exe" >/dev/null; }
