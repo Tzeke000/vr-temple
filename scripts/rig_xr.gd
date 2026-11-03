@@ -869,12 +869,27 @@ func _track_validity() -> void:
 		elif int(_lost_ms[i]) < 0: _lost_ms[i] = Time.get_ticks_msec()
 
 var _aim_since_ms := -1
+## (night-1103) a palm pose that HAS tracking data but never moves = stale: since client-load-1102 builds the world under the
+## loading cover, the rig appears ~20 s after the XR session started and a runtime without a palm pose (SteamVR; the sim) had
+## left one old palm sample — has_tracking_data true, so the fallback above never engaged and the avatar hands, the physics
+## hands and the grab zones stayed where they spawned while the laser moved (xr/body/mech/menu/web/touch… in the integration
+## regress; Zeke's 10-25 "frozen hands"). Stale = the aim moved ≥ 5 cm while the palm's pose stayed exactly the same.
+var _stale_palm: Array = [null, null]
+var _stale_aim0: Array = [Vector3.ZERO, Vector3.ZERO]
+func _palm_stale(i: int) -> bool:
+	var a: Vector3 = (left if i == 0 else right).transform.origin
+	var p: Transform3D = (palm_l if i == 0 else palm_r).transform
+	if _stale_palm[i] == null or not p.is_equal_approx(_stale_palm[i]):
+		_stale_palm[i] = p; _stale_aim0[i] = a; return false
+	return a.distance_to(_stale_aim0[i]) >= 0.05
+
 func _palm_watch(delta: float) -> void:
 	_xr_age += delta
 	# the permanent "this runtime has no palm pose" decision waits 2 s of WALL CLOCK after the aim pose first tracks (it was
 	# 2 s of game time: at the 1–6 fps of a VR boot that's many real seconds — bug pass 1)
 	if _aim_since_ms < 0 and left.get_has_tracking_data(): _aim_since_ms = Time.get_ticks_msec()
-	if not _palm_from_grip and _aim_since_ms >= 0 and Time.get_ticks_msec() - _aim_since_ms > 2000 and not palm_l.get_has_tracking_data():
+	if not _palm_from_grip and _aim_since_ms >= 0 and Time.get_ticks_msec() - _aim_since_ms > 2000 \
+			and (not palm_l.get_has_tracking_data() or _palm_stale(0) or _palm_stale(1)):
 		_palm_from_grip = true
 		palm_l.pose = "_grip_fallback"; palm_r.pose = "_grip_fallback"      # no such pose ⇒ XR leaves them to me
 		print("[xr] no palm pose from this runtime — avatar hands follow the GRIP pose (rotated onto the palm) instead")
