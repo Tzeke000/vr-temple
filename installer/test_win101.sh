@@ -42,11 +42,12 @@ printf '; not an invite\n[stuff]\nx=1\n' > $B/bad.irisinvite
 head -1 "$UD/invites/winfriend/invite.txt" | tr -d '\r\n ' > $B/goodkey.txt; chmod 600 $B/goodkey.txt
 
 # ---- files onto the VM (Setup.exe only when it changed)
-ssh $HOST "if not exist $WD mkdir $WD & if not exist $WD\\gui mkdir $WD\\gui" >/dev/null
+ssh $HOST "if not exist $WD mkdir $WD & if not exist $WD\\gui mkdir $WD\\gui & if not exist $WD\\b mkdir $WD\\b & del $WD\\*.irisinvite 2>nul" >/dev/null
 lsum=$(md5sum "$SETUP" | cut -c1-32)
 rsum=$(echo "if (Test-Path $WD\\VRIris-Setup.exe) { (Get-FileHash $WD\\VRIris-Setup.exe -Algorithm MD5).Hash.ToLower() }" | bash $RPS $HOST - 2>/dev/null | tr -d '\r')
 [ "$lsum" = "$rsum" ] || { scp -q "$SETUP" "$HOST:$WDF/VRIris-Setup.exe" && echo "  (copied Setup.exe)"; ssh $HOST "copy /Y $WD\\VRIris-Setup.exe $WD\\gui\\VRIris-Setup.exe" >/dev/null; }
-scp -q $B/bundle/winfriend.irisinvite $B/bad.irisinvite $I/win/inst_check.ps1 $I/win/run_interactive.ps1 "$HOST:$WDF/"
+scp -q $I/win/inst_check.ps1 $I/win/run_interactive.ps1 "$HOST:$WDF/"
+scp -q $B/bundle/winfriend.irisinvite $B/bad.irisinvite "$HOST:$WDF/b/"      # (not next to Setup.exe: the silent cases pick no bundle up)
 scp -q $B/bundle/winfriend.irisinvite $B/goodkey.txt $I/win/gui_walk.ps1 "$HOST:$WDF/gui/"
 CHK() { ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\inst_check.ps1 $*" 2>&1 | tr -d '\r'; }
 # in the VM's DESKTOP session (win101 can't open a game window in session 0 over ssh): $1 = timeout s, then the script + args
@@ -64,7 +65,7 @@ kp=$(grep -c '^PASS' <<<"${kc:-}"); kf=$(grep -c '^FAIL' <<<"${kc:-}")
 [ "$kp" -ge 23 ] && [ "$kf" = 0 ] && pass "I0 the installer's key/server checks: $kp cases (lower case, spaces, quotes, 0/O/1/I, ports…)" || { fail "I0 key/server checks: $kp pass, $kf fail"; grep '^FAIL' <<<"${kc:-}"; }
 
 # ---- I1 refusals
-o=$(CHK refuse "$WD\\VRIris-Setup.exe" "$WD\\bad.irisinvite"); r=$(js REFUSE "$o")
+o=$(CHK refuse "$WD\\VRIris-Setup.exe" "$WD\\b\\bad.irisinvite"); r=$(js REFUSE "$o")
 "$PY" -I -c '
 import json,sys; r=json.loads(sys.argv[1] or "{}")
 bad=[k for k,v in r.items() if k not in ("installed anyway","messy but good key","messy key saved as") and v!=2]
@@ -72,7 +73,7 @@ print(("PASS" if r and not bad and r.get("installed anyway") is False else "FAIL
 print(("PASS" if r.get("messy but good key")==0 and r.get("messy key saved as")=="normalised" else "FAIL")+" I1b a messy but right key (lower case, no dashes) is accepted and saved normalised: rc=%s, %s"%(r.get("messy but good key"),r.get("messy key saved as")))' "$r"
 
 # ---- I2 install from the bundle
-o=$(CHK install "$WD\\VRIris-Setup.exe" "$WD\\winfriend.irisinvite"); r=$(js INST "$o"); echo "$r" > $B/inst.json
+o=$(CHK install "$WD\\VRIris-Setup.exe" "$WD\\b\\winfriend.irisinvite"); r=$(js INST "$o"); echo "$r" > $B/inst.json
 "$PY" -I -c '
 import json,sys; r=json.loads(sys.argv[1] or "{}")
 d=r.get("desktop") or {}; dm=r.get("desktop_mode") or {}; sm=r.get("start_menu") or []
@@ -88,11 +89,11 @@ print(("PASS" if r.get("uninstall_entry") and r.get("display")=="VR Iris" and r.
 
 # ---- I3 the first start, as the shortcut starts it
 w0=$(grep -c "\[net\] welcome" $B/srv.log)
-o=$(DESK 420 "$WD\\inst_check.ps1" launch 360 "$WD\\friend_appdata" "$WD\\friend_shots" '"name=Win Friend;avatar=jennifer;height=1.66"'); printf '%s\n' "$o" > $B/launch.txt
+o=$(DESK 1300 "$WD\\inst_check.ps1" launch 600 "$WD\\friend_appdata" "$WD\\friend_shots" '"name=Win Friend;avatar=jennifer;height=1.66"'); printf '%s\n' "$o" > $B/launch.txt
 r=$(js LAUNCH "$o")
 pages=$(grep -ao "\[setup\] page [a-z]*" <<<"$o" | awk '{print $3}' | uniq | tr '\n' ' ')
 ws=$(grep -an -m1 "\[setup\] wizard shown" <<<"$o" | cut -d: -f1); fin=$(grep -an -m1 "\[setup\] wizard finished" <<<"$o" | cut -d: -f1); on=$(grep -an -m1 "\[net\] online" <<<"$o" | cut -d: -f1)
-sc=$(grep -ao '"start_crashes":\[[^]]*\]' <<<"$r"); [ "$sc" != '"start_crashes":[]' ] && echo "  (note: the game died at start and was retried: $sc)"
+sc=$(grep -ao '"start_crashes":\[[^]]*\]' <<<"$r"); [ -n "$sc" ] && [ "$sc" != '"start_crashes":[]' ] && echo "  (note: the game died at start and was retried: $sc)"
 [ -n "$ws" ] && grep -aq "\[setup\] the join waits" <<<"$o" && pass "I3 first start from the desktop shortcut (no args, exported build): the setup wizard opens, the join waits for it" || fail "I3 wizard shown=$ws; $(grep -a '\[setup\]\|\[net\]' <<<"$o" | head -5 | tr '\n' ' ')"
 [ "$pages" = "welcome name avatar body comfort controls done " ] && [ -n "$fin" ] && pass "I3b every page, finished: $pages" || fail "I3b pages: $pages finished=$fin"
 [ -n "$on" ] && [ -n "$fin" ] && [ "$on" -gt "$fin" ] && grep -q 'WinFriend.*shown as "Win Friend"' $B/srv.log && pass "I3c then online via join.txt + invite.txt: the server welcomed WinFriend shown as \"Win Friend\"" \
@@ -116,11 +117,11 @@ if [ "${WIN_WG:-0}" = 1 ]; then
   bash $I/make_bundle.sh WinFriend --key-file "$UD/invites/winfriend/invite.txt" --join "$MYIP:$PORT" --wg $B/wg_ok.conf --tunnel iristest --out $B/bundle_wg >/dev/null || fail "I6 bundle"
   # a full-tunnel bundle: make_bundle refuses it, so build that one by hand (the installer must refuse it too)
   { sed -n '1,/^join=/p' $B/bundle/winfriend.irisinvite; echo "[wireguard]"; echo "tunnel=iristest"; echo "conf=$(base64 -w0 $B/wg_full.conf)"; } > $B/full.irisinvite
-  scp -q $B/bundle_wg/winfriend.irisinvite "$HOST:$WDF/wg.irisinvite"; scp -q $B/full.irisinvite "$HOST:$WDF/full.irisinvite"
+  scp -q $B/bundle_wg/winfriend.irisinvite "$HOST:$WDF/b/wg.irisinvite"; scp -q $B/full.irisinvite "$HOST:$WDF/b/full.irisinvite"
   scp -q /data/projects/vr_iris/tools/wireguard/$(awk '{print $2}' $I/wireguard.sha256) "$HOST:$WDF/wireguard-amd64.msi"     # (for the clean-up's msiexec /x)
-  o=$(CHK wg "$WD\\VRIris-Setup.exe" "$WD\\full.irisinvite" iristest); r=$(js WG "$o")
+  o=$(CHK wg "$WD\\VRIris-Setup.exe" "$WD\\b\\full.irisinvite" iristest); r=$(js WG "$o")
   "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if r.get("rc")==3 and r.get("service")=="none" and not r.get("wireguard") else "FAIL")+" I6a a full-tunnel bundle (AllowedIPs 0.0.0.0/0) is refused before anything is installed: rc %s, WireGuard installed %s"%(r.get("rc"),r.get("wireguard")))' "$r"
-  o=$(CHK wg "$WD\\VRIris-Setup.exe" "$WD\\wg.irisinvite" iristest); r=$(js WG "$o"); echo "$r" > $B/wg.json
+  o=$(CHK wg "$WD\\VRIris-Setup.exe" "$WD\\b\\wg.irisinvite" iristest); r=$(js WG "$o"); echo "$r" > $B/wg.json
   "$PY" -I -c '
 import json,sys; r=json.loads(sys.argv[1] or "{}")
 print(("PASS" if r.get("rc")==0 and r.get("wireguard") and r.get("sig")=="Valid" and "WireGuard LLC" in r.get("signer","") else "FAIL")+" I6 WireGuard installed silently (signer %r, %s)"%(r.get("signer"),r.get("sig")))
@@ -137,7 +138,7 @@ fi
 o=$(CHK uninstall); r=$(js UNINST "$o")
 "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left") if r.get(k)]
 print(("PASS" if r.get("rc")==0 and not left else "FAIL")+" I5 uninstall: game, invite, shortcuts, registry gone (left: %s %s)"%(left or "nothing", r.get("files_left") or ""))' "$r"
-ssh $HOST "rmdir /s /q $WD\\friend_appdata $WD\\friend_shots 2>nul & del $WD\\*.irisinvite $WD\\gui\\*.irisinvite $WD\\gui\\goodkey.txt 2>nul" >/dev/null 2>&1
+ssh $HOST "rmdir /s /q $WD\\friend_appdata $WD\\friend_shots $WD\\b 2>nul & del $WD\\*.irisinvite $WD\\gui\\*.irisinvite $WD\\gui\\goodkey.txt 2>nul" >/dev/null 2>&1
 
 # stills: ≤ 900 px, JPEG ≤ 150 KB
 for f in $B/shots/*.png; do [ -f "$f" ] || continue

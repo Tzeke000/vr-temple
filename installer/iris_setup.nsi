@@ -127,25 +127,29 @@ Function .onInit
   StrCpy $DoWG 0
   StrCpy $WGTunnel "iris"
   ${GetParameters} $R9
-  ; a bundle: /BUNDLE=path, else the first *.irisinvite next to Setup.exe
+  ; a bundle: /BUNDLE=path (a bad one is an error), else the first VALID *.irisinvite next to Setup.exe — a stray or broken
+  ; file there is skipped (11-03 win101 I1b: the first one alphabetically was a broken file and the silent install quit)
   ClearErrors
   ${GetOptions} $R9 "/BUNDLE=" $R0
-  ${If} ${Errors}
-    FindFirst $1 $2 "$EXEDIR\*.irisinvite"
-    ${If} $2 != ""
-      StrCpy $R0 "$EXEDIR\$2"
-    ${Else}
-      StrCpy $R0 ""
-    ${EndIf}
-    FindClose $1
-  ${EndIf}
-  ${If} $R0 != ""
+  ${IfNot} ${Errors}
     Call LoadBundle
     ${If} $Bad != ""
     ${AndIf} ${Silent}
       SetErrorLevel 2
       Quit
     ${EndIf}
+  ${Else}
+    FindFirst $1 $2 "$EXEDIR\*.irisinvite"
+    ${DoWhile} $2 != ""
+      StrCpy $R0 "$EXEDIR\$2"
+      Call LoadBundle
+      ${If} $Bad == ""
+        ${Break}
+      ${EndIf}
+      FindNext $1 $2
+    ${Loop}
+    FindClose $1
+    StrCpy $Bad ""
   ${EndIf}
   ClearErrors
   ${GetOptions} $R9 "/KEY=" $R0

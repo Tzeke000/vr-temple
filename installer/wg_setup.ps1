@@ -51,10 +51,18 @@ try {
     if (-not (Test-Path -LiteralPath $Msi)) { Done "FAIL WireGuard installer missing" }
     $sig = Get-AuthenticodeSignature -LiteralPath $Msi
     if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "WireGuard LLC") { Done "FAIL the WireGuard installer's signature isn't WireGuard LLC's ($($sig.Status))" }
-    $p = Start-Process msiexec.exe -ArgumentList @("/i", "`"$Msi`"", "/qn", "/norestart", "DO_NOT_LAUNCH=1") -Wait -PassThru -WindowStyle Hidden
-    if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { Done "FAIL WireGuard install (msiexec $($p.ExitCode))" }
-    for ($i = 0; $i -lt 30 -and -not (Test-Path $wgExe); $i++) { Start-Sleep -Milliseconds 500 }
-    if (-not (Test-Path $wgExe)) { Done "FAIL WireGuard didn't install" }
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $mlog = Join-Path $dir "wireguard_msi.log"
+    # (11-03 win101: once msiexec said OK and no wireguard.exe appeared in 15 s - a verbose log + 2 tries + 60 s now)
+    for ($try = 1; $try -le 2 -and -not (Test-Path $wgExe); $try++) {
+      $p = Start-Process msiexec.exe -ArgumentList @("/i", "`"$Msi`"", "/qn", "/norestart", "DO_NOT_LAUNCH=1", "/l*v", "`"$mlog`"") -Wait -PassThru -WindowStyle Hidden
+      if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010 -and $p.ExitCode -ne 1618) { Done "FAIL WireGuard install (msiexec $($p.ExitCode); log $mlog)" }
+      for ($i = 0; $i -lt 120 -and -not (Test-Path $wgExe); $i++) { Start-Sleep -Milliseconds 500 }
+    }
+    if (-not (Test-Path $wgExe)) {
+      $why = (Get-Content $mlog -EA SilentlyContinue | Select-String -Pattern "Return value 3|Error \d+|1618|Product: WireGuard" | Select -Last 2 | % { $_.Line.Trim() }) -join " / "
+      Done "FAIL WireGuard didn't install (msiexec $($p.ExitCode): $why)"
+    }
   }
 
   # 3) the config, locked down (SYSTEM + Administrators), then the tunnel service (replacing an older one of that name)
