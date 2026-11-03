@@ -30,9 +30,13 @@ function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Millise
 
 $key = (Get-Content (Join-Path $dir "goodkey.txt") -Raw).Trim()
 $p = Start-Process (Join-Path $dir "VRIris-Setup.exe") -PassThru
+# a 336 MB installer first shows a small "verifying installer: N%" window (its CRC check): wait for the WIZARD window
 $h = [IntPtr]::Zero
-for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh(); $h = $p.MainWindowHandle }
-if ($h -eq [IntPtr]::Zero) { L "FAIL no setup window"; exit 1 }
+for ($i = 0; $i -lt 240; $i++) {
+  Start-Sleep -Milliseconds 500; $p.Refresh(); $h = $p.MainWindowHandle
+  if ($h -ne [IntPtr]::Zero -and (Title $h) -like "VR Iris*Setup*") { break }
+}
+if ((Title $h) -notlike "VR Iris*Setup*") { L "FAIL no setup wizard window (last: '$(Title $h)')"; L "done"; exit 1 }
 Start-Sleep 2; [void][W]::SetForegroundWindow($h); Start-Sleep 1
 L "window: $(Title $h)"
 Shot "1_welcome" $h
@@ -41,7 +45,7 @@ Keys "{ENTER}"; Shot "3_invite" $h
 # a WRONG key: the page refuses it with a message box (the box is the foreground window)
 Keys "^a"; Keys "ABCD-0OI1"; Keys "{ENTER}"; Start-Sleep 1
 $mb = [W]::GetForegroundWindow()
-L "after bad key: foreground '$(Title $mb)' (setup '$(Title $h)')"
+L "after bad key: a message box: $($mb -ne $h) (foreground '$(Title $mb)')"
 Shot "4_bad_key" $mb
 Keys "{ENTER}"
 # the right key, typed the messy way a person might (lower case, spaces)

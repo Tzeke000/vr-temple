@@ -39,9 +39,10 @@ switch ($mode) {
     $res = [ordered]@{}
     foreach ($k in $cases.Keys) { $res[$k] = RunSetup $setup $cases[$k] }
     $res["installed anyway"] = Test-Path $inst
-    # a good key typed messily (lower case, spaces) + a server = accepted (then uninstalled again)
-    $messy = $g3.ToLower().Replace("-", " ")
-    $res["messy but good key"] = RunSetup $setup @("/S", "/KEY=`"$messy`"", "/JOIN=example.invalid:7777", "/NOWG")
+    # a good key typed messily (lower case, no dashes) + a server = accepted (then uninstalled again). (Spaces + quotes are
+    # covered by I0 on the key check itself: on a command line they'd be the shell's quoting, not the friend's typing.)
+    $messy = $g3.ToLower().Replace("-", "")
+    $res["messy but good key"] = RunSetup $setup @("/S", "/KEY=$messy", "/JOIN=example.invalid:7777", "/NOWG")
     $res["messy key saved as"] = if (Test-Path "$inst\invite.txt") { if ((Get-Content "$inst\invite.txt" -Raw).Trim() -eq $g3) { "normalised" } else { "WRONG" } } else { "missing" }
     if (Test-Path "$inst\Uninstall.exe") { Start-Process "$inst\Uninstall.exe" -ArgumentList @("/S", "_?=$inst") -Wait -WindowStyle Hidden; Remove-Item "$inst\Uninstall.exe" -Force -EA SilentlyContinue; Remove-Item $inst -Force -Recurse -EA SilentlyContinue }
     J "REFUSE" $res
@@ -79,21 +80,28 @@ switch ($mode) {
     $psi.EnvironmentVariables["IRIS_MODE"] = "desktop"
     $psi.EnvironmentVariables["IRIS_SETUP_AUTO"] = $auto
     $psi.EnvironmentVariables["IRIS_SETUP_SHOTS"] = $shots
-    $p = [System.Diagnostics.Process]::Start($psi)
     $glog = Join-Path $ad "Godot\app_userdata\VR Iris\logs\godot.log"
-    $t0 = Get-Date; $log = ""
-    while (((Get-Date) - $t0).TotalSeconds -lt $secs) {
-      Start-Sleep 2
-      $log = (Get-Content $glog -Raw -EA SilentlyContinue) + ""
-      if ($log -match "\[net\] online" -and $log -match "\[setup\] wizard (finished|skipped)") { Start-Sleep 4; break }
-      if ($p.HasExited) { break }
+    $crashes = @()
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+      $p = [System.Diagnostics.Process]::Start($psi)
+      $t0 = Get-Date; $log = ""
+      while (((Get-Date) - $t0).TotalSeconds -lt $secs) {
+        Start-Sleep 2
+        $log = (Get-Content $glog -Raw -EA SilentlyContinue) + ""
+        if ($log -match "\[net\] online" -and $log -match "\[setup\] wizard (finished|skipped)") { Start-Sleep 4; break }
+        if ($p.HasExited) { break }
+      }
+      # (11-03: once the game died 5 s in, before its log opened - WER 0xc06d007f, a delay-load failure in engine start-up on this
+      #  GPU-less VM; not reproducible after. Report it and retry once rather than call the install broken.)
+      if ($p.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 20 -and $log -eq "") { $crashes += "exit 0x{0:x} at start" -f $p.ExitCode; continue }
+      break
     }
     $alive = -not $p.HasExited
     if ($alive) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
     Start-Sleep 1
     $log = (Get-Content $glog -Raw -EA SilentlyContinue) + ""
     $cfg = Join-Path $ad "Godot\app_userdata\VR Iris\settings.cfg"
-    J "LAUNCH" ([ordered]@{ target = $l.target; args = $l.args; secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); exited_early = -not $alive
+    J "LAUNCH" ([ordered]@{ target = $l.target; args = $l.args; start_crashes = $crashes; secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); exited_early = -not $alive
       shots = @(Get-ChildItem $shots -Filter *.png -EA SilentlyContinue | % Name)
       settings = @(Get-Content $cfg -EA SilentlyContinue | ? { $_ -match '^(name|avatar|height_m|done)=' } | % { "$_" }) })
     "=== LOG"
@@ -117,7 +125,8 @@ switch ($mode) {
     $route = @(Get-NetRoute -EA SilentlyContinue | ? { $_.InterfaceAlias -eq $tun } | % DestinationPrefix)
     J "WG" ([ordered]@{ rc = $rc; wireguard = Test-Path $wgExe; signer = $(if ($sig) { $sig.SignerCertificate.Subject } else { "" }); sig = $(if ($sig) { "$($sig.Status)" } else { "" })
       service = $(if ($svc) { "$($svc.Status)" } else { "none" }); conf_readers = $acl; routes = $route
-      reg_tunnel = (Get-ItemProperty "HKCU:\Software\VR Iris" -EA SilentlyContinue).WGTunnel })
+      reg_tunnel = (Get-ItemProperty "HKCU:\Software\VR Iris" -EA SilentlyContinue).WGTunnel
+      result = (Get-Content (Join-Path $inst "tools\wg_last.txt") -Raw -EA SilentlyContinue) + "" })
   }
   "wgclean" {
     $msi = $args[1]; $tun = $args[2]

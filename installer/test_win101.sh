@@ -69,7 +69,7 @@ o=$(CHK refuse "$WD\\VRIris-Setup.exe" "$WD\\bad.irisinvite"); r=$(js REFUSE "$o
 import json,sys; r=json.loads(sys.argv[1] or "{}")
 bad=[k for k,v in r.items() if k not in ("installed anyway","messy but good key","messy key saved as") and v!=2]
 print(("PASS" if r and not bad and r.get("installed anyway") is False else "FAIL")+" I1 silent installs with a bad key / server / bundle are refused (exit 2, nothing installed): "+", ".join("%s=%s"%(k,v) for k,v in r.items() if k not in ("messy but good key","messy key saved as")))
-print(("PASS" if r.get("messy but good key")==0 and r.get("messy key saved as")=="normalised" else "FAIL")+" I1b a messy but right key (lower case, spaces) is accepted and saved normalised: rc=%s, %s"%(r.get("messy but good key"),r.get("messy key saved as")))' "$r"
+print(("PASS" if r.get("messy but good key")==0 and r.get("messy key saved as")=="normalised" else "FAIL")+" I1b a messy but right key (lower case, no dashes) is accepted and saved normalised: rc=%s, %s"%(r.get("messy but good key"),r.get("messy key saved as")))' "$r"
 
 # ---- I2 install from the bundle
 o=$(CHK install "$WD\\VRIris-Setup.exe" "$WD\\winfriend.irisinvite"); r=$(js INST "$o"); echo "$r" > $B/inst.json
@@ -92,19 +92,21 @@ o=$(DESK 420 "$WD\\inst_check.ps1" launch 360 "$WD\\friend_appdata" "$WD\\friend
 r=$(js LAUNCH "$o")
 pages=$(grep -ao "\[setup\] page [a-z]*" <<<"$o" | awk '{print $3}' | uniq | tr '\n' ' ')
 ws=$(grep -an -m1 "\[setup\] wizard shown" <<<"$o" | cut -d: -f1); fin=$(grep -an -m1 "\[setup\] wizard finished" <<<"$o" | cut -d: -f1); on=$(grep -an -m1 "\[net\] online" <<<"$o" | cut -d: -f1)
+sc=$(grep -ao '"start_crashes":\[[^]]*\]' <<<"$r"); [ "$sc" != '"start_crashes":[]' ] && echo "  (note: the game died at start and was retried: $sc)"
 [ -n "$ws" ] && grep -aq "\[setup\] the join waits" <<<"$o" && pass "I3 first start from the desktop shortcut (no args, exported build): the setup wizard opens, the join waits for it" || fail "I3 wizard shown=$ws; $(grep -a '\[setup\]\|\[net\]' <<<"$o" | head -5 | tr '\n' ' ')"
 [ "$pages" = "welcome name avatar body comfort controls done " ] && [ -n "$fin" ] && pass "I3b every page, finished: $pages" || fail "I3b pages: $pages finished=$fin"
 [ -n "$on" ] && [ -n "$fin" ] && [ "$on" -gt "$fin" ] && grep -q 'WinFriend.*shown as "Win Friend"' $B/srv.log && pass "I3c then online via join.txt + invite.txt: the server welcomed WinFriend shown as \"Win Friend\"" \
   || fail "I3c online=$on finished=$fin server: $(grep 'welcome' $B/srv.log | tail -1)"
 for f in $(grep -ao '"[0-9]_[a-z]*\.png"' <<<"$r" | tr -d '"'); do scp -q "$HOST:$WDF/friend_shots/$f" $B/shots/win_game_$f 2>/dev/null; done
 
-# ---- I4 the GUI in the VM's desktop session (a one-off scheduled task; reinstalls over I2 = an upgrade in place)
+# ---- I4 the GUI in the VM's desktop session (a one-off scheduled task) — on a clean PC: I2's copy goes first
+CHK uninstall >/dev/null
 DESK 700 "$WD\\gui\\gui_walk.ps1" "$WD\\gui" > $B/gui_task.txt
 gl=$(ssh $HOST "type $WD\\gui\\gui.log 2>nul" | tr -d '\r'); printf '%s\n' "$gl" > $B/gui.log
 for f in 1_welcome 2_folder 3_invite 4_bad_key 5_invite_typed 6_finish 7_first_launch; do scp -q "$HOST:$WDF/gui/shots/$f.png" $B/shots/gui_$f.png 2>/dev/null; done
 n=$(ls $B/shots/gui_*.png 2>/dev/null | wc -l)
 grep -q "installed: True, invite: True" <<<"$gl" && pass "I4 GUI install: welcome → folder → invite (filled from the bundle) → install → finish ($n stills)" || fail "I4 GUI: $(tail -4 <<<"$gl" | tr '\n' ' ')"
-grep -q "after bad key: foreground" <<<"$gl" && [ -f $B/shots/gui_4_bad_key.png ] && pass "I4b a wrong key is refused with a message ($(grep -o "after bad key: foreground '[^']*'" <<<"$gl"))" || fail "I4b no bad-key box"
+grep -q "after bad key: a message box: True" <<<"$gl" && [ -f $B/shots/gui_4_bad_key.png ] && pass "I4b a wrong key is refused with a message box" || fail "I4b no bad-key box ($(grep -o 'after bad key.*' <<<"$gl"))"
 grep -q "game started by Finish: True" <<<"$gl" && pass "I4c Finish starts the game ($(grep -o 'wizard up after [0-9]* s' <<<"$gl" || echo 'wizard not seen in time'))" || fail "I4c Finish didn't start the game"
 echo 'Remove-Item "$env:APPDATA\Godot\app_userdata\VR Iris" -Recurse -Force -EA SilentlyContinue' | bash $RPS $HOST - >/dev/null 2>&1   # (the GUI run's player data: the VM had none)
 
@@ -122,7 +124,7 @@ if [ "${WIN_WG:-0}" = 1 ]; then
   "$PY" -I -c '
 import json,sys; r=json.loads(sys.argv[1] or "{}")
 print(("PASS" if r.get("rc")==0 and r.get("wireguard") and r.get("sig")=="Valid" and "WireGuard LLC" in r.get("signer","") else "FAIL")+" I6 WireGuard installed silently (signer %r, %s)"%(r.get("signer"),r.get("sig")))
-print(("PASS" if r.get("service")=="Running" and r.get("reg_tunnel")=="iristest" else "FAIL")+" I6b the tunnel service is running (%s)"%r.get("service"))
+print(("PASS" if r.get("service")=="Running" and r.get("reg_tunnel")=="iristest" else "FAIL")+" I6b the tunnel service is running (%s; installer said: %s)"%(r.get("service"),(r.get("result") or "").strip()))
 rd=[x for x in (r.get("conf_readers") or []) if "SYSTEM" not in x and "Administrators" not in x]
 print(("PASS" if r.get("conf_readers") and not rd else "FAIL")+" I6c the tunnel config (private key) is readable by SYSTEM + Administrators only: %s"%r.get("conf_readers"))
 rt=[x for x in (r.get("routes") or []) if not x.startswith("10.") and not x.startswith("ff") and not x.startswith("fe80") and x not in ("224.0.0.0/4","255.255.255.255/32")]

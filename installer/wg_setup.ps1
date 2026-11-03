@@ -66,14 +66,20 @@ try {
     & $wgExe /uninstalltunnelservice $Tunnel | Out-Null
     for ($i = 0; $i -lt 20 -and (Get-Service -Name $svc -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
   }
-  & $wgExe /installtunnelservice $conf | Out-Null
-  $st = ""
-  for ($i = 0; $i -lt 30; $i++) {
-    $s = Get-Service -Name $svc -ErrorAction SilentlyContinue
-    if ($s) { $st = "$($s.Status)"; if ($st -eq "Running") { break } }
-    Start-Sleep -Milliseconds 500
+  # (right after a fresh MSI install the first /installtunnelservice can come back with nothing created: up to 3 tries,
+  #  each given 15 s to show a running service; wireguard.exe is a GUI program, so wait for it explicitly)
+  $st = ""; $how = ""
+  for ($try = 1; $try -le 3 -and $st -ne "Running"; $try++) {
+    $p = Start-Process -FilePath $wgExe -ArgumentList @("/installtunnelservice", "`"$conf`"") -Wait -PassThru -WindowStyle Hidden
+    $how = "try $try exit $($p.ExitCode)"
+    for ($i = 0; $i -lt 30; $i++) {
+      $s = Get-Service -Name $svc -ErrorAction SilentlyContinue
+      if ($s) { $st = "$($s.Status)"; if ($st -eq "Running") { break } }
+      Start-Sleep -Milliseconds 500
+    }
+    if ($st -ne "Running" -and (Get-Service -Name $svc -ErrorAction SilentlyContinue)) { & $wgExe /uninstalltunnelservice $Tunnel | Out-Null; Start-Sleep 2 }
   }
-  if ($st -ne "Running") { Done "FAIL the tunnel service didn't start ($st)" }
+  if ($st -ne "Running") { Done "FAIL the tunnel service didn't start ($(if ($st) { $st } else { 'not created' }); $how)" }
   Done "OK WireGuard $((Get-Item $wgExe).VersionInfo.ProductVersion), tunnel $Tunnel running"
 } catch {
   Done ("FAIL " + $_.Exception.Message)

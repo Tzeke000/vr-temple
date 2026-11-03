@@ -377,6 +377,9 @@ Function SetupWG
     FileClose $0
   ${EndIf}
   DetailPrint "WireGuard: $2"
+  FileOpen $0 "$INSTDIR\tools\wg_last.txt" w      ; (the result stays for support: "send Iris tools\wg_last.txt" — no keys in it)
+  FileWrite $0 "$2"
+  FileClose $0
   StrCpy $3 $2 2
   ${If} $3 == "OK"
     WriteRegStr HKCU "${REG}" "WGTunnel" "$WGTunnel"
