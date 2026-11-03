@@ -11,6 +11,9 @@ const TouchGrade = preload("res://scripts/touch_grade.gd")
 ## · {"cmd":"power"} superpowers (powers.gd) · {"cmd":"track","name":…,"on":bool} how smoothly I see someone move (tests).
 ## · {"cmd":"follow","name":"Zeke","dist":3} / {"cmd":"follow","on":false} / {"cmd":"follow"} MY FOLLOW MODE (iris_follow.gd)
 ## · {"cmd":"comm","to":["zeke"]|"all"|"none"} who gets my voice in-ear when I'm out of their earshot (remote_avatar.gd)
+## · {"cmd":"intercom","to":["zeke"]|"all"|"none"} whose voice still reaches MY ears when they're out of earshot (iris_hearing.gd)
+## · {"cmd":"voice","path":…,"face":"Zeke"} speak — and turn my eye to that person first (my voice is directional: Zeke 10-28
+##   "face me while you talk — you're muffled, you turned away"); skipped while my follow mode owns my gaze
 ## I FLOAT (Zeke: "you float"): no gravity, no walking — I glide toward a target at a calm speed.
 ## MY PHYSICS (Zeke 10-23: "the physics for your own avatar and how you're going to interact with the world —
 ## what should happen and what shouldn't") — the rules, in full → research/iris_body_physics_rules_2026-10-23.md:
@@ -195,6 +198,20 @@ func get_pose() -> Dictionary:
 		var d := _look_at - _pos
 		if d.length() > 0.05: head = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), _pos)
 	return {"head": head, "left": _hand_xf("L", head), "right": _hand_xf("R", head)}
+
+## turn my eye to a person by name (their head) before I talk to them → "Name" when done, else "" + why in the log
+func _face_person(name: String) -> String:
+	var want := name.strip_edges().to_lower()
+	if want == "" or (follow != null and follow.active and follow.look): return ""
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		var nm := str(Net.names.get(id, ra.display_name))
+		if nm.to_lower() != want or not is_instance_valid(ra) or ra.get("_head") == null: continue
+		var hp: Vector3 = ra._head.global_position
+		if hp.distance_to(_pos) > Voice.MAX_HEAR_M: return ""        # out of earshot: turning won't carry my voice to them
+		_look_at = hp; _look_set = true
+		return nm
+	return ""
 
 ## MY GAZE TURNS, IT DOESN'T SNAP (10-25, Zeke in VR "your arms wiggle a lot"): a look used to jump my whole eye to the
 ## new direction in one tick — everyone saw a 40° turn in ~33 ms and my cables got flung. Now a quick critically-damped
@@ -1481,9 +1498,12 @@ func _handle(r: Dictionary) -> Dictionary:
 		"voice":                              # speak aloud in the world: a WAV my mouth rendered
 			var path := str(r.get("path", ""))
 			if not path.begins_with("/tmp/iris_vr_voice/") or ".." in path: return {"ok": false, "error": "path must be under /tmp/iris_vr_voice/"}
+			var faced := _face_person(str(r.get("face", ""))) if r.has("face") else ""
 			var secs: float = Voice.speak_wav(path)
 			if secs < 0: return {"ok": false, "error": "not a 16-bit PCM wav"}
-			return {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
+			var out := {"ok": true, "seconds": snappedf(secs, 0.01), "heard_by": Net._remotes.size()}
+			if r.has("face"): out["faced"] = faced
+			return out
 		"hush":                               # fade_ms (10-31): trail off over that long instead of a hard cut
 			var left: float = Voice.stop_speaking(clampf(float(r.get("fade_ms", 0.0)), 0.0, 2000.0))
 			return {"ok": true, "fading_s": snappedf(left, 0.01)}
@@ -1700,6 +1720,14 @@ func _handle(r: Dictionary) -> Dictionary:
 				var lst: Array = (["*"] if tv == "all" else ([] if tv == "none" else [tv])) if tv is String else (tv as Array)
 				Net.iris_comm_to = Net.clean_comm(lst); Net.send_iris_comm(Net.iris_comm_to)
 			return {"ok": true, "comm_to": Net.iris_comm_to, "note": "each listener can also turn it off / set its volume (Settings ▸ Audio)"}
+		"intercom":                           # whose voice reaches MY ears out of earshot (via "intercom"): to = [names] | "all" | "none"
+			var ears = Net.get_node_or_null("IrisHearing")
+			if ears == null: return {"ok": false, "error": "no ears"}
+			var tv = r.get("to", null)
+			if tv != null:
+				var lst: Array = (["*"] if tv == "all" else ([] if tv == "none" else [tv])) if tv is String else (tv as Array)
+				ears.intercom_to = Net.clean_comm(lst)
+			return {"ok": true, "intercom": ears.intercom_to, "switch_m": snappedf(ears.intercom_switch_m(), 0.1)}
 		"blind":                              # TESTS ONLY (local worlds): my sight off — {"on": bool}
 			if not _test_world(): return {"ok": false, "error": "blind is for local test worlds only"}
 			blind = bool(r.get("on", true)); return {"ok": true, "blind": blind}
