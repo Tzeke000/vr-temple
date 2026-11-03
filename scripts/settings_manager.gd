@@ -44,7 +44,11 @@ func _ready() -> void:
 	_apply_all()
 
 func get_value(section: String, key: String) -> Variant:
-	return _cfg.get_value(section, key, DEFAULTS.get(section, {}).get(key))
+	var d = DEFAULTS.get(section, {}).get(key)
+	# (night-1103) a key with no default and nothing saved (e.g. debug/break_log, read on every judged hit): ConfigFile errors
+	# "Couldn't find … and no default was given" when the default is null — ~1000 lines a suite on the server
+	if d == null and not _cfg.has_section_key(section, key): return null
+	return _cfg.get_value(section, key, d)
 
 func set_value(section: String, key: String, value: Variant) -> void:
 	_overridden.erase(section + "/" + key)          # set for real ⇒ saved from now on
