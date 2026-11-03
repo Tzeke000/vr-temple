@@ -4,6 +4,8 @@ extends Node
 ## Everything applies LIVE (no restart) except fullscreen on some platforms.
 
 signal changed(section: String, key: String, value: Variant)
+signal setup_finished                               ## (friends-1103) the first-launch wizard ended (finished or skipped)
+signal setup_released                               ## …or its panel was closed half-way: either way the join may go ahead
 
 const PATH := "user://settings.cfg"
 const BUSES := ["Music", "SFX", "Voice"]
@@ -26,6 +28,7 @@ const DEFAULTS := {
 	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": ""},
 	"archery": {"rest_side": "draw_hand"},       ## arrow side: draw_hand (Zeke 10-26, thumb-draw) | bow_hand (Western 3-finger)
 	"powers": {"power": ""},                     ## my chosen superpower (powers.gd LIST) — the server still decides
+	"setup": {"done": false, "version": 0, "skipped": false},   ## (friends-1103) the first-launch wizard (setup_wizard.gd)
 }
 
 var _cfg := ConfigFile.new()
@@ -34,8 +37,13 @@ func _ready() -> void:
 	_ensure_buses()
 	if _cfg.load(save_path) != OK:
 		print("[settings] no saved settings yet — using defaults")
-	elif not _cfg.has_section_key("graphics", "preset"):
-		_cfg.set_value("graphics", "preset", "custom")   # (11-02) an install from before auto-detect: the player's own values stay
+		fresh_install = true
+	else:
+		if not _cfg.has_section_key("graphics", "preset"):
+			_cfg.set_value("graphics", "preset", "custom")   # (11-02) an install from before auto-detect: the player's own values stay
+		if not _cfg.has_section_key("setup", "done"):
+			# (friends-1103) a player from before the wizard (Zeke, the tower): already set up — never shown it
+			_cfg.set_value("setup", "done", true); _cfg.set_value("setup", "version", SetupFlow.VERSION)
 	for section in DEFAULTS:
 		for key in DEFAULTS[section]:
 			if not _cfg.has_section_key(section, key):
@@ -62,6 +70,34 @@ func set_value(section: String, key: String, value: Variant) -> void:
 		if key == "preset": _preset_chosen(str(value))
 		elif key == "renderer": _renderer_chosen(str(value))
 		elif key in GpuProfile.PRESET_KEYS and not _applying_preset: _knob_tuned()
+
+## ---------- FIRST-LAUNCH SETUP (friends-1103) ----------
+## A friend's first start (no settings.cfg yet) opens the setup wizard (setup_wizard.gd, in the settings panel) once the
+## loading cover is off; the join waits for it (world._auto_join) so the name/avatar/height they pick go in the hello.
+## Only an EXPORTED build does this on its own (dev/harness runs make fresh user dirs all the time): IRIS_SETUP=1 forces
+## it anywhere, IRIS_SETUP=0 never. Done = never again; Settings ▸ You ▸ "Run setup again" re-runs it.
+var fresh_install := false                          ## no settings.cfg at start
+
+func setup_due() -> bool:
+	var env := OS.get_environment("IRIS_SETUP")
+	if env == "0" or DisplayServer.get_name() == "headless": return false
+	if bool(get_value("setup", "done")) and int(get_value("setup", "version")) >= SetupFlow.VERSION: return false
+	return env == "1" or OS.has_feature("template")
+
+## the wizard ended: never shown again (skipped = "Skip setup" — the values it had applied stay)
+func finish_setup(skipped: bool) -> void:
+	set_value("setup", "skipped", skipped)
+	set_value("setup", "version", SetupFlow.VERSION)
+	set_value("setup", "done", true)
+	print("[setup] wizard %s" % ("skipped" if skipped else "finished"))
+	setup_finished.emit()
+	setup_released.emit()
+
+## the panel closed with the wizard half-way (≡ / Tab / Esc): the join goes ahead (nobody is kept offline by it); the
+## wizard is still there when the panel opens again, and shows again next start until it's finished or skipped
+func setup_paused() -> void:
+	print("[setup] wizard closed half-way — joining anyway (it comes back with the menu / next start)")
+	setup_released.emit()
 
 ## ---------- GPU AUTO-DETECT (client-load-1102, Zeke 11-02) ----------
 ## First launch (or a different GPU than last time) with preset "auto": the adapter → a preset (gpu_profile.gd) is applied and

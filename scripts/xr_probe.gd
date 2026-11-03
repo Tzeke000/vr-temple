@@ -54,6 +54,7 @@ func _physics_process(delta: float) -> void:
 		"palm_from_grip": rig._palm_from_grip, "menu": rig.menu_panel.visible, "wrist": _wrist(),
 		"vignette_layers": rig.vignette.get_node("Mesh").layers, "cam_cull": rig.camera.cull_mask, "mic_on": Settings.get_value("audio", "mic_on"), "fbt": _fbt(), "chand": _chand(), "held": _held_ids(), "watch": _watched(), "grabdbg": grab_debug(), "run": _run(),
 		"gest": rig.gestures.shown if rig.get("gestures") else [], "mocap": {"rec": rig.mocap.recording, "frames": rig.mocap.frames, "path": ProjectSettings.globalize_path(rig.mocap.path) if rig.mocap.path != "" else ""} if rig.get("mocap") else {}, "gest_rt": _gest_rt(), "shards": _shards_info(), "palm_l_pos": _v(rig.palm_l.global_position), "palm_r_pos": _v(rig.palm_r.global_position), "climbing": _climbing(), "mantle": {"active": rig.mantle.active, "last": rig.mantle.last} if rig.get("mantle") else {}, "kick": (rig.kicker.last if rig.get("kicker") else {}), "palm_r_tip": _v(rig.palm_r.global_transform * Vector3(0, 0, -0.095)), "palm_r_z": _v(rig.palm_r.global_basis.z)}
+	d["setup"] = _setup_state()                                               # (friends-1103) the setup wizard in the panel
 	d["touch_n"] = rig.touch_count if "touch_count" in rig else -1
 	d["touch"] = rig.touch_log.slice(-8) if "touch_log" in rig else []          # graded touches (touch_grade.gd), newest last
 	if rig.get("pointer"):                                                     # the menu laser: drawn? on what? how far?
@@ -924,6 +925,14 @@ static func _vp_world(v3: Node3D, p: Vector2) -> Array:
 
 ## (10-29, Zeke's three menu fixes) the settings panel as the laser sees it: named widgets' world centres, open dropdowns +
 ## their items, the page scroll, the focused text field, the VR keyboard + its keys. {"tab":i} switches tab first.
+## (friends-1103, xr_setup.py) the first-launch wizard: up? which page? Next allowed? + Settings' setup bookkeeping
+func _setup_state() -> Dictionary:
+	var root = rig.menu_panel.get("scene_node")
+	var w = root.get("wizard") if root else null
+	var on: bool = w != null and is_instance_valid(w)
+	return {"on": on, "step": w.flow.step() if on else "", "next_off": w._next.disabled if on else true, "hint": w._hint.text if on else "",
+		"done": bool(Settings.get_value("setup", "done")), "due": Settings.setup_due()}
+
 func _menu_ui(c: Dictionary) -> void:
 	var mp = rig.menu_panel; var root = mp.get("scene_node")
 	if root == null: _line({"ev": "mark", "name": "menu_ui", "error": "no panel"}); return

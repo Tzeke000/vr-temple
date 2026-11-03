@@ -786,7 +786,7 @@ func _on_server_gone() -> void:
 	_hb_last = -1.0                                   # (re-armed by the next server's first heartbeat)
 	tugs.clear()
 	for id in _remotes.keys(): _remove_remote(id)
-	names.clear(); _accepted = false; is_admin = false
+	names.clear(); nicks.clear(); _accepted = false; is_admin = false
 	Props.reset_owners()
 	roster_changed.emit()
 	_set_status("disconnected from the server")
@@ -921,6 +921,7 @@ func _check_hello(id: int, name_: String, code: String, kind: String, admin_code
 		print("[net] reject %d: temple full (%d)" % [id, MAX_PEERS])
 		return {"why": "the temple is full"}
 	name_ = name_.strip_edges().left(24)
+	var asked := name_                                # (friends-1103) the name the player picked — a display name at most
 	code = code.strip_edges().to_upper()
 	# Personal invites (preferred): once any exist, the shared join code stops working.
 	_cfg.load(SERVER_CFG)
@@ -968,7 +969,7 @@ func _check_hello(id: int, name_: String, code: String, kind: String, admin_code
 	if key_id != "": _peer_key[id] = code              # reserved from now (a racing second hello is IN_USE)
 	_last_seen[id] = Time.get_ticks_msec() / 1000.0
 	var admin := not owner_remote and (invite_admin or (admin_code.strip_edges() != "" and admin_code.strip_edges().to_upper() == _admin_code))
-	return {"name": name_, "kind": kind, "admin": admin, "key_id": key_id, "avatar": avatar, "h": height_m, "arm": arm}
+	return {"name": name_, "kind": kind, "admin": admin, "key_id": key_id, "avatar": avatar, "h": height_m, "arm": arm, "asked": asked}
 
 ## the engine admitted an authenticated peer: it joins the temple
 func _admit(id: int, a: Dictionary) -> void:
@@ -979,8 +980,11 @@ func _admit(id: int, a: Dictionary) -> void:
 	_last_seen[id] = Time.get_ticks_msec() / 1000.0
 	var admin: bool = a.admin
 	if admin: admins[id] = true                       # (before the look: only admins may share an avatar, audit M1)
-	looks[id] = _clean_look(a.avatar, a.h, id, a.arm)
-	print("[net] welcome %d = %s (%s)%s%s" % [id, name_, a.kind, " [admin]" if admin else "", (" key %s…" % a.key_id) if a.key_id != "" else ""])
+	var nk := clean_nick(str(a.get("asked", "")), name_, _taken_names(id), _owner_names() + _invite_names(name_))
+	if nk != "": nicks[id] = nk
+	looks[id] = _with_nick(id, _clean_look(a.avatar, a.h, id, a.arm))
+	print("[net] welcome %d = %s (%s)%s%s%s" % [id, name_, a.kind, " [admin]" if admin else "", (" key %s…" % a.key_id) if a.key_id != "" else "",
+		(" shown as \"%s\"" % nk) if nk != "" else ""])
 	welcome.rpc_id(id, names, stage_on, stage_xf, admin, looks)
 	if world and world.daynight: daytime.rpc_id(id, world.daynight.phase)
 	for sid in sits: peer_sit.rpc_id(id, sid, true, sits[sid])
@@ -1011,6 +1015,8 @@ func welcome(roster: Dictionary, stage: bool, sxf: Transform3D, admin: bool, ros
 	_retry_delay = 2.0
 	if _dropped: _dropped = false; _notice("back online — the temple is synced again")
 	names = roster
+	nicks.clear()
+	for id in roster_looks: _nick_from_look(int(id), roster_looks[id])
 	tugs.clear()
 	AvatarBodyList.wear_owned(str(roster.get(multiplayer.get_unique_id(), "")))   # e.g. Bee's first visit ⇒ his bee
 	for id in roster.keys():
@@ -1032,6 +1038,7 @@ func rejected(reason: String) -> void:
 func player_joined(id: int, name_: String, look: Array) -> void:
 	names[id] = name_
 	looks[id] = look
+	_nick_from_look(id, look)
 	_ensure_remote(id, name_)
 	player_arrived.emit(id)
 	roster_changed.emit()
@@ -1039,7 +1046,7 @@ func player_joined(id: int, name_: String, look: Array) -> void:
 
 @rpc("authority", "reliable")
 func player_left(id: int) -> void:
-	names.erase(id)
+	names.erase(id); nicks.erase(id)
 	powers.peer_gone(id)
 	_drop_tugs_of(id, false)
 	_remove_remote(id)
@@ -1445,6 +1452,48 @@ func _my_arm_scale() -> float:
 ## a look onto a remote ([avatar, height] from an older server, [avatar, height, arm_scale] now)
 static func apply_look(ra: Node, look: Array) -> void:
 	ra.set_look(look[0], look[1], float(look[2]) if look.size() > 2 else 1.0)
+	if look.size() > 3 and look[3] is String and str(look[3]) != "" and ra.has_method("set_shown_name"): ra.set_shown_name(str(look[3]))
+
+## ---------- DISPLAY NAMES (friends-1103: the setup wizard's "make a username") ----------
+## WHO you are stays the invite's name (names[id]: permissions, Iris's checks, kicks, the calibration store — audit H1).
+## The name you picked in the wizard (sent as the hello's "name") is only what people SEE (your tag, the roster) and only
+## if it's safe: a good name (SetupFlow.name_error), not someone else's — an owner, another invite holder, anyone online
+## (their invite name or the name they show) — and different from your invite name. Refused ⇒ you show as your invite name.
+## Rides the look ([avatar, h, arm, nick]): no new RPC, an older client ignores the 4th element.
+var nicks := {}                 ## server + clients: peer_id -> the display name shown for them (absent = names[id])
+
+static func clean_nick(asked: String, own: String, taken: Array, reserved: Array) -> String:
+	var n := asked.strip_edges()
+	if n == "" or SetupFlow.name_error(n) != "": return ""
+	var low := n.to_lower()
+	if low == own.strip_edges().to_lower(): return ""               # = my invite name: nothing to show differently
+	if low == own.trim_suffix(REMOTE_SUFFIX).strip_edges().to_lower(): return ""
+	for t in taken + reserved:
+		if str(t).strip_edges().to_lower() == low: return ""
+	return n
+
+## what to call a player in the UI (their display name, else their identity)
+func shown_name(id: int) -> String:
+	return str(nicks.get(id, names.get(id, "?")))
+
+func _with_nick(id: int, look: Array) -> Array:
+	return look + [str(nicks[id])] if nicks.has(id) else look
+
+## every name already in use for someone OTHER than `id`: identities + display names (case kept; compared lower)
+func _taken_names(id: int) -> Array:
+	var out := []
+	for k in names: if k != id: out.append(str(names[k]).trim_suffix(REMOTE_SUFFIX))
+	for k in nicks: if k != id: out.append(str(nicks[k]))
+	return out
+
+## every invite holder's name but `own`'s (server.cfg) — nobody wears a friend's name while they're offline either
+func _invite_names(own: String) -> Array:
+	var out := []
+	if not _cfg.has_section("invites"): return out
+	for k in _cfg.get_section_keys("invites"):
+		var inv = _cfg.get_value("invites", k)
+		if inv is Dictionary and str(inv.get("name", "")).to_lower() != own.trim_suffix(REMOTE_SUFFIX).to_lower(): out.append(str(inv.get("name", "")))
+	return out
 
 ## Private (bought) avatars: shared VRChat-style through the server (memory-only on friends' PCs,
 ## see avatar_share.gd) unless social/share_avatar is off — then others get my public fallback.
@@ -1458,7 +1507,7 @@ func update_look(avatar: String, height_m: float, arm := 1.0) -> void:
 	if not is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not names.has(id) or not _rate_ok(id, "action") or avatar.length() > 128: return
-	looks[id] = _clean_look(avatar, height_m, id, arm)
+	looks[id] = _with_nick(id, _clean_look(avatar, height_m, id, arm))
 	if _remotes.has(id): apply_look(_remotes[id], looks[id])
 	for other in names.keys():
 		if other != id: look_changed.rpc_id(other, id, looks[id])
@@ -1466,6 +1515,7 @@ func update_look(avatar: String, height_m: float, arm := 1.0) -> void:
 @rpc("authority", "reliable")
 func look_changed(id: int, look: Array) -> void:
 	looks[id] = look
+	_nick_from_look(id, look)
 	if _remotes.has(id): apply_look(_remotes[id], look)
 
 ## ---------- sitting (seats.gd) ----------
@@ -1597,7 +1647,7 @@ func _on_peer_disconnected(id: int) -> void:
 			iris_gun_on = false
 			if iris_comm_to != ["*"]: iris_comm_to = ["*"]; iris_comm_down.rpc(iris_comm_to)   # her next body starts open again
 		names.erase(id)
-		looks.erase(id)
+		looks.erase(id); nicks.erase(id)
 		admins.erase(id)
 		sits.erase(id)
 		Props.reclaim_from(id)
@@ -1610,6 +1660,10 @@ func _on_peer_disconnected(id: int) -> void:
 		roster_changed.emit()
 	_buckets.erase(id); _strikes.erase(id); _flood.erase(id); _peer_key.erase(id); _last_seen.erase(id); _authed.erase(id); _auth_done.erase(id)
 	if is_server: AvatarShare.server_peer_gone(id)
+
+func _nick_from_look(id: int, look) -> void:
+	if look is Array and look.size() > 3 and look[3] is String and str(look[3]) != "": nicks[id] = str(look[3])
+	else: nicks.erase(id)
 
 func _ensure_remote(id: int, name_: String) -> Node3D:
 	if _remotes.has(id): return _remotes[id]

@@ -85,7 +85,7 @@ func _ready() -> void:
 	left.add_child(teleport); teleport.owner = self
 	for tm in teleport.find_children("*", "MeshInstance3D", true, false): Solid.decor(tm)
 	var jump = load(XRT + "functions/movement_jump.tscn").instantiate()
-	jump.jump_button_action = "ax_button"        # Zeke 10-26 (final): JUMP = right A; push-to-talk = triple-tap B (TBD)
+	jump.jump_button_action = "ax_button"        # Zeke 10-26 (final): JUMP = right A (power_web_vr.gd owns it: on RELEASE, tap/hold); triple-tap B = mic on/off
 	right.add_child(jump); jump.owner = self
 	# Right-hand laser pointer (trigger = click) for menus.
 	pointer = load(XRT + "functions/function_pointer.tscn").instantiate()
@@ -688,9 +688,17 @@ func _menu_stick(delta: float) -> void:
 		var at: Vector2 = pointer.last_target.global_to_viewport(pointer.last_collided_at)
 		if root and root.has_method("scroll_at"): root.scroll_at(at, -st.y * MENU_SCROLL_PX_S * delta)
 
+## FIRST-LAUNCH SETUP (friends-1103, world._open_setup): the settings panel in front of me with the setup wizard in it
+func open_setup() -> void:
+	set_menu(true)
+	_menu_root_call("start_wizard_vr")
+
 ## Opens the settings panel ~1.0 m in front of the head, upright, facing you.
 func set_menu(on: bool) -> void:
 	if not on: _menu_root_call("close_transient")        # (10-29) an open dropdown / the keyboard don't outlive the panel
+	if not on and menu_panel.visible:
+		var root = menu_panel.get("scene_node")
+		if root and root.has_method("wizard_on") and root.wizard_on() and Settings.setup_due(): Settings.setup_paused()
 	menu_panel.visible = on
 	menu_panel.enabled = on
 	if not on: _on_text_focus(false)
@@ -1398,7 +1406,7 @@ func _calib_check(who: String, joined: bool) -> void:
 	calib_status = d + ":" + Settings.calib_key(who)
 	match d:
 		"restore": if joined: show_notice("Welcome back — your body calibration is loaded (wrist menu ▸ Calib to redo it)")
-		"prompt": show_notice("First time here? Calibrate your body: wrist menu ▸ Calib (height, arms, the real floor)")
+		"prompt": if not Settings.setup_due(): show_notice("First time here? Calibrate your body: wrist menu ▸ Calib (height, arms, the real floor)")   # (the setup wizard asks itself)
 
 ## SITTING in VR: B on the right controller. Your view drops to the seat (VRChat station style), walking
 ## is off until you press B again; your avatar sits for everyone.
@@ -1419,7 +1427,7 @@ func toggle_sit() -> void:
 	var want: Vector3 = seat.origin + Vector3(0, 0.8, 0) + seat.basis.z * 0.06
 	global_position += want - camera.global_position
 	if own_body: own_body.seat = seat; own_body.seat_floor = _sit_floor
-	Net.send_sit(true, seat); show_notice("Sitting — B to stand")
+	Net.send_sit(true, seat); show_notice("Sitting — wrist menu ▸ Sit to stand up")   # (friends-1103: B never stood you up)
 
 ## CONTEXTUAL LASER (spec P2 "persistent red laser pointer from finger unwanted" → "only show contextual pointer when hovering/
 ## selecting a DISTANT UI target, otherwise hide"): XR Tools (COLLIDE) draws it whenever the ray is on a UI target — even one

@@ -249,6 +249,11 @@ func _apply_visible() -> void:
 	for p in _prims: p.visible = show and body == null and iris == null
 	if _tag: _tag.visible = not _bubble_hidden
 
+## (friends-1103) the display name the server accepted for this player (net.gd nicks) — the tag shows it
+func set_shown_name(n: String) -> void:
+	if n == display_name: return
+	display_name = n; _refresh_tag()
+
 func _refresh_tag() -> void:
 	if not _tag: return
 	_tag.text = display_name + ("  🔊" if _talking and not _muted and not blocked else "") + ("  (muted)" if _muted else "") + ("  (blocked)" if blocked else "")

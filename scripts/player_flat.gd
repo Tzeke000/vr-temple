@@ -48,7 +48,7 @@ func _ready() -> void:
 	_capture(true)
 	# a small HUD hint
 	var lbl := Label.new()
-	lbl.text = "WASD move · Shift run · Space jump · C crouch · E grab (right hand) · T grab (left hand) · F5 3rd person · Tab menu (Build: 1-6, P pen) · Esc free mouse"
+	lbl.text = "WASD move · Shift run · Space jump · C crouch · Q sit · E grab (right hand) · T grab (left hand) · V push-to-talk · F5 3rd person · Tab menu (Build: 1-6, P pen) · Esc free mouse"
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
 	lbl.position = Vector2(16, 12)
@@ -72,6 +72,7 @@ func _ready() -> void:
 	_menu_layer.visible = false
 	add_child(_menu_layer)
 	menu.close_requested.connect(func(): set_menu(false))
+	_menu = menu
 	display_name = Settings.get_value("profile", "name")
 	Settings.changed.connect(_on_setting)
 	Net.notice.connect(show_notice)
@@ -270,9 +271,16 @@ func _input(e: InputEvent) -> void:
 			set_menu(not _menu_layer.visible)
 			get_viewport().set_input_as_handled()
 
+var _menu: Control
 func set_menu(on: bool) -> void:
+	if not on and _menu_layer.visible and _menu.wizard_on() and Settings.setup_due(): Settings.setup_paused()
 	_menu_layer.visible = on
 	_capture(not on)
+
+## FIRST-LAUNCH SETUP (friends-1103, world._open_setup): the settings overlay with the setup wizard in it
+func open_setup() -> void:
+	set_menu(true)
+	_menu.start_wizard(false)
 
 func _apply_look() -> void:
 	rotation.y = _yaw
@@ -666,7 +674,7 @@ func _build_key(k: int) -> void:
 		Build.pen = not Build.pen; show_notice("Pen %s — hold click to draw" % ("ON" if Build.pen else "off")); return
 	var id := Build.selected_id()
 	if id == "":
-		if k in [KEY_Z, KEY_G, KEY_C, KEY_X, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]: show_notice("Nothing selected — grab a piece (E) first")
+		if k in [KEY_Z, KEY_G, KEY_N, KEY_X, KEY_BRACKETLEFT, KEY_BRACKETRIGHT]: show_notice("Nothing selected — grab a piece (E) first")
 		return
 	match k:
 		KEY_Z:
@@ -679,7 +687,7 @@ func _build_key(k: int) -> void:
 			else:
 				if _held: desktop_release(false)
 				Build.op("glue", {"a": id, "b": b}); show_notice("Glued %s to %s" % [b, id])
-		KEY_C: Build.op("copy", {"id": id}); show_notice("Copied")
+		KEY_N: Build.op("copy", {"id": id}); show_notice("Copied (N)")   # (friends-1103) was C — C/Ctrl is crouch
 		KEY_X:
 			if _held: desktop_release(false)
 			Build.op("delete", {"id": id}); show_notice("Deleted")

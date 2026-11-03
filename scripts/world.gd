@@ -171,10 +171,12 @@ func _ready() -> void:
 		_load.world_built()
 		var guard := Node.new(); guard.set_script(load("res://scripts/client_guard.gd")); add_child(guard)   # crash/memory/auto quality
 		Voice.start()
+		_open_setup()
 		_auto_join()
 	else:
 		_spawn_player()                      # desktop or VR rig, same interface
 		Voice.start()
+		_open_setup()
 		_auto_join()
 	Watchdog.mark("world ready")
 	if _bp:
@@ -365,11 +367,27 @@ func _start_dedicated_server() -> void:
 	if Net.start_server(port) != OK:
 		get_tree().quit(1)
 
+## FIRST-LAUNCH SETUP (friends-1103): a friend's first start opens the setup wizard once the loading cover is off (the
+## headset then knows where my head is: the panel goes in front of it); the join waits until it's finished, skipped or
+## closed, so the name / avatar / height picked there go in the hello.
+var setup_open := false
+func _open_setup() -> void:
+	if not Settings.setup_due() or player == null or not player.has_method("open_setup"): return
+	setup_open = true
+	while _load and is_instance_valid(_load) and _load.state != "done": await get_tree().process_frame
+	await get_tree().create_timer(0.5).timeout
+	if is_instance_valid(player): player.open_setup()
+	else: setup_open = false
+
 ## --join=HOST[:PORT] [--code=XXXXXX] on the command line (handy for Parsec/testing).
 func _auto_join() -> void:
 	var j := Net.arg("join")
 	if j == "" and Net.arg("server") == "" and Net.arg("bot") == "": j = Net.join_file     # a friend's join.txt (net.gd)
 	if j == "": return
+	if setup_open:
+		print("[setup] the join waits for the setup wizard")
+		await Settings.setup_released
+		setup_open = false
 	if Net.arg("code") != "": Settings.override("net", "join_code", Net.arg("code"))
 	# --code-file=PATH (my sandboxed bot, audit H2): the invite comes from a root-provisioned systemd credential, so it
 	# never sits on argv where every local user can read it in `ps`. Never print the code itself.

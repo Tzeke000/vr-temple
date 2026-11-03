@@ -23,6 +23,7 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	add_child(v)
+	_v = v
 
 	var title := Label.new(); title.text = "Settings"; title.name = "Title"
 	title.add_theme_font_size_override("font_size", 28)
@@ -35,6 +36,8 @@ func _ready() -> void:
 	v.add_child(tabs)
 
 	var p := _page(tabs, "You")
+	var rs := _btn("Run setup again (name, avatar, height, comfort, controls)", func(): start_wizard(_in_vr()))
+	rs.name = "RunSetup"; p.add_child(rs)
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
 	_slider(p, "Your weight (kg, 0 = from avatar)", "profile", "weight_kg", 0.0, 180.0, 0.5)   # Zeke 10-29: the scale read his avatar at 220 lb
@@ -66,7 +69,7 @@ func _ready() -> void:
 		for id in Net.names.keys():
 			if id == multiplayer.get_unique_id(): continue
 			var row := HBoxContainer.new(); roster.add_child(row)
-			var nl := Label.new(); nl.text = str(Net.names[id]); nl.custom_minimum_size = Vector2(140, 0); row.add_child(nl)
+			var nl := Label.new(); nl.text = Net.shown_name(id) + (" (%s)" % Net.names[id] if Net.nicks.has(id) else ""); nl.custom_minimum_size = Vector2(140, 0); row.add_child(nl)
 			var mb := CheckBox.new(); mb.text = "Mute"; mb.button_pressed = Net.is_muted(id); row.add_child(mb)
 			mb.toggled.connect(func(on: bool): Net.set_muted(id, on))
 			var vs := HSlider.new(); vs.min_value = -30; vs.max_value = 8; vs.step = 1; vs.value = Net.get_volume(id)
@@ -138,11 +141,40 @@ func _ready() -> void:
 	cr.text = FileAccess.get_file_as_string("res://CREDITS.txt") if FileAccess.file_exists("res://CREDITS.txt") else "Credits file missing."
 	p.add_child(cr)
 
-	var close := Button.new(); close.text = "Close"
+	var close := Button.new(); close.text = "Close"; close.name = "Close"
 	close.pressed.connect(func(): close_requested.emit())
 	v.add_child(close)
 
 var tabs: TabContainer
+var _v: VBoxContainer
+
+## ---------- the SETUP WIZARD in this panel (friends-1103, setup_wizard.gd) ----------
+## The wizard takes the panel's place (title, tabs and Close hide) — same laser, keyboard and scrolling. It ends with
+## Finish or Skip setup; the tabs come back and the panel closes (the rig/desktop then joins if a join was waiting).
+signal wizard_ended(skipped: bool)
+var wizard: Control
+
+func start_wizard(vr: bool) -> void:
+	if wizard and is_instance_valid(wizard): return
+	close_transient()
+	for c in _v.get_children(): c.visible = false
+	wizard = load("res://scripts/setup_wizard.gd").new(vr)
+	wizard.host = self
+	_v.add_child(wizard)
+	wizard.ended.connect(func(sk: bool):
+		_v.remove_child(wizard); wizard.queue_free(); wizard = null
+		for c in _v.get_children(): c.visible = true
+		wizard_ended.emit(sk)
+		close_requested.emit())
+
+func start_wizard_vr() -> void: start_wizard(true)
+
+func wizard_on() -> bool:
+	return wizard != null and is_instance_valid(wizard)
+
+## this menu is on the VR panel (a SubViewport inside the XR rig), not the desktop overlay
+func _in_vr() -> bool:
+	return get_viewport() != get_tree().root
 
 ## a tab = a ScrollContainer (named for the tab) holding the page's VBox — long pages scroll instead of growing the
 ## panel past its viewport (they were clipped off the bottom in VR)
@@ -169,7 +201,7 @@ static func _can_scroll(b: ScrollBar) -> bool:
 ## the scrollbars of everything scrollable under `pos` (viewport coords) in the open tab, innermost first
 func _bars_at(pos: Vector2) -> Array:
 	var out := []
-	var root_c := tabs.get_current_tab_control() if tabs else null
+	var root_c := _scroll_root()
 	if root_c == null: return out
 	var cands: Array = [root_c] + root_c.find_children("*", "ScrollContainer", true, false) + root_c.find_children("*", "RichTextLabel", true, false)
 	var hits := []
@@ -192,6 +224,11 @@ func _bar_set(b: ScrollBar, v: float) -> float:
 func _bar_pos(b: ScrollBar) -> float:
 	var f: float = _acc.get(b.get_instance_id(), b.value)
 	return f if absf(f - b.value) < 1.0 else b.value
+
+## what scrolls: the wizard's page while it's up, else the open tab
+func _scroll_root() -> Control:
+	if wizard_on(): return wizard.page_scroll
+	return tabs.get_current_tab_control() if tabs else null
 
 ## scroll whatever is under `pos` by `px` layout pixels (+ = further down); returns true if something moved
 func scroll_at(pos: Vector2, px: float) -> bool:
@@ -276,7 +313,7 @@ func _drag_begin(pos: Vector2) -> void:
 	_drag_bar = null; _dragging = false
 	var bars := _bars_at(pos)
 	if bars.is_empty(): return
-	var root_c := tabs.get_current_tab_control()
+	var root_c := _scroll_root()
 	for b in bars: if (b as Control).get_global_rect().has_point(pos): return     # a scrollbar drags itself
 	for sl in root_c.find_children("*", "Slider", true, false):                  # a slider's own drag wins
 		if (sl as Control).is_visible_in_tree() and (sl as Control).get_global_rect().has_point(pos): return
@@ -570,7 +607,7 @@ func _build_page(p: VBoxContainer) -> void:
 	pd.toggled.connect(func(on): PhysDebug.toggle(on)); pen.add_child(pd)
 	pen.add_child(_btn("Clear my drawings", func(): Build.op("clear_strokes", {})))
 	var help := Label.new(); help.add_theme_font_size_override("font_size", 12)
-	help.text = "Desktop: 1-6 make · E grab/select · Z fix/unfix · G glue · C copy · X delete · [ ] size · P pen (hold click)\nVR: grab to select · pen on ⇒ right trigger draws"
+	help.text = "Desktop: 1-6 make · E grab/select · Z fix/unfix · G glue · N copy · X delete · [ ] size · P pen (hold click)\nVR: grab to select · pen on ⇒ right trigger draws"
 	p.add_child(help)
 	Build.changed.connect(_refresh_sel); _refresh_sel()
 
@@ -649,7 +686,7 @@ func _powers_page(p: VBoxContainer) -> void:
 			for id in Net.names.keys():
 				if id == multiplayer.get_unique_id(): continue
 				var row := HBoxContainer.new(); admin_box.add_child(row)
-				var nl := Label.new(); nl.text = "%s — %s" % [Net.names[id], pw.label(pw.power_of(id))]; nl.custom_minimum_size = Vector2(240, 0); row.add_child(nl)
+				var nl := Label.new(); nl.text = "%s — %s" % [Net.shown_name(id), pw.label(pw.power_of(id))]; nl.custom_minimum_size = Vector2(240, 0); row.add_child(nl)
 				for pid in ids:
 					if pid == "": continue
 					var gb := CheckBox.new(); gb.text = "give " + pw.label(pid).to_lower()
