@@ -37,7 +37,7 @@ while ($true) {
   }
   # HUNG = ~20 s at CPU ~0 (a deadlock; a compiling frame is busy), or the watchdog's stall not back within 60 s
   if ($idle -ge 4 -or ($stallAt -ge 0 -and -not $back -and $el -ge $stallAt + 60)) { $verdict = "HUNG"; break }
-  if ($first -ge 0 -and $online -ge 0 -and $el -ge $online + 5) { $verdict = "OK"; break }
+  if ($first -ge 0 -and $online -ge 0 -and $el -ge $online + 5 -and ($log -match "\[load\] cover off" -or $el -ge $online + 30)) { $verdict = "OK"; break }
   if ($el -ge $limit) { $verdict = "TIMEOUT"; break }
 }
 $dumpPath = ""
@@ -45,12 +45,19 @@ if ($verdict -eq "HUNG" -and $dump -eq "1" -and -not $p.HasExited) {
   Start-Sleep 3                                                          # (the watchdog report lands at 20 s of silence)
   $dumpPath = "$root\hang.dmp"; & "$env:USERPROFILE\iris_smoke_dump.ps1" $p.Id $dumpPath | Out-Null
 }
+# (client-load-1102) the loading screen must be the first thing drawn, BEFORE the world builds ("[launch]" = the player rig,
+# the end of the build): "[load] loading screen up after N s (before the world build)" ahead of it in the log
+$log = $sb.ToString()
+$iScreen = $log.IndexOf("[load] loading screen up"); $iWorld = $log.IndexOf("[launch]")
+$screen = -1; if ($log -match "\[load\] loading screen up after ([\d.]+) s \(before the world build\)") { $screen = [double]$matches[1] }
+$screenFirst = ($iScreen -ge 0) -and ($iWorld -gt $iScreen) -and ($screen -ge 0)
+$coverOff = -1; if ($log -match "\[load\] cover off .* ([\d.]+) s since start") { $coverOff = [double]$matches[1] }
 $alive = -not $p.HasExited
 if ($alive) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
 Unregister-Event -SourceIdentifier $evt.Name
 $reports = @(Get-ChildItem "$ud\hang_reports" -Filter "hang_*.txt" -EA SilentlyContinue | % FullName)
 $res = [ordered]@{ tag = $tag; verdict = $verdict; first_frame_s = $first; online_s = $online; watchdog_stall = $stall; stall_recovered = [bool]$back
-  hang_reports = $reports; dump = $dumpPath; secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+  hang_reports = $reports; dump = $dumpPath; screen_s = $screen; screen_before_world = $screenFirst; cover_off_s = $coverOff; secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
   exit_code = $(if ($alive) { $null } else { $p.ExitCode }); args = $psi.Arguments -replace "--code=\S+", "--code=…" }
 "SMOKE " + ($res | ConvertTo-Json -Compress)
 foreach ($r in $reports) { "=== HANG REPORT $r"; Get-Content $r -Encoding UTF8 | Select -First 60 }

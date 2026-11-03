@@ -14,6 +14,13 @@
 #                                 focus) ×3 against a private test server here: first frame drawn, online + welcomed, no hang
 #                                 report; a hang ⇒ the watchdog report + every thread's named native stack (~3 min)
 #   vr.sh clienthang [tower] [pid]  DEBUG a frozen client that's running now: dump it, name the Godot frames of every thread
+# ── added 11-02 (client-load-1102: loading screen before the build, GPU auto-detect, client debug panel) ──
+#   vr.sh clientsmoke             + each run must show "[load] loading screen up … (before the world build)" ahead of "[launch]";
+#                                 the PASS line prints the screen / first frame / online / world-in times
+#   vr.sh unit                    + unit/gpu_profile_unit.gd: GPU name → preset, first launch / new GPU / custom, renderer
+#                                 override file, the watchdog's hang → D3D12 fallback, debug-panel helpers
+#   in game: F9 debug panel (Settings ▸ Debug in VR), F10 copy diagnostics → clipboard + user://diagnostics/;
+#            user://renderer_override.cfg = the renderer choice (Settings ▸ Graphics ▸ Renderer; watchdog fallback)
 #   vr.sh probe FILE.gd           run a SceneTree script in a BARE Jolt project (repro engine behaviour away from the game)
 #                                 GAME_PHYS=1 ⇒ with the game's [physics] settings (90 Hz, slop 0.002, speculative 0.005)
 #   vr.sh perf [secs]             CPU% of the offline bot over N s (A/B with env, e.g. IRIS_NO_CLOTH=1 vr.sh perf)

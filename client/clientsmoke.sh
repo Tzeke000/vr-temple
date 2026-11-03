@@ -5,7 +5,7 @@
 # like a player: on the Windows box, in the ssh session (session 0 — no window on anyone's screen, no focus taken; it
 # reproduced the tower's hang there), with its own user data + a player-like settings fixture, joining a private test
 # server started here (never the temple). Per run: PASS = first frame drawn + online (welcomed by the test server) + no
-# hang report. A hang ⇒ the watchdog's report + (CLIENTSMOKE_DUMP=1) the named native stacks of every thread.
+# hang report + (client-load-1102) the loading screen drawn BEFORE the world build (its log line ahead of "[launch]"). A hang ⇒ the watchdog's report + (CLIENTSMOKE_DUMP=1) the named native stacks of every thread.
 #   vr.sh clientsmoke [tower|win101]      (deploy runs it as a gate: SKIP_CLIENTSMOKE=1 skips)
 # env: CLIENTSMOKE_BUILD=dir (default ../build), CLIENTSMOKE_RUNS=3 (the hang was a race: 3 runs caught a ~50 % hang
 #      ~90 % of the time), CLIENTSMOKE_TIMEOUT=150 s/run, CLIENTSMOKE_PORT=7811, CLIENTSMOKE_DUMP=1,
@@ -69,9 +69,11 @@ for r in $(seq 1 $RUNS); do
   line=$("$PY" -I -c '
 import json, sys
 j = json.loads(sys.argv[1] or "{}"); w = sys.argv[2] == "1"
-ok = j.get("verdict") == "OK" and j.get("first_frame_s", -1) >= 0 and j.get("online_s", -1) >= 0 and not j.get("hang_reports") and w
-print(("PASS" if ok else "FAIL") + " S%s run %s: %s — first frame %s s, online %s s, server welcome %s%s%s" % (sys.argv[3], sys.argv[3],
-  j.get("verdict", "NO RESULT"), j.get("first_frame_s"), j.get("online_s"), "yes" if w else "NO",
+ok = j.get("verdict") == "OK" and j.get("first_frame_s", -1) >= 0 and j.get("online_s", -1) >= 0 and not j.get("hang_reports") and w \
+  and j.get("screen_before_world") is True
+print(("PASS" if ok else "FAIL") + " S%s run %s: %s — loading screen %s s (%s), first frame %s s, online %s s, world in %s s, server welcome %s%s%s" % (sys.argv[3], sys.argv[3],
+  j.get("verdict", "NO RESULT"), j.get("screen_s"), "before the world" if j.get("screen_before_world") else "NOT before the world",
+  j.get("first_frame_s"), j.get("online_s"), j.get("cover_off_s"), "yes" if w else "NO",
   (", a long stall (came back)" if j.get("stall_recovered") else ", watchdog STALL") if j.get("watchdog_stall") else "", ", hang report" if j.get("hang_reports") else ""))' "$js" "$welcomed" "$r" 2>&1)
   echo "$line"
   if [[ "$line" != PASS* ]]; then
