@@ -23,6 +23,7 @@ out=$(printf '%s\n' '$p = Get-Process VRIris -EA SilentlyContinue | Sort StartTi
   | bash $RPS "$HOST" - 2>&1 | tr -d '\r')
 grep -q '^NONE' <<<"$out" && { echo "no VRIris.exe running on $HOST"; exit 1; }
 echo "$out"
+grep -q '^dump ok=True' <<<"$out" || { timeout 30 ssh "$HOST" 'del C:\iris_smoke\clienthang.dmp' >/dev/null 2>&1; echo "FAIL the dump didn't complete (did the process exit meanwhile?)"; exit 1; }
 scp -q "$HOST:C:/iris_smoke/clienthang.dmp" $B/clienthang.dmp && timeout 30 ssh "$HOST" 'del C:\iris_smoke\clienthang.dmp' >/dev/null 2>&1
 [ -s $B/clienthang.dmp ] || { echo "FAIL no dump came back"; exit 1; }
 "$PY" -I $SM/hangstacks.py $B/clienthang.dmp "$EXE" | tee $B/clienthang.stacks.txt | head -${CLIENTHANG_LINES:-60}
