@@ -78,6 +78,7 @@ func start(feed_only := false) -> void:
 	if _mictest != "": _start_mictest()
 	mic.last_input_ms = Time.get_ticks_msec()
 	if paused() and not (_test_tone or _feed_only): mic.pause_capture(true)     # xr_session may have paused us before the mic existed
+	Watchdog.mark("voice ready")
 	print("[voice] ready (mic %s, %s)" % ["on" if _mic_on.button_pressed else "off", "open mic" if _vox.button_pressed else "push-to-talk"])
 	if not (_feed_only or _test_tone):
 		print("[voice] mic: driver %s, device \"%s\" (inputs: %s), input %d Hz, mix %d Hz, capture ring %.2f s, gate %s: peak ≥ %.3f | speech ≥ %.2f & peak ≥ %.3f, hang %.2f s, pre-roll %.2f s, boost ×%.2f" % [

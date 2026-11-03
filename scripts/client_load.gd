@@ -159,7 +159,7 @@ func _process(delta: float) -> void:
 			_label.modulate.a = a; _label.outline_modulate.a = a
 			for q in [_bar, _spin, _panel.get_child(1)]: (q.material_override as StandardMaterial3D).albedo_color.a = a
 			if _fade >= 1.0:
-				state = "done"; t_done = _t
+				state = "done"; t_done = _t; Watchdog.mark("cover off")
 				print("[load] cover off after %.1f s (%s; worst frame under it %.0f ms, %d compiles under it)" % [_t, why_done, max_frame_ms, compiles_under_cover])
 				visible = false; set_process(false)
 				queue_free.call_deferred()
@@ -189,7 +189,7 @@ func _warm(ms: float) -> void:
 	if ready or held >= MAX_HOLD_S:
 		why_done = "warm" if ready else "max hold %.0f s (quiet %d, calm %d, city %s, joining %s)" % [MAX_HOLD_S, _quiet, _calm, big_ok, joining]
 		if joining and ready: why_done = "join wait over"
-		state = "fading"
+		state = "fading"; Watchdog.mark("cover fading (%s)" % why_done)
 
 func report() -> Dictionary:
 	return {"state": state, "t_built": snappedf(t_built, 0.01), "t_done": snappedf(t_done, 0.01), "why": why_done,

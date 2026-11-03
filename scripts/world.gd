@@ -173,6 +173,7 @@ func _ready() -> void:
 		_spawn_player()                      # desktop or VR rig, same interface
 		Voice.start()
 		_auto_join()
+	Watchdog.mark("world ready")
 	if _bp:
 		_bp.built_ms = Time.get_ticks_msec()
 
@@ -198,6 +199,7 @@ func _bstep(what: String, f: float) -> void:
 	var now := Time.get_ticks_msec()
 	build_steps[what] = now - _bt; _bt = now
 	print_verbose("[build] step %s %d ms" % [what, build_steps[what]])
+	Watchdog.mark("built " + what)
 	var every := int(OS.get_environment("IRIS_BUILD_YIELD_MS")) if OS.get_environment("IRIS_BUILD_YIELD_MS") != "" else BUILD_YIELD_MS
 	if _load and every > 0 and now - _yielded >= every:
 		_load.progress(f)

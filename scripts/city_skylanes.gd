@@ -360,19 +360,21 @@ func _build_cars() -> void:
 		if headless: continue
 		for p in ["res://props/flycars/%s.glb" % m, "res://props/flycars/%s_far.glb" % m]:
 			if ResourceLoader.exists(p) and not _loading.has(p):
-				ResourceLoader.load_threaded_request(p); _loading[p] = true
+				_loading[p] = false                          # queued: _process requests them ONE at a time
 	_far_mat = Kit.mat("car") if not headless else null
 	set_process(not _loading.is_empty())
 	_place(true)
 
 ## the models load on a worker thread (14 GLBs: no hitch at the city build — the bodies, which webs need, exist at once);
-## each car gets its looks when its two files are in
-var _loading := {}                  ## res path → true while loading
+## each car gets its looks when its two files are in. ONE load in flight at a time (client-watchdog-1102: 14 at once,
+## during the first frame's pipeline compiles, helped fill the worker pool in the 11-02 boot deadlock)
+var _loading := {}                  ## res path → true while loading, false while queued
 var _far_mat: Material
 func _process(_d: float) -> void:
 	for p in _loading.keys():
+		if not _loading[p]: continue
 		var st := ResourceLoader.load_threaded_get_status(p)
-		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS: continue
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS: return
 		_loading.erase(p)
 		if st != ResourceLoader.THREAD_LOAD_LOADED: continue
 		var ps := ResourceLoader.load_threaded_get(p) as PackedScene
@@ -381,6 +383,8 @@ func _process(_d: float) -> void:
 		for c in cars:
 			if str(p).get_file().get_basename() != (c.model + ("_far" if far else "")): continue
 			_dress(c.body, ps, far)
+	for p in _loading.keys():
+		if not _loading[p]: ResourceLoader.load_threaded_request(p); _loading[p] = true; break
 	if _loading.is_empty(): set_process(false)
 
 ## a car's looks: NEAR the real PBR model (≤ NEAR_END m), FAR the vertex-colour copy (to VIS m); no shadows

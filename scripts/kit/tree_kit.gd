@@ -23,17 +23,37 @@ const DIR := "res://assets/city_trees"
 static var _species: Array = []
 static var _warm_task := -1                ## the worker task building _species (warm_species); -2 = done + collected
 static var _pending: Array = []            ## the prefetched paths
+static var _queue: Array = []              ## …not requested yet (ONE threaded load at a time)
+static var _requested: Array = []          ## …requested (the one in flight + the finished ones)
 
 ## start loading every tree model + impostor on the loader's threads (destinations.gd at start): the first city you
 ## teleport to then doesn't wait for them (species() → load() picks the finished/ongoing threaded load up)
+## ONE AT A TIME, no sub-threads (client-watchdog-1102): all of them at once (with sub-threads) during the first frame's
+## pipeline compiles filled the 4-worker pool with loads stuck on Forward Mobile's shader mutex — the 11-02 boot deadlock.
 static func prefetch() -> void:
 	if not _pending.is_empty(): return
 	var d := DirAccess.open(DIR)
 	if d == null: return
 	for f in d.get_files():
 		if f.begins_with("tree_") and (f.ends_with(".glb") or f.ends_with("_impostor.png")):
-			ResourceLoader.load_threaded_request(DIR.path_join(f), "", true)
 			_pending.append(DIR.path_join(f))
+	_queue = _pending.duplicate()
+	_pump()
+
+## the next queued load once the one in flight is done (prefetch, then every 0.1 s on the main loop until the queue is empty)
+static func _pump() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while not _queue.is_empty():
+		if not _in_flight():
+			var p: String = _queue.pop_front()
+			ResourceLoader.load_threaded_request(p, "", false); _requested.append(p)
+		if tree == null or _queue.is_empty(): return
+		await tree.create_timer(0.1).timeout
+
+static func _in_flight() -> bool:
+	for p in _requested:
+		if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: return true
+	return false
 
 ## …then merge them into the species table on a WORKER thread (cities4 11-01: _mesh_of's per-vertex loops ran on the main
 ## thread inside the first city build — a 200 ms frame on arrival). Started only once every threaded load has FINISHED:
@@ -42,9 +62,7 @@ static func prefetch() -> void:
 ## main thread as it always did.
 static func warm_species(tree: SceneTree) -> void:
 	while _warm_task == -1 and _species.is_empty():
-		var ready := true
-		for p in _pending:
-			if ResourceLoader.load_threaded_get_status(p) == ResourceLoader.THREAD_LOAD_IN_PROGRESS: ready = false; break
+		var ready := _queue.is_empty() and not _in_flight()
 		if ready: _warm_task = WorkerThreadPool.add_task(_build_species, false, "tree species"); return
 		await tree.create_timer(0.5).timeout
 
@@ -54,7 +72,8 @@ static func species_ready() -> bool:
 
 ## a prefetched resource (waits for its thread if still loading), else a plain load
 static func _res(path: String) -> Resource:
-	if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+	_queue.erase(path)                     # needed before its turn: a plain load now
+	if path in _requested and ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 		return ResourceLoader.load_threaded_get(path)
 	return load(path)
 

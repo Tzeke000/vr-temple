@@ -17,6 +17,7 @@ driver/enable_input=true
 
 [autoload]
 
+Watchdog="*res://scripts/hang_watchdog.gd"
 XRToolsUserSettings="*res://addons/godot-xr-tools/user_settings/user_settings.gd"
 XRToolsRumbleManager="*res://addons/godot-xr-tools/rumble/rumble_manager.gd"
 Settings="*res://scripts/settings_manager.gd"
@@ -76,3 +77,9 @@ city_lights={
 ; 10-24: Jolt fans its jobs over EVERY worker and idle workers spin — on the 36-thread server my headless body burned
 ; ~1 core doing nothing (1.8 with cloth). Capped: 34% (41% with cloth). See cloth.gd.
 worker_pool/max_threads=4
+; 11-02 (client-watchdog-1102): CLIENTS get 8. Godot 4.7.2's Forward Mobile ShaderData::is_valid() waits for a shader
+; compile (a pool group task) while holding the scene-shader mutex; with 4 workers, our threaded loads + the first frame's
+; pipeline compiles filled the pool with threads waiting on that mutex ⇒ every launch on the tower deadlocked on its first
+; frame (research/client_hang_1102.md). The server + my body (headless Linux) keep 4.
+worker_pool/max_threads.windows=8
+worker_pool/max_threads.android=8
