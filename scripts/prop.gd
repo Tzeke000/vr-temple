@@ -528,7 +528,7 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 	Impacts.forget(prop_id)                                         # the throw's velocity change isn't a hit (sweep 5 #1)
 	if not is_picked_up() and phys_hold:
 		phys_hold = false; can_sleep = true; hold_gap = 0.0; strain = 0.0
-	if not is_picked_up(): _hj_free()                                # no hand left ⇒ no hand joint (before the throw's first tick)
+	if not is_picked_up(): _hj_free(); _hj_release()                 # no hand left ⇒ no hand joint (before the throw's first tick)
 
 func _except_hand(hand, on: bool) -> void:
 	if not (hand is PhysicsBody3D) or not is_instance_valid(hand): return
@@ -761,6 +761,12 @@ func _hj_free() -> void:
 	if _hj_anchor.is_valid(): PhysicsServer3D.free_rid(_hj_anchor)
 	_hj_joint = RID(); _hj_anchor = RID(); _hj_s = Vector2(-1, -1)
 
+## (night-1103) the last hand let go: forget the moving-floor state — a throw from the raft left _hj_mover_t up to 0.5 s, so
+## the NEXT grab (on solid ground) ran in the rig frame with the rig's carry fed into it (what 154feac gated off), and with no
+## XR rig (_hj_rig null) read _hj_rig.global_transform on a null every tick until the timer ran out
+func _hj_release() -> void:
+	_hj_mover_t = 0.0; _hj_on_mover = false; _hj_dR_ok = false; _hj_R_fr = -10
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE: _hj_free()
 
@@ -809,7 +815,7 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 			# (AnimatableBody3D IS a StaticBody3D in Godot 4 — the animated platforms are exactly the ones that move)
 			if (gn is PhysicsBody3D and (gn is AnimatableBody3D or not (gn is StaticBody3D))) or (gv is Vector3 and (gv as Vector3).length() > 0.02): _hj_mover_t = 0.5
 	_hj_mover_t -= delta
-	on_mover = _hj_mover_t > 0.0
+	on_mover = _hj_mover_t > 0.0 and _hj_rig != null and is_instance_valid(_hj_rig)
 	var R: Transform3D = _hj_rig.global_transform if on_mover else Transform3D()
 	if on_mover != _hj_on_mover:                                     # frame switch: the old aim/velocity mean nothing in the new one
 		_hj_on_mover = on_mover; _hj_aim = R.affine_inverse() * Transform3D(T.basis.orthonormalized(), T * (global_basis.orthonormalized().inverse() * (com - global_position)))
