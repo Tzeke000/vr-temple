@@ -50,7 +50,7 @@ func _ready() -> void:
 	if not enabled:
 		set_process(false); return
 	_info = {"pid": OS.get_process_id(), "godot": Engine.get_version_info().string, "os": OS.get_name(),
-		"display": DisplayServer.get_name(), "args": " ".join(OS.get_cmdline_args() + OS.get_cmdline_user_args()),
+		"display": DisplayServer.get_name(), "args": _redacted(OS.get_cmdline_args() + OS.get_cmdline_user_args()),
 		"cores": OS.get_processor_count(), "pool_max_threads": ProjectSettings.get_setting_with_override("threading/worker_pool/max_threads"),
 		"renderer": "%s / %s" % [RenderingServer.get_current_rendering_driver_name(), RenderingServer.get_current_rendering_method()],
 		"gpu": RenderingServer.get_video_adapter_name()}
@@ -60,6 +60,12 @@ func _ready() -> void:
 	print("[watchdog] on (stall line %.0f s, reports %s; %s, pool %s of %d cores)" % [stall_s, reports_dir, _info.renderer, str(_info.pool_max_threads), _info.cores])
 	_thread = Thread.new()
 	_thread.start(_watch)
+
+## the command line without secrets (an invite/admin code or a code file path never goes into a report)
+static func _redacted(args: PackedStringArray) -> String:
+	var out := PackedStringArray()
+	for a in args: out.append(a.get_slice("=", 0) + "=…" if a.begins_with("--code") or a.begins_with("--admin") else a)
+	return " ".join(out)
 
 ## a phase reached (main thread; anything may call it — cheap)
 func mark(what: String) -> void:

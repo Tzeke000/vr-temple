@@ -28,8 +28,8 @@ static var _requested: Array = []          ## …requested (the one in flight + 
 
 ## start loading every tree model + impostor on the loader's threads (destinations.gd at start): the first city you
 ## teleport to then doesn't wait for them (species() → load() picks the finished/ongoing threaded load up)
-## ONE AT A TIME, no sub-threads (client-watchdog-1102): all of them at once (with sub-threads) during the first frame's
-## pipeline compiles filled the 4-worker pool with loads stuck on Forward Mobile's shader mutex — the 11-02 boot deadlock.
+## ONE AT A TIME, no sub-threads, and only while LoadGate is open (client-watchdog-1102): all of them at once (with
+## sub-threads) during the first frame's pipeline compiles were the 11-02 boot deadlock (load_gate.gd says why).
 static func prefetch() -> void:
 	if not _pending.is_empty(): return
 	var d := DirAccess.open(DIR)
@@ -44,7 +44,7 @@ static func prefetch() -> void:
 static func _pump() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	while not _queue.is_empty():
-		if not _in_flight():
+		if not _in_flight() and LoadGate.open():
 			var p: String = _queue.pop_front()
 			ResourceLoader.load_threaded_request(p, "", false); _requested.append(p)
 		if tree == null or _queue.is_empty(): return
@@ -62,7 +62,7 @@ static func _in_flight() -> bool:
 ## main thread as it always did.
 static func warm_species(tree: SceneTree) -> void:
 	while _warm_task == -1 and _species.is_empty():
-		var ready := _queue.is_empty() and not _in_flight()
+		var ready := _queue.is_empty() and not _in_flight() and LoadGate.open()   # (its meshes + new alpha-scissor materials: same gate)
 		if ready: _warm_task = WorkerThreadPool.add_task(_build_species, false, "tree species"); return
 		await tree.create_timer(0.5).timeout
 
