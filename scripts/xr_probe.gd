@@ -379,6 +379,7 @@ func _fbt() -> Dictionary:
 		out.targets[k] = _v(v.origin if v is Transform3D else v)
 	out.merge(_snap.get("legs", {}))                  # post-IK bone positions (skeleton_updated hook)
 	if ob2 and "crouch" in ob2: out["crouch"] = ob2.crouch             # (10-27) the crouch model's own numbers
+	if ob2 and "avatar_id" in ob2: out["avatar"] = ob2.avatar_id       # (kylecrouch-1103) which body (xr/body runs C on two)
 	var p: Dictionary = rig.get_pose()
 	var u := PosePack.unpack(PosePack.pack(p.head, p.left, p.right, 1.0, Vector4(0.1, 0.2, 0.3, 0.4), p.fbt))
 	var rt := {"ok": u[0]}
