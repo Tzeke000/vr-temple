@@ -21,8 +21,13 @@ static func open() -> bool:
 	if c != _count: _count = c; _changed = now
 	return not _cover_up() and now - _changed >= QUIET_MS
 
-## the loading cover (client_load.gd) is still up (no world = a tool scene, e.g. city2_view: no cover)
+static var cover: Node = null       ## (night-1103) client_load.gd registers itself here the moment it is up
+
+## the loading cover (client_load.gd) is still up (no world = a tool scene, e.g. city2_view: no cover).
+## (night-1103) Net.world is only set after the sky/temple/crystal steps (world.gd), so for the first steps of the build the
+## gate looked open WITH the cover up — the cover registers itself instead.
 static func _cover_up() -> bool:
+	if is_instance_valid(cover): return cover.get("state") != "done"
 	var tree := Engine.get_main_loop() as SceneTree
 	var net := tree.root.get_node_or_null("Net") if tree else null
 	var w = net.get("world") if net else null

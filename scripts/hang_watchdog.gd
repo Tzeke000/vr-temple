@@ -216,5 +216,7 @@ func _log_tail(n: int) -> PackedStringArray:
 func _prune() -> void:
 	var d := DirAccess.open(reports_dir)
 	if d == null: return
-	var files := Array(d.get_files()); files.sort()
+	# oldest first BY TIME (the part after "hang_"/"stall_"): a plain name sort put every hang_ before every stall_, so the
+	# reports that matter most — launches that never came back — were deleted first (night-1103)
+	var files := Array(d.get_files()); files.sort_custom(func(a, b): return a.get_slice("_", 1) < b.get_slice("_", 1))
 	while files.size() >= KEEP: d.remove(files.pop_front())

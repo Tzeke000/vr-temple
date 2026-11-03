@@ -95,6 +95,7 @@ var _placed_for: Camera3D
 
 func _ready() -> void:
 	name = "ClientLoad"
+	LoadGate.cover = self                                    # (night-1103) the gate sees me before Net.world exists
 	process_priority = 1000                                  # after the cameras moved this frame
 	top_level = true
 	var st := get_node_or_null("/root/Settings")
