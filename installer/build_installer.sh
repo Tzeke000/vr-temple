@@ -16,6 +16,10 @@ T=/data/projects/vr_iris/tools; NS=$T/nsis_pkg/root
 for f in VRIris.exe VRIris.pck; do [ -f "$BUILD/$f" ] || { echo "✗ no $BUILD/$f — export the Windows build first"; exit 1; }; done
 ls "$BUILD"/*.dll >/dev/null 2>&1 || { echo "✗ no DLLs in $BUILD"; exit 1; }
 
+# (11-03) every .ps1 shipped/used on Windows must be ASCII: PowerShell 5.1 reads a BOM-less file as ANSI and a UTF-8 dash
+# turns into a quote character — a parse error far from the dash (it broke wg_setup.ps1 + the win101 GUI walk once each)
+if grep -lP '[^\x00-\x7F]' $I/*.ps1 $I/win/*.ps1 2>/dev/null; then echo "✗ the .ps1 files above have non-ASCII characters"; exit 1; fi
+
 # makensis
 if [ ! -x $NS/usr/bin/makensis ]; then
   mkdir -p $T/nsis_pkg && (cd $T/nsis_pkg && apt-get download nsis nsis-common >/dev/null && for d in nsis*.deb; do dpkg -x "$d" root; done)

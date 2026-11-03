@@ -14,7 +14,10 @@ function Done([string]$line) {
 }
 try {
   if ($Tunnel -notmatch '^[A-Za-z0-9_=+.-]{1,32}$') { Done "FAIL bad tunnel name" }
-  $wgExe = Join-Path $env:ProgramFiles "WireGuard\wireguard.exe"
+  # (the installer is a 32-bit program: a PowerShell it starts may be the 32-bit one, where ProgramFiles = "Program Files (x86)"
+  #  - WireGuard is 64-bit: ProgramW6432 is the real one. 11-03 win101 I6: installed fine, then "didn't install".)
+  $pf = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+  $wgExe = Join-Path $pf "WireGuard\wireguard.exe"
   $dir = Join-Path $env:ProgramData "VR Iris\wg"
   $conf = Join-Path $dir "$Tunnel.conf"
   $svc = "WireGuardTunnel`$$Tunnel"

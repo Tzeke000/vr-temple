@@ -363,14 +363,19 @@ Function SetupWG
   File "/oname=$PLUGINSDIR\wireguard-amd64.msi" "${WG_MSI}"
   Delete "$PLUGINSDIR\wg_result.txt"
   StrCpy $1 '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\tools\wg_setup.ps1" -Msi "$PLUGINSDIR\wireguard-amd64.msi" -Bundle "$Bundle" -Tunnel "$WGTunnel" -Result "$PLUGINSDIR\wg_result.txt"'
+  ; the 64-bit PowerShell (this installer is 32-bit: plain "powershell.exe" would be the 32-bit one — sysnative reaches past that)
+  StrCpy $4 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  ${IfNot} ${FileExists} "$4"
+    StrCpy $4 "powershell.exe"
+  ${EndIf}
   ; already elevated (an admin shell / ssh) ⇒ run it here; else ONE UAC prompt
   UserInfo::GetAccountType
   Pop $0
   ${If} $0 == "Admin"
-    nsExec::Exec 'powershell.exe $1'
+    nsExec::Exec '"$4" $1'
     Pop $0
   ${Else}
-    ExecShellWait "runas" "powershell.exe" '$1' SW_HIDE
+    ExecShellWait "runas" "$4" '$1' SW_HIDE
   ${EndIf}
   ClearErrors
   FileOpen $0 "$PLUGINSDIR\wg_result.txt" r
@@ -404,7 +409,11 @@ Section "Uninstall"
   ${If} $5 != ""
   ${AndIfNot} ${Silent}
     MessageBox MB_YESNO|MB_ICONQUESTION "Also remove the '$5' private-network tunnel from WireGuard? (Windows asks for administrator permission; WireGuard itself stays installed.)" IDNO no_wg
-    ExecShellWait "runas" "powershell.exe" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\tools\wg_setup.ps1" -Remove -Tunnel "$5"' SW_HIDE
+    StrCpy $4 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    ${IfNot} ${FileExists} "$4"
+      StrCpy $4 "powershell.exe"
+    ${EndIf}
+    ExecShellWait "runas" "$4" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\tools\wg_setup.ps1" -Remove -Tunnel "$5"' SW_HIDE
     no_wg:
   ${EndIf}
   Delete "$INSTDIR\VRIris.exe"
