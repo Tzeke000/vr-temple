@@ -1,8 +1,8 @@
-# wg_setup.ps1 — VR Iris setup's ONE administrator step (friends-1103): WireGuard for Windows (the official MSI, silent) +
+# wg_setup.ps1 - VR Iris setup's ONE administrator step (friends-1103): WireGuard for Windows (the official MSI, silent) +
 # the friend's tunnel from their invite bundle, as a WireGuard tunnel SERVICE (up at boot, no tray clicking).
 #   wg_setup.ps1 -Msi <wireguard-amd64.msi> -Bundle <x.irisinvite> -Tunnel iris -Result <file>     install / update
 #   wg_setup.ps1 -Remove -Tunnel iris [-Result <file>]                                             the uninstaller
-# Writes ONE line to -Result: "OK …" or "FAIL <why>" (the installer shows it). The tunnel config (it holds the friend's
+# Writes ONE line to -Result: "OK ..." or "FAIL <why>" (the installer shows it). The tunnel config (it holds the friend's
 # WireGuard PRIVATE key) goes to %ProgramData%\VR Iris\wg\<tunnel>.conf, readable by SYSTEM + Administrators only; it is
 # never written anywhere else and never printed.
 param([string]$Msi = "", [string]$Bundle = "", [string]$Tunnel = "iris", [string]$Result = "", [switch]$Remove)
@@ -43,8 +43,8 @@ try {
   if ($text -notmatch '(?m)^\s*\[Interface\]' -or $text -notmatch '(?m)^\s*\[Peer\]' -or $text -notmatch '(?m)^\s*PrivateKey\s*=' -or $text -notmatch '(?m)^\s*Endpoint\s*=') {
     Done "FAIL the tunnel in the invite isn't a WireGuard config ([Interface] PrivateKey, [Peer] Endpoint)"
   }
-  # (a full-tunnel AllowedIPs would send ALL the friend's traffic to us — refuse it: the tunnel is for the game server only)
-  if ($text -match '(?m)^\s*AllowedIPs\s*=.*(0\.0\.0\.0/0|::/0)') { Done "FAIL the tunnel would route all internet traffic (AllowedIPs 0.0.0.0/0) — ask Iris for a fixed invite" }
+  # (a full-tunnel AllowedIPs would send ALL the friend's traffic to us - refuse it: the tunnel is for the game server only)
+  if ($text -match '(?m)^\s*AllowedIPs\s*=.*(0\.0\.0\.0/0|::/0)') { Done "FAIL the tunnel would route all internet traffic (AllowedIPs 0.0.0.0/0) - ask Iris for a fixed invite" }
 
   # 2) WireGuard itself (skip if present; the MSI also updates an older one)
   if (-not (Test-Path $wgExe)) {

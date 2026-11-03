@@ -1,10 +1,10 @@
-# inst_check.ps1 MODE ... — the installer test's Windows side (friends-1103, installer/test_win101.sh). Runs over ssh (session 0).
+# inst_check.ps1 MODE ... - the installer test's Windows side (friends-1103, installer/test_win101.sh). Runs over ssh (session 0).
 #   refuse SETUP BUNDLE_BAD          silent installs that must be REFUSED (exit 2): bad keys, a bad server, a bad bundle, no server
-#   install SETUP BUNDLE             silent install from the bundle (default folder) → "INST {json}" (files, invite, shortcuts, reg)
+#   install SETUP BUNDLE             silent install from the bundle (default folder) -> "INST {json}" (files, invite, shortcuts, reg)
 #   launch SECS APPDATA_DIR SHOTDIR AUTO   start the game the way the desktop shortcut does (its target + folder, NO args) with
-#                                    a fresh user dir → "LAUNCH {json}" + the log's [setup]/[net] lines
-#   uninstall                        silent uninstall → "UNINST {json}"
-#   wg SETUP BUNDLE                  silent install WITH the WireGuard stage → "WG {json}"; wgclean MSI = remove tunnel + WireGuard
+#                                    a fresh user dir -> "LAUNCH {json}" + the log's [setup]/[net] lines
+#   uninstall                        silent uninstall -> "UNINST {json}"
+#   wg SETUP BUNDLE                  silent install WITH the WireGuard stage -> "WG {json}"; wgclean MSI = remove tunnel + WireGuard
 $mode = $args[0]
 $inst = Join-Path $env:LOCALAPPDATA "Programs\VR Iris"
 $desk = [Environment]::GetFolderPath("Desktop")

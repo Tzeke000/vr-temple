@@ -1,7 +1,7 @@
-# gui_walk.ps1 DIR — the installer's GUI pages like a friend clicks them (friends-1103, installer/test_win101.sh). Runs IN the
-# VM's desktop session (a one-off scheduled task, win101 only — never the tower): Setup.exe from DIR with the friend's
-# .irisinvite next to it; Enter = the focused/default button. Stills of every page → DIR\shots\*.png, a log → DIR\gui.log.
-# Then Finish with "Start VR Iris now" ticked: the game starts (first launch → the setup wizard) → a still of that → killed.
+# gui_walk.ps1 DIR - the installer's GUI pages like a friend clicks them (friends-1103, installer/test_win101.sh). Runs IN the
+# VM's desktop session (a one-off scheduled task, win101 only - never the tower): Setup.exe from DIR with the friend's
+# .irisinvite next to it; Enter = the focused/default button. Stills of every page -> DIR\shots\*.png, a log -> DIR\gui.log.
+# Then Finish with "Start VR Iris now" ticked: the game starts (first launch -> the setup wizard) -> a still of that -> killed.
 $dir = $args[0]
 $log = Join-Path $dir "gui.log"; $shots = Join-Path $dir "shots"
 Remove-Item $shots -Recurse -Force -EA SilentlyContinue; New-Item -ItemType Directory $shots -Force | Out-Null
@@ -19,7 +19,7 @@ function L($m) { "$(Get-Date -Format HH:mm:ss) $m" | Add-Content $log }
 function Shot($name, [IntPtr]$h) {
   $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r)
   $w = $r.Rt - $r.L; $hh = $r.B - $r.T
-  if ($w -le 0 -or $hh -le 0) { L "shot $name: no window"; return }
+  if ($w -le 0 -or $hh -le 0) { L "shot ${name}: no window"; return }
   $bmp = New-Object Drawing.Bitmap $w, $hh
   $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size); $g.Dispose()
   $bmp.Save((Join-Path $shots "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()

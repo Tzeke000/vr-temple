@@ -1,4 +1,4 @@
-# run_interactive.ps1 OUTFILE TIMEOUT_S SCRIPT.ps1 [args...] — run a PowerShell script in the VM's DESKTOP session (win101
+# run_interactive.ps1 OUTFILE TIMEOUT_S SCRIPT.ps1 [args...] - run a PowerShell script in the VM's DESKTOP session (win101
 # only: an "interactive" one-off scheduled task as the logged-on user), wait for it, print what it wrote (friends-1103).
 # Why: over ssh we're in session 0, where win101 can't open a window (no OpenGL 3.3; ANGLE can't make a window there), and a
 # GUI installer has no desktop to draw on. Never used on the tower (Zeke's screens).

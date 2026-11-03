@@ -90,8 +90,7 @@ Function NormKey
   Push $R4
   Push $R5
   StrCpy $Bad ""
-  System::Call 'user32::CharUpperW(t r10 r10)'
-  StrCpy $R1 ""            ; the 18 key characters
+  StrCpy $R1 ""            ; the 18 key characters (upper case: each typed one is replaced by the alphabet's own)
   StrLen $R2 $R0
   StrCpy $R3 0
   ${While} $R3 < $R2
@@ -102,7 +101,8 @@ Function NormKey
     ${OrIf} $R4 == "$\t"
       ${Continue}
     ${EndIf}
-    ; is it in the key alphabet? (StrCmpS: case-sensitive)
+    ; is it in the key alphabet? StrCmp ignores case, so a lower-case letter matches and the ALPHABET's (upper-case) letter
+    ; is kept — (11-03 win101 I1b: the System-plugin CharUpper this used didn't work, every lower-case key was refused)
     StrCpy $R5 0
     ${Do}
       StrCpy $9 "${KEY_ABC}" 1 $R5
@@ -110,14 +110,14 @@ Function NormKey
         StrCpy $Bad "'$R4' can't be in an invite key (0/O and 1/I are never used) — check the key you were sent."
         ${Break}
       ${EndIf}
-      StrCmpS $9 $R4 0 +2
+      StrCmp $9 $R4 0 +2
       ${Break}
       IntOp $R5 $R5 + 1
     ${Loop}
     ${If} $Bad != ""
       ${Break}
     ${EndIf}
-    StrCpy $R1 "$R1$R4"
+    StrCpy $R1 "$R1$9"
   ${EndWhile}
   StrLen $R2 $R1
   ${If} $Bad == ""
