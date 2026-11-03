@@ -479,7 +479,12 @@ def panel_checks(xr, name):
     else:
         check(name + " M10c trigger-drag", False, "mic checkbox not in view: %s view %s" % (ck, a3.get("view")))
     # the Credits text (a RichTextLabel with its own scroll) scrolls under the laser too
-    c0 = ui(names=["CreditsText"], tab=7)
+    # (night-1103) by NAME, not a fixed index: client-load-1102 put a Debug tab before Credits (tab 7 → 8) and M10e scrolled
+    # the Debug page's laser spot instead
+    c0 = {}
+    for ti in range(6, 12):
+        c0 = ui(names=["CreditsText"], tab=ti)
+        if c0.get("ctl", {}).get("CreditsText", {}).get("vis"): break
     ct = c0["ctl"].get("CreditsText")
     if ct and ct.get("sv_max", 0) > 20:
         aim(ct["at"], nrm)
