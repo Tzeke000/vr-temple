@@ -10,6 +10,8 @@
 #                                                          prints the path + the key's first 4 chars, NEVER the key
 #        deploy_temple_server.sh revoke NAME             → every invite of NAME revoked in the CT's server.cfg; the
 #                                                          running server drops a live session on it within ~1 s
+#        deploy_temple_server.sh rollback               → (11-03, audit #7) put back the build that ran BEFORE the last
+#                                                          deploy (/srv/vrtemple/app.prev, kept by every deploy) + restart
 # (the canonical copy lives in the harness repo: harness/ct/deploy_temple_server.sh — /data/projects/vr_iris/ is a copy)
 # NAME must match ^[A-Za-z0-9 _-]{1,24}$ (audit L3: it goes into a root ssh command line and a file path).
 # Tests: TEMPLE_T="<cmd>" replaces the ssh command (harness/ct/test_deploy_names.sh).
@@ -41,5 +43,14 @@ if [ "${1:-}" = revoke ]; then
   $T "journalctl -u vr-temple --since '-15s' --no-pager -o cat 2>/dev/null | grep -F 'revoked — dropping' || echo '(no live session on that invite)'"
   exit 0
 fi
+if [ "${1:-}" = rollback ]; then
+  $T 'test -x /srv/vrtemple/app.prev/VRIrisServer.x86_64 || { echo "no previous build kept (app.prev) - nothing to roll back to"; exit 3; }
+      systemctl stop vr-temple; rm -rf /srv/vrtemple/app.rollback && mv /srv/vrtemple/app /srv/vrtemple/app.rollback &&
+      mv /srv/vrtemple/app.prev /srv/vrtemple/app && mv /srv/vrtemple/app.rollback /srv/vrtemple/app.prev &&
+      systemctl start vr-temple && sleep 4 && systemctl is-active vr-temple && md5sum /srv/vrtemple/app/VRIrisServer.pck'
+  echo "rolled back (the build you rolled away from is now app.prev - run rollback again to undo)"; exit 0
+fi
 SRC=/data/projects/vr_iris/build_server
+# (11-03, audit #7) keep the running build as app.prev BEFORE overwriting it, so `rollback` has something to restore
+$T 'rm -rf /srv/vrtemple/app.prev && cp -a /srv/vrtemple/app /srv/vrtemple/app.prev'
 (cd "$SRC" && tar cf - VRIrisServer.x86_64 VRIrisServer.pck *.so) | $T 'systemctl stop vr-temple; tar xf - -C /srv/vrtemple/app && chown -R root:root /srv/vrtemple/app && chmod 755 /srv/vrtemple/app/VRIrisServer.x86_64 && chmod 644 /srv/vrtemple/app/*.pck /srv/vrtemple/app/*.so && systemctl start vr-temple && sleep 4 && systemctl is-active vr-temple'
