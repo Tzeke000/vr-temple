@@ -2,6 +2,9 @@
 # commit is done by caller. Exports server+windows, deploys temple server, restarts my bot, copies pck to tower.
 set -e
 cd /data/projects/vr_iris/project
+# (11-03) refresh the class_name cache first: a merge that adds class_name scripts leaves .godot/global_script_class_cache.cfg
+# stale in THIS checkout (helpers build in worktrees) and the cc gate fails with "Identifier X not declared"
+timeout 300 ~/.local/bin/godot --headless --path . --import >/dev/null 2>&1 || true
 /tmp/iris_phys/cc.sh | grep -q "failures: 0" || { echo "CC FAILED"; exit 1; }
 timeout 300 ~/.local/bin/godot --headless --path . --export-release "LinuxServer" ../build_server/VRIrisServer.x86_64 > /tmp/iris_phys/exp_srv.log 2>&1
 timeout 400 ~/.local/bin/godot --headless --path . --export-release "Windows" ../build/VRIris.exe > /tmp/iris_phys/exp_win.log 2>&1
