@@ -6,6 +6,8 @@ extends SceneTree
 ##  C2 the robot arm's claw fingers are re-parented without "owner 'robot_arm' inconsistent" (×3 per boot)
 ##  C3 XR Tools' 2D-in-3D panel + virtual keyboard instantiate without "Viewport Texture must be set to use it" (×4 per
 ##     VR client start: an empty ViewportTexture in the template material — the panel assigns its real one at runtime)
+##  C4 (bugpass8) Settings.get_value of a key with no default and nothing saved (debug/break_log, read by breaks.gd on every
+##     judged hit) returns null WITHOUT ConfigFile's "Couldn't find the given section" error (~1000 lines per MP suite)
 var fails := 0
 func t(name: String, ok: bool, detail := "") -> void:
 	print(("PASS " if ok else "FAIL ") + name + (("  — " + detail) if detail != "" else "")); if not ok: fails += 1
@@ -57,6 +59,11 @@ func _init() -> void:
 			"%d errors, screen texture set: %s" % [e3.size(), tex_ok])
 		n.queue_free()
 	await process_frame
+	# C4
+	var st := root.get_node_or_null("Settings")
+	var v = st.get_value("debug", "break_log") if st else "no Settings autoload"
+	var e4 := c.take("Couldn't find the given section")
+	t("C4 Settings: an unset key without a default → null, no ConfigFile error", st != null and v == null and e4.is_empty(), "value %s, %d errors" % [v, e4.size()])
 	OS.remove_logger(c)
 	print("boot_clean_unit: %d fail" % fails)
 	quit(1 if fails else 0)
