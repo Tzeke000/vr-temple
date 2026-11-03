@@ -29,7 +29,7 @@ for f in VRIris.exe VRIris.pck; do [ -f "$BUILD/$f" ] || fail "S0 no exported cl
 timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=8 "$HOST" "echo ok" >/dev/null 2>&1 || fail "S0 $HOST unreachable over ssh"
 playing=$(timeout 20 ssh "$HOST" 'tasklist /FI "IMAGENAME eq VRIris.exe" /FI "SESSION ne 0" /FO CSV /NH' 2>/dev/null | grep -ci '"VRIris.exe"')
 [ "$playing" != 0 ] && fail "S0 the game is running on $HOST (someone is playing) — not smoke-testing over them; try later or CLIENTSMOKE_HOST=win101"
-echo 'Get-Process VRIris -EA SilentlyContinue | ? { $_.Path -like "C:\iris_smoke\*" } | Stop-Process -Force' | bash $RPS "$HOST" - >/dev/null 2>&1
+echo 'Get-Process VRIris -EA SilentlyContinue | ? { $_.Path -like "D:\iris_smoke\*" } | Stop-Process -Force' | bash $RPS "$HOST" - >/dev/null 2>&1
 
 # ---- the private test server, here (its own data dir + port; same project as the build)
 for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
@@ -51,18 +51,18 @@ MYIP=$(ip -4 route get "$TIP" 2>/dev/null | grep -oP 'src \K[\d.]+')
 
 # ---- the build onto the box (only files that changed), the fixture + the dumper
 lsum=$(cd "$BUILD" && md5sum VRIris.exe VRIris.pck *.dll | awk '{print $1" "$2}')
-rsum=$(printf '%s\n' 'New-Item -ItemType Directory C:\iris_smoke\bin -Force | Out-Null' \
-  'Get-ChildItem C:\iris_smoke\bin -File | % { "{0} {1}" -f (Get-FileHash $_.FullName -Algorithm MD5).Hash.ToLower(), $_.Name }' | bash $RPS "$HOST" - 2>/dev/null | tr -d '\r')
+rsum=$(printf '%s\n' 'New-Item -ItemType Directory D:\iris_smoke\bin -Force | Out-Null' \
+  'Get-ChildItem D:\iris_smoke\bin -File | % { "{0} {1}" -f (Get-FileHash $_.FullName -Algorithm MD5).Hash.ToLower(), $_.Name }' | bash $RPS "$HOST" - 2>/dev/null | tr -d '\r')
 while read -r sum name; do
-  grep -qx "$sum $name" <<<"$rsum" || { scp -q "$BUILD/$name" "$HOST:C:/iris_smoke/bin/$name" || fail "S0 copying $name to $HOST"; echo "  (copied $name)"; }
+  grep -qx "$sum $name" <<<"$rsum" || { scp -q "$BUILD/$name" "$HOST:D:/iris_smoke/bin/$name" || fail "S0 copying $name to $HOST"; echo "  (copied $name)"; }
 done <<<"$lsum"
-scp -q "$SM/smoke_settings.cfg" "$HOST:C:/iris_smoke/smoke_settings.cfg" && scp -q "$SM/dump.ps1" "$HOST:iris_smoke_dump.ps1" || fail "S0 copying the fixture to $HOST"
+scp -q "$SM/smoke_settings.cfg" "$HOST:D:/iris_smoke/smoke_settings.cfg" && scp -q "$SM/dump.ps1" "$HOST:iris_smoke_dump.ps1" || fail "S0 copying the fixture to $HOST"
 echo "client smoke: $(basename "$BUILD") build on $HOST (session 0), test server $MYIP:$PORT here, $RUNS run(s) ${EXTRA:+[$EXTRA]}"
 
 # ---- the runs
 bad=0; w0=$(grep -c "\[net\] welcome" $B/srv.log)
 for r in $(seq 1 $RUNS); do
-  out=$(bash $RPS "$HOST" "$SM/smoke_run.ps1" run$r 'C:\iris_smoke\bin' "$MYIP:$PORT" "$CODE" $LIMIT $DUMP $EXTRA 2>&1 | tr -d '\r')
+  out=$(bash $RPS "$HOST" "$SM/smoke_run.ps1" run$r 'D:\iris_smoke\bin' "$MYIP:$PORT" "$CODE" $LIMIT $DUMP $EXTRA 2>&1 | tr -d '\r')
   printf '%s\n' "$out" > $B/run$r.txt
   js=$(grep -a -m1 '^SMOKE ' <<<"$out" | cut -c7-)
   w1=$(grep -c "\[net\] welcome" $B/srv.log); welcomed=$(( w1 > w0 )); w0=$w1

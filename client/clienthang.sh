@@ -14,17 +14,17 @@ scp -q "$SM/dump.ps1" "$HOST:iris_smoke_dump.ps1" || { echo "FAIL $HOST unreacha
 out=$(printf '%s\n' '$p = Get-Process VRIris -EA SilentlyContinue | Sort StartTime | Select -Last 1' \
   "if ('$PID' -ne '') { \$p = Get-Process -Id $PID }" \
   'if (-not $p) { "NONE"; exit 0 }' \
-  'New-Item -ItemType Directory C:\iris_smoke -Force | Out-Null' \
+  'New-Item -ItemType Directory D:\iris_smoke -Force | Out-Null' \
   '"PROC {0} session {1} started {2} cpu {3:N1}s path {4}" -f $p.Id, $p.SessionId, $p.StartTime, $p.TotalProcessorTime.TotalSeconds, $p.Path' \
   '$c0 = $p.TotalProcessorTime.TotalSeconds; Start-Sleep 3; $p.Refresh(); "CPU over 3 s: {0:N2}s" -f ($p.TotalProcessorTime.TotalSeconds - $c0)' \
-  '& "$env:USERPROFILE\iris_smoke_dump.ps1" $p.Id C:\iris_smoke\clienthang.dmp' \
+  '& "$env:USERPROFILE\iris_smoke_dump.ps1" $p.Id D:\iris_smoke\clienthang.dmp' \
   '$ud = if ($p.SessionId -eq 0) { $null } else { "$env:APPDATA\Godot\app_userdata\VR Iris" }' \
   'if ($ud) { Get-ChildItem "$ud\hang_reports" -Filter hang_*.txt -EA SilentlyContinue | Sort LastWriteTime | Select -Last 1 | % { "=== HANG REPORT $($_.Name)"; Get-Content $_.FullName | Select -First 50 } }' \
   | bash $RPS "$HOST" - 2>&1 | tr -d '\r')
 grep -q '^NONE' <<<"$out" && { echo "no VRIris.exe running on $HOST"; exit 1; }
 echo "$out"
-grep -q '^dump ok=True' <<<"$out" || { timeout 30 ssh "$HOST" 'del C:\iris_smoke\clienthang.dmp' >/dev/null 2>&1; echo "FAIL the dump didn't complete (did the process exit meanwhile?)"; exit 1; }
-scp -q "$HOST:C:/iris_smoke/clienthang.dmp" $B/clienthang.dmp && timeout 30 ssh "$HOST" 'del C:\iris_smoke\clienthang.dmp' >/dev/null 2>&1
+grep -q '^dump ok=True' <<<"$out" || { timeout 30 ssh "$HOST" 'del D:\iris_smoke\clienthang.dmp' >/dev/null 2>&1; echo "FAIL the dump didn't complete (did the process exit meanwhile?)"; exit 1; }
+scp -q "$HOST:D:/iris_smoke/clienthang.dmp" $B/clienthang.dmp && timeout 30 ssh "$HOST" 'del D:\iris_smoke\clienthang.dmp' >/dev/null 2>&1
 [ -s $B/clienthang.dmp ] || { echo "FAIL no dump came back"; exit 1; }
 "$PY" -I $SM/hangstacks.py $B/clienthang.dmp "$EXE" | tee $B/clienthang.stacks.txt | head -${CLIENTHANG_LINES:-60}
 echo "(all threads: $B/clienthang.stacks.txt; --all for system threads too)"

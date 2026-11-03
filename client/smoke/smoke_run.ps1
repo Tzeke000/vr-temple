@@ -1,14 +1,14 @@
 # smoke_run.ps1 TAG BINDIR JOIN CODE TIMEOUT_S DUMP(0|1) [extra godot args...]
 # ONE client smoke run (client-watchdog-1102), on the Windows box, in the ssh session (session 0): no window on anyone's
 # screen, no focus taken. The exported client runs like a player's (desktop mode) with its OWN user data
-# (APPDATA=C:\iris_smoke\<TAG>: the settings fixture, nothing of the real player's) and joins the test server.
+# (APPDATA=D:\iris_smoke\<TAG>: the settings fixture, nothing of the real player's) and joins the test server.
 # Prints "SMOKE {json}" — the verdict + timings — then the log's tail. Never touches the real install.
 $tag = $args[0]; $bin = $args[1]; $join = $args[2]; $code = $args[3]; $limit = [int]$args[4]; $dump = $args[5]
 $extra = @($args | Select -Skip 6)
-$root = "C:\iris_smoke\$tag"; $ud = "$root\Godot\app_userdata\VR Iris"
+$root = "D:\iris_smoke\$tag"; $ud = "$root\Godot\app_userdata\VR Iris"
 Remove-Item $root -Recurse -Force -EA SilentlyContinue
 New-Item -ItemType Directory $ud -Force | Out-Null
-Copy-Item "C:\iris_smoke\smoke_settings.cfg" "$ud\settings.cfg"
+Copy-Item "D:\iris_smoke\smoke_settings.cfg" "$ud\settings.cfg"
 $psi = New-Object System.Diagnostics.ProcessStartInfo "$bin\VRIris.exe"
 $psi.Arguments = (@($extra) + @("--", "--join=$join", "--code=$code")) -join " "
 $psi.WorkingDirectory = $bin; $psi.UseShellExecute = $false
