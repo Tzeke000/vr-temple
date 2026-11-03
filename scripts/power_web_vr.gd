@@ -228,6 +228,7 @@ func _rig_target_near(i: int) -> bool:
 func _trigger_taken(i: int) -> bool:
 	if rig.menu_panel and rig.menu_panel.visible: return true
 	if i == 0 and str(Settings.get_value("comfort", "locomotion")) == "teleport": return true
+	if i == 1 and Build.pen: return true                # (friends-1103) Build ▸ Pen on: the right trigger DRAWS (rig_xr) — not also a web
 	if i == 1 and rig.pointer and is_instance_valid(rig.pointer.get("last_target")) and (rig.pointer.last_target.has_method("point_press") or rig.pointer.last_target.has_signal("pointer_event")): return true
 	return false
 

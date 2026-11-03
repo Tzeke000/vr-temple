@@ -283,5 +283,5 @@ func _x_hold(delta: float) -> void:
 				rig.haptic("L", 0.9, 0.18)
 				rig.set_menu(not rig.menu_panel.visible)
 	elif _x_t >= 0.0:
-		if _x_t < TAP_MAX: x_tap.emit()
+		if _x_t < TAP_MAX and not rig.menu_panel.visible: x_tap.emit()   # (friends-1103) no kick while the menu is up
 		_x_t = -1.0; _hold_label.visible = false
