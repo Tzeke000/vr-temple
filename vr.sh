@@ -206,6 +206,14 @@
 #                                 on a loaded bow (B8), still two-handed after the ride (B9) (~2.5 min; in regress)
 #   xr probe {"cmd":"track","prop":id,"secs":s}   every tick: a held prop vs LAST tick's hand target + hand frame (gap/angle/wander/
 #                                 jitter, free collision hands inside it, rig_stale) → one "track" mark; {"cmd":"ride",…} = the raft
+# ── added 11-03 (night-1103: integration of client-load + vr-spatial, bug passes 5–9) ──
+#   unit/boot_clean_unit          boot log clean: skipped cloth (no Jolt "no physics space"), robot-arm owner, XR Tools panel
+#                                 ViewportTexture, Settings unset key, Net.self_id() disconnected (engine errors via OS.add_logger)
+#   unit/throw_window_unit · unit/hj_mover_unit · unit/client_guard2_unit   throw estimator ≤ 0.1 s window; hand-joint moving-floor
+#                                 state cleared on let go; LoadGate sees the cover before Net.world; watchdog prunes by time
+#   bash client/build_order.sh    a player's async build: the pedestal is placed by the build, not on frame 1 (Xvfb :86, ~1 min)
+#   xr/body X0b                   the visible hand follows the controller (late rig + stale palm sample froze the hands)
+#   IRIS_REPO=<IRIS vr-spatial-1102 checkout> vr.sh mp hear   H5 needs that branch's vr_hear.py until it merges
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
