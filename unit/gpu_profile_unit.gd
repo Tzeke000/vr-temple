@@ -63,6 +63,55 @@ func _init() -> void:
 	t("G5 'high' = the shipped defaults (render 1.0, MSAA 4×, mirror medium) — existing players see no change",
 		GpuProfile.matches("high", {"render_scale": 1.0, "msaa": 2, "mirror_quality": "medium"}))
 
+	# ---- (friends2-1103) across vendors: laptops, iGPUs, older cards, workstation cards, newest generations
+	var table2 := {
+		"NVIDIA GeForce RTX 5090": "ultra", "NVIDIA GeForce RTX 5070": "ultra", "NVIDIA GeForce RTX 5060": "high",
+		"NVIDIA GeForce RTX 4060 Laptop GPU": "high", "NVIDIA GeForce RTX 4050 Laptop GPU": "medium", "NVIDIA GeForce RTX 3050 Laptop GPU": "low",
+		"NVIDIA GeForce RTX 3070 Laptop GPU": "high", "NVIDIA GeForce RTX 2070 with Max-Q Design": "medium", "NVIDIA GeForce GTX 1660 Ti with Max-Q Design": "low",
+		"NVIDIA GeForce GTX 1060 3GB": "low", "NVIDIA GeForce GTX 970": "low", "NVIDIA GeForce GTX 780": "low", "NVIDIA RTX A4000": "high",
+		"AMD Radeon RX 9070 XT": "ultra", "AMD Radeon RX 9060 XT": "high", "AMD Radeon RX 7600": "high", "AMD Radeon RX 6800M": "high",
+		"AMD Radeon RX 6600M": "medium", "AMD Radeon RX 7600S": "high", "AMD Radeon RX 6500M": "low", "Radeon RX 480 Graphics": "low", "AMD Radeon R9 290": "low",
+		"Intel(R) Arc(TM) B580 Graphics": "high", "Intel(R) Arc(TM) A750 Graphics": "high", "Intel(R) Arc(TM) A380 Graphics": "low", "Intel(R) Arc(TM) A770M Graphics": "medium",
+		"Intel(R) Arc(TM) A370M Graphics": "low",
+	}
+	var wrong2 := []
+	for n in table2: if rec(n) != table2[n]: wrong2.append("%s → %s (want %s)" % [n, rec(n), table2[n]])
+	t("V1 NVIDIA / AMD / Intel desktop + laptop + older + workstation cards map to sane presets (%d models)" % table2.size(), wrong2.is_empty(), ", ".join(wrong2))
+	t("V2 a laptop chip matched only by a desktop row drops one tier (an unknown-to-the-table 'RTX 5070 Ti Laptop GPU' isn't 'ultra')",
+		GpuProfile.match_model("NVIDIA GeForce RTX 2080 SUPER with Max-Q Design")[0] == 1 and GpuProfile.match_model("NVIDIA GeForce RTX 2080 SUPER")[0] == 2
+		and GpuProfile.is_mobile("AMD Radeon RX 6700S") and not GpuProfile.is_mobile("AMD Radeon RX 6700 XT") and not GpuProfile.is_mobile("NVIDIA GeForce RTX 3060"))
+	var igpus := ["Intel(R) UHD Graphics 620", "Intel(R) Iris(R) Xe Graphics", "Intel(R) Arc(TM) Graphics", "Intel(R) Arc(TM) 140V GPU (16GB)",
+		"AMD Radeon(TM) 780M Graphics", "AMD Radeon(TM) Vega 8 Graphics", "AMD Radeon(TM) 890M"]
+	var ig_wrong := []
+	for n in igpus: if rec(n, INTEGRATED) != "low": ig_wrong.append(n)
+	t("V3 every integrated GPU (UHD, Iris Xe, Meteor/Lunar Lake Arc, Radeon 780M/890M/Vega) = low, by device type", ig_wrong.is_empty(), str(ig_wrong))
+	var vend := {"NVIDIA GeForce RTX 3060": "nvidia", "AMD Radeon RX 6700 XT": "amd", "Radeon RX 580 Series": "amd", "Intel(R) Arc(TM) A770 Graphics": "intel",
+		"Intel(R) UHD Graphics 770": "intel", "llvmpipe (LLVM 17.0.6, 256 bits)": "other", "Microsoft Basic Render Driver": "other"}
+	var v_wrong := []
+	for n in vend: if GpuProfile.vendor_of(n) != vend[n]: v_wrong.append("%s → %s" % [n, GpuProfile.vendor_of(n)])
+	t("V4 vendor from the name (+ the driver's vendor string: 'ATI Technologies Inc.' = amd)", v_wrong.is_empty() and GpuProfile.vendor_of("Radeon Graphics", "ATI Technologies Inc.") == "amd"
+		and GpuProfile.vendor_of("Some GPU", "NVIDIA Corporation") == "nvidia", str(v_wrong))
+	# CPU + RAM caps
+	var sysrec := func(name: String, th: int, ram: float) -> String:
+		return GpuProfile.recommend(GpuProfile.describe(name, "", DISCRETE, "vulkan", "1.4", "", {"threads": th, "ram_gb": ram}))[0]
+	t("C1 the tower (RTX 3060, Ryzen 7 3700X = 16 threads, 31.9 GB as Windows reports it) stays high", sysrec.call("NVIDIA GeForce RTX 3060", 16, 31.9) == "high")
+	t("C2 a 4090 on a 4-core/4-thread CPU or with 8 GB RAM is capped to medium (under the recommended 8 threads / 16 GB)",
+		sysrec.call("NVIDIA GeForce RTX 4090", 4, 32.0) == "medium" and sysrec.call("NVIDIA GeForce RTX 4090", 16, 7.9) == "medium"
+		and "4 CPU threads" in str(GpuProfile.recommend(GpuProfile.describe("NVIDIA GeForce RTX 4090", "", DISCRETE, "vulkan", "", "", {"threads": 4, "ram_gb": 32.0}))[1]))
+	t("C3 below the minimum (2 threads, or 4 GB RAM) → low; 16 GB reported as 15.8 isn't 'under 16'",
+		sysrec.call("NVIDIA GeForce RTX 4090", 2, 32.0) == "low" and sysrec.call("NVIDIA GeForce RTX 4090", 16, 3.9) == "low" and sysrec.call("NVIDIA GeForce RTX 4090", 16, 15.8) == "ultra")
+	t("C4 no CPU/RAM info (old callers, the server) = no cap", GpuProfile.system_cap({})[0] == 3)
+	var bm := GpuProfile.below_minimum(GpuProfile.describe("Intel(R) UHD Graphics 620", "", INTEGRATED, "vulkan", "", "", {"threads": 2, "ram_gb": 4.0}))
+	t("C5 below-minimum words: integrated GPU + threads + RAM (and none for the tower's class)", bm.size() == 3
+		and GpuProfile.below_minimum(GpuProfile.describe("NVIDIA GeForce RTX 3060", "", DISCRETE, "vulkan", "", "", {"threads": 16, "ram_gb": 31.9})).is_empty()
+		and GpuProfile.below_minimum(gpu("NVIDIA GeForce GTX 1050 Ti")).size() == 1, str(bm))
+	var sys := GpuProfile.system()
+	t("C6 system() reads this machine: threads > 0, RAM > 0", int(sys.threads) > 0 and float(sys.ram_gb) > 0.5, str(sys))
+	var tip_amd := GpuProfile.tips(gpu("AMD Radeon RX 6700 XT")); var tip_arc := GpuProfile.tips(gpu("Intel(R) Arc(TM) A770 Graphics"))
+	var tip_lap := GpuProfile.tips(gpu("NVIDIA GeForce RTX 4060 Laptop GPU")); var tip_nv := GpuProfile.tips(gpu("NVIDIA GeForce RTX 3060"))
+	t("C7 tips: AMD → the D3D12 renderer fix, Arc → Meta Link unsupported, laptop → charger/power mode, a desktop RTX → none",
+		tip_amd.size() == 1 and "DirectX 12" in tip_amd[0] and tip_arc.size() == 1 and "Link" in tip_arc[0] and tip_lap.size() == 1 and "charger" in tip_lap[0] and tip_nv.is_empty())
+
 	# ---- first launch / new GPU / the player's own choice (Settings)
 	var s := settings()
 	t("S1 a fresh install starts on preset auto", str(s.get_value("graphics", "preset")) == "auto")

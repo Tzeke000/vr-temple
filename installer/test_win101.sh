@@ -15,6 +15,13 @@
 #   I6 (WIN_WG=1) the WireGuard stage with a THROWAWAY tunnel (fresh keys made here, a TEST-NET endpoint): WireGuard installed
 #      silently, signer WireGuard LLC, tunnel service running, config readable by SYSTEM/Administrators only, routes only the
 #      server's /32; a full-tunnel (0.0.0.0/0) bundle is refused; then the tunnel + WireGuard are removed again
+#   I0b (friends2-1103) the tunnel ADDRESS rule in PowerShell (wg_setup.ps1 -AddrOf) = the Python reference (wg_addr.py) — the
+#      same vectors as the server's wg_add_pubkey.sh
+#   I7 (WIN_WG=1, friends2-1103) a FORMAT-2 bundle (wg-gate's public key + a TEST-NET endpoint — a throwaway, nothing real):
+#      the keypair is made ON THE PC, the conf = derived address + the server peer + AllowedIPs the temple only, the desktop code
+#      file = the conf's public key, the private key nowhere else; Setup again keeps the key (an approval isn't undone); the
+#      game joining through that never-handshaking tunnel says "waiting for Zeke to approve your key"; the GUI's "Send this code
+#      to Zeke" page + its Copy button (clipboard = the key)
 # Stills → /tmp/iris_phys/win_inst/shots (≤150 KB JPEGs).
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); I=$H/installer
@@ -47,7 +54,7 @@ ssh $HOST "mkdir $WD 2>nul & mkdir $WD\\gui 2>nul & mkdir $WD\\b 2>nul & del /q 
 lsum=$(md5sum "$SETUP" | cut -c1-32)
 rsum=$(echo "if (Test-Path $WD\\VRIris-Setup.exe) { (Get-FileHash $WD\\VRIris-Setup.exe -Algorithm MD5).Hash.ToLower() }" | bash $RPS $HOST - 2>/dev/null | tr -d '\r')
 [ "$lsum" = "$rsum" ] || { scp -q "$SETUP" "$HOST:$WDF/VRIris-Setup.exe" && echo "  (copied Setup.exe)"; ssh $HOST "copy /Y $WD\\VRIris-Setup.exe $WD\\gui\\VRIris-Setup.exe" >/dev/null; }
-scp -q $I/win/inst_check.ps1 $I/win/run_interactive.ps1 "$HOST:$WDF/"
+scp -q $I/win/inst_check.ps1 $I/win/run_interactive.ps1 $I/wg_setup.ps1 "$HOST:$WDF/"
 scp -q $B/bundle/winfriend.irisinvite $B/bad.irisinvite "$HOST:$WDF/b/"      # (not next to Setup.exe: the silent cases pick no bundle up)
 scp -q $B/bundle/winfriend.irisinvite $B/goodkey.txt $I/win/gui_walk.ps1 "$HOST:$WDF/gui/"
 CHK() { ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\inst_check.ps1 $*" 2>&1 | tr -d '\r'; }
@@ -64,6 +71,13 @@ NS=/data/projects/vr_iris/tools/nsis_pkg/root
   && kc=$(ssh $HOST "del $WD\\keycheck_out.txt 2>nul & $WD\\keycheck_test.exe /S & ping -n 3 127.0.0.1 >nul & type $WD\\keycheck_out.txt" 2>/dev/null | tr -d '\r')
 kp=$(grep -c '^PASS' <<<"${kc:-}"); kf=$(grep -c '^FAIL' <<<"${kc:-}")
 [ "$kp" -ge 23 ] && [ "$kf" = 0 ] && pass "I0 the installer's key/server checks: $kp cases (lower case, spaces, quotes, 0/O/1/I, ports…)" || { fail "I0 key/server checks: $kp pass, $kf fail"; grep '^FAIL' <<<"${kc:-}"; }
+
+# ---- I0b the tunnel address rule: PowerShell (what the installer runs) = the Python reference (= the server's rule)
+vec=$(python3 -I $I/wg_addr.py --vectors)
+o=$(CHK addr "$WD\\wg_setup.ps1" $(awk '{print $1}' <<<"$vec"))
+bad=0; n=0
+while read -r k a; do n=$((n + 1)); grep -qxF "ADDR $k $a" <<<"$o" || { bad=$((bad + 1)); echo "  want $k → $a, got: $(grep -F "ADDR $k" <<<"$o")"; }; done <<<"$vec"
+[ $n -ge 5 ] && [ $bad = 0 ] && pass "I0b the tunnel address from a public key: PowerShell = Python reference on $n vectors (e.g. $(head -1 <<<"$vec" | cut -c1-8)… → $(head -1 <<<"$vec" | awk '{print $2}'))" || fail "I0b address rule: $bad of $n differ"
 
 # ---- I1 refusals
 o=$(CHK refuse "$WD\\VRIris-Setup.exe" "$WD\\b\\bad.irisinvite"); r=$(js REFUSE "$o")
@@ -131,6 +145,44 @@ rd=[x for x in (r.get("conf_readers") or []) if "SYSTEM" not in x and "Administr
 print(("PASS" if r.get("conf_readers") and not rd else "FAIL")+" I6c the tunnel config (private key) is readable by SYSTEM + Administrators only: %s"%r.get("conf_readers"))
 rt=[x for x in (r.get("routes") or []) if not x.startswith("10.") and not x.startswith("ff") and not x.startswith("fe80") and x not in ("224.0.0.0/4","255.255.255.255/32")]
 print(("PASS" if not rt else "FAIL")+" I6d it routes only the private server address, not the internet: %s"%r.get("routes"))' "$r"
+  # ---- I7 the format-2 bundle: keys made on the PC (friends2-1103)
+  SPUB=$("$PY" -I $I/win/wg_testconf.py --server-pub)
+  TEP=$(echo 192 0 2 1 | tr ' ' .):51820                       # TEST-NET-1 (RFC 5737): never routed, built here
+  CHK uninstall >/dev/null
+  ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\wg_setup.ps1 -Remove -Tunnel iristest" >/dev/null 2>&1   # (I6's tunnel + its conf: a fresh PC for the key)
+  bash $I/make_bundle.sh WinFriend --key-file "$UD/invites/winfriend/invite.txt" --wg-server "$SPUB" --wg-endpoint "$TEP" --tunnel iristest --out $B/bundle_k >/dev/null || fail "I7 bundle"
+  grep -q '^format=2' $B/bundle_k/winfriend.irisinvite && grep -q '^join=10\.66\.0\.1:7777$' $B/bundle_k/winfriend.irisinvite && ! grep -qi 'privatekey\|^conf=' $B/bundle_k/winfriend.irisinvite \
+    && pass "I7a format-2 bundle: wg-gate's public key + endpoint, join = the temple inside the tunnel, NO private key in it" || fail "I7a bundle: $(grep -v '^key=' $B/bundle_k/winfriend.irisinvite | tr '\n' ' ')"
+  scp -q $B/bundle_k/winfriend.irisinvite "$HOST:$WDF/b/k.irisinvite"
+  o=$(CHK wgkey "$WD\\VRIris-Setup.exe" "$WD\\b\\k.irisinvite" iristest); r=$(js WGKEY "$o"); echo "$r" > $B/wgkey.json
+  "$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}")
+print(("PASS" if r.get("rc")==0 and r.get("service")=="Running" and r.get("has_private") and "new key made on this PC" in r.get("result","") else "FAIL")+" I7 the keypair is made ON THE PC, tunnel service running (%s; %s)"%(r.get("service"),r.get("result")))
+print(("PASS" if r.get("address_ok") and r.get("peer_ok") and r.get("endpoint_ok") and r.get("allowed")=="10.66.0.1/32" and r.get("keepalive") else "FAIL")+" I7b the conf: Address = derived from its public key (%s), Peer = the bundle'"'"'s server key + endpoint, AllowedIPs %s, keepalive 25"%(r.get("address"),r.get("allowed")))
+print(("PASS" if r.get("pub_matches_desktop") and r.get("pub_matches_tools") and r.get("pub_in_tunnel_txt") else "FAIL")+" I7c the code on the desktop (+ tools\\my_public_key.txt, tunnel.txt) = the conf'"'"'s public key (%s…)"%r.get("pub_head"))
+rd=[x for x in (r.get("conf_readers") or []) if "SYSTEM" not in x and "Administrators" not in x]
+print(("PASS" if not r.get("leaks") and r.get("conf_readers") and not rd else "FAIL")+" I7d the private key is only in the conf, readable by SYSTEM + Administrators (leaks: %s; readers %s)"%(r.get("leaks") or "none",r.get("conf_readers")))' "$r"
+  head1=$("$PY" -I -c 'import json,sys; print(json.loads(sys.argv[1] or "{}").get("pub_head",""))' "$r")
+  o=$(CHK wgkey "$WD\\VRIris-Setup.exe" "$WD\\b\\k.irisinvite" iristest); r=$(js WGKEY "$o")
+  "$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}")
+print(("PASS" if r.get("rc")==0 and r.get("pub_head")==sys.argv[2] and "your key kept" in r.get("result","") and r.get("service")=="Running" else "FAIL")+" I7e Setup run again keeps the same key (%s… = %s…; %s) — an approval is not undone"%(r.get("pub_head"),sys.argv[2],r.get("result")))' "$r" "$head1"
+  o=$(DESK 700 "$WD\\inst_check.ps1" waitkey 480 "$WD\\friend_appdata"); printf '%s\n' "$o" > $B/waitkey.txt; r=$(js WAITKEY "$o")
+  "$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}")
+sc=r.get("start_crashes") or []
+print(("PASS" if r.get("waiting") and r.get("through_tunnel") and not r.get("online") else "FAIL")+" I7f the game, joining through the not-yet-approved tunnel, says \"waiting for Zeke to approve your key\" (after %s s%s)"%(r.get("secs"),", retried a start crash" if sc else ""))' "$r"
+  grep -a "waiting for Zeke" $B/waitkey.txt | head -1 | sed 's/^/  /'
+  # the GUI: the "Send this code to Zeke" page + Copy (elevated desktop task: the WireGuard step without a UAC click)
+  CHK uninstall >/dev/null
+  ssh $HOST "mkdir $WD\\guiwg 2>nul & copy /Y $WD\\VRIris-Setup.exe $WD\\guiwg\\VRIris-Setup.exe >nul & copy /Y $WD\\b\\k.irisinvite $WD\\guiwg\\k.irisinvite >nul" >/dev/null 2>&1
+  scp -q $I/win/gui_walk_wg.ps1 "$HOST:$WDF/guiwg/"
+  DESK 900 "!$WD\\guiwg\\gui_walk_wg.ps1" "$WD\\guiwg" > $B/guiwg_task.txt
+  gl=$(ssh $HOST "type $WD\\guiwg\\gui_wg.log 2>nul" | tr -d '\r'); printf '%s\n' "$gl" > $B/gui_wg.log
+  for f in 1_invite_wg 2_private_network 3_send_code 4_copied 5_finish; do scp -q "$HOST:$WDF/guiwg/shots_wg/$f.png" $B/shots/guiwg_$f.png 2>/dev/null; done
+  grep -q "clipboard = the public key: True" <<<"$gl" && [ -f $B/shots/guiwg_3_send_code.png ] && pass "I7g GUI: private-network page → install → \"Send this code to Zeke\" page; Copy puts exactly the public key on the clipboard" \
+    || fail "I7g GUI code page: $(grep -a 'wg step\|copy button\|clipboard\|FAIL' <<<"$gl" | tr '\n' ' ')"
+  ssh $HOST "rmdir /s /q $WD\\guiwg 2>nul" >/dev/null 2>&1
   o=$(CHK wgclean "$WD\\wireguard-amd64.msi" iristest); r=$(js WGCLEAN "$o")
   "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if not r.get("service_left") and not r.get("wireguard_left") else "FAIL")+" I6e tunnel + WireGuard removed again (%s)"%r)' "$r"
 fi

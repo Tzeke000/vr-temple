@@ -5,12 +5,17 @@
 # Prints "SMOKE {json}" — the verdict + timings — then the log's tail. Never touches the real install.
 $tag = $args[0]; $bin = $args[1]; $join = $args[2]; $code = $args[3]; $limit = [int]$args[4]; $dump = $args[5]
 $extra = @($args | Select -Skip 6)
+# (friends2-1103) "--smoke-hold=N": stay N s after online (perf samples for the release README); "--perfstats" is a game
+# (user) argument, so it goes after "--" with the join + code
+$hold = 0; $uextra = @()
+foreach ($a in @($extra)) { if ($a -match '^--smoke-hold=(\d+)$') { $hold = [int]$matches[1] } elseif ($a -eq "--perfstats") { $uextra += "--perfstats=1" } }
+$extra = @($extra | ? { $_ -notmatch '^--smoke-hold=' -and $_ -ne "--perfstats" })
 $root = "D:\iris_smoke\$tag"; $ud = "$root\Godot\app_userdata\VR Iris"
 Remove-Item $root -Recurse -Force -EA SilentlyContinue
 New-Item -ItemType Directory $ud -Force | Out-Null
 Copy-Item "D:\iris_smoke\smoke_settings.cfg" "$ud\settings.cfg"
 $psi = New-Object System.Diagnostics.ProcessStartInfo "$bin\VRIris.exe"
-$psi.Arguments = (@($extra) + @("--", "--join=$join", "--code=$code")) -join " "
+$psi.Arguments = (@($extra) + @("--", "--join=$join", "--code=$code") + $uextra) -join " "
 $psi.WorkingDirectory = $bin; $psi.UseShellExecute = $false
 $psi.EnvironmentVariables["APPDATA"] = $root
 $psi.EnvironmentVariables["IRIS_MODE"] = "desktop"
@@ -37,7 +42,7 @@ while ($true) {
   }
   # HUNG = ~20 s at CPU ~0 (a deadlock; a compiling frame is busy), or the watchdog's stall not back within 60 s
   if ($idle -ge 4 -or ($stallAt -ge 0 -and -not $back -and $el -ge $stallAt + 60)) { $verdict = "HUNG"; break }
-  if ($first -ge 0 -and $online -ge 0 -and $el -ge $online + 5 -and ($log -match "\[load\] cover off" -or $el -ge $online + 30)) { $verdict = "OK"; break }
+  if ($first -ge 0 -and $online -ge 0 -and $el -ge $online + 5 + $hold -and ($log -match "\[load\] cover off" -or $el -ge $online + 30)) { $verdict = "OK"; break }
   if ($el -ge $limit) { $verdict = "TIMEOUT"; break }
 }
 $dumpPath = ""
@@ -62,5 +67,7 @@ $res = [ordered]@{ tag = $tag; verdict = $verdict; first_frame_s = $first; onlin
 "SMOKE " + ($res | ConvertTo-Json -Compress)
 foreach ($r in $reports) { "=== HANG REPORT $r"; Get-Content $r -Encoding UTF8 | Select -First 60 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+"=== GPU+PERF"
+($sb.ToString() -split "`n") | ? { $_ -match "^\[gpu\]|^\[perf\]" } | Select -Last 40
 "=== LOG TAIL"
 ($sb.ToString() -split "`n") | ? { $_ -notmatch "RGB8|RGBFloat|_validate_texture_format|^\s*$" } | Select -Last 30

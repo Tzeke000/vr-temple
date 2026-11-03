@@ -217,8 +217,10 @@
 # ── added 11-03 (friends-1103: the FRIEND INSTALLER + the first-launch SETUP WIZARD — installer/README.md) ──
 #   vr.sh installer [BUILD_DIR]   VRIris-Setup.exe (NSIS, built headless here) from an exported Windows build (default ../build)
 #                                 → installer_out/; the preset server = INSTALLER_JOIN or ~/.config/vr_iris/installer_join
-#   vr.sh bundle NAME [--join H:P] [--wg x.conf]   a friend's PRIVATE invite bundle (NAME.irisinvite: key + server + optional
-#                                 WireGuard tunnel) from `deploy_temple_server.sh invite NAME` → /tmp/temple_invites/<name>/
+#   vr.sh bundle NAME [--join H:P] [--wg-server PUB --wg-endpoint HOST[:PORT] | --wg x.conf]   a friend's PRIVATE invite
+#                                 bundle (NAME.irisinvite: key + server + optional WireGuard tunnel; with --wg-server the friend's
+#                                 keys are made by the installer on their PC, join defaults to the temple inside the tunnel)
+#                                 from `deploy_temple_server.sh invite NAME` → /tmp/temple_invites/<name>/
 #   vr.sh installer test [SETUP.exe]   END TO END on win101 like a friend (a throwaway Windows user profile dir): silent bad-key
 #                                 / bad-bundle refusals, install, desktop + Start menu shortcuts, invite.txt/join.txt, uninstall
 #                                 entry, the GUI pages (stills), the game's first start → the setup wizard → joined a test server
@@ -230,6 +232,13 @@
 #   vr.sh unit                    + unit/setup_unit.gd: the wizard's state machine, name + invite-key checks, the server's
 #                                 display-name rule, first-launch bookkeeping, the controls sheet vs the code, the UI headless
 #   in game: a fresh install opens the wizard once (exported builds; IRIS_SETUP=1 forces, =0 never); Settings ▸ You ▸ Run setup again
+# friends2-1103 (keys made on the friend's PC, install pitfalls, GPU/CPU presets across vendors, release/README.md):
+#   vr.sh installer test          + I0b the tunnel address rule PowerShell = installer/wg_addr.py; WIN_WG=1 + I7: a format-2
+#                                 bundle → keypair made on the VM, conf/address/peer, the desktop code = its public key, Setup
+#                                 again keeps it, the game says "waiting for Zeke to approve your key", the GUI code page + Copy
+#   vr.sh unit                    + unit/tunnel_unit.gd (tunnel.txt → the approval wording); gpu_profile_unit V1–V4 (NVIDIA /
+#                                 AMD / Intel, laptops, iGPUs, old cards) + C1–C7 (CPU threads / RAM caps, below-minimum, tips)
+#   CLIENTSMOKE_ARGS="--perfstats --smoke-hold=45" vr.sh clientsmoke   [gpu] CPU/RAM + [perf] lines in run*.txt (README specs)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy

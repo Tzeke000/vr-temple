@@ -10,6 +10,8 @@
 # env: CLIENTSMOKE_BUILD=dir (default ../build), CLIENTSMOKE_RUNS=3 (the hang was a race: 3 runs caught a ~50 % hang
 #      ~90 % of the time), CLIENTSMOKE_TIMEOUT=150 s/run, CLIENTSMOKE_PORT=7811, CLIENTSMOKE_DUMP=1,
 #      CLIENTSMOKE_ARGS="…" extra engine args (win101 has no GPU: default --rendering-driver opengl3 there)
+#      (friends2-1103) CLIENTSMOKE_ARGS="--perfstats --smoke-hold=60" = stay 60 s online printing [perf] every 5 s; the
+#      [gpu] (GPU, preset, CPU, threads, RAM) + [perf] lines land under "=== GPU+PERF" in $B/run*.txt
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); SM=$H/client/smoke
 P=${VR_PROJECT:-/data/projects/vr_iris/project}; G=${GODOT:-/home/iris/.local/bin/godot}

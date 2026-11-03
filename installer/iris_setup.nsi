@@ -4,7 +4,8 @@
 ; installs to %LOCALAPPDATA%\Programs\VR Iris. The ONE step that needs admin — WireGuard + the Iris tunnel — runs only when
 ; the friend's invite bundle carries a tunnel (one UAC prompt, wg_setup.ps1).
 ; Pages: Welcome → Folder → Your invite (key, validated; an .irisinvite file next to Setup.exe fills it all in) →
-;        Private network (only with a tunnel in the bundle) → Install → Finish (Start VR Iris now).
+;        Private network (only with a tunnel in the bundle) → Install → Send this code to Zeke (only when the private-network
+;        key was MADE ON THIS PC — friends2-1103) → Finish (Start VR Iris now).
 ; Nothing personal in here: no address, no key. The server address comes from the bundle, or -DDEFAULT_JOIN at build time
 ; (a private build, never committed). README.md has the bundle format.
 ; Silent (tests / power users): Setup.exe /S [/KEY=…] [/BUNDLE=path] [/JOIN=host:port] [/NOWG] [/D=dir — last]
@@ -16,6 +17,10 @@ SetCompressor /SOLID lzma
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "TextFunc.nsh"
+!include "WinMessages.nsh"
+!include "StrFunc.nsh"
+${StrLoc}
 !include "x64.nsh"
 
 !ifndef BUILD_DIR
@@ -63,17 +68,23 @@ Var JoinField
 Var BundleLabel
 Var WGCheck
 Var Bad            ; why a key / server was refused ("" = fine)
+Var WGMake         ; 1 = the bundle has server_pub + endpoint: the friend's WireGuard keypair is made here (format 2)
+Var WGPub          ; the friend's WireGuard PUBLIC key, made on this PC ("" = none) — safe to share, it's what Zeke approves
+Var PubField
+Var XRNote         ; the Finish page's line about the PC's OpenXR runtime (the VR app the game talks to)
+!define CODE_FILE "VR Iris - send this code to Zeke.txt"
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP}"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP} for you (no administrator needed) and puts a shortcut on your desktop.$\r$\n$\r$\nHave your INVITE ready — the key Iris sent you (or the .irisinvite file). It's what lets you into the temple.$\r$\n$\r$\nClick Next to continue."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP} for you and puts a shortcut on your desktop.$\r$\n$\r$\nHave your INVITE ready — the key you were sent (or the .irisinvite file). It's what lets you into the temple.$\r$\n$\r$\n(If Windows showed a blue $\"Windows protected your PC$\" box before this: that's because this small private setup isn't code-signed — $\"More info$\" → $\"Run anyway$\" is the right answer for a file you got from Zeke.)$\r$\n$\r$\nClick Next to continue."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom InvitePage InvitePageLeave
 Page custom WGPage WGPageLeave
 !insertmacro MUI_PAGE_INSTFILES
+Page custom CodePage
 !define MUI_FINISHPAGE_TITLE "${APP} is installed"
-!define MUI_FINISHPAGE_TEXT "There's a ${APP} shortcut on your desktop.$\r$\n$\r$\nThe first start asks for your name, avatar and height (in VR or on the desktop) and then takes you to the temple."
+!define MUI_FINISHPAGE_TEXT "There's a ${APP} shortcut on your desktop.$\r$\n$\r$\nThe first start asks for your name, avatar and height (in VR or on the desktop) and then takes you to the temple.$\r$\n$\r$\n$XRNote"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\VRIris.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Start ${APP} now"
 !insertmacro MUI_PAGE_FINISH
@@ -83,12 +94,44 @@ Page custom WGPage WGPageLeave
 
 !include "keycheck.nsh"
 
+; ---------------------------------------------------------------- the PC's VR runtime (friends2-1103)
+; Windows keeps ONE active OpenXR runtime: HKLM\SOFTWARE\Khronos\OpenXR\1 ActiveRuntime = the path of its JSON manifest
+; (Khronos loader spec). None = the game starts in desktop mode — say how to fix that before the friend wonders why.
+Function DetectXR
+  SetRegView 64
+  ReadRegStr $0 HKLM "SOFTWARE\Khronos\OpenXR\1" "ActiveRuntime"
+  SetRegView lastused
+  ${If} $0 == ""
+    StrCpy $XRNote "No VR app is set up on this PC yet (no OpenXR runtime). For VR: install your headset's PC app — Meta Quest Link, SteamVR or Virtual Desktop — and turn on 'set as OpenXR runtime' in it. Without one the game runs in desktop mode."
+    Return
+  ${EndIf}
+  StrCpy $1 "your VR app"
+  ${StrLoc} $2 $0 "SteamVR" ">"
+  ${If} $2 != ""
+    StrCpy $1 "SteamVR"
+  ${EndIf}
+  ${StrLoc} $2 $0 "oculus" ">"
+  ${If} $2 != ""
+    StrCpy $1 "Meta Quest Link"
+  ${EndIf}
+  ${StrLoc} $2 $0 "Virtual Desktop" ">"
+  ${If} $2 != ""
+    StrCpy $1 "Virtual Desktop"
+  ${EndIf}
+  ${StrLoc} $2 $0 "MixedReality" ">"
+  ${If} $2 != ""
+    StrCpy $1 "Windows Mixed Reality (removed in Windows 11 24H2)"
+  ${EndIf}
+  StrCpy $XRNote "VR: $1 is this PC's OpenXR runtime. Start it (and connect the headset) before VR Iris."
+FunctionEnd
+
 ; ---------------------------------------------------------------- the invite bundle (.irisinvite, README.md)
 ; $R0 = path → fills $Key/$Join/$BundleName/$HasWG/$WGTunnel; $Bad = why it's not one
 Function LoadBundle
   StrCpy $Bad ""
   ReadINIStr $0 "$R0" "invite" "format"
   ${If} $0 != "1"
+  ${AndIf} $0 != "2"
     StrCpy $Bad "That isn't a VR Iris invite file (or it's from a newer setup)."
     Return
   ${EndIf}
@@ -112,6 +155,12 @@ Function LoadBundle
   ${If} $WGTunnel == ""
     StrCpy $WGTunnel "iris"
   ${EndIf}
+  ReadINIStr $1 "$R0" "wireguard" "server_pub"
+  StrCpy $WGMake 0
+  ${If} $1 != ""
+    StrCpy $WGMake 1
+    StrCpy $0 $1
+  ${EndIf}
   ${If} $0 != ""
     StrCpy $HasWG 1
     StrCpy $DoWG 1
@@ -126,6 +175,9 @@ Function .onInit
   StrCpy $HasWG 0
   StrCpy $DoWG 0
   StrCpy $WGTunnel "iris"
+  StrCpy $WGMake 0
+  StrCpy $WGPub ""
+  Call DetectXR
   ${GetParameters} $R9
   ; a bundle: /BUNDLE=path (a bad one is an error), else the first VALID *.irisinvite next to Setup.exe — a stray or broken
   ; file there is skipped (11-03 win101 I1b: the first one alphabetically was a broken file and the silent install quit)
@@ -266,9 +318,13 @@ Function WGPage
   ${Else}
     StrCpy $1 "Setup installs WireGuard (the official, free VPN app — wireguard.com) and adds the '$WGTunnel' tunnel from your invite."
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 40u "Your invite includes a key for Iris's private network, so nobody without an invite can even reach the server.$\r$\n$\r$\n$1"
+  ${If} $WGMake == 1
+    ${NSD_CreateLabel} 0 0 100% 40u "Iris's server sits behind a private network, so nobody without an invite can even reach it. Setup makes YOUR key for it right here on this PC — the secret half never leaves it.$\r$\n$\r$\n$1"
+  ${Else}
+    ${NSD_CreateLabel} 0 0 100% 40u "Your invite includes a key for Iris's private network, so nobody without an invite can even reach the server.$\r$\n$\r$\n$1"
+  ${EndIf}
   Pop $0
-  ${NSD_CreateLabel} 0 44u 100% 30u "Windows asks ONCE for administrator permission for this step (installing a network driver). The tunnel only carries traffic to Iris's server — the rest of your internet is untouched."
+  ${NSD_CreateLabel} 0 44u 100% 30u "Windows asks ONCE for administrator permission for this step (installing a network driver). The tunnel only carries traffic to Iris's server — the rest of your internet is untouched.$\r$\n(After installing you get a short code to send to Zeke: you're in once it's approved.)"
   Pop $0
   ${NSD_CreateCheckbox} 0 80u 100% 12u "Set up the private network (needed to play online)"
   Pop $WGCheck
@@ -378,18 +434,29 @@ Function SetupWG
     ExecShellWait "runas" "$4" '$1' SW_HIDE
   ${EndIf}
   ClearErrors
+  StrCpy $WGPub ""
   FileOpen $0 "$PLUGINSDIR\wg_result.txt" r
   ${If} ${Errors}
     StrCpy $2 "FAIL the administrator step didn't run (permission declined?)"
   ${Else}
     FileRead $0 $2
+    FileRead $0 $5                                  ; line 2: "PUB <the friend's public key>" (keys made here)
     FileClose $0
+    ${TrimNewLines} $2 $2
+    ${TrimNewLines} $5 $5
+    StrCpy $6 $5 4
+    ${If} $6 == "PUB "
+      StrCpy $WGPub $5 "" 4
+    ${EndIf}
   ${EndIf}
   DetailPrint "WireGuard: $2"
   FileOpen $0 "$INSTDIR\tools\wg_last.txt" w      ; (the result stays for support: "send Iris tools\wg_last.txt" — no keys in it)
   FileWrite $0 "$2"
   FileClose $0
   StrCpy $3 $2 2
+  ${If} $WGPub != ""
+    Call SaveCode            ; (also when the service then failed: the key exists in the conf, the next Setup keeps it)
+  ${EndIf}
   ${If} $3 == "OK"
     WriteRegStr HKCU "${REG}" "WGTunnel" "$WGTunnel"
   ${Else}
@@ -397,6 +464,62 @@ Function SetupWG
     ${IfNot} ${Silent}
       MessageBox MB_OK|MB_ICONEXCLAMATION "The game is installed, but the private network step didn't finish:$\r$\n$2$\r$\n$\r$\nRun Setup again (with your invite file) to retry, or ask Iris."
     ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------- the friend's public key ("send this code to Zeke")
+; The keypair was made on this PC (wg_setup.ps1); its PUBLIC half is safe to share — Zeke adds it on the server
+; (wg_add_pubkey.sh NAME KEY) and until then the tunnel can't handshake. Saved three ways: a text file on the desktop
+; ($DESKTOP follows a OneDrive-redirected Desktop: SHGetFolderPath), tools\my_public_key.txt, and tunnel.txt next to the
+; game (net.gd reads it: its connect screen then says "waiting for Zeke to approve your key" instead of a bare failure).
+Function SaveCode
+  SetShellVarContext current
+  FileOpen $0 "$DESKTOP\${CODE_FILE}" w
+  FileWrite $0 "VR Iris - your private-network code$\r$\n$\r$\nSend this line to Zeke (it's safe to share - it's only the PUBLIC half of your key; the secret half never leaves your PC):$\r$\n$\r$\n$WGPub$\r$\n$\r$\nThe game can reach the temple once Zeke has added it. Until then it says $\"waiting for Zeke to approve your key$\". You can delete this file afterwards.$\r$\n"
+  FileClose $0
+  FileOpen $0 "$INSTDIR\tools\my_public_key.txt" w
+  FileWrite $0 "$WGPub$\r$\n"
+  FileClose $0
+  FileOpen $0 "$INSTDIR\tunnel.txt" w
+  FileWrite $0 "tunnel=$WGTunnel$\r$\npubkey=$WGPub$\r$\n"
+  FileClose $0
+FunctionEnd
+
+Function CodePage
+  ${If} $WGPub == ""
+    Abort                    ; (no key made here: skip the page)
+  ${EndIf}
+  !insertmacro MUI_HEADER_TEXT "Send this code to Zeke" "One last step: Zeke approves your private-network key."
+  nsDialogs::Create 1018
+  Pop $0
+  ${NSD_CreateLabel} 0 0 100% 30u "Setup made a private-network key on this PC. Send Zeke the code below (Discord, text, anything — it's safe to share: it's only the public half, the secret half never leaves this PC)."
+  Pop $0
+  ${NSD_CreateText} 0 34u 78% 14u "$WGPub"
+  Pop $PubField
+  SendMessage $PubField ${EM_SETREADONLY} 1 0
+  ${NSD_CreateButton} 80% 33u 20% 16u "Copy"
+  Pop $0
+  ${NSD_OnClick} $0 OnCopyCode
+  ${NSD_CreateLabel} 0 56u 100% 40u "It's also saved on your desktop as $\"${CODE_FILE}$\".$\r$\n$\r$\nUntil Zeke has added it the game can't reach the temple yet — it says $\"waiting for Zeke to approve your key$\" and keeps trying on its own. You can start playing offline meanwhile."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function OnCopyCode
+  Pop $0
+  StrLen $1 $WGPub
+  IntOp $1 $1 + 1
+  IntOp $1 $1 * 2                                   ; UTF-16 bytes incl. the terminator
+  System::Call 'user32::OpenClipboard(p $HWNDPARENT) i .r2'
+  ${If} $2 <> 0
+    System::Call 'user32::EmptyClipboard()'
+    System::Call 'kernel32::GlobalAlloc(i 0x0002, p r1) p .r3'      ; GMEM_MOVEABLE
+    System::Call 'kernel32::GlobalLock(p r3) p .r4'
+    System::Call 'kernel32::lstrcpyW(p r4, w "$WGPub")'
+    System::Call 'kernel32::GlobalUnlock(p r3)'
+    System::Call 'user32::SetClipboardData(i 13, p r3)'             ; CF_UNICODETEXT (the clipboard owns it now)
+    System::Call 'user32::CloseClipboard()'
+    MessageBox MB_OK|MB_ICONINFORMATION "Copied — paste it to Zeke."
   ${EndIf}
 FunctionEnd
 
@@ -408,7 +531,7 @@ Section "Uninstall"
   ReadRegStr $5 HKCU "${REG}" "WGTunnel"
   ${If} $5 != ""
   ${AndIfNot} ${Silent}
-    MessageBox MB_YESNO|MB_ICONQUESTION "Also remove the '$5' private-network tunnel from WireGuard? (Windows asks for administrator permission; WireGuard itself stays installed.)" IDNO no_wg
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove the '$5' private-network tunnel from WireGuard? (Windows asks for administrator permission; WireGuard itself stays installed.)$\r$\n$\r$\nIts key goes too: after a reinstall Zeke would have to approve a new code. Say No if you're just reinstalling." IDNO no_wg
     StrCpy $4 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
     ${IfNot} ${FileExists} "$4"
       StrCpy $4 "powershell.exe"
@@ -421,6 +544,8 @@ Section "Uninstall"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\invite.txt"
   Delete "$INSTDIR\join.txt"
+  Delete "$INSTDIR\tunnel.txt"
+  Delete "$DESKTOP\${CODE_FILE}"
   RMDir /r "$INSTDIR\tools"
   RMDir "$INSTDIR\MyAvatars"      ; (only if empty: your own avatars stay)
   Delete "$INSTDIR\Uninstall.exe"

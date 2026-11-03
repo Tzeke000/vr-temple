@@ -3,11 +3,14 @@
 # Why: over ssh we're in session 0, where win101 can't open a window (no OpenGL 3.3; ANGLE can't make a window there), and a
 # GUI installer has no desktop to draw on. Never used on the tower (Zeke's screens).
 $out = $args[0]; $limit = [int]$args[1]; $script = $args[2]; $rest = @($args | Select -Skip 3)
+# (friends2-1103) SCRIPT given as "!path" = run it ELEVATED (RunLevel Highest): the installer's WireGuard step then runs
+# without a UAC prompt (a prompt sits on the secure desktop, where nothing can click it)
+$high = $script.StartsWith("!"); if ($high) { $script = $script.Substring(1) }
 $name = "iris_inst_" + [guid]::NewGuid().ToString("N").Substring(0, 8)
 $q = ($rest | % { "'" + ($_ -replace "'", "''") + "'" }) -join " "
 $cmd = "& '$script' $q *> '$out'"
 $a = New-ScheduledTaskAction -Execute "powershell.exe" -Argument ("-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `"$cmd`"")
-$p = New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive
+$p = if ($high) { New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive -RunLevel Highest } else { New-ScheduledTaskPrincipal -UserId (whoami) -LogonType Interactive }
 Remove-Item $out -Force -EA SilentlyContinue
 Register-ScheduledTask -TaskName $name -Action $a -Principal $p -Force | Out-Null
 Start-ScheduledTask -TaskName $name

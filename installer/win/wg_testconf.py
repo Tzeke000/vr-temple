@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""wg_testconf.py OK.conf FULL.conf — two THROWAWAY WireGuard client configs for the installer test (friends-1103):
+"""wg_testconf.py OK.conf FULL.conf | --server-pub — two THROWAWAY WireGuard client configs for the installer test (friends-1103):
 fresh X25519 keys made here every run (RFC 7748, pure Python — nothing stored, nothing real), a TEST-NET-1 endpoint
 (RFC 5737: never routed), and AllowedIPs = one private /32 (OK.conf) or 0.0.0.0/0 (FULL.conf, which the installer must refuse).
 """
@@ -44,6 +44,8 @@ def conf(allowed):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--server-pub"]:          # (friends2-1103) a throwaway "wg-gate" public key for a format-2 test bundle
+        print(keypair()[1]); sys.exit(0)
     old = os.umask(0o077)
     open(sys.argv[1], "w").write(conf(".".join(["10", "123", "45", "1"]) + "/32"))
     open(sys.argv[2], "w").write(conf("0.0.0.0/0"))

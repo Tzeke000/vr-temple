@@ -1,9 +1,12 @@
-# VR Iris — the friend installer (friends-1103)
+# VR Iris — the friend installer (friends-1103, keys made on the friend's PC since friends2-1103)
+
+The player-facing README (install steps, specs, troubleshooting) is `release/README.md` — that's the one for the release page.
 
 Friends get **two files, privately**: `VRIris-Setup.exe` (the same for everyone — no address, no key inside unless you
 build a private one with a preset server) and **their own** `<name>.irisinvite`. They put both in one folder and run
 Setup: Welcome → Folder → **Your invite** (filled in from the file; or they paste the key) → **Private network** (only when
-the file carries a WireGuard tunnel) → Install → Finish ("Start VR Iris now"). The first start then runs the in-game setup
+the file carries a WireGuard tunnel) → Install → **Send this code to Zeke** (the friend's WireGuard PUBLIC key, made on their
+PC; Copy button + a desktop text file) → Finish ("Start VR Iris now"; it also says which OpenXR runtime the PC has). The first start then runs the in-game setup
 wizard (name, avatar, height, comfort, controls) and joins the temple.
 
 | | |
@@ -17,8 +20,36 @@ wizard (name, avatar, height, comfort, controls) and joins the temple.
 
 ## The bundle: `<name>.irisinvite`
 
-Plain ASCII INI (NSIS reads it with `ReadINIStr`). **Private** — it holds the invite key and, with a tunnel, the friend's
-WireGuard private key. Owner-only (0600) where it's made; send it 1:1, never in a public place.
+Plain ASCII INI (NSIS reads it with `ReadINIStr`). **Private** — it holds the invite key. Owner-only (0600) where it's made;
+send it 1:1, never in a public place.
+
+**Format 2 (friends2-1103 — the normal one): no private key travels.** The installer makes the friend's keypair on their PC
+(`wg.exe genkey | wg.exe pubkey`, after the WireGuard MSI), shows the PUBLIC key ("Send this code to Zeke"), and Iris enrolls
+it on wg-gate with `wg_add_pubkey.sh NAME PUBKEY`. Until then the tunnel can't handshake and the game says "waiting for Zeke
+to approve your key" (net.gd, from `tunnel.txt` next to the exe; after one welcome through that key it says "the temple
+isn't answering" instead). Running Setup again **keeps** a key it made (an approval isn't undone); uninstalling with "remove
+the tunnel" deletes it.
+
+```ini
+[invite]
+format=2
+name=<the invite's name>
+key=XXXXXX-XXXXXX-XXXXXX
+join=10.66.0.1:7777            ; the temple INSIDE the tunnel (make_bundle's default with --wg-server)
+[wireguard]
+tunnel=iris
+server_pub=<wg-gate's PUBLIC key>
+endpoint=<wg-gate's public host>:51820   ; never in git — Iris passes it to `vr.sh bundle`
+```
+
+The client config the installer writes (`%ProgramData%\VR Iris\wg\<tunnel>.conf`, SYSTEM + Administrators only):
+`[Interface] PrivateKey` (made there), `Address = 10.66.(1 + h[0] % 250).(2 + h[1] % 250)/32` with h = SHA-256 of the
+base64 public-key string (ASCII) — **the same rule as wg-gate's `wg_add_pubkey.sh`** (Python reference: `wg_addr.py`;
+`vr.sh installer test` checks the PowerShell copy against it) — and `[Peer] PublicKey = server_pub, Endpoint, AllowedIPs =
+10.66.0.1/32, PersistentKeepalive = 25`. `python3 installer/wg_addr.py PUBKEY` prints a friend's address.
+
+**Format 1 (the old way, still accepted):** the whole client config travels in the bundle (`[wireguard] conf=<base64>`) —
+the friend's private key was made elsewhere.
 
 ```ini
 ; VR Iris invite for <name> — PRIVATE …
@@ -40,7 +71,14 @@ Administrators only.
 
 ## What Iris does
 
-**Every friend** (no WireGuard yet):
+**Every friend, with the private network (format 2):**
+1. `deploy_temple_server.sh invite NAME`
+2. `vr.sh bundle NAME --wg-server <wg-gate PUBLIC key> --wg-endpoint <public host>[:51820]` (join defaults to 10.66.0.1:7777)
+3. Send `VRIris-Setup.exe` + the bundle privately. The friend sends back the code from their desktop
+   (`VR Iris - send this code to Zeke.txt`) → on wg-gate: `wg_add_pubkey.sh NAME <that code>`. Done — their game connects
+   on its own (it retries every ≤15 s).
+
+**Every friend** (no WireGuard):
 1. `deploy_temple_server.sh invite NAME` → `/tmp/temple_invites/NAME/invite.txt` (owner-only; prints 4 chars of the key)
 2. `vr.sh bundle NAME --join HOST:PORT` (or put the address once in `~/.config/vr_iris/installer_join`, chmod 600, never in
    git) → `/tmp/temple_invites/<name>/<name>.irisinvite`
@@ -53,7 +91,7 @@ Administrators only.
 2. `vr.sh installer test` — end to end on win101 (`WIN_WG=1` adds the WireGuard stage with a throwaway tunnel)
 3. Upload `VRIris-Setup.exe` to the private GitHub release; bundles are NEVER uploaded there.
 
-**Once wg-gate is set up** (Zeke's router forward + WireGuard on CT 103 — not configured by this branch):
+**The old format-1 way** (a whole client config made on wg-gate — superseded by format 2 above):
 1. On wg-gate, per friend: a keypair (`wg genkey | tee priv | wg pubkey`), a tunnel address, and a `[Peer]` for them in
    wg-gate's config that may only reach the temple's port (nft on wg-gate).
 2. The friend's client config (their private key + tunnel address, wg-gate's public key + `Endpoint = <public address>:<port>`,
@@ -64,7 +102,9 @@ Administrators only.
 
 ## Files
 - `iris_setup.nsi` — the installer (pages, key/server checks, shortcuts, uninstaller, silent mode)
-- `wg_setup.ps1` — the admin step (install/update WireGuard, the tunnel service; `-Remove` for the uninstaller)
+- `wg_setup.ps1` — the admin step (install/update WireGuard, the keypair (format 2), the tunnel service; `-Remove` for the
+  uninstaller; `-AddrOf KEY` = the address rule only)
+- `wg_addr.py` — the tunnel address rule (Python reference = wg-gate's)
 - `build_installer.sh` — `vr.sh installer` (fetches + pins the tools: `wireguard.sha256`)
 - `make_bundle.sh` — `vr.sh bundle`
 - `test_win101.sh` + `win/` — `vr.sh installer test` (win101 only; the GUI + first game start run in the VM's desktop session)

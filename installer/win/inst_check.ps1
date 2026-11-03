@@ -5,6 +5,12 @@
 #                                    a fresh user dir -> "LAUNCH {json}" + the log's [setup]/[net] lines
 #   uninstall                        silent uninstall -> "UNINST {json}"
 #   wg SETUP BUNDLE                  silent install WITH the WireGuard stage -> "WG {json}"; wgclean MSI = remove tunnel + WireGuard
+#   addr WG_SETUP_PS1 PUB...         (friends2-1103) the tunnel address rule (wg_setup.ps1 -AddrOf) -> "ADDR <pub> <address>" lines
+#   wgkey SETUP BUNDLE TUN           (friends2-1103) silent install of a format-2 bundle (keys made HERE) -> "WGKEY {json}": the
+#                                    conf's address/peer/AllowedIPs, the desktop code = the conf's public key, no private key outside
+#                                    the locked conf. Never prints a key.
+#   waitkey SECS APPDATA             (desktop session) the game from the shortcut, wizard off, joining through a tunnel that can't
+#                                    handshake -> "WAITKEY {json}" + its [net] lines: it must say "waiting for Zeke to approve"
 $mode = $args[0]
 $inst = Join-Path $env:LOCALAPPDATA "Programs\VR Iris"
 $desk = [Environment]::GetFolderPath("Desktop")
@@ -129,6 +135,72 @@ switch ($mode) {
       service = $(if ($svc) { "$($svc.Status)" } else { "none" }); conf_readers = $acl; routes = $route
       reg_tunnel = (Get-ItemProperty "HKCU:\Software\VR Iris" -EA SilentlyContinue).WGTunnel
       result = (Get-Content (Join-Path $inst "tools\wg_last.txt") -Raw -EA SilentlyContinue) + "" })
+  }
+  "addr" {
+    $ps1 = $args[1]
+    foreach ($k in @($args | Select -Skip 2)) { "ADDR $k " + (& powershell -NoProfile -ExecutionPolicy Bypass -File $ps1 -AddrOf $k | Select -First 1) }
+  }
+  "wgkey" {
+    $setup = $args[1]; $bundle = $args[2]; $tun = $args[3]
+    $rc = RunSetup $setup @("/S", "/BUNDLE=$bundle")
+    $conf = Join-Path $env:ProgramData "VR Iris\wg\$tun.conf"
+    $ct = [IO.File]::ReadAllText($conf)
+    $m = [regex]::Match($ct, '(?m)^\s*PrivateKey\s*=\s*(\S+)'); $priv = if ($m.Success) { $m.Groups[1].Value } else { "" }
+    $wgCli = "C:\Program Files\WireGuard\wg.exe"
+    $pubOfConf = if ($priv) { ("" + ($priv | & $wgCli pubkey)).Trim() } else { "" }
+    $codeFile = Join-Path $desk "VR Iris - send this code to Zeke.txt"
+    $codeTxt = (Get-Content -LiteralPath $codeFile -Raw -EA SilentlyContinue) + ""
+    $mine = ((Get-Content "$inst\tools\my_public_key.txt" -Raw -EA SilentlyContinue) + "").Trim()
+    $tunTxt = (Get-Content "$inst\tunnel.txt" -Raw -EA SilentlyContinue) + ""
+    $addrWant = (& powershell -NoProfile -ExecutionPolicy Bypass -File "$inst\tools\wg_setup.ps1" -AddrOf $pubOfConf | Select -First 1)
+    $sp = ""; $ep = ""
+    foreach ($l in Get-Content -LiteralPath $bundle) { if ($l -match '^server_pub=(.+)$') { $sp = $matches[1].Trim() }; if ($l -match '^endpoint=(.+)$') { $ep = $matches[1].Trim() } }
+    # the private key must be NOWHERE but the locked conf: not the desktop file, tunnel.txt, the install folder, the bundle
+    $leaks = @()
+    if ($priv) {
+      if ($codeTxt.Contains($priv)) { $leaks += "desktop code file" }
+      if ($tunTxt.Contains($priv)) { $leaks += "tunnel.txt" }
+      foreach ($f in Get-ChildItem $inst -Recurse -File -Include *.txt, *.cfg, *.ps1 -EA SilentlyContinue) { if (([IO.File]::ReadAllText($f.FullName)).Contains($priv)) { $leaks += $f.Name } }
+      if (([IO.File]::ReadAllText($bundle)).Contains($priv)) { $leaks += "bundle" }
+    }
+    $acl = (Get-Acl $conf -EA SilentlyContinue).Access | % { "$($_.IdentityReference)" } | Sort -Unique
+    $svc = Get-Service -Name "WireGuardTunnel`$$tun" -EA SilentlyContinue
+    J "WGKEY" ([ordered]@{ rc = $rc; service = $(if ($svc) { "$($svc.Status)" } else { "none" })
+      has_private = [bool]$priv; pub_matches_desktop = ($pubOfConf -ne "" -and $codeTxt.Contains($pubOfConf)); pub_matches_tools = ($mine -eq $pubOfConf)
+      pub_in_tunnel_txt = $tunTxt.Contains("pubkey=$pubOfConf"); pub_head = $(if ($pubOfConf) { $pubOfConf.Substring(0, 6) } else { "" })
+      address_ok = ($ct -match ("(?m)^\s*Address\s*=\s*" + [regex]::Escape($addrWant) + "\s*$")); address = $addrWant
+      peer_ok = ($ct -match ("(?m)^\s*PublicKey\s*=\s*" + [regex]::Escape($sp) + "\s*$")); endpoint_ok = ($ct -match ("(?m)^\s*Endpoint\s*=\s*" + [regex]::Escape($ep) + "\s*$"))
+      allowed = ([regex]::Match($ct, '(?m)^\s*AllowedIPs\s*=\s*(.+)$').Groups[1].Value.Trim()); keepalive = ($ct -match '(?m)^\s*PersistentKeepalive\s*=\s*25')
+      leaks = $leaks; conf_readers = $acl; result = ((Get-Content (Join-Path $inst "tools\wg_last.txt") -Raw -EA SilentlyContinue) + "").Trim() })
+    $priv = ""
+  }
+  "waitkey" {
+    # (desktop session, run_interactive.ps1) the shortcut's game, the wizard off (IRIS_SETUP=0: the join would wait for it)
+    $secs = [int]$args[1]; $ad = $args[2]
+    $l = Lnk "$desk\VR Iris.lnk"
+    Remove-Item $ad -Recurse -Force -EA SilentlyContinue; New-Item -ItemType Directory $ad -Force | Out-Null
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $l.target
+    $psi.Arguments = "--rendering-driver opengl3"; $psi.WorkingDirectory = $l.dir; $psi.UseShellExecute = $false
+    $psi.EnvironmentVariables["APPDATA"] = $ad; $psi.EnvironmentVariables["IRIS_MODE"] = "desktop"; $psi.EnvironmentVariables["IRIS_SETUP"] = "0"
+    $glog = Join-Path $ad "Godot\app_userdata\VR Iris\logs\godot.log"
+    $crashes = @(); $log = ""
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+      $p = [System.Diagnostics.Process]::Start($psi); $t0 = Get-Date; $log = ""
+      while (((Get-Date) - $t0).TotalSeconds -lt $secs) {
+        Start-Sleep 2; $log = (Get-Content $glog -Raw -EA SilentlyContinue) + ""
+        if ($log -match "\[net\] waiting for Zeke to approve your key" -or $log -match "\[net\] online" -or $p.HasExited) { Start-Sleep 3; break }
+      }
+      # (the win101-only dinput8 start crash, ~3 in 10: retry once - inst_check launch has the story)
+      if ($p.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt 20 -and $log -eq "") { $crashes += "exit 0x{0:x} at start" -f $p.ExitCode; continue }
+      break
+    }
+    $secsTaken = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1)
+    if (-not $p.HasExited) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
+    Start-Sleep 1; $log = (Get-Content $glog -Raw -EA SilentlyContinue) + ""
+    J "WAITKEY" ([ordered]@{ secs = $secsTaken; start_crashes = $crashes; waiting = ($log -match "\[net\] waiting for Zeke to approve your key"); online = ($log -match "\[net\] online")
+      through_tunnel = ($log -match "\[net\] connecting to .* through the private network") })
+    "=== LOG"
+    ($log -split "`n") | ? { $_ -match "\[net\]|\[gpu\]|SCRIPT ERROR" } | Select -First 20
   }
   "wgclean" {
     $msi = $args[1]; $tun = $args[2]
