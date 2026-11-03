@@ -8,7 +8,12 @@
 #   vr.sh mp NAME [NAME..]        multiplayer suite(s) (harness/mp/NAME.py): local server :7801 + me :7795 + Tester :7796
 #   vr.sh mp all                  every MP suite with a PASS/FAIL line
 #   vr.sh regress                 cc + all offline + all MP — run BEFORE any deploy that touched physics/net
-#   vr.sh deploy                  cc gate → export LinuxServer+Windows → temple server → my body → tower pck (if game closed)
+#   vr.sh deploy                  cc gate → export LinuxServer+Windows → CLIENT SMOKE gate → temple server → my body → tower pck
+#                                 (if game closed). SKIP_CLIENTSMOKE=1 skips the smoke gate (say why)
+#   vr.sh clientsmoke [tower|win101]  the REAL exported Windows client run like a player (session 0 over ssh: no window, no
+#                                 focus) ×3 against a private test server here: first frame drawn, online + welcomed, no hang
+#                                 report; a hang ⇒ the watchdog report + every thread's named native stack (~3 min)
+#   vr.sh clienthang [tower] [pid]  DEBUG a frozen client that's running now: dump it, name the Godot frames of every thread
 #   vr.sh probe FILE.gd           run a SceneTree script in a BARE Jolt project (repro engine behaviour away from the game)
 #                                 GAME_PHYS=1 ⇒ with the game's [physics] settings (90 Hz, slop 0.002, speculative 0.005)
 #   vr.sh perf [secs]             CPU% of the offline bot over N s (A/B with env, e.g. IRIS_NO_CLOTH=1 vr.sh perf)
@@ -369,6 +374,10 @@ PY
     p=$(bgpid); o=$(suite_procs | tr '\n' ' ')
     if [ -n "$p$o" ]; then echo "✗ local: suite run active (${p:+bg pid $p }$o)"; bad=1; else echo "✓ local: no regress/suite running"; fi
     exit $bad ;;
+  clientsmoke)   # (11-02 client-watchdog-1102) the exported client, like a player, ×CLIENTSMOKE_RUNS — client/clientsmoke.sh
+    summary client/smoke "$(bash $H/client/clientsmoke.sh ${2:-} 2>&1 | tee $RUN/clientsmoke_last.txt)"
+    grep -q '^FAIL' $RUN/clientsmoke_last.txt && { grep -v '^PASS\|^FAIL' $RUN/clientsmoke_last.txt | head -60; exit 1; } ; true ;;
+  clienthang) bash $H/client/clienthang.sh ${2:-tower} ${3:-} ;;   # (11-02) dump + name the stacks of a frozen running client
   client)   # (10-31 client-1031) the loading cover A/B (desktop, or `client xr` in the simulated headset)
     guard
     if [ "$2" = xr ]; then summary client/xr_boot "$(VR_HARNESS=$H bash $H/client/xr_boot_ab.sh ${3:-2} 2>&1)"

@@ -9,6 +9,12 @@ echo exported
 # (10-30) the client is public (GitHub): no temple address, key or server file may ride in it (invite.txt/join.txt are
 # the friend's private part and never live in the project)
 bash /data/projects/vr_iris/harness/leakcheck.sh ../build/VRIris.exe ../build/VRIris.pck || { echo "LEAKCHECK FAILED — not deploying"; exit 1; }
+# (11-02 client-watchdog-1102) the client as a player runs it: 11-02's build froze on every launch on the tower and this
+# script shipped it. The REAL export, in session 0 on the tower (no window/focus), ×3 against a private test server.
+if [ "${SKIP_CLIENTSMOKE:-0}" = 1 ]; then echo "⚠ SKIP_CLIENTSMOKE=1 — the client smoke gate was SKIPPED"
+else bash /data/projects/vr_iris/harness/client/clientsmoke.sh > /tmp/iris_phys/clientsmoke_deploy.log 2>&1 \
+  && echo "client smoke ✓ ($(tail -1 /tmp/iris_phys/clientsmoke_deploy.log))" \
+  || { grep -v '^PASS' /tmp/iris_phys/clientsmoke_deploy.log | head -60; echo "CLIENT SMOKE FAILED — not deploying (SKIP_CLIENTSMOKE=1 overrides)"; exit 1; }; fi
 cd ..
 ./deploy_temple_server.sh > /tmp/iris_phys/deploy.log 2>&1 && echo deployed
 sudo systemctl stop iris-vr-presence && cp build_server/VRIrisServer.x86_64 build_server/VRIrisServer.pck bot/ && \
