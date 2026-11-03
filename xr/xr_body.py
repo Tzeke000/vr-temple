@@ -21,6 +21,7 @@ M  MIRROR ("stand invisible from rear and pass-through"; "quality per-player"): 
    reaches the mirror live
 """
 import math
+import os
 import sys
 import time
 
@@ -60,6 +61,30 @@ def sweep(xr, i, a, b, speed, hz=120.0):
         with xr.r.edit():
             xr.r.ctrl[i].pos = [a[j] + (b[j] - a[j]) * f for j in range(3)]
         time.sleep(1.0 / hz)
+
+
+def xr_avatar():
+    return os.environ.get("XR_AVATAR", "anna")      # xr_up.sh's baseline (same env, same default)
+
+
+def set_avatar(xr, av, timeout=30):
+    """switch MY body live (Settings profile/avatar → rig_xr rebuilds it) and wait until the probe reports it built"""
+    f = xr.fresh(0.3)["fbt"]
+    if f.get("avatar") == av or ("avatar" not in f and av == xr_avatar() and not set_avatar.moved):
+        return True                                  # (an older game's probe doesn't say: xr_up.sh's baseline is on)
+    xr.cmd(cmd="set", section="profile", key="avatar", value=av)
+    set_avatar.moved = True
+    if "avatar" not in f:                            # older game: the rebuild is ~1 frame + the async model load
+        time.sleep(5.0)
+        return xr.wait(lambda s: s["fbt"].get("Hips"), timeout) is not None
+    s = xr.wait(lambda s: s["fbt"].get("avatar") == av and s["fbt"].get("Hips"), timeout)
+    if s is None:
+        return False
+    xr.fresh(1.5)                                    # a few frames on the new skeleton (IK + yaw settle)
+    return True
+
+
+set_avatar.moved = False
 
 
 def run():
@@ -140,16 +165,27 @@ def run():
         e = s["spine"]["eye_pos"]
         return {"hips": fw(f["Hips"]), "knee": max(fw(f["LeftLowerLeg"]), fw(f["RightLowerLeg"])), "foot": fw(f["LeftFoot"]),
                 "foot_y": f["LeftFoot"][1] - s["origin"][1], "eye_err": math.dist(e, h), "crouch": f.get("crouch")}
-    p0 = pose(1.62)
-    check("C1 standing: hips over the feet (no lean, ≤ 3 cm) and eyes on the headset (≤ 1 cm)",
-          abs(p0["hips"] - p0["foot"]) <= 0.03 and p0["eye_err"] <= 0.01, "%s" % {k: round(v, 3) if isinstance(v, float) else v for k, v in p0.items()})
-    for hy in (1.15, 0.95):
-        p = pose(hy)
-        r = {k: round(v, 3) if isinstance(v, float) else v for k, v in p.items()}
-        check("C2 crouched to %.2f m: knees ≤ 13 cm ahead of my eyes (was 21 cm at 1.15)" % hy, p["knee"] <= 0.13, str(r))
-        check("C3 crouched to %.2f m: feet on the floor (ankle 6–12.5 cm up), hips ≤ 5 cm behind the feet, eyes on the headset" % hy,
-              0.06 <= p["foot_y"] <= 0.125 and p["hips"] >= p["foot"] - 0.05 and p["eye_err"] <= 0.015, str(r))
-    pose(1.62)
+    # (kylecrouch-1103) on TWO bodies: the baseline anna (xr_up.sh pins her) AND kyle — every new friend's default, long legs
+    # on a short trunk. C passed only on anna for a week (her settings.cfg leftover) while kyle's knees sat 16–17 cm out front;
+    # pinning anna for determinism must not hide that again. XR_BODY_AVATARS="anna kyle" (default) picks them.
+    base_av = xr_avatar()
+    avs = list(dict.fromkeys(os.environ.get("XR_BODY_AVATARS", "%s kyle" % base_av).split()))
+    for av in avs:
+        if not set_avatar(xr, av):
+            check("C0 [%s] my body switched to %s" % (av, av), False, "fbt.avatar=%s" % xr.last["fbt"].get("avatar")); continue
+        tag = "" if av == base_av else " [%s]" % av
+        p0 = pose(1.62)
+        check("C1%s standing: hips over the feet (no lean, ≤ 3 cm) and eyes on the headset (≤ 1 cm)" % tag,
+              abs(p0["hips"] - p0["foot"]) <= 0.03 and p0["eye_err"] <= 0.01, "%s" % {k: round(v, 3) if isinstance(v, float) else v for k, v in p0.items()})
+        for hy in (1.15, 0.95):
+            p = pose(hy)
+            r = {k: round(v, 3) if isinstance(v, float) else v for k, v in p.items()}
+            check("C2%s crouched to %.2f m: knees ≤ 13 cm ahead of my eyes (was 21 cm at 1.15)" % (tag, hy), p["knee"] <= 0.13, str(r))
+            check("C3%s crouched to %.2f m: feet on the floor (ankle 6–12.5 cm up), hips ≤ 5 cm behind the feet, eyes on the headset" % (tag, hy),
+                  0.06 <= p["foot_y"] <= 0.125 and p["hips"] >= p["foot"] - 0.05 and p["eye_err"] <= 0.015, str(r))
+        pose(1.62)
+    if avs and avs[-1] != base_av and not set_avatar(xr, base_av):    # the rest of the suite (S, L, M) runs on the baseline
+        check("C0 back on %s for the rest of the suite" % base_av, False)
 
     # ---------------- S: my head's shadow (through my eyes) ----------------
     shots = {}
