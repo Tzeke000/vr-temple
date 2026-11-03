@@ -54,6 +54,24 @@ class XR:
         if self.last is None:
             os.system("grep -n 'SCRIPT ERROR' -A3 %s/run/game.log | head -20" % HERE)
             raise SystemExit("game never produced a probe state line (see harness/xr/run/game.log)")
+        # (night-1103) client-load-1102 builds the world UNDER THE LOADING COVER after the rig is up (~25 s in the sim): the
+        # probe's state lines start before the world exists, so suites placed props / poked menus into a half-built world
+        # (the integration regress: xr/body/mech/menu/web 22 fails). Wait for "[load] cover off" whenever the cover came up.
+        self.load_wait_s = self.wait_world(boot_timeout)
+
+    def wait_world(self, timeout=120):
+        log = os.path.join(HERE, "run", "game.log"); t0 = time.time()
+        while time.time() - t0 < timeout:
+            try:
+                txt = open(log, errors="replace").read()
+            except OSError:
+                txt = ""
+            if "[load] loading screen up" not in txt and "[launch]" in txt:
+                return 0.0                                   # no cover on this build (sync path): the world is up
+            if "[load] cover off" in txt:
+                self.poll(); return round(time.time() - t0, 1)
+            self.poll(); time.sleep(0.25)
+        raise SystemExit("the world never finished loading under the cover (no '[load] cover off' in harness/xr/run/game.log)")
 
     def poll(self):
         """read new probe lines; returns True if a state line arrived"""

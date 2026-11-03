@@ -1,30 +1,44 @@
-xr up: monado (1191740), game log /data/projects/vr_iris/harness/xr/run/game.log, probe /data/projects/vr_iris/harness/xr/run/probe_touch.jsonl
+xr up: monado (250950), game log /data/projects/vr_iris/wt_n3_harness/xr/run/game.log, probe /data/projects/vr_iris/wt_n3_harness/xr/run/probe_touch.jsonl
 PASS X0 VR client joined, sees me, has avatar hands
-me (bot) [0.701, 1.327, 8.493] me (VR client's copy) [0.7006, 1.3268, 8.4929] head [0.7006, 1.6268, 9.1129]
-E eye: touch felt at visual gap 0.018 m, first moved (>=1 cm) at gap -0.005 m
-H head: I first moved when the player's eyes were 0.034 m from my surface (closest reached 0.026)
-A arm: my right cable deflected max 0.528 m by a hand sweeping through it; 0.013 m off 1.5 s later
-   C detail {'node_to_palm': 0.0, 'clamp_moved': 0.0, 'after_release': 0.002, 'events': ['touch', 'cable_grabbed', 'cable_released'], 'seg': 0.045, 'nearest_node': 9, 'root_palm': 0.273, 'tip_palm': 0.177, 'grab_palm_to_cable': 0.0, 'palm_moved': 0.156}
-C cable: held cable node 0.000 m from the palm after a 16 cm pull; my clamp moved 0.000 m; 0.002 m off 2.5 s after; events ['touch', 'cable_grabbed', 'cable_released']
-P push: my right hand gave way 0.053 m, 0.000 m off 2 s after; events ['touch:right hand', 'touch:right hand', 'touch:right hand']
-G grab: VR client sees my clamp p50 0.003 / p90 0.007 m from the grabbing palm while shaking; events ['touch', 'hand_grabbed', 'touch', 'handshake', 'touch', 'touch', 'hand_released', 'blocked']; back 0.000 m
+me (bot) [-0.006, 1.306, 8.38] me (VR client's copy) [-0.0061, 1.306, 8.38] head [-0.0061, 1.606, 9.0]
+E eye: touch felt at visual gap None m, first moved (>=1 cm) at gap None m
+  H first move: t 32.06 s, eyes gap 0.033, moved 0.010 [-0.006, 1.306, 8.38]→[-0.006, 1.306, 8.37], felt so far []
+    t 31.72 gap 0.038 moved 0.009 his head [-0.0061, 1.3372, 8.6537] · mine [-0.01, 1.34, 8.65] (Δ 0.006) eye seen [-0.0061, 1.306, 8.3709] · me [-0.006, 1.306, 8.371]
+    t 31.79 gap 0.038 moved 0.009 his head [-0.0061, 1.3372, 8.6537] · mine [-0.01, 1.34, 8.65] (Δ 0.006) eye seen [-0.0061, 1.306, 8.3709] · me [-0.006, 1.306, 8.371]
+    t 31.86 gap 0.037 moved 0.009 his head [-0.0061, 1.3367, 8.6526] · mine [-0.01, 1.34, 8.65] (Δ 0.006) eye seen [-0.0061, 1.306, 8.3709] · me [-0.006, 1.306, 8.371]
+    t 31.92 gap 0.036 moved 0.009 his head [-0.0061, 1.3361, 8.6513] · mine [-0.01, 1.34, 8.65] (Δ 0.006) eye seen [-0.0061, 1.306, 8.3709] · me [-0.006, 1.306, 8.371]
+    t 31.99 gap 0.033 moved 0.009 his head [-0.0061, 1.3349, 8.649] · mine [-0.01, 1.34, 8.65] (Δ 0.006) eye seen [-0.0061, 1.306, 8.3709] · me [-0.006, 1.306, 8.371]
+    t 32.06 gap 0.033 moved 0.010 his head [-0.0061, 1.3349, 8.649] · mine [-0.01, 1.33, 8.65] (Δ 0.006) eye seen [-0.0061, 1.306, 8.3709] · me [-0.006, 1.306, 8.37]
+H head: I first moved when the player's eyes were 0.032 m from my surface (closest reached 0.026)
+A arm: my right cable deflected max 0.011 m by a hand sweeping through it; 0.004 m off 1.5 s later
+   C detail {'node_to_palm': 0.326, 'clamp_moved': 0.0, 'after_release': 0.007, 'events': [], 'seg': 0.045, 'nearest_node': 17, 'root_palm': 0.654, 'tip_palm': 0.326, 'grab_palm_to_cable': 0.326, 'palm_moved': 0.0}
+C cable: held cable node 0.326 m from the palm after a 16 cm pull; my clamp moved 0.000 m; 0.007 m off 2.5 s after; events []
+P push: my right hand gave way 0.000 m, 0.000 m off 2 s after; events []
+N near: palm centre 0.623 m from my clamp centre; touches played 0 []
+G held: touch sounds while holding + shaking: 0 []
+G grab: VR client sees my clamp p50 0.001 / p90 0.003 m from the grabbing palm while shaking; events []; back 0.000 m
+W walk-in: the walker's eyes got -0.354 m past my centre (− = stopped short); I was moved 0.000 m
 
 RESULTS
-PASS E1 I feel a hand on my eye only at contact (visual gap <= 2 cm)
-PASS E2 a hand doesn't move me before it touches (first move at gap <= 1 cm)
+FAIL E1 I feel a hand on my eye only at contact (visual gap <= 2 cm)
+FAIL E2 a hand doesn't move me before it touches (first move at gap <= 1 cm)
 PASS H1 a face can come close enough to look me in the eye (eyes 6 cm from my surface) without shoving me
 PASS H2 …but a head is solid: it does move me once it's really on me (eyes ≤ 3 cm + a frame)
-PASS A1 a hand sweeping through my cable pushes it aside (> 3 cm)
+FAIL A1 a hand sweeping through my cable pushes it aside (> 3 cm)
 PASS A2 the cable settles back (< 1.5 cm off 1.5 s later)
-PASS C1 grabbing my cable halfway along: it follows the hand (a node ≤ 3 cm from the palm after a 16 cm pull)
-PASS C2 …and I feel it (cable_grabbed / cable_released by Watcher)
+FAIL C1 grabbing my cable halfway along: it follows the hand (a node ≤ 3 cm from the palm after a 16 cm pull)
+FAIL C2 …and I feel it (cable_grabbed / cable_released by Watcher)
 PASS C3 my clamp stays mine (a cable tug doesn't drag my hand > 3 cm)
 PASS C4 let go → the cable swings back (< 2 cm off 2.5 s later)
-PASS P1 a palm pressing my clamp pushes my hand (> 1.5 cm)
+FAIL P1 a palm pressing my clamp pushes my hand (> 1.5 cm)
 PASS P2 it springs back (< 2 cm off after 2 s)
-PASS G1 grabbing my hand → I feel it (hand_grabbed by Watcher)
-PASS G2 shaking it → handshake
-PASS G3 my hand stays in the shaker's (VR client's view, p90 ≤ 8 cm)
-PASS G4 let go → released + my hand back home (< 3 cm)
+PASS N1 a palm 12 cm from my clamp (a visible ~7 cm gap) is NOT a touch (was: hands centre-to-centre ≤ 14 cm)
+FAIL G1 grabbing my hand → I feel it (hand_grabbed by Watcher)
+FAIL G2 shaking it → handshake
+FAIL G3 my hand stays in the shaker's (VR client's view, p90 ≤ 8 cm)
+FAIL G4 let go → released + my hand back home (< 3 cm)
 PASS G5 a handshake doesn't carry me (not picked_up)
-18 pass, 0 fail
+PASS G6 HOLDING + shaking my hand plays no touch sounds — no rubs, no taps (Zeke 10-28 23:16)
+PASS G7 a plain hold that drifts ±1.5 cm is NOT a handshake (only real pumping is)
+PASS W1 walking into my eye at chest height: the body STOPS at me (eyes stay ≥ 15 cm short of my centre), I'm not bulldozed (< 30 cm)
+12 pass, 10 fail
