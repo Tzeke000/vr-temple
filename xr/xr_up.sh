@@ -42,6 +42,14 @@ SCFG="$X/data/godot/app_userdata/VR Iris/settings.cfg"
 # later suite's boot RESTORED it over the baseline above (xr/web W11–W11c "tie to the wall at my hand" tied to the torso
 # from then on — the 'pre-existing on main' W11). Every launch starts with no saved calibration.
 rm -f "$X/data/godot/app_userdata/VR Iris/calibration.cfg"
+# (friends-1103) the first-launch SETUP WIZARD: every suite is a returning player ([setup] done) — except xr/setup, which
+# asks for a fresh one (XR_SETUP_FRESH=1 + IRIS_SETUP=1 in its env: the wizard opens by itself once the cover is off)
+if [ -f "$SCFG" ]; then
+  sed -i '/^\[setup\]$/,/^\[/{/^done=/d;/^version=/d}' "$SCFG"
+  grep -q '^\[setup\]$' "$SCFG" || printf '\n[setup]\n\n' >> "$SCFG"
+  if [ "${XR_SETUP_FRESH:-0}" = 1 ]; then sed -i -e 's/^\[setup\]$/[setup]\ndone=false\nversion=0/' -e 's/^name=.*/name="Zeke"/' -e 's/^avatar=.*/avatar="kyle"/' -e 's/^avatar_public=.*/avatar_public="base_male"/' "$SCFG"
+  else sed -i 's/^\[setup\]$/[setup]\ndone=true\nversion=1/' "$SCFG"; fi
+fi
 rm -f "${XR_PROBE:-$X/run/probe.jsonl}" "${XR_PROBE:-$X/run/probe.jsonl}.cmd"
 ( cd $P && exec env DISPLAY=:77 XDG_DATA_HOME=$X/data XR_RUNTIME_JSON=$M/share/openxr/1/openxr_monado.json XDG_RUNTIME_DIR=$X/run \
   IRIS_XR_PROBE=${XR_PROBE:-$X/run/probe.jsonl} timeout ${XR_SECS:-240} $G --path . --rendering-driver vulkan -- --vr $XR_ARGS \

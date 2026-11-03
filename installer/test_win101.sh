@@ -1,0 +1,143 @@
+#!/bin/bash
+# vr.sh installer test [SETUP.exe] — the friend installer END TO END on win101 (friends-1103), like a friend: never the tower.
+# A private test server here (its own data dir + port, the MP harness key — never the temple), an invite for "WinFriend" and
+# its .irisinvite bundle (server = this box), then on win101:
+#   I1 silent installs that must be REFUSED: empty/short key, 0/O in a key, symbols, no/bad server, bad port, not an invite file
+#      (exit 2, nothing installed); a messy-but-right key (lower case, spaces) is accepted and saved normalised
+#   I2 install from the bundle: per-user folder, no admin, game files, invite.txt/join.txt = the bundle, user-only invite,
+#      desktop shortcut → VRIris.exe, Start menu (game, desktop mode, avatars folder, uninstall), Apps & features entry
+#   I3 the FIRST START the way the desktop shortcut starts it (no args — join.txt + invite.txt do it), a brand-new user dir:
+#      the setup wizard opens (an exported build: no IRIS_SETUP), the join waits, every page, online, the server shows the
+#      picked name for WinFriend
+#   I4 the GUI: every page in the VM's desktop session (stills), a wrong key refused with a message, the right key typed messily,
+#      Finish starts the game → its first-launch wizard (still)
+#   I5 uninstall: files, shortcuts, registry gone
+#   I6 (WIN_WG=1) the WireGuard stage with a THROWAWAY tunnel (fresh keys made here, a TEST-NET endpoint): WireGuard installed
+#      silently, signer WireGuard LLC, tunnel service running, config readable by SYSTEM/Administrators only, routes only the
+#      server's /32; a full-tunnel (0.0.0.0/0) bundle is refused; then the tunnel + WireGuard are removed again
+# Stills → /tmp/iris_phys/win_inst/shots (≤150 KB JPEGs).
+set -u
+H=$(cd "$(dirname "$0")/.." && pwd); I=$H/installer
+P=${VR_PROJECT:-/data/projects/vr_iris/project}; G=${GODOT:-/home/iris/.local/bin/godot}
+SETUP=${1:-${INSTALLER_OUT:-/data/projects/vr_iris/installer_out}/VRIris-Setup.exe}
+HOST=win101; RPS=/home/iris/IRIS/scripts/server/remote_ps.sh; WD='F:\iris_inst'; WDF=F:/iris_inst
+B=/tmp/iris_phys/win_inst; XS=$B/xs; UD="$XS/godot/app_userdata/VR Iris"; PORT=${WIN_PORT:-7815}
+PY=/data/projects/vr_iris/tools_venv/bin/python
+mkdir -p $B $B/shots; rm -f $B/shots/*
+pass() { echo "PASS $*"; }; fail() { echo "FAIL $*"; }
+[ -f "$SETUP" ] || { fail "I0 no $SETUP (vr.sh installer)"; exit 1; }
+timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=8 $HOST "echo ok" >/dev/null 2>&1 || { fail "I0 $HOST unreachable"; exit 1; }
+
+# ---- the test server + the friend's invite + bundle (server = this box)
+for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
+MPKEY="/tmp/iris_phys/mp/xs/godot/app_userdata/VR Iris/temple_server.key"
+[ -f "$UD/temple_server.key" ] || { mkdir -p "$UD"; install -m 600 "$MPKEY" "$UD/temple_server.key" || { fail "I0 no server key"; exit 1; }; }
+[ -f "$UD/invites/winfriend/invite.txt" ] || XDG_DATA_HOME=$XS timeout 90 $G --headless --path $P -- --make-invite=WinFriend > $B/invite.log 2>&1
+(cd $P && XDG_DATA_HOME=$XS timeout 1800 $G --headless --path . -- --server --port=$PORT > $B/srv.log 2>&1 &)
+for i in $(seq 1 60); do grep -q "server up on UDP" $B/srv.log 2>/dev/null && break; sleep 1; done
+grep -q "server up on UDP" $B/srv.log || { fail "I0 test server didn't start"; exit 1; }
+TIP=$(ssh -G $HOST | awk '/^hostname /{print $2}'); MYIP=$(ip -4 route get "$TIP" 2>/dev/null | grep -oP 'src \K[\d.]+')
+rm -rf $B/bundle; bash $I/make_bundle.sh WinFriend --key-file "$UD/invites/winfriend/invite.txt" --join "$MYIP:$PORT" --out $B/bundle >/dev/null || { fail "I0 bundle"; exit 1; }
+printf '; not an invite\n[stuff]\nx=1\n' > $B/bad.irisinvite
+head -1 "$UD/invites/winfriend/invite.txt" | tr -d '\r\n ' > $B/goodkey.txt; chmod 600 $B/goodkey.txt
+
+# ---- files onto the VM (Setup.exe only when it changed)
+ssh $HOST "if not exist $WD mkdir $WD & if not exist $WD\\gui mkdir $WD\\gui" >/dev/null
+lsum=$(md5sum "$SETUP" | cut -c1-32)
+rsum=$(echo "if (Test-Path $WD\\VRIris-Setup.exe) { (Get-FileHash $WD\\VRIris-Setup.exe -Algorithm MD5).Hash.ToLower() }" | bash $RPS $HOST - 2>/dev/null | tr -d '\r')
+[ "$lsum" = "$rsum" ] || { scp -q "$SETUP" "$HOST:$WDF/VRIris-Setup.exe" && echo "  (copied Setup.exe)"; ssh $HOST "copy /Y $WD\\VRIris-Setup.exe $WD\\gui\\VRIris-Setup.exe" >/dev/null; }
+scp -q $B/bundle/winfriend.irisinvite $B/bad.irisinvite $I/win/inst_check.ps1 $I/win/run_interactive.ps1 "$HOST:$WDF/"
+scp -q $B/bundle/winfriend.irisinvite $B/goodkey.txt $I/win/gui_walk.ps1 "$HOST:$WDF/gui/"
+CHK() { ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\inst_check.ps1 $*" 2>&1 | tr -d '\r'; }
+# in the VM's DESKTOP session (win101 can't open a game window in session 0 over ssh): $1 = timeout s, then the script + args
+DESK() { local lim=$1; shift; timeout $((lim + 60)) ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\run_interactive.ps1 $WD\\desk_out.txt $lim $*" 2>&1 | tr -d '\r'; }
+js() { grep -a -m1 "^$1 " <<<"$2" | cut -d' ' -f2-; }
+echo "installer test: $(basename "$SETUP") ($(du -m "$SETUP" | cut -f1) MB) on $HOST, test server $MYIP:$PORT here"
+CHK uninstall >/dev/null                              # (a leftover from a run that died)
+
+# ---- I1 refusals
+o=$(CHK refuse "$WD\\VRIris-Setup.exe" "$WD\\bad.irisinvite"); r=$(js REFUSE "$o")
+"$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}")
+bad=[k for k,v in r.items() if k not in ("installed anyway","messy but good key","messy key saved as") and v!=2]
+print(("PASS" if r and not bad and r.get("installed anyway") is False else "FAIL")+" I1 silent installs with a bad key / server / bundle are refused (exit 2, nothing installed): "+", ".join("%s=%s"%(k,v) for k,v in r.items() if k not in ("messy but good key","messy key saved as")))
+print(("PASS" if r.get("messy but good key")==0 and r.get("messy key saved as")=="normalised" else "FAIL")+" I1b a messy but right key (lower case, spaces) is accepted and saved normalised: rc=%s, %s"%(r.get("messy but good key"),r.get("messy key saved as")))' "$r"
+
+# ---- I2 install from the bundle
+o=$(CHK install "$WD\\VRIris-Setup.exe" "$WD\\winfriend.irisinvite"); r=$(js INST "$o"); echo "$r" > $B/inst.json
+"$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}")
+d=r.get("desktop") or {}; dm=r.get("desktop_mode") or {}; sm=r.get("start_menu") or []
+ok=r.get("rc")==0 and not r.get("missing") and r.get("dlls",0)>=2 and "\\AppData\\Local\\Programs\\VR Iris" in r.get("dir","")
+print(("PASS" if ok else "FAIL")+" I2 installed per-user (no admin) in %.0f s: %s, files %s, %s DLLs"%(r.get("secs",-1),r.get("dir"),"all there" if not r.get("missing") else "MISSING %s"%r.get("missing"),r.get("dlls")))
+print(("PASS" if r.get("invite_ok") and r.get("join_ok") else "FAIL")+" I2b invite.txt + join.txt = the bundle (key + server)")
+rd=[x for x in (r.get("invite_readers") or []) if not any(k in x for k in ("SYSTEM","Administrators","\\Iris"))]
+print(("PASS" if not rd else "FAIL")+" I2c the key file is readable by this user (+ SYSTEM/admins) only: %s"%r.get("invite_readers"))
+print(("PASS" if d.get("target","").endswith("\\VR Iris\\VRIris.exe") and d.get("dir","").endswith("\\VR Iris") and not d.get("args") else "FAIL")+" I2d desktop shortcut → %s (in %s)"%(d.get("target"),d.get("dir")))
+need={"VR Iris.lnk","VR Iris (desktop mode, no headset).lnk","My avatars folder.lnk","Uninstall VR Iris.lnk"}
+print(("PASS" if need<=set(sm) and dm.get("args")=="--desktop" else "FAIL")+" I2e Start menu: %s (desktop mode args %r)"%(sorted(sm),dm.get("args")))
+print(("PASS" if r.get("uninstall_entry") and r.get("display")=="VR Iris" and r.get("myavatars") else "FAIL")+" I2f Apps & features entry (%s %s, %s KB) + MyAvatars folder"%(r.get("display"),r.get("version"),r.get("size_kb")))' "$r"
+
+# ---- I3 the first start, as the shortcut starts it
+w0=$(grep -c "\[net\] welcome" $B/srv.log)
+o=$(DESK 420 "$WD\\inst_check.ps1" launch 360 "$WD\\friend_appdata" "$WD\\friend_shots" '"name=Win Friend;avatar=jennifer;height=1.66"'); printf '%s\n' "$o" > $B/launch.txt
+r=$(js LAUNCH "$o")
+pages=$(grep -ao "\[setup\] page [a-z]*" <<<"$o" | awk '{print $3}' | uniq | tr '\n' ' ')
+ws=$(grep -an -m1 "\[setup\] wizard shown" <<<"$o" | cut -d: -f1); fin=$(grep -an -m1 "\[setup\] wizard finished" <<<"$o" | cut -d: -f1); on=$(grep -an -m1 "\[net\] online" <<<"$o" | cut -d: -f1)
+[ -n "$ws" ] && grep -aq "\[setup\] the join waits" <<<"$o" && pass "I3 first start from the desktop shortcut (no args, exported build): the setup wizard opens, the join waits for it" || fail "I3 wizard shown=$ws; $(grep -a '\[setup\]\|\[net\]' <<<"$o" | head -5 | tr '\n' ' ')"
+[ "$pages" = "welcome name avatar body comfort controls done " ] && [ -n "$fin" ] && pass "I3b every page, finished: $pages" || fail "I3b pages: $pages finished=$fin"
+[ -n "$on" ] && [ -n "$fin" ] && [ "$on" -gt "$fin" ] && grep -q 'WinFriend.*shown as "Win Friend"' $B/srv.log && pass "I3c then online via join.txt + invite.txt: the server welcomed WinFriend shown as \"Win Friend\"" \
+  || fail "I3c online=$on finished=$fin server: $(grep 'welcome' $B/srv.log | tail -1)"
+for f in $(grep -ao '"[0-9]_[a-z]*\.png"' <<<"$r" | tr -d '"'); do scp -q "$HOST:$WDF/friend_shots/$f" $B/shots/win_game_$f 2>/dev/null; done
+
+# ---- I4 the GUI in the VM's desktop session (a one-off scheduled task; reinstalls over I2 = an upgrade in place)
+DESK 700 "$WD\\gui\\gui_walk.ps1" "$WD\\gui" > $B/gui_task.txt
+gl=$(ssh $HOST "type $WD\\gui\\gui.log 2>nul" | tr -d '\r'); printf '%s\n' "$gl" > $B/gui.log
+for f in 1_welcome 2_folder 3_invite 4_bad_key 5_invite_typed 6_finish 7_first_launch; do scp -q "$HOST:$WDF/gui/shots/$f.png" $B/shots/gui_$f.png 2>/dev/null; done
+n=$(ls $B/shots/gui_*.png 2>/dev/null | wc -l)
+grep -q "installed: True, invite: True" <<<"$gl" && pass "I4 GUI install: welcome → folder → invite (filled from the bundle) → install → finish ($n stills)" || fail "I4 GUI: $(tail -4 <<<"$gl" | tr '\n' ' ')"
+grep -q "after bad key: foreground" <<<"$gl" && [ -f $B/shots/gui_4_bad_key.png ] && pass "I4b a wrong key is refused with a message ($(grep -o "after bad key: foreground '[^']*'" <<<"$gl"))" || fail "I4b no bad-key box"
+grep -q "game started by Finish: True" <<<"$gl" && pass "I4c Finish starts the game ($(grep -o 'wizard up after [0-9]* s' <<<"$gl" || echo 'wizard not seen in time'))" || fail "I4c Finish didn't start the game"
+echo 'Remove-Item "$env:APPDATA\Godot\app_userdata\VR Iris" -Recurse -Force -EA SilentlyContinue' | bash $RPS $HOST - >/dev/null 2>&1   # (the GUI run's player data: the VM had none)
+
+# ---- I6 WireGuard (opt-in: installs WireGuard on the VM, removes it after)
+if [ "${WIN_WG:-0}" = 1 ]; then
+  "$PY" -I $I/win/wg_testconf.py $B/wg_ok.conf $B/wg_full.conf
+  bash $I/make_bundle.sh WinFriend --key-file "$UD/invites/winfriend/invite.txt" --join "$MYIP:$PORT" --wg $B/wg_ok.conf --tunnel iristest --out $B/bundle_wg >/dev/null || fail "I6 bundle"
+  # a full-tunnel bundle: make_bundle refuses it, so build that one by hand (the installer must refuse it too)
+  { sed -n '1,/^join=/p' $B/bundle/winfriend.irisinvite; echo "[wireguard]"; echo "tunnel=iristest"; echo "conf=$(base64 -w0 $B/wg_full.conf)"; } > $B/full.irisinvite
+  scp -q $B/bundle_wg/winfriend.irisinvite "$HOST:$WDF/wg.irisinvite"; scp -q $B/full.irisinvite "$HOST:$WDF/full.irisinvite"
+  scp -q /data/projects/vr_iris/tools/wireguard/$(awk '{print $2}' $I/wireguard.sha256) "$HOST:$WDF/wireguard-amd64.msi"     # (for the clean-up's msiexec /x)
+  o=$(CHK wg "$WD\\VRIris-Setup.exe" "$WD\\full.irisinvite" iristest); r=$(js WG "$o")
+  "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if r.get("rc")==3 and r.get("service")=="none" and not r.get("wireguard") else "FAIL")+" I6a a full-tunnel bundle (AllowedIPs 0.0.0.0/0) is refused before anything is installed: rc %s, WireGuard installed %s"%(r.get("rc"),r.get("wireguard")))' "$r"
+  o=$(CHK wg "$WD\\VRIris-Setup.exe" "$WD\\wg.irisinvite" iristest); r=$(js WG "$o"); echo "$r" > $B/wg.json
+  "$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}")
+print(("PASS" if r.get("rc")==0 and r.get("wireguard") and r.get("sig")=="Valid" and "WireGuard LLC" in r.get("signer","") else "FAIL")+" I6 WireGuard installed silently (signer %r, %s)"%(r.get("signer"),r.get("sig")))
+print(("PASS" if r.get("service")=="Running" and r.get("reg_tunnel")=="iristest" else "FAIL")+" I6b the tunnel service is running (%s)"%r.get("service"))
+rd=[x for x in (r.get("conf_readers") or []) if "SYSTEM" not in x and "Administrators" not in x]
+print(("PASS" if r.get("conf_readers") and not rd else "FAIL")+" I6c the tunnel config (private key) is readable by SYSTEM + Administrators only: %s"%r.get("conf_readers"))
+rt=[x for x in (r.get("routes") or []) if not x.startswith("10.") and not x.startswith("ff") and not x.startswith("fe80") and x not in ("224.0.0.0/4","255.255.255.255/32")]
+print(("PASS" if not rt else "FAIL")+" I6d it routes only the private server address, not the internet: %s"%r.get("routes"))' "$r"
+  o=$(CHK wgclean "$WD\\wireguard-amd64.msi" iristest); r=$(js WGCLEAN "$o")
+  "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if not r.get("service_left") and not r.get("wireguard_left") else "FAIL")+" I6e tunnel + WireGuard removed again (%s)"%r)' "$r"
+fi
+
+# ---- I5 uninstall
+o=$(CHK uninstall); r=$(js UNINST "$o")
+"$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left") if r.get(k)]
+print(("PASS" if r.get("rc")==0 and not left else "FAIL")+" I5 uninstall: game, invite, shortcuts, registry gone (left: %s %s)"%(left or "nothing", r.get("files_left") or ""))' "$r"
+ssh $HOST "rmdir /s /q $WD\\friend_appdata $WD\\friend_shots 2>nul & del $WD\\*.irisinvite $WD\\gui\\*.irisinvite $WD\\gui\\goodkey.txt 2>nul" >/dev/null 2>&1
+
+# stills: ≤ 900 px, JPEG ≤ 150 KB
+for f in $B/shots/*.png; do [ -f "$f" ] || continue
+  python3 -I -c '
+import sys; from PIL import Image
+im=Image.open(sys.argv[1]).convert("RGB"); im.thumbnail((900,900)); q=85
+while True:
+    im.save(sys.argv[2],quality=q)
+    import os
+    if os.path.getsize(sys.argv[2])<=150*1024 or q<=40: break
+    q-=10' "$f" "${f%.png}.jpg" && rm -f "$f"; done
+for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
+echo "installer test: stills $B/shots/, logs $B/{launch.txt,gui.log,srv.log}"

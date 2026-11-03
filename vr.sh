@@ -214,6 +214,22 @@
 #   bash client/build_order.sh    a player's async build: the pedestal is placed by the build, not on frame 1 (Xvfb :86, ~1 min)
 #   xr/body X0b                   the visible hand follows the controller (late rig + stale palm sample froze the hands)
 #   IRIS_REPO=<IRIS vr-spatial-1102 checkout> vr.sh mp hear   H5 needs that branch's vr_hear.py until it merges
+# ── added 11-03 (friends-1103: the FRIEND INSTALLER + the first-launch SETUP WIZARD — installer/README.md) ──
+#   vr.sh installer [BUILD_DIR]   VRIris-Setup.exe (NSIS, built headless here) from an exported Windows build (default ../build)
+#                                 → installer_out/; the preset server = INSTALLER_JOIN or ~/.config/vr_iris/installer_join
+#   vr.sh bundle NAME [--join H:P] [--wg x.conf]   a friend's PRIVATE invite bundle (NAME.irisinvite: key + server + optional
+#                                 WireGuard tunnel) from `deploy_temple_server.sh invite NAME` → /tmp/temple_invites/<name>/
+#   vr.sh installer test [SETUP.exe]   END TO END on win101 like a friend (a throwaway Windows user profile dir): silent bad-key
+#                                 / bad-bundle refusals, install, desktop + Start menu shortcuts, invite.txt/join.txt, uninstall
+#                                 entry, the GUI pages (stills), the game's first start → the setup wizard → joined a test server
+#                                 here under the picked name; WIN_WG=1 also the WireGuard stage (a throwaway tunnel, removed)
+#   vr.sh setupflat               the wizard on the DESKTOP, a fresh friend under Xvfb: opens after the cover, the join waits,
+#                                 every page, the server shows the picked name, 2nd start no wizard, Skip setup (~6 min)
+#   vr.sh xr setup                the wizard IN VR (laser + trigger + the VR keyboard): opens by itself in front of me, name /
+#                                 avatar / Measure / comfort / controls / Finish, Run setup again + Skip, buttons never move (~3 min)
+#   vr.sh unit                    + unit/setup_unit.gd: the wizard's state machine, name + invite-key checks, the server's
+#                                 display-name rule, first-launch bookkeeping, the controls sheet vs the code, the UI headless
+#   in game: a fresh install opens the wizard once (exported builds; IRIS_SETUP=1 forces, =0 never); Settings ▸ You ▸ Run setup again
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -393,6 +409,11 @@ PY
     summary client/smoke "$(bash $H/client/clientsmoke.sh ${2:-} 2>&1 | tee $RUN/clientsmoke_last.txt)"
     grep -q '^FAIL' $RUN/clientsmoke_last.txt && { grep -v '^PASS\|^FAIL' $RUN/clientsmoke_last.txt | head -60; exit 1; } ; true ;;
   clienthang) bash $H/client/clienthang.sh ${2:-tower} ${3:-} ;;   # (11-02) dump + name the stacks of a frozen running client
+  installer)   # (11-03 friends-1103) the friend installer: build it, or `installer test` = end to end on win101
+    if [ "${2:-}" = test ]; then summary installer/win101 "$(bash $H/installer/test_win101.sh ${3:-} 2>&1 | tee $RUN/installer_test_last.txt)"
+    else bash $H/installer/build_installer.sh ${2:-}; fi ;;
+  bundle) shift; bash $H/installer/make_bundle.sh "$@" ;;
+  setupflat) guard; summary client/setupflat "$(bash $H/client/setupflat.sh 2>&1 | tee $RUN/setupflat_last.txt)" ;;
   client)   # (10-31 client-1031) the loading cover A/B (desktop, or `client xr` in the simulated headset)
     guard
     if [ "$2" = xr ]; then summary client/xr_boot "$(VR_HARNESS=$H bash $H/client/xr_boot_ab.sh ${3:-2} 2>&1)"
