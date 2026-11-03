@@ -16,6 +16,10 @@ extends Node
 ## native frames run the harness (`vr.sh clienthang` dumps a hung client's stacks and names the engine functions).
 ## Players + the client smoke test only: headless (server, my body) is off unless IRIS_WATCHDOG=1. IRIS_WATCHDOG=0 = off.
 ## IRIS_WATCHDOG_S=N = the stall line (default STALL_S). Must be the FIRST autoload (project.godot) to see the others.
+## (client-load-1102) RENDERER FALLBACK: a hang on Windows/Vulkan with Settings ▸ Renderer "auto" also writes the engine's
+## renderer override (gpu_profile.gd) so the NEXT launch tries Direct3D 12 (the 11-02 deadlock never hit it); the loop coming
+## back removes it again (that was a long stall). A hang on that fallback puts Vulkan back. The client debug panel
+## (client_debug.gd) reads marks_copy() / info / last_report().
 const STALL_S := 20.0                   ## the one-step world build is ~5–15 s on the main thread; a slow PC must not trip it
 const KEEP := 10                        ## reports kept (oldest dropped)
 const MAX_MARKS := 200
@@ -38,6 +42,12 @@ var _net := "offline"
 var _xr := "-"
 var _report := ""                       ## the current stall's report path ("" = none open)
 var _hooked := false
+var fallback_path := "user://renderer_override.cfg"   ## (= GpuProfile.OVERRIDE_PATH; unit tests point it elsewhere)
+var fallback_armed := false             ## Windows + renderer "auto" (set on the main thread at the first frame)
+var fallback_from := ""                 ## the driver this process runs on
+var fallback_written := ""              ## what this stall wrote ("" = nothing)
+var info: Dictionary:
+	get: return _info
 
 func _ready() -> void:
 	name = "Watchdog"
@@ -99,6 +109,10 @@ func _hook() -> void:
 	if net and net.has_signal("status_changed"):
 		_net = str(net.get("status"))
 		net.status_changed.connect(func(t: String): _mx.lock(); _net = t; _mx.unlock(); mark("net: " + t))
+	var st := get_tree().root.get_node_or_null("Settings")
+	fallback_from = RenderingServer.get_current_rendering_driver_name()
+	fallback_armed = st != null and OS.get_name() == "Windows" and str(st.get_value("graphics", "renderer")) == "auto" \
+		and fallback_from in ["vulkan", "d3d12"]
 	var xr := XRServer.find_interface("OpenXR")
 	if xr and xr.is_initialized():
 		_xr = "initialized"
@@ -126,11 +140,42 @@ func _watch() -> void:
 			var snap := snapshot(silent)
 			_report = _write_report(snap)
 			print("[watchdog] STALL: the main loop has been silent %.0f s at \"%s\" — report %s" % [silent, snap.phase, _report])
+			if fallback_armed: fallback_on_hang(snap.phase)
 		elif silent < 1.0 and _report != "":
 			var back := _report.get_base_dir().path_join(_report.get_file().replace("hang_", "stall_"))
 			DirAccess.rename_absolute(ProjectSettings.globalize_path(_report), ProjectSettings.globalize_path(back))
 			print("[watchdog] main loop back — that was a long stall, not a hang (%s)" % back)
 			_report = ""
+			fallback_on_back()
+
+## (watcher thread) the next launch tries the other driver: Vulkan → D3D12; a hang on an automatic D3D12 → Vulkan again
+func fallback_on_hang(phase: String) -> void:
+	var to := "d3d12" if fallback_from == "vulkan" else "vulkan"
+	var note := "%s froze at \"%s\" %s" % [fallback_from, phase.left(60), Time.get_datetime_string_from_system()]
+	GpuProfile.write_override(fallback_path, to if to == "d3d12" else "", note)
+	fallback_written = to
+	print("[watchdog] the next launch will use %s (Settings ▸ Graphics ▸ Renderer to change)" % ("Direct3D 12" if to == "d3d12" else "Vulkan"))
+
+## (watcher thread) it came back: undo what the stall wrote — keep what the player / a previous launch chose
+func fallback_on_back() -> void:
+	if fallback_written == "": return
+	if fallback_from == "d3d12": GpuProfile.write_override(fallback_path, "d3d12", "kept: %s came back" % fallback_from)
+	else: GpuProfile.write_override(fallback_path, "")
+	fallback_written = ""
+
+## (main thread) a copy of the marks [[ms, text], …]
+func marks_copy() -> Array:
+	_mx.lock(); var m := _marks.duplicate(true); _mx.unlock()
+	return m
+
+## the newest hang/stall report ("" = none) — a hang_* that's still there = a launch that never came back
+func last_report() -> String:
+	var d := DirAccess.open(reports_dir)
+	if d == null: return ""
+	var best := ""
+	for f in d.get_files():
+		if (f.begins_with("hang_") or f.begins_with("stall_")) and f.get_slice("_", 1) > best.get_slice("_", 1): best = f
+	return reports_dir.path_join(best) if best != "" else ""
 
 ## the state as the main thread last left it (under the lock; the report file is written outside it)
 func snapshot(silent: float) -> Dictionary:

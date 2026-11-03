@@ -117,6 +117,7 @@ func _ready() -> void:
 	_check(p, "Physical holding (held things hit walls, heavy things lag — off = rigid)", "comfort", "physics_hold")
 
 	p = _page(tabs, "Graphics")
+	_graphics_head(p)                                               # (11-02) GPU auto-detect: preset + renderer
 	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)
 	_check(p, "Auto quality (lower the render scale when frames run late)", "graphics", "auto_quality")
 	_option(p, "Anti-aliasing", "graphics", "msaa", ["Off", "2x", "4x", "8x"], true)
@@ -128,6 +129,8 @@ func _ready() -> void:
 
 	_build_page(_page(tabs, "Build"))
 	_powers_page(_page(tabs, "Powers"))
+	_debug_page(_page(tabs, "Debug"))
+	Settings.changed.connect(_on_setting_changed)
 
 	p = _page(tabs, "Credits")
 	var cr := RichTextLabel.new(); cr.name = "CreditsText"; cr.custom_minimum_size = Vector2(500, 280)
@@ -381,6 +384,57 @@ class Dropdown extends Button:
 		if sc and not (sc as Control).get_global_rect().has_point(p): return false
 		return get_global_rect().has_point(p) or (list.visible and list.get_global_rect().has_point(p))
 
+## ---------- (client-load-1102) GPU / PRESET / RENDERER + the DEBUG tab ----------
+const PRESET_ITEMS := ["auto", "low", "medium", "high", "ultra", "custom"]
+const RENDERER_LABELS := {"auto": "Auto (Vulkan)", "vulkan": "Vulkan", "d3d12": "DirectX 12"}
+func _graphics_head(p: Control) -> void:
+	var g: Dictionary = Settings.gpu
+	var info := Label.new(); info.name = "GpuInfo"; info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.custom_minimum_size = Vector2(500, 0); info.add_theme_color_override("font_color", Color(0.8, 0.78, 0.9))
+	info.text = "GPU: %s · %s · recommended: %s" % [g.get("name", RenderingServer.get_video_adapter_name()),
+		RenderingServer.get_current_rendering_driver_name(), Settings.get_value("graphics", "auto_pick")]
+	p.add_child(info)
+	_option(p, "Quality preset", "graphics", "preset", PRESET_ITEMS)
+	if OS.get_name() == "Windows":
+		var h := _row(p, "Renderer (next start)")
+		var o := _dd(); o.name = "dd_graphics_renderer"
+		var ids: Array = GpuProfile.RENDERERS
+		for id in ids: o.add_item(RENDERER_LABELS[id])
+		o.selected = maxi(ids.find(str(Settings.get_value("graphics", "renderer"))), 0)
+		o.item_selected.connect(func(i: int): Settings.set_value("graphics", "renderer", ids[i]))
+		h.add_child(o)
+		_widgets["graphics/renderer"] = [o, ids]
+		if Settings.renderer_note != "":
+			var n := Label.new(); n.text = "⚠ " + Settings.renderer_note; n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			n.custom_minimum_size = Vector2(500, 0); n.add_theme_color_override("font_color", Color(1.0, 0.8, 0.5)); p.add_child(n)
+
+func _debug_page(p: Control) -> void:
+	var txt := Label.new(); txt.name = "DebugText"; txt.add_theme_font_size_override("font_size", 13)
+	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; txt.custom_minimum_size = Vector2(500, 0)
+	p.add_child(txt)
+	var h := HBoxContainer.new(); p.add_child(h)
+	var show := Button.new(); show.name = "DebugToggle"; show.text = "Show / hide debug panel (F9)"
+	show.pressed.connect(func(): if ClientDebug.instance: ClientDebug.instance.toggle())
+	var cp := Button.new(); cp.name = "DebugCopy"; cp.text = "Copy diagnostics for Iris (F10)"
+	cp.pressed.connect(func(): if ClientDebug.instance: ClientDebug.instance.copy_diagnostics())
+	h.add_child(show); h.add_child(cp)
+	var tm := Timer.new(); tm.wait_time = 1.0; tm.autostart = true; p.add_child(tm)
+	var upd := func(): if txt.is_visible_in_tree(): txt.text = "\n".join(ClientDebug.status_lines(false))
+	tm.timeout.connect(upd); upd.call()
+
+## a widget follows its setting when something else changes it (a preset moves the sliders; auto quality doesn't — it's live only)
+var _widgets := {}                        ## "section/key" -> [widget, items | step | null]
+func _on_setting_changed(s: String, k: String, v: Variant) -> void:
+	var w: Array = _widgets.get(s + "/" + k, [])
+	if w.is_empty() or not is_instance_valid(w[0]): return
+	var n = w[0]
+	if n is HSlider:
+		n.set_value_no_signal(float(v))
+		var lb = n.get_meta("val", null)
+		if lb: lb.text = _fmt(float(v), n.step)
+	elif n is CheckBox: n.set_pressed_no_signal(bool(v))
+	elif n is Dropdown: n.selected = int(v) if w[1] == null else maxi((w[1] as Array).find(v), 0)
+
 func _row(parent: Control, label: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
 	var l := Label.new(); l.text = label; l.custom_minimum_size = Vector2(220, 0)
@@ -401,6 +455,7 @@ func _slider(parent: Control, label: String, s: String, k: String, lo: float, hi
 		val.text = _fmt(x, step)
 		Settings.set_value(s, k, x))
 	h.add_child(sl); h.add_child(val)
+	sl.set_meta("val", val); _widgets[s + "/" + k] = [sl, step]
 
 func _fmt(x: float, step: float) -> String:
 	return str(int(round(x))) if step >= 1.0 else ("%.2f" % x)
@@ -410,6 +465,7 @@ func _check(parent: Control, label: String, s: String, k: String) -> void:
 	c.button_pressed = bool(Settings.get_value(s, k))
 	c.toggled.connect(func(on: bool): Settings.set_value(s, k, on))
 	parent.add_child(c)
+	_widgets[s + "/" + k] = [c, null]
 
 ## MICROPHONE: which input my voice comes from. "Default" = Windows' default recording device (in VR over Link
 ## that's normally "Headset Microphone (Oculus Virtual Audio Device)"); pick one to pin it.
@@ -449,6 +505,7 @@ func _option(parent: Control, label: String, s: String, k: String, items: Array,
 	o.selected = int(cur) if by_index else max(items.find(cur), 0)
 	o.item_selected.connect(func(i: int): Settings.set_value(s, k, i if by_index else items[i]))
 	h.add_child(o)
+	_widgets[s + "/" + k] = [o, null if by_index else items]
 
 func _text(parent: Control, label: String, s: String, k: String) -> void:
 	var h := _row(parent, label)

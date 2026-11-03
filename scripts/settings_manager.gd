@@ -14,7 +14,9 @@ const DEFAULTS := {
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
 		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05, "mic_device": "Default", "mic_gain": 1.0, "dj_device": "Default", "artnet_in": false,
 		"iris_comm": true, "iris_comm_db": -14.0},   ## (10-30) Iris's in-ear comm when she's out of earshot (remote_avatar.gd) — on + quiet
-	"graphics": {"render_scale": 1.0, "auto_quality": true, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0},
+	"graphics": {"render_scale": 1.0, "auto_quality": true, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0,
+		"preset": "auto", "renderer": "auto", "gpu_seen": "", "auto_pick": ""},   ## (11-02) GPU auto-detect: gpu_profile.gd + auto_graphics() below
+	"boot": {"last_load_s": 0.0, "loads_ok": 0},  ## (11-02) the loading screen's "last time this took ~N s" (client_load.gd)
 	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "physics_hold": true,
 		"web_mode": "swing",
@@ -30,12 +32,15 @@ var _cfg := ConfigFile.new()
 
 func _ready() -> void:
 	_ensure_buses()
-	if _cfg.load(PATH) != OK:
+	if _cfg.load(save_path) != OK:
 		print("[settings] no saved settings yet — using defaults")
+	elif not _cfg.has_section_key("graphics", "preset"):
+		_cfg.set_value("graphics", "preset", "custom")   # (11-02) an install from before auto-detect: the player's own values stay
 	for section in DEFAULTS:
 		for key in DEFAULTS[section]:
 			if not _cfg.has_section_key(section, key):
 				_cfg.set_value(section, key, DEFAULTS[section][key])
+	if DisplayServer.get_name() != "headless": auto_graphics(GpuProfile.adapter())   # players (the server/bots draw nothing)
 	_apply_all()
 
 func get_value(section: String, key: String) -> Variant:
@@ -48,6 +53,91 @@ func set_value(section: String, key: String, value: Variant) -> void:
 	_cfg.set_value(section, key, value)
 	_apply(section, key, value)
 	changed.emit(section, key, value)
+	_save()
+	if section == "graphics":
+		if key == "preset": _preset_chosen(str(value))
+		elif key == "renderer": _renderer_chosen(str(value))
+		elif key in GpuProfile.PRESET_KEYS and not _applying_preset: _knob_tuned()
+
+## ---------- GPU AUTO-DETECT (client-load-1102, Zeke 11-02) ----------
+## First launch (or a different GPU than last time) with preset "auto": the adapter → a preset (gpu_profile.gd) is applied and
+## remembered. The player can pick a preset or the renderer in Settings ▸ Graphics; tuning a preset's knob by hand makes it
+## "custom" (auto-detect never overrides it again). An install from before this keeps its values ("custom"), and is only told
+## the recommendation. The renderer goes into the engine's override file (applies at the next start).
+var gpu := {}                                       ## GpuProfile.adapter() at start (players; {} headless)
+var gpu_note := ""                                  ## what auto-detect did / recommends this start (debug panel, loading screen)
+var renderer_note := ""                             ## an automatic renderer fallback is in effect this start
+var renderer_override_path := GpuProfile.OVERRIDE_PATH   ## (unit tests point this elsewhere)
+var _applying_preset := false
+
+func auto_graphics(info: Dictionary) -> String:
+	gpu = info
+	var rec: Array = GpuProfile.recommend(info)
+	var seen := str(get_value("graphics", "gpu_seen"))
+	var preset := str(get_value("graphics", "preset"))
+	var new_gpu := seen != str(info.get("name", ""))
+	if preset == "auto" and (new_gpu or str(get_value("graphics", "auto_pick")) == ""):
+		_cfg.set_value("graphics", "auto_pick", rec[0])
+		apply_preset(rec[0])
+		gpu_note = "%s → %s preset (%s)" % [info.get("name", "?"), rec[0], rec[1]] if seen == "" \
+			else "new GPU %s (was %s) → %s preset" % [info.get("name", "?"), seen, rec[0]]
+	elif new_gpu:
+		_cfg.set_value("graphics", "auto_pick", rec[0])
+		gpu_note = "%s — recommended preset: %s (yours: %s)" % [info.get("name", "?"), rec[0], preset]
+	else:
+		gpu_note = "%s — preset %s%s" % [info.get("name", "?"), preset, (" (%s)" % get_value("graphics", "auto_pick")) if preset == "auto" else ""]
+	_cfg.set_value("graphics", "gpu_seen", str(info.get("name", "")))
+	_sync_renderer(str(info.get("api", "")))
+	print("[gpu] %s · %s %s · %s" % [gpu_note, info.get("api", "?"), info.get("api_version", ""), renderer_note if renderer_note != "" else "renderer " + str(get_value("graphics", "renderer"))])
+	_save()
+	return gpu_note
+
+## a preset's knobs → the live settings (the preset key itself is left as it is: "auto" stays "auto")
+func apply_preset(p: String) -> void:
+	if not GpuProfile.PRESETS.has(p): return
+	_applying_preset = true
+	for k in GpuProfile.PRESETS[p]: set_value("graphics", k, GpuProfile.PRESETS[p][k])
+	_applying_preset = false
+
+## the preset the knobs should match now ("" = custom)
+func effective_preset() -> String:
+	var p := str(get_value("graphics", "preset"))
+	if p == "auto": p = str(get_value("graphics", "auto_pick"))
+	return p if GpuProfile.PRESETS.has(p) else ""
+
+func _preset_chosen(p: String) -> void:
+	if p == "auto":
+		var pick := str(get_value("graphics", "auto_pick"))
+		if not GpuProfile.PRESETS.has(pick) and not gpu.is_empty(): pick = GpuProfile.recommend(gpu)[0]; _cfg.set_value("graphics", "auto_pick", pick)
+		apply_preset(pick)
+	else: apply_preset(p)
+
+func _knob_tuned() -> void:
+	var p := effective_preset()
+	if p == "": return
+	var vals := {}
+	for k in GpuProfile.PRESET_KEYS: vals[k] = get_value("graphics", k)
+	if not GpuProfile.matches(p, vals): set_value("graphics", "preset", "custom")
+
+func _renderer_chosen(r: String) -> void:
+	GpuProfile.write_override(renderer_override_path, "" if r == "auto" else r)
+	renderer_note = ""
+	print("[gpu] renderer → %s (from the next start)" % r)
+
+## start: the override file follows the setting; an automatic fallback (the watchdog wrote it after a launch froze) is kept
+## under "auto" and reported
+func _sync_renderer(api_now: String) -> void:
+	var r := str(get_value("graphics", "renderer"))
+	var ov := GpuProfile.read_override(renderer_override_path)
+	if r == "auto":
+		if ov.auto: renderer_note = "renderer %s — the launch before froze on Vulkan (%s); Settings ▸ Graphics ▸ Renderer to change" % [api_now, ov.note]
+		elif ov.driver != "": GpuProfile.write_override(renderer_override_path, "")
+	elif ov.driver != r or ov.auto: GpuProfile.write_override(renderer_override_path, r)
+
+## the loading screen's timing memory (client_load.gd, when the cover comes off)
+func record_load(secs: float) -> void:
+	_cfg.set_value("boot", "last_load_s", snappedf(secs, 0.1))
+	_cfg.set_value("boot", "loads_ok", int(get_value("boot", "loads_ok")) + 1)
 	_save()
 
 ## In-memory only (CLI flags like --code/--admin, invite.txt): applies now, never written to disk.

@@ -8,6 +8,9 @@ run/main_scene="res://scenes/main.tscn"
 run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
+; (client-load-1102) the renderer the player picked (Settings ▸ Graphics ▸ Renderer) or the watchdog's fallback after a
+; frozen launch — scripts/gpu_profile.gd writes it; the engine reads it before choosing the rendering driver
+config/project_settings_override="user://renderer_override.cfg"
 
 [audio]
 

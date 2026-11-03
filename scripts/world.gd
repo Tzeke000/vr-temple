@@ -37,6 +37,9 @@ func _ready() -> void:
 		_load.set("vr", LaunchMode.requested() != "desktop" and LaunchMode.xr_available())
 		add_child(_load)
 		PhysicsServer3D.set_active(false)            # nothing falls/settles onto a floor that isn't built yet
+		var dbg := CanvasLayer.new(); dbg.set_script(load("res://scripts/client_debug.gd")); dbg.name = "ClientDebug"; get_tree().root.add_child.call_deferred(dbg)   # F9 (11-02)
+		await _load.wait_shown()                     # (11-02) the loading screen is in the headset BEFORE the build freezes the loop
+		_bt = Time.get_ticks_msec(); _yielded = _bt
 	else:
 		Surfaces.tag_tree.call_deferred(self)          # every floor/table/wall gets its surface material (grip, bounce, rolling)
 	# headless (the dedicated server + my body) has no screen: don't spin the main loop flat out (load test
@@ -193,16 +196,23 @@ func _async_build() -> bool:
 ## frame), while the one-go build is 14.8 s and its ~150 compiles then happen in the warm-up under the cover. So the cover's
 ## first frame is the first thing the headset gets (before it: the runtime's own loading view — the XR session only begins
 ## once the main loop runs), and the world fades in warm. IRIS_BUILD_YIELD_MS=N draws a frame every N ms (A/B only).
-const BUILD_YIELD_MS := 0                   ## 0 = never
+## (client-load-1102) …but that was with the world IN the frame. The cover now hides it (client_load.gd COVER_LAYER: its cameras
+## see only the cover), so a frame between steps costs the cover's draw, not the world's compiles: the panel shows the step and
+## its clock instead of a frozen headset. BUILD_YIELD_MS = at most one frame per this many ms of building (0 = never).
+const BUILD_YIELD_MS := 150
+const BUILD_STEPS := ["sky", "temple", "crystal", "yard", "avatar room", "barracks", "city", "playground", "joint garden", "force fields",
+	"pa, slime, water", "range", "chess", "gallery", "relics", "training", "play corner", "decor", "robot arm", "mirror"]
 var _yielded := 0
 func _bstep(what: String, f: float) -> void:
 	var now := Time.get_ticks_msec()
 	build_steps[what] = now - _bt; _bt = now
 	print_verbose("[build] step %s %d ms" % [what, build_steps[what]])
 	Watchdog.mark("built " + what)
+	if not _load: return
+	var i := BUILD_STEPS.find(what)
+	_load.step(what, build_steps[what], BUILD_STEPS[i + 1] if i >= 0 and i + 1 < BUILD_STEPS.size() else "you", f)
 	var every := int(OS.get_environment("IRIS_BUILD_YIELD_MS")) if OS.get_environment("IRIS_BUILD_YIELD_MS") != "" else BUILD_YIELD_MS
-	if _load and every > 0 and now - _yielded >= every:
-		_load.progress(f)
+	if every > 0 and now - _yielded >= every:
 		await get_tree().process_frame
 		_yielded = Time.get_ticks_msec(); _bt = _yielded
 

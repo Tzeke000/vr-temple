@@ -21,8 +21,12 @@ var governor: Node
 var mem_warned := false
 var _mem_t := 0.0
 
+var vram_budget_mb := VRAM_BUDGET_MB      ## (11-02) 85 % of the detected card's VRAM when the model is known (gpu_profile.gd)
+
 func _ready() -> void:
 	name = "ClientGuard"
+	var gb := int(get_tree().root.get_node("Settings").gpu.get("vram_gb", 0)) if get_tree().root.has_node("Settings") else 0
+	if gb > 0: vram_budget_mb = gb * 1024.0 * 0.85
 	start_session()
 
 func start_session() -> void:
@@ -83,7 +87,7 @@ func check_memory() -> Dictionary:
 	var vram := Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0
 	var avail := float(OS.get_memory_info().get("available", -1)) / 1048576.0
 	var over: Array = []
-	if vram > VRAM_BUDGET_MB: over.append("video memory %.0f MB > %.0f" % [vram, VRAM_BUDGET_MB])
+	if vram > vram_budget_mb: over.append("video memory %.0f MB > %.0f" % [vram, vram_budget_mb])
 	if avail >= 0.0 and avail < RAM_LOW_MB: over.append("free RAM %.0f MB < %.0f" % [avail, RAM_LOW_MB])
 	if not over.is_empty():
 		print("[guard] MEMORY: ", ", ".join(over))

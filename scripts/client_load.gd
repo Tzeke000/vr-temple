@@ -16,6 +16,18 @@ extends Node3D
 ##    — cost 5.4 s and saved ~5 s of step time (the steps are CPU + pipeline compiles, not disk), and a threaded VRM load
 ##    deadlocked the boot; see research/client_1031_research.md)
 ##   * then a FADE_S fade to the world. reasons/timings are kept for tests (`report()`).
+## (client-load-1102, Zeke 11-02: "a loading menu … so that you know it is working, so you don't have to just sit in the SteamVR
+## space screen wondering if the game has worked") — the cover's first frame came AFTER the ~15 s build (19–20 s after start on
+## the tower, 11-02 smoke logs): the headset sat in the SteamVR void the whole time. Now:
+##   * world.gd awaits wait_shown() BEFORE building: the cover is drawn first (VR: until the OpenXR session is VISIBLE, capped at
+##     SHOW_WAIT_S) — "[load] loading screen up after N s (before the world build)" (the client smoke test checks the order)
+##   * the build yields a frame between steps (world.gd BUILD_YIELD_MS) and the half-built world can't be drawn into them: my
+##     meshes sit on COVER_LAYER and my stand-in cameras only see that layer, with their own plain environment (no sky radiance,
+##     no world pipelines compiled per frame — the 10-31 measurement that made per-step frames slow drew the world)
+##   * the panel says what is happening: the step, a bar, the time since start, what to expect (first launch compiles shaders;
+##     else "last time ~N s", Settings boot/last_load_s), and once it's slower than usual the details (last phase, GPU, renderer,
+##     net) — the same lines the client debug panel (client_debug.gd, F9) shows. A frozen main loop can't redraw it: the runtime
+##     re-projects the last frame; the watchdog writes the report.
 const FADE_S := 0.35
 const QUIET_FRAMES := 20
 const HITCH_MS := 50.0                   ## a frame under this is always calm…
@@ -23,6 +35,9 @@ const HITCH_X := 1.6                     ## …and so is one under 1.6× the med
 const MIN_HOLD_S := 0.5
 const MAX_HOLD_S := 20.0
 const JOIN_WAIT_S := 10.0
+const SHOW_WAIT_S := 6.0                 ## VR: longest wait for the session to become visible before building anyway
+const SLOW_S := 45.0                     ## slower than this (and than 2× the last load) ⇒ the details lines appear
+const COVER_LAYER := 1 << 19             ## render layer 20: the cover's meshes; its stand-in cameras see only this
 const COUNTERS := [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
 	RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS]
 const SKY_SHADER := """shader_type spatial;
@@ -43,6 +58,12 @@ void fragment() {
 var vr := false
 var frac := 0.0
 var text := "Loading the temple…"
+var shown := false                       ## the cover's first frame was drawn
+var t_shown_s := -1.0                    ## seconds since process start when it was
+var hint := ""                           ## the line under the bar (what to expect / what's slow)
+var expected_s := 0.0                    ## the last load's duration (0 = first launch on this install)
+var details := false                     ## the details block is showing (slow)
+var _show_t := 0.0
 var world: Node
 var built := false                       ## world.gd: the build steps are done and the player rig is in
 var state := "building"                  ## building → warming → fading → done
@@ -65,6 +86,7 @@ var _panel: Node3D
 var _label: Label3D
 var _bar: MeshInstance3D
 var _spin: MeshInstance3D
+var _sub: Label3D
 var _origin: XROrigin3D
 var _flatcam: Camera3D
 var _yaw := 0.0
@@ -75,29 +97,64 @@ func _ready() -> void:
 	name = "ClientLoad"
 	process_priority = 1000                                  # after the cameras moved this frame
 	top_level = true
+	var st := get_node_or_null("/root/Settings")
+	expected_s = float(st.get_value("boot", "last_load_s")) if st else 0.0
 	_mat = ShaderMaterial.new(); var sh := Shader.new(); sh.code = SKY_SHADER; _mat.shader = sh
-	_mat.render_priority = Material.RENDER_PRIORITY_MAX - 2
+	_mat.render_priority = Material.RENDER_PRIORITY_MAX - 3     # sky < track < bar/spinner < text
 	_sky = MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 3.0; sm.height = 6.0; sm.radial_segments = 32; sm.rings = 16
 	_sky.mesh = sm; _sky.material_override = _mat; _sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sky.extra_cull_margin = 16384.0; add_child(_sky)
 	_panel = Node3D.new(); add_child(_panel)
-	_label = Label3D.new(); _label.font_size = 56; _label.pixel_size = 0.0022; _label.outline_size = 10
+	_label = Label3D.new(); _label.font_size = 48; _label.pixel_size = 0.0022; _label.outline_size = 10
 	_label.no_depth_test = true; _label.render_priority = Material.RENDER_PRIORITY_MAX; _label.outline_render_priority = Material.RENDER_PRIORITY_MAX - 1
-	_label.fixed_size = false; _label.position = Vector3(0, 0.12, 0); _panel.add_child(_label)
+	_label.fixed_size = false; _label.position = Vector3(0, 0.17, 0); _panel.add_child(_label)
 	_bar = _quad(Vector2(0.9, 0.035), Color(0.95, 0.6, 0.85)); _bar.position = Vector3(0, -0.06, 0)
 	var track := _quad(Vector2(0.9, 0.035), Color(0.25, 0.18, 0.28)); track.position = Vector3(0, -0.06, -0.001)
+	(track.material_override as StandardMaterial3D).render_priority = Material.RENDER_PRIORITY_MAX - 2   # (fixed: depth sorting drew the track over a short bar)
 	_panel.add_child(track); _panel.add_child(_bar)
 	_spin = MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.045; tm.outer_radius = 0.06; tm.rings = 24; tm.ring_segments = 6
 	_spin.mesh = tm; _spin.material_override = _flat(Color(0.95, 0.75, 0.95)); _spin.position = Vector3(0, -0.2, 0)
 	_spin.rotation.x = PI * 0.5; _panel.add_child(_spin)
+	_sub = Label3D.new(); _sub.font_size = 34; _sub.pixel_size = 0.0022; _sub.outline_size = 8; _sub.no_depth_test = true
+	_sub.render_priority = Material.RENDER_PRIORITY_MAX; _sub.outline_render_priority = Material.RENDER_PRIORITY_MAX - 1
+	_sub.modulate = Color(0.85, 0.8, 0.95); _sub.vertical_alignment = VERTICAL_ALIGNMENT_TOP; _sub.position = Vector3(0, -0.29, 0)
+	_sub.width = 760.0; _sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; _panel.add_child(_sub)
+	for n in find_children("*", "VisualInstance3D", true, false): (n as VisualInstance3D).layers = COVER_LAYER
+	var env := Environment.new(); env.background_mode = Environment.BG_COLOR; env.background_color = Color(0.03, 0.02, 0.05)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	if vr and XRServer.find_interface("OpenXR") and XRServer.find_interface("OpenXR").is_initialized():
 		_origin = XROrigin3D.new(); var cam := XRCamera3D.new(); _origin.add_child(cam); add_child(_origin)   # until the player rig exists
+		cam.cull_mask = COVER_LAYER; cam.environment = env
 		_origin.current = true
 		get_viewport().use_xr = true
 	else:                                                     # desktop: a stand-in camera at the spawn until the player's
 		_origin = null; _flatcam = Camera3D.new(); add_child(_flatcam)
 		_flatcam.global_transform = Transform3D(Basis(), Vector3(0, 1.6, 9.0)); _flatcam.current = true
+		_flatcam.cull_mask = COVER_LAYER; _flatcam.environment = env
+	hint = "First launch on this PC: shaders are prepared once — this can take ~30 s or more" if expected_s <= 0.0 \
+		else "Last time this took about %d s" % int(round(expected_s))
+	RenderingServer.frame_post_draw.connect(_on_drawn, CONNECT_ONE_SHOT)
 	_update_text()
+
+func _on_drawn() -> void:
+	shown = true; t_shown_s = Time.get_ticks_msec() / 1000.0
+	Watchdog.mark("loading screen up")
+	print("[load] loading screen up after %.1f s (%s)" % [t_shown_s, "before the world build" if not built else "after the build"])
+
+## world.gd awaits this before it builds: the cover is on screen (VR: the session shows it — or SHOW_WAIT_S passed)
+func wait_shown() -> void:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(SHOW_WAIT_S * 1000.0):
+		if shown and (_origin == null or _xr_visible()): break
+		await get_tree().process_frame
+	await get_tree().process_frame                       # one more frame with the text as it stands
+	if _origin and not _xr_visible(): print("[load] the headset session isn't visible after %.0f s — building anyway" % SHOW_WAIT_S)
+
+func _xr_visible() -> bool:
+	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
+	if xr == null or not xr.is_initialized(): return true
+	var st := xr.get_session_state()
+	return st == OpenXRInterface.SESSION_STATE_VISIBLE or st == OpenXRInterface.SESSION_STATE_FOCUSED
 
 ## world.gd, just before it spawns the player rig: drop my stand-in view so the rig's origin/camera is the only one
 func release_view() -> void:
@@ -120,8 +177,23 @@ func progress(f: float, what := "") -> void:
 	_update_text()
 
 func _update_text() -> void:
-	if _label: _label.text = text if built else "%s\n%d %%" % [text, int(round(frac * 100.0))]
+	var up := Time.get_ticks_msec() / 1000.0
+	if _label: _label.text = "VR Iris\n%s\n%s" % [text, ("%d s" % int(up)) if built else "%d %%  ·  %d s" % [int(round(frac * 100.0)), int(up)]]
 	if _bar: _bar.scale.x = maxf(frac, 0.001); _bar.position.x = -0.45 * (1.0 - frac)
+	if _sub:
+		var slow := up > maxf(SLOW_S, expected_s * 2.0)
+		if slow and not details: details = true; Watchdog.mark("loading slow (%.0f s)" % up)
+		var lines := PackedStringArray([hint])
+		if slow: lines.append("Slower than usual — this is what it's doing (F9 on a keyboard: debug panel + copy for Iris):")
+		if slow or OS.get_environment("IRIS_LOAD_DETAILS") == "1": lines.append_array(ClientDebug.status_lines(true))
+		_sub.text = "\n".join(lines)
+
+## world.gd: the step that just finished + what's next (the build runs on this thread: between steps is all I get to draw)
+func step(done_what: String, done_ms: int, next_what: String, f: float) -> void:
+	frac = clampf(f, 0.0, 1.0)
+	text = "Building: %s…" % next_what
+	if done_ms > 4000: hint = "(%s took %.0f s — %s)" % [done_what, done_ms / 1000.0, "first launch prepares shaders, normal" if expected_s <= 0.0 else "slower than last time"]
+	_update_text()
 
 ## world.gd: build done + player rig spawned (VR: the loading origin hands the view over to the rig's camera this frame)
 func world_built() -> void:
@@ -150,6 +222,8 @@ func _process(delta: float) -> void:
 			_placed = true
 		_panel.global_transform = Transform3D(Basis(Vector3.UP, _yaw + PI), cp + Basis(Vector3.UP, _yaw) * Vector3(0, 0, 2.0) + Vector3(0, -0.05, 0))
 	_spin.rotate_object_local(Vector3.UP, delta * 4.0)
+	_show_t += delta
+	if _show_t >= 0.5 and state != "fading": _show_t = 0.0; _update_text()     # the clock + "slower than usual" between steps
 	match state:
 		"warming": _warm(ms)
 		"fading":
@@ -158,9 +232,15 @@ func _process(delta: float) -> void:
 			_mat.set_shader_parameter("alpha", a)
 			_label.modulate.a = a; _label.outline_modulate.a = a
 			for q in [_bar, _spin, _panel.get_child(1)]: (q.material_override as StandardMaterial3D).albedo_color.a = a
+			_sub.modulate.a = a; _sub.outline_modulate.a = a
 			if _fade >= 1.0:
 				state = "done"; t_done = _t; Watchdog.mark("cover off")
-				print("[load] cover off after %.1f s (%s; worst frame under it %.0f ms, %d compiles under it)" % [_t, why_done, max_frame_ms, compiles_under_cover])
+				var up := Time.get_ticks_msec() / 1000.0
+				print("[load] cover off after %.1f s (%s; worst frame under it %.0f ms, %d compiles under it) — %.1f s since start, screen up at %.1f s" % [_t, why_done, max_frame_ms, compiles_under_cover, up, t_shown_s])
+				var st := get_node_or_null("/root/Settings")
+				if st:
+					st.record_load(up)
+					for n in [st.renderer_note]: if str(n) != "": Net._notice(str(n))
 				visible = false; set_process(false)
 				queue_free.call_deferred()
 
@@ -181,8 +261,9 @@ func _warm(ms: float) -> void:
 	var city = world.get_node_or_null("City") if world else null
 	var big_ok: bool = city == null or city.get("big") == null or bool(city.big.get("built"))
 	var joining: bool = Net._want_online and not Net.online() and Net.arg("server") == ""
-	if joining and held < JOIN_WAIT_S: text = "Joining the temple…"
+	if joining and held < JOIN_WAIT_S: text = "Joining the temple… (%s)" % Net.status
 	elif not big_ok: text = "Building the city…"
+	elif _quiet < QUIET_FRAMES: text = "Compiling shaders… (%d so far)" % compiles_under_cover
 	else: text = "Warming up…"
 	_update_text()
 	var ready := held >= MIN_HOLD_S and _quiet >= QUIET_FRAMES and _calm >= QUIET_FRAMES and big_ok and (not joining or held >= JOIN_WAIT_S)
@@ -192,5 +273,5 @@ func _warm(ms: float) -> void:
 		state = "fading"; Watchdog.mark("cover fading (%s)" % why_done)
 
 func report() -> Dictionary:
-	return {"state": state, "t_built": snappedf(t_built, 0.01), "t_done": snappedf(t_done, 0.01), "why": why_done,
+	return {"state": state, "t_shown_s": snappedf(t_shown_s, 0.01), "t_built": snappedf(t_built, 0.01), "t_done": snappedf(t_done, 0.01), "why": why_done,
 		"max_frame_ms": snappedf(max_frame_ms, 0.1), "compiles_under_cover": compiles_under_cover, "frames": frames_seen}
