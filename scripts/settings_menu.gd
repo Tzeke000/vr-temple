@@ -36,8 +36,6 @@ func _ready() -> void:
 	v.add_child(tabs)
 
 	var p := _page(tabs, "You")
-	var rs := _btn("Run setup again (name, avatar, height, comfort, controls)", func(): start_wizard(_in_vr()))
-	rs.name = "RunSetup"; p.add_child(rs)
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
 	_slider(p, "Your weight (kg, 0 = from avatar)", "profile", "weight_kg", 0.0, 180.0, 0.5)   # Zeke 10-29: the scale read his avatar at 220 lb
@@ -47,6 +45,9 @@ func _ready() -> void:
 	_option(p, "Others see me as", "profile", "avatar_public", Array(AvatarBodyList.ids()))
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
 	_check(p, "Invert mouse Y", "input", "invert_y")
+	# (friends-1103) the first-launch wizard again — at the END of the page: the rows above keep their places
+	var rs := _btn("Run setup again (name, avatar, height, comfort, controls)", func(): start_wizard(_in_vr()))
+	rs.name = "RunSetup"; p.add_child(rs)
 
 	p = _page(tabs, "Online")
 	_text(p, "Server address", "net", "address")
