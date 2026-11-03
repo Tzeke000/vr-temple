@@ -173,8 +173,16 @@ def run(name, cfg):
 
     # Z9 re-run from Settings, then Skip setup
     xr.cmd(cmd="menu", on=True); xr.fresh(0.6)
-    u = ui(names=["RunSetup"], tab=0)
-    if check(name + " Z9 Settings ▸ You has 'Run setup again'", u.get("ctl", {}).get("RunSetup", {}).get("vis") is True, str(u)[:200]):
+    u = ui(names=["Tabs"], tab=0)
+    aim(u["ctl"]["Tabs"]["at"], u["n"])                                 # it's at the END of the You page: scroll down to it
+    with R.edit():
+        R.ctrl[1].stick = [0.0, -0.9]
+    time.sleep(1.5)
+    with R.edit():
+        R.ctrl[1].stick = [0.0, 0.0]
+    u = ui(names=["RunSetup"])
+    rsu = u.get("ctl", {}).get("RunSetup", {}); vw = u.get("view", [0, 0])
+    if check(name + " Z9 Settings ▸ You ends with 'Run setup again' (scrolled into view)", rsu.get("vis") is True and vw[0] < rsu.get("y", -1) < vw[1], str(u)[:200]):
         click(u["ctl"]["RunSetup"]["at"], u["n"])
         s = xr.wait(lambda s: s["setup"]["on"] and s["setup"]["step"] == "welcome", 3)
         check(name + " Z9b … opens the wizard on Welcome", s is not None, str(xr.last["setup"]))
