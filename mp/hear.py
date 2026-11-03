@@ -4,6 +4,8 @@
 #  H1 a near sentence lands with the right speaker + times     H2 two people talking AT ONCE → two separate right lines
 #  H3 a speaker beyond 15 m → nothing transcribed (bot drops it) H4 "Hey Iris, …" → addressed + attending; that speaker's
 #     next line stays attending; someone else's line does not
+#  H5 (11-02) the line says WHERE: I look −Z, Tester stands 2 m behind me → dir behind, where "close, behind me (2.0 m)", via air
+#  IRIS_REPO=<an IRIS worktree> runs that worktree's vr_hear.py (default the live checkout)
 import json, os, subprocess, time, difflib, re, urllib.request, socket
 exec(open("/tmp/iris_phys/mp/m.py").read().split("me=Bot(7795)")[0])
 B = "/tmp/iris_phys/mp"; W = time.sleep
@@ -36,13 +38,13 @@ lst = subprocess.Popen(["timeout", "300", "/home/iris/.local/bin/godot", "--head
                         "--join=127.0.0.1:7801", "--code=" + open(IV).read().strip(), "--ctl-port=7797"],
                        env=dict(os.environ, XDG_DATA_HOME=B + "/xl"), stdout=open(B + "/listener_bot.log", "w"), stderr=subprocess.STDOUT)
 # the transcriber, on the test spool
-stt = subprocess.Popen(["/home/iris/venvs/iris-v100/bin/python", "/home/iris/IRIS/scripts/vr/vr_hear.py", "--spool", SPOOL, "--out", OUT, "--state", ATT],
+stt = subprocess.Popen(["/home/iris/venvs/iris-v100/bin/python", os.environ.get("IRIS_REPO", "/home/iris/IRIS") + "/scripts/vr/vr_hear.py", "--spool", SPOOL, "--out", OUT, "--state", ATT],
                        stdout=open(B + "/hear_stt.log", "w"), stderr=subprocess.STDOUT)
 for i in range(40):
     try: l = Bot(7797); break
     except OSError: W(1)
 me = Bot(7795); t = Bot(7796)
-me.c({"cmd": "move", "to": [0, 1.6, 4.0]}); t.c({"cmd": "move", "to": [0, 1.6, 6.0]}); l.c({"cmd": "move", "to": [1.6, 1.6, 5.0]}); W(7)
+me.c({"cmd": "move", "to": [0, 1.6, 4.0]}); me.c({"cmd": "look", "at": [0, 1.6, -20]}); t.c({"cmd": "move", "to": [0, 1.6, 6.0]}); l.c({"cmd": "move", "to": [1.6, 1.6, 5.0]}); W(7)
 for b in (t, l): b.c({"cmd": "look", "at": me.st()["me"]})
 W(1); print("people I see:", [(p["name"], p["dist_m"], p["facing_me"]) for p in me.st()["people"]])
 print("ears:", me.c({"cmd": "hearing"}))
@@ -70,6 +72,7 @@ R["H1 near line: right speaker"] = x.get("speaker") == "Tester"
 R["H1 near line: right words (≥0.9)"] = sim(x.get("text", ""), S["a"]) >= 0.9
 R["H1 times: start within 1 s of when they spoke"] = abs(x.get("ts", 0) - t0) < 1.0
 R["H1 times: length ≈ the sentence (±1 s)"] = abs((x.get("ts_end", 0) - x.get("ts", 0)) - dur) < 1.0
+R["H5 where: Tester 2 m behind me → behind, 'close, behind me (2.0 m)', via air"] = x.get("dir") == "behind" and x.get("where") == "close, behind me (2.0 m)" and x.get("via") == "air"
 R["H1 not addressed / not attending"] = x.get("addressed") is False and x.get("attending") is False
 
 # H2 two people at once
