@@ -323,11 +323,16 @@ func _page_controls() -> void:
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.size_flags_horizontal = Control.SIZE_EXPAND_FILL; d.custom_minimum_size = Vector2(300, 0)
 		grid.add_child(k); grid.add_child(d)
 
-## (perf-1104) OPT-IN: No is pre-picked (nothing is sent unless they press Yes); Settings ▸ Online changes it later
+## (perf-1104) Zeke 11-04: "Yes, share" is PRE-PICKED the first time this page is shown (friends just click Next); the page
+## still says exactly what is sent, one tap = No, and Settings ▸ Online changes it later. A player who already chose keeps
+## their choice (perf_reports_asked). Outside the wizard (Settings DEFAULTS, installs that finished setup before) it stays OFF.
 const PerfReportRef := preload("res://scripts/perf_report.gd")
 func _page_share() -> void:
+	if not bool(Settings.get_value("privacy", "perf_reports_asked")):
+		Settings.set_value("privacy", "perf_reports", true)
+		Settings.set_value("privacy", "perf_reports_asked", true)
 	_para(PerfReportRef.QUESTION, 20)
-	_choices("", "share", [[false, "No thanks"], [true, "Yes, share"]], bool(Settings.get_value("privacy", "perf_reports")),
+	_choices("", "share", [[true, "Yes, share"], [false, "No thanks"]], bool(Settings.get_value("privacy", "perf_reports")),
 		func(v): Settings.set_value("privacy", "perf_reports", v))
 	_para(PerfReportRef.WHAT, 15, Color(1, 1, 1, 0.75))
 	_para("Your PC, your choice — it shows how the game runs on different machines, so it can run well on more of them. Change it any time: Settings ▸ Online.", 14, Color(1, 1, 1, 0.55))
