@@ -106,7 +106,7 @@ func _entry(p, fam: String) -> Dictionary:
 	var ab := _local_aabb(p)
 	var fp: Dictionary = fams[fam]
 	return {"qc": float(fp.q_crit), "ie": float(fp.ign_e), "qr": float(fp.q_rad), "bs": float(fp.burn_s), "dl": float(fp.douse_l),
-		"nb": [], "nb_k": randi() % 5, "p": p, "fam": fam, "state": COLD, "heat": 0.0, "fuel": 1.0, "t0": 0.0, "wet_until": 0.0, "soak": 0.0, "ash_t": 0.0,
+		"nb": [], "gc": {}, "nb_k": randi() % NB_EVERY, "p": p, "fam": fam, "state": COLD, "heat": 0.0, "fuel": 1.0, "t0": 0.0, "wet_until": 0.0, "soak": 0.0, "ash_t": 0.0,
 		"seed": 0, "ab": ab, "L": 0.5 * sqrt(maxf(ab.size.x * ab.size.z, 0.0004)), "rb": ab.size.length() * 0.5, "smoked": false}
 
 ## registry: every flammable prop + every relic torch (new props — a respawn, a test crate — are picked up as they appear)
@@ -118,7 +118,9 @@ func _scan() -> void:
 		var p = Props._props[id]
 		var fl = p.get_node_or_null("Fire")
 		if fl != null and fl.get("light") != null: torches[id] = {"p": p, "fire": fl, "lit": true}; continue
-		if _flammable(p): E[id] = _entry(p, family_of(p))
+		if _flammable(p):
+			E[id] = _entry(p, family_of(p)); E[id].id = id
+			p.tree_exiting.connect(_on_gone)                     # (freed/removed: the next tick looks — no per-tick sweep)
 	for id in E.keys():
 		if not Props._props.has(id) or not is_instance_valid(E[id].p): _forget(id)
 	if statics.is_empty():
@@ -165,8 +167,8 @@ static func _refresh(e: Dictionary) -> void:
 	e.top = e.c.y + absf(xf.basis.y.y) * e.ab.size.y * 0.5
 
 ## grows from half to full over GROW_S, fades in the last 15 % of its fuel
-func _grow(e: Dictionary) -> float:
-	var g := clampf(0.5 + 0.5 * (now() - float(e.t0)) / GROW_S, 0.0, 1.0)
+func _grow(e: Dictionary, t := -1.0) -> float:
+	var g := clampf(0.5 + 0.5 * ((now() if t < 0.0 else t) - float(e.t0)) / GROW_S, 0.0, 1.0)
 	return g * clampf(float(e.fuel) / 0.15, 0.2, 1.0)
 
 func is_burning(p) -> bool:
@@ -199,7 +201,6 @@ func _physics_process(delta: float) -> void:
 var _rr := 0                        ## round-robin: idle entries refresh their pose every IDLE_EVERY ticks
 const IDLE_EVERY := 5
 const CELL := 1.0                   ## 2D hash cell (x, z), m
-var _gaps := {}                     ## "s|n" → [ver_s, ver_n, gap] (most fires are still: a pair's gap is computed once)
 var _pools: Array = []
 var _ids: Array = []                ## E's keys (rebuilt by _scan) — the round-robin walks a fifth of them per tick
 var _hash := {}                     ## Vector2i(x, z) cell → [entries] (persistent; an entry moves bucket when it moves)
@@ -209,14 +210,13 @@ var _active := {}                   ## id → entry: heating / smoking / wet / d
 var _prof := false
 var _pt := {}
 
-## every registered prop still alive? A size mismatch or ANY freed entry = look. (All of them, every tick: a test can free a
-## prop without Props noticing, and a round-robin slice missed it — webglue's wooden sphere, 11-04. ~34 is_instance_valid ≈ µs.)
+## every registered prop still alive? A size mismatch or an entry's prop that left the tree = look. (Event-driven: a test can
+## free a prop without Props noticing — webglue's wooden sphere, 11-04 — and 8a64400's round-robin slice check missed it.)
+var _gone := false
+func _on_gone() -> void: _gone = true
 func _dead_checked() -> bool:
 	if Props._props.size() != _seen: _seen = -1; return false
-	for id in _ids:
-		var e = E.get(id)
-		if e != null and not is_instance_valid(e.p): return false
-	return true
+	return not _gone
 
 func _forget(id: String) -> void:
 	var e = E.get(id)
@@ -254,18 +254,18 @@ var _tickn := 0
 ## the flammables within reach of burning entry s (from the hash) → s.nb
 func _neighbours(s: Dictionary) -> void:
 	var cs: Vector3 = s.c; var rs: float = s.rb
-	var reach := int(ceil((R_MAX + rs + 0.5) / CELL))
-	var kx := floori(cs.x / CELL); var kz := floori(cs.z / CELL)
+	var r := R_MAX + rs + 0.5                                     # (only the cells that box overlaps: 9–16, not a fixed 5×5)
 	var out: Array = []
-	for dx in range(-reach, reach + 1):
-		for dz in range(-reach, reach + 1):
-			var bucket = _hash.get(Vector2i(kx + dx, kz + dz))
+	for kx in range(floori((cs.x - r) / CELL), floori((cs.x + r) / CELL) + 1):
+		for kz in range(floori((cs.z - r) / CELL), floori((cs.z + r) / CELL) + 1):
+			var bucket = _hash.get(Vector2i(kx, kz))
 			if bucket == null: continue
 			for n in bucket:
 				if n == s or n.state == ASH or n.state == BURNING: continue      # (a neighbour that is burning already needs no heat)
 				if cs.distance_to(n.c) - rs - float(n.rb) > R_MAX + 0.3: continue
 				out.append(n)
 	s.nb = out; s.nb_ver = s.ver
+	if s.gc.size() > out.size() * 2 + 8: s.gc = {}                  # (gaps to neighbours long gone)
 	if not s.has("nb_k"): s.nb_k = randi() % NB_EVERY
 
 func _tick(dt: float) -> void:
@@ -274,8 +274,9 @@ func _tick(dt: float) -> void:
 	var t := now()
 	# a prop freed since the last look (a test sphere, a deleted build): forget it before anything reads it
 	if not _dead_checked():
+		_gone = false
 		for id in E.keys():
-			if not is_instance_valid(E[id].p): _forget(id)
+			if not is_instance_valid(E[id].p) or not E[id].p.is_inside_tree(): _forget(id)
 	# poses: a fifth of everyone (round-robin) + everything heating/burning
 	_rr = (_rr + 1) % IDLE_EVERY
 	for i in range(_rr, _ids.size(), IDLE_EVERY):
@@ -296,16 +297,17 @@ func _tick(dt: float) -> void:
 	for s in burning:
 		if s.get("nb_ver", -1) != s.ver or (_tickn + s.nb_k) % NB_EVERY == 0: _neighbours(s)
 		if s.nb.is_empty(): continue
-		var cs: Vector3 = s.c; var q0: float = s.qr * _grow(s)
+		var cs: Vector3 = s.c; var q0: float = s.qr * _grow(s, t)
+		var gcs: Dictionary = s.gc; var sv: int = s.ver
 		var L2: float = s.L * s.L; var top: float = s.top
 		for nb in s.nb:
 			var n: Dictionary = nb
 			if n.state == BURNING or n.state == ASH or not is_instance_valid(n.p) or not n.p.visible: continue
-			var key: String = s.p.prop_id + "|" + n.p.prop_id
-			var gc = _gaps.get(key)
+			var nid: String = n.id
+			var gc = gcs.get(nid)                                # pair gap, cached on the source by the neighbour's id
 			var d: float
-			if gc != null and gc[0] == s.ver and gc[1] == n.ver: d = gc[2]
-			else: d = gap(s, n); _gaps[key] = [s.ver, n.ver, d]
+			if gc != null and gc[0] == sv and gc[1] == n.ver: d = gc[2]
+			else: d = gap(s, n); gcs[nid] = [sv, n.ver, d]
 			if d > R_MAX: continue
 			var q: float = q0 * L2 / (L2 + d * d)
 			var cn: Vector3 = n.c
@@ -313,7 +315,6 @@ func _tick(dt: float) -> void:
 			if cn.y > top - 0.05 and to.normalized().y >= PLUME_COS: q *= PLUME_X     # above the fire: in its plume
 			to.y = 0.0
 			if to.length() > 0.01: q *= 1.0 + WIND_K * wind.dot(to.normalized())
-			var nid: String = n.p.prop_id
 			flux[nid] = minf(float(flux.get(nid, 0.0)) + minf(q, Q_FLAME), Q_FLAME)
 	if _prof: _pt.b = Time.get_ticks_usec()
 	# flame points: lit relic torches, wall torches, test igniters
@@ -339,7 +340,7 @@ func _tick(dt: float) -> void:
 					var q := 0.0
 					if d <= TORCH_R: q = Q_FLAME
 					elif cp.y > fp.y and cp.y - fp.y <= TORCH_PLUME and (cp - fp).normalized().y >= PLUME_COS: q = Q_FLAME * 0.7
-					if q > 0.0: flux[n.p.prop_id] = maxf(float(flux.get(n.p.prop_id, 0.0)), q)
+					if q > 0.0: flux[n.id] = maxf(float(flux.get(n.id, 0.0)), q)
 	if _prof: _pt.c = Time.get_ticks_usec()
 	# what is heated, heating or wet: heat up, smoke, catch — or cool, dry
 	for id in flux: if not _active.has(id) and E.has(id): _active[id] = E[id]
@@ -369,7 +370,7 @@ func _tick(dt: float) -> void:
 	# burning: fuel runs down; under water ⇒ out
 	var check_wet := _tickn % 3 == 0                             # (a dunk is noticed within 0.3 s)
 	for s in burning:
-		var id: String = s.p.prop_id
+		var id: String = s.id
 		if check_wet and _submerged(s): _extinguish(id); continue
 		if s.soak >= s.dl: _extinguish(id); continue
 		s.fuel = s.fuel - dt / s.bs
@@ -388,7 +389,6 @@ func _tick(dt: float) -> void:
 			if not lit:
 				for fp in flames: if fp != fp3 and fp.distance_to(fp3) <= TORCH_R * 1.5: lit = true; break
 			if lit: _torch_set(tid, true)
-	if _gaps.size() > 4000: _gaps.clear()
 	if _prof: _pt.e = Time.get_ticks_usec()
 
 ## under a pool's surface? (pools cached; a quick distance reject first — Water.surface_at walks the group)
@@ -628,7 +628,8 @@ func test_op(r: Dictionary) -> Dictionary:
 				e.heat = 0.0; e.fuel = 1.0; e.soak = 0.0; e.wet_until = 0.0; e.fresh_until = 0.0
 				if e.state != COLD: _set_state(k, COLD)
 			for tid in torches: if not torches[tid].lit: _torch_set(tid, true)
-			_active.clear(); _gaps.clear()
+			_active.clear()
+			for k in E: E[k].gc = {}
 			igniters.clear(); max_burning = int(r.get("max_burning", 24)); peak_burning = 0
 			tick_us_max = 0; tick_us_sum = 0; ticks = 0; sent_rows = 0; sent_bytes = 0; rx_rows = 0; rx_bytes = 0; events.clear()
 			return {"ok": true}
