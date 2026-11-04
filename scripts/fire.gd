@@ -209,14 +209,13 @@ var _active := {}                   ## id → entry: heating / smoking / wet / d
 var _prof := false
 var _pt := {}
 
-## every registered prop still alive? (cheap: Props unregisters what it frees; a size mismatch or a freed _ids entry = look)
+## every registered prop still alive? A size mismatch or ANY freed entry = look. (All of them, every tick: a test can free a
+## prop without Props noticing, and a round-robin slice missed it — webglue's wooden sphere, 11-04. ~34 is_instance_valid ≈ µs.)
 func _dead_checked() -> bool:
 	if Props._props.size() != _seen: _seen = -1; return false
-	for i in range(_rr, _ids.size(), IDLE_EVERY):
-		var e = E.get(_ids[i])
+	for id in _ids:
+		var e = E.get(id)
 		if e != null and not is_instance_valid(e.p): return false
-	for id in _active: if not is_instance_valid(_active[id].p): return false
-	for id in _burning: if not is_instance_valid(_burning[id].p): return false
 	return true
 
 func _forget(id: String) -> void:
