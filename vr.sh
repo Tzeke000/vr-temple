@@ -353,7 +353,7 @@ status() {   # ≤6 lines about run/latest
        END{ line=""; for(i=1;i<=n;i++){ line=line (line==""?"✗ ":" · ") o[i] } ; print line }' $L | grep -v '^$' | fold -w 160 | head -3
   echo "$([ -n "$en" ] && echo "NEW failures" || echo "NEW so far"): $(newfails $L)"; }
 
-mpkill() { for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q "7801\|ctl-port=779" && kill $pid; done; true; }
+mpkill() { for pid in $(pgrep -x godot; pgrep -x VRIrisServer.x8); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q "7801\|ctl-port=779" && kill $pid; done; true; }
 
 case "$1" in
   cc) bash $H/cc.sh ;;
