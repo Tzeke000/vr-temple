@@ -8,6 +8,7 @@ signal setup_finished                               ## (friends-1103) the first-
 signal setup_released                               ## …or its panel was closed half-way: either way the join may go ahead
 
 const PATH := "user://settings.cfg"
+const BuildInfo := preload("res://scripts/build_info.gd")
 ## (desktop-1103) graphics/window_mode — replaces the old graphics/fullscreen bool (true ⇒ "borderless": Godot's
 ## WINDOW_MODE_FULLSCREEN, which that checkbox set, IS the borderless kind; "exclusive" = WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 const WINDOW_MODES := ["windowed", "borderless", "exclusive"]
@@ -37,6 +38,7 @@ const DEFAULTS := {
 var _cfg := ConfigFile.new()
 
 func _ready() -> void:
+	print("[version] %s" % BuildInfo.label())   # (bugpass-1104) which release this is, first line of every log
 	_ensure_buses()
 	if _cfg.load(save_path) != OK:
 		print("[settings] no saved settings yet — using defaults")
