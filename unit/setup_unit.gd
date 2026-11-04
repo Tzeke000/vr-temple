@@ -44,12 +44,18 @@ func _init() -> void:
 	print("setup unit: %s" % ("ALL PASS" if fails == 0 else "%d FAIL" % fails))
 	quit(1 if fails else 0)
 
+## every Label's text under a node, joined (page wording checks)
+func _texts(n: Node) -> String:
+	var out := PackedStringArray()
+	for l in n.find_children("*", "Label", true, false): out.append(l.text)
+	return " | ".join(out)
+
 func flow_tests() -> void:
 	var f := SetupFlow.new(true, "")
 	t("F1 starts on welcome, Back off, no progress text", f.step() == "welcome" and not f.can_back() and f.progress() == "")
 	f.back()
 	t("F1b Back on the first page does nothing", f.step() == "welcome" and f.trail.is_empty())
-	t("F2 Next → name, Step 1 of 5", f.next() == "name" and f.progress() == "Step 1 of 5", f.progress())
+	t("F2 Next → name, Step 1 of 6", f.next() == "name" and f.progress() == "Step 1 of 6", f.progress())
 	t("F3 an empty name: Next refused, says why", f.next() == "name" and f.trail.back() == "refused:name" and f.block_reason() != "", f.block_reason())
 	f.name_text = "Iris"
 	t("F3b a reserved name is refused", f.next() == "name" and "reserved" in f.block_reason())
@@ -59,7 +65,7 @@ func flow_tests() -> void:
 	t("F5 Back → name (kept), Next → avatar", f.back() == "name" and f.name_text == "  Tess  " and f.next() == "avatar")
 	t("F6 → body: Skip this step offered", f.next() == "body" and f.can_skip_step())
 	t("F7 skip body → comfort, recorded", f.skip_step() == "comfort" and f.skipped_steps == ["body"])
-	t("F8 → controls → done (Step 5 of 5 on controls)", f.next() == "controls" and f.progress() == "Step 5 of 5" and f.next() == "done")
+	t("F8 → controls → share → done (Step 5 of 6 on controls, 6 of 6 on share)", f.next() == "controls" and f.progress() == "Step 5 of 6" and f.next() == "share" and f.progress() == "Step 6 of 6" and not f.can_skip_step() and f.next() == "done")
 	t("F8b no Back on the last page", not f.can_back())
 	f.next()
 	t("F9 Next on done finishes", f.done and not f.skipped and f.trail.back() == "finish")
@@ -70,7 +76,7 @@ func flow_tests() -> void:
 	var h := SetupFlow.new(false, "Kim")
 	h.next(); h.next(); h.next()
 	t("F11 go() only backwards", h.go("controls") == "body" and h.go("name") == "name")
-	t("F12 steps: the six pages + done, desktop = VR", SetupFlow.STEPS.size() == 7 and SetupFlow.STEPS[0] == "welcome" and SetupFlow.STEPS[-1] == "done")
+	t("F12 steps: the seven pages + done, desktop = VR (perf-1104: + share)", SetupFlow.STEPS.size() == 8 and SetupFlow.STEPS[0] == "welcome" and SetupFlow.STEPS[-2] == "share" and SetupFlow.STEPS[-1] == "done")
 
 func name_tests() -> void:
 	var good := ["Tess", "Jo", "bee_warrior", "Mr Fox", "x-23", "ABCDEFGHIJKLMNOP"]
@@ -220,6 +226,16 @@ func ui_tests() -> void:
 			if st == "controls":
 				var grid := w.find_child("wiz_controls", true, false)
 				t("U10 %s: the controls sheet is drawn" % tag, grid != null and grid.find_children("*", "Label", true, false).size() >= 24)
+			if st == "share":
+				# (perf-1104) OPT-IN: "No thanks" pre-picked, the setting OFF; Yes turns it on, No back off — Next keeps what's picked
+				var no := w.find_child("wiz_share_false", true, false) as Button; var yes := w.find_child("wiz_share_true", true, false) as Button
+				t("U19 %s: Sharing page — the question, what is sent, 'No thanks' pre-picked, sharing OFF" % tag, no != null and yes != null and no.button_pressed
+					and not yes.button_pressed and not bool(S.get_value("privacy", "perf_reports"))
+					and "Share performance info" in _texts(w) and "Never your name, IP address" in _texts(w), _texts(w).left(160))
+				yes.button_pressed = true; yes.pressed.emit()
+				var on_ok := bool(S.get_value("privacy", "perf_reports"))
+				no.button_pressed = true; no.pressed.emit()
+				t("U20 %s: Yes turns sharing on, No back off (applies at once, like every choice)" % tag, on_ok and not bool(S.get_value("privacy", "perf_reports")))
 			if st == "done": t("U11 %s: last page says Finish, no Skip setup" % tag, w._next.text == "Finish" and not w._skip_all.visible)
 			if w._next.disabled: stuck = true; break
 			w._next.pressed.emit()
