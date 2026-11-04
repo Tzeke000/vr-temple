@@ -19,10 +19,11 @@ static func kind_for(profile_path: String) -> String:
 
 static func sheet(kind: String) -> Array:
 	if kind == "desktop":
-		return ["Keyboard + mouse. Tab opens Settings; the line at the top of the screen lists the keys too.", [
+		return ["Keyboard + mouse. Esc or Tab opens Settings; the line at the top of the screen lists the keys too.", [
 			["#", "Moving"],
 			["W A S D", "walk · Shift = run"],
-			["Mouse", "look around"],
+			["Mouse", "look around (click into the game if it doesn't)"],
+			["← → ↑ ↓", "turn + look without the mouse (Settings ▸ Comfort: smooth or snap). A laptop touchpad goes quiet while keys are held (Windows palm rejection) — turn with the arrows"],
 			["Space", "jump"],
 			["C or Ctrl (hold)", "crouch"],
 			["Q", "sit down / stand up"],
@@ -34,7 +35,8 @@ static func sheet(kind: String) -> Array:
 			["Mouse wheel", "hold it nearer / further"],
 			["#", "Everything else"],
 			["V (hold)", "push-to-talk (Settings ▸ Audio ▸ Talk mode)"],
-			["Tab", "Settings (Esc closes it) · Esc in game = free the mouse"],
+			["Esc or Tab", "Settings (frees the mouse) · press again to close it"],
+			["F", "free / catch the mouse"],
 			["F5", "third-person view"]]]
 	var x := "X"; var y := "Y"; var a := "A"; var b := "B"
 	if kind == "index": x = "left A"; y = "left B"; a = "right A"; b = "right B"

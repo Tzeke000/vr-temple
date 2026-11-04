@@ -49,6 +49,12 @@ func _ready() -> void:
 	head.add_child(_title)
 	_progress = Label.new(); _progress.name = "wiz_progress"; _progress.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
 	head.add_child(_progress)
+	# (desktop-1103) Zeke's first run: the join waits for this wizard and nothing said so — he thought he was "half in".
+	# One line under the title on EVERY page (flat + VR) while a join is waiting on it.
+	join_hint = Label.new(); join_hint.name = "wiz_join_hint"; join_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	join_hint.add_theme_font_size_override("font_size", 15); join_hint.add_theme_color_override("font_color", OK_C)
+	join_hint.text = JOIN_HINT; join_hint.visible = join_waiting()
+	add_child(join_hint)
 	page_scroll = ScrollContainer.new(); page_scroll.name = "wiz_scroll"
 	page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	page_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -109,6 +115,12 @@ func _style(b: Button, kind: String) -> void:
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())     # (no dotted focus ring after a laser click)
 
 ## ---------- navigation ----------
+const JOIN_HINT := "You're not in the temple yet — Finish setup (or Skip setup) to join it."
+var join_hint: Label
+## a join (join.txt from the installer, or --join) is waiting for this wizard (world._auto_join)
+static func join_waiting() -> bool:
+	return Net.join_file != "" or Net.arg("join") != ""
+
 func _on_next() -> void:
 	if flow.step() == "name":
 		flow.name_text = _name_edit.text if _name_edit else flow.name_text
@@ -144,7 +156,7 @@ func _show() -> void:
 	_skip_all.visible = not flow.is_last()
 	_next.text = "Finish" if flow.is_last() else ("Let's go ›" if flow.is_first() else "Next ›")
 	_refresh_next()
-	print("[setup] page %s" % flow.step())
+	print("[setup] page %s%s" % [flow.step(), " (join hint)" if join_hint and join_hint.visible and join_hint.text == JOIN_HINT else ""])
 	_shot_if_asked()
 
 func _refresh_next() -> void:
@@ -181,7 +193,7 @@ func _page_welcome() -> void:
 	if vr:
 		_para("Point at a button with your RIGHT controller and pull the TRIGGER to press it.", 17, OK_C)
 	else:
-		_para("Click the buttons with the mouse. Later, Tab opens Settings.", 17, OK_C)
+		_para("Click the buttons with the mouse. Later, Esc or Tab opens Settings.", 17, OK_C)
 	if Net.join_file != "" or Net.arg("join") != "":
 		_para("You'll join the temple as soon as you finish (or skip) this.", 15, Color(1, 1, 1, 0.6))
 
@@ -284,6 +296,9 @@ func _page_comfort() -> void:
 		row.tooltip_text = "Fine-tune in Settings ▸ You"
 		_choices("Mouse up/down", "inv", [[false, "Normal"], [true, "Inverted"]],
 			bool(Settings.get_value("input", "invert_y")), func(v): Settings.set_value("input", "invert_y", v))
+		# (desktop-1103) a laptop touchpad is ignored while keys are held (Windows palm rejection): the arrow keys turn you too
+		_choices("Arrow keys ← → turn you too (handy on a touchpad)", "keyturn", [["smooth", "Smooth"], ["snap", "Snap"]],
+			str(Settings.get_value("input", "key_turn")), func(v): Settings.set_value("input", "key_turn", v))
 	_choices("Flashing lights at the stage", "flash", [[true, "Reduced"], [false, "Full show"]],
 		bool(Settings.get_value("comfort", "reduce_flashing")), func(v): Settings.set_value("comfort", "reduce_flashing", v))
 
@@ -313,7 +328,7 @@ func _page_done() -> void:
 	var turn := "%s turn%s" % [Settings.get_value("comfort", "turn_mode"), (" %d°" % int(float(Settings.get_value("comfort", "snap_angle")))) if Settings.get_value("comfort", "turn_mode") == "snap" else ""]
 	_para("Name: %s\nAvatar: %s\nHeight: %.2f m%s" % [Settings.get_value("profile", "name"), pretty_avatar(str(Settings.get_value("profile", "avatar"))),
 		float(Settings.get_value("profile", "height_m")), ("\nComfort: %s, %s" % [turn, "vignette on" if Settings.get_value("comfort", "vignette") else "vignette off"]) if vr else ""])
-	var where := "wrist menu ▸ Menu, or the left ≡ button" if vr else "Tab"
+	var where := "wrist menu ▸ Menu, or the left ≡ button" if vr else "Esc or Tab"
 	_para("Change any of it in Settings (%s) ▸ You ▸ Run setup again." % where, 15, Color(1, 1, 1, 0.7))
 	if Net.join_file != "" or Net.arg("join") != "":
 		_para("Press Finish to join the temple.", 17, OK_C)

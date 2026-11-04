@@ -1,7 +1,7 @@
 extends CharacterBody3D
 ## Shares the player interface with rig_xr.gd: rig_kind, display_name, get_pose(), action_pressed.
 ## Flatscreen player — mouse+keyboard walk-around for Parsec testing before VR.
-## WASD move, mouse look, Shift run, Space jump, Esc release mouse, F toggle.
+## WASD move, mouse look (or the arrow keys), Shift run, Space jump, Esc / Tab menu (frees the mouse), F free / catch the mouse.
 ## Built in code so no InputMap setup is needed (reads raw keys).
 
 const WALK := 3.2
@@ -9,6 +9,8 @@ const RUN := 4.5          # crossplay: VR walks 3 m/s — desktop sprint no long
 const JUMP := 4.8
 const MOUSE_SENS := 0.0024   # × Settings input/mouse_sens
 const EYE_H := 1.70
+## the key line at the top of the screen (the full sheet: setup_controls.gd "desktop" — unit/setup_unit C5/C7)
+const HUD_KEYS := "WASD move · Mouse or ← → ↑ ↓ look · Shift run · Space jump · C crouch · Q sit · E grab (right hand) · T grab (left hand) · V push-to-talk · F5 3rd person\nEsc or Tab: menu (frees the mouse) · F: free / catch the mouse · Build: 1-6, P pen"
 
 signal action_pressed(action: String)
 var rig_kind := "desktop"
@@ -47,19 +49,24 @@ func _ready() -> void:
 	_apply_look()
 	_capture(true)
 	# a small HUD hint
-	var lbl := Label.new()
-	lbl.text = "WASD move · Shift run · Space jump · C crouch · Q sit · E grab (right hand) · T grab (left hand) · V push-to-talk · F5 3rd person · Tab menu (Build: 1-6, P pen) · Esc free mouse"
+	var lbl := Label.new(); lbl.name = "KeysHint"
+	lbl.text = HUD_KEYS
 	if hud_note != "":
 		lbl.text += "\n" + hud_note
-	lbl.position = Vector2(16, 12)
+	lbl.position = Vector2(16, 12); lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.set_anchors_preset(Control.PRESET_TOP_WIDE); lbl.offset_left = 16; lbl.offset_right = -16; lbl.offset_top = 12
 	lbl.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
-	var ci := CanvasLayer.new(); ci.add_child(lbl); add_child(ci)
+	var ci := CanvasLayer.new(); ci.name = "HudLayer"; ci.add_child(lbl); add_child(ci)
 	# CROSSHAIR + what E / Q / Space would do here (crossplay research #3)
-	_dot = ColorRect.new(); _dot.size = Vector2(6, 6); _dot.color = Color(1, 1, 1, 0.75)
+	_dot = ColorRect.new(); _dot.name = "Crosshair"; _dot.size = Vector2(6, 6); _dot.color = Color(1, 1, 1, 0.75)
+	# (desktop-1103) MOUSE_FILTER_IGNORE: a ColorRect STOPS the mouse by default, and this one sits at the screen centre —
+	# exactly where a CAPTURED mouse's events are reported. Since 10-23 it ate every motion + click before _unhandled_input:
+	# no mouse look, no click-to-throw/web, on any mouse or touchpad (Zeke 11-03). _input now routes a captured mouse first.
+	_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dot.set_anchors_preset(Control.PRESET_CENTER); _dot.position = -_dot.size * 0.5
 	var cc := Control.new(); cc.set_anchors_preset(Control.PRESET_FULL_RECT); cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cc.add_child(_dot); ci.add_child(cc)
-	_prompt = Label.new(); _prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt = Label.new(); _prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE; _prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.set_anchors_preset(Control.PRESET_CENTER); _prompt.position = Vector2(-160, 18); _prompt.size = Vector2(320, 30)
 	_prompt.add_theme_color_override("font_color", Color(1, 0.95, 0.8)); _prompt.add_theme_constant_override("outline_size", 4)
 	_prompt.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8)); cc.add_child(_prompt)
@@ -67,12 +74,16 @@ func _ready() -> void:
 	# Settings overlay (Tab). Same Control the VR panel uses.
 	_menu_layer = CanvasLayer.new(); _menu_layer.layer = 10
 	var menu: Control = load("res://scenes/settings_menu.tscn").instantiate()
-	var center := CenterContainer.new(); center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.add_child(menu); _menu_layer.add_child(center)
+	var holder := Control.new(); holder.name = "MenuHolder"; holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(menu); _menu_layer.add_child(holder)
 	_menu_layer.visible = false
 	add_child(_menu_layer)
+	menu.resized.connect(_layout_menu)
+	get_viewport().size_changed.connect(func(): _apply_ui_scale(); _apply_fov())   # window mode / resize
 	menu.close_requested.connect(func(): set_menu(false))
 	_menu = menu
+	_apply_ui_scale()
 	display_name = Settings.get_value("profile", "name")
 	Settings.changed.connect(_on_setting)
 	Net.notice.connect(show_notice)
@@ -84,7 +95,45 @@ func _capture(on: bool) -> void:
 	_captured = on
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
 
+## (IRIS_FLAT_TRACE, harness/client/deskflat.sh) where the menu's controls are ON SCREEN (window pixels), so a test can
+## click them with the real mouse: every tab, every dropdown (+ its items while open), check boxes, Close
+func _ui_dump() -> Dictionary:
+	var out := {"tabs": [], "ctl": {}}
+	var tabs: TabContainer = _menu.get("tabs")
+	if tabs:
+		var bar := tabs.get_tab_bar()
+		for i in bar.tab_count:
+			var r := bar.get_tab_rect(i); var g := bar.get_global_transform() * r.get_center()
+			out.tabs.append([bar.get_tab_title(i), roundi(g.x), roundi(g.y)])
+		out["tab"] = tabs.current_tab
+	for c in _menu.find_children("*", "Control", true, false):
+		var n := str(c.name)
+		if not (n.begins_with("dd_") or n.begins_with("ck_") or n in ["Close", "RunSetup"] or (n.begins_with("item") and c.get_parent() is GridContainer)): continue
+		if not (c as Control).is_visible_in_tree(): continue
+		var r2 := (c as Control).get_global_rect()
+		var key := n
+		if n.begins_with("item"):                       # a dropdown's choice: its list sits right after the dropdown's row
+			var lst := c.get_parent().get_parent(); var row := lst.get_parent().get_child(lst.get_index() - 1) if lst.get_index() > 0 else null
+			var dd := row.find_child("dd_*", true, false) if row else null
+			if dd == null: continue
+			key = str(dd.name) + "/" + n
+		out.ctl[key] = [roundi(r2.get_center().x), roundi(r2.get_center().y), roundi(r2.size.x), roundi(r2.size.y), c.get("open") if c.has_method("set_open") else null, (c as Control).get("text")]
+	return out
+
+static func _r4(r: Rect2) -> String: return "%d,%d,%d,%d" % [r.position.x, r.position.y, r.size.x, r.size.y]
+
+func _hover_path() -> String:
+	var c := get_viewport().gui_get_hovered_control()
+	return (str(c.get_path()) + ":" + c.get_class()).replace(" ", "_") if c else "-"
+var _mm_in := 0          ## (desktop-1103) mouse-motion events seen in _input / reaching the game (IRIS_FLAT_TRACE)
+var _mm_game := 0
 func _unhandled_input(e: InputEvent) -> void:
+	_game_input(e)
+
+## everything the game does with keys + mouse. A CAPTURED mouse comes here straight from _input (no GUI in between);
+## keys, and a free mouse's clicks (click = catch it), come via _unhandled_input after the GUI had its turn
+func _game_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion: _mm_game += 1
 	if _menu_layer.visible:
 		return
 	if _web_input(e): return                                             # POWERS: web slinging (mouse buttons, wheel, Space)
@@ -121,8 +170,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT and _captured:
 		_click_pointable()
 	elif e is InputEventKey and e.pressed:
-		if e.keycode == KEY_ESCAPE:
-			_capture(false)
+		if e.keycode in [KEY_LEFT, KEY_RIGHT] and not e.echo and str(Settings.get_value("input", "key_turn")) == "snap":
+			_yaw += deg_to_rad(float(Settings.get_value("input", "key_snap_angle"))) * (1.0 if e.keycode == KEY_LEFT else -1.0)
+			_apply_look()
 		elif e.keycode == KEY_F:
 			_capture(not _captured)
 		elif e.keycode == KEY_T and not e.echo:                  # LEFT hand (Zeke 10-23: "one in each hand")
@@ -136,7 +186,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			elif _tug != null: _tug_release()
 			elif not _grab_looked_at() and not _slime_looked_at() and not _tug_looked_at() and not _iris_hand_looked_at() and not _carry_looked_at(): _press_looked_at()
 		elif e.keycode == KEY_V:
-			Voice.set_ptt(true)
+			Voice.set_ptt(true); ptt_down = true
 		elif e.keycode == KEY_F5 and not e.echo:
 			_toggle_third()
 		elif e.keycode == KEY_F3 and not e.echo:
@@ -145,7 +195,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			_jump_queued = 0.15                      # jump on PRESS, with a short grace window
 		elif not e.echo: _build_key(e.keycode)
 	elif e is InputEventKey and not e.pressed and e.keycode == KEY_V:
-		Voice.set_ptt(false)
+		Voice.set_ptt(false); ptt_down = false
 
 ## Desktop stand-in for a hand: press the pressable you're looking at, if it's within reach.
 func _press_looked_at() -> void:
@@ -165,16 +215,28 @@ func _press_looked_at() -> void:
 
 var _notice: Label
 var _notice_t := 0.0
-func show_notice(t: String) -> void:
+func show_notice(t: String, secs := 3.5) -> void:
 	if not _notice:
-		_notice = Label.new(); _notice.add_theme_font_size_override("font_size", 22)
+		_notice = Label.new(); _notice.add_theme_font_size_override("font_size", int(round(22.0 * _hud_s))); _notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_notice.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
 		_notice.position = Vector2(16, 60)
 		var l := CanvasLayer.new(); l.add_child(_notice); add_child(l)
-	_notice.text = t; _notice.visible = true; _notice_t = 3.5
+	_notice.text = t; _notice.visible = true; _notice_t = secs
 
+var _trace_t := 0.0
 func _process(delta: float) -> void:
 	_drive_own_body(delta)
+	_key_turn(delta)
+	if OS.get_environment("IRIS_FLAT_TRACE") != "":
+		_trace_t -= delta
+		if _trace_t <= 0.0:
+			_trace_t = 0.25
+			print("[flat] yaw=%.4f pitch=%.4f mode=%d captured=%s menu=%s focus=%s mm_in=%d mm_game=%d hover=%s ui=%.3f menu_rect=%s vp=%s win=%d" % [_yaw, _pitch,
+				Input.mouse_mode, _captured, _menu_layer.visible, get_window().has_focus(), _mm_in, _mm_game, _hover_path(), ui_scale,
+				_r4(menu_rect()), "%dx%d" % [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], DisplayServer.window_get_mode()]
+				+ " ptt=%s charging=%s pos=%.2f,%.2f,%.2f font=%d" % [ptt_down, _charging, global_position.x, global_position.y, global_position.z,
+				(get_node("HudLayer/KeysHint") as Label).get_theme_font_size("font_size")])
+			if _menu_layer.visible: print("[flat-ui] " + JSON.stringify(_ui_dump()))
 	if _web and (_web.any() or _web_was_on or _web.is_flying(0) or _web.is_flying(1) or _web.fading_count() > 0):
 		var pp := get_pose(); _web.set_body_point(global_position + CHEST); _web.draw([pp["left"].origin, pp["right"].origin], delta)
 		_web_was_on = _web.any() or _web.is_flying(0) or _web.is_flying(1)
@@ -261,21 +323,113 @@ func _apply_fov() -> void:
 
 func _on_setting(section: String, key: String, value: Variant) -> void:
 	if section == "graphics" and key == "fov": _apply_fov()
+	if section == "graphics" and key == "ui_scale": _apply_ui_scale()
 	if section == "profile" and key == "name":
 		display_name = value
 
-## Tab (and Esc while open) handled in _input, BEFORE the GUI eats Tab for focus navigation.
+## Tab / Esc open + close the menu (desktop-1103: Esc too, like every PC game) — in _input, BEFORE the GUI eats Tab for focus
+## navigation. A CAPTURED mouse goes to the game here, before any Control can stop it (see the crosshair note in _ready).
 func _input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion: _mm_in += 1
 	if e is InputEventKey and e.pressed and not e.echo:
-		if e.keycode == KEY_TAB or (e.keycode == KEY_ESCAPE and _menu_layer.visible):
+		if e.keycode == KEY_TAB or e.keycode == KEY_ESCAPE:
 			set_menu(not _menu_layer.visible)
 			get_viewport().set_input_as_handled()
+			return
+	if _captured and not _menu_layer.visible and (e is InputEventMouseMotion or e is InputEventMouseButton):
+		_game_input(e)
+		get_viewport().set_input_as_handled()
+
+## (desktop-1103) alt-tab / a click on another window: the key-ups + button-ups never arrive, so nothing may stay held
+## (push-to-talk stuck on, a throw charging forever, a web or a pen that never lets go). Godot clears its own key state
+## (Input.is_key_pressed: WASD, crouch, the arrow keys) on its own; this is what the GAME latched on a press.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		if not _released_on_blur: _released_on_blur = true; release_held_inputs()      # (both fire for one alt-tab)
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_released_on_blur = false
+
+var _released_on_blur := false
+
+var ptt_down := false                ## V is held (push-to-talk) — what the game latched, whatever the mic plugin does with it
+func release_held_inputs() -> void:
+	if not is_inside_tree(): return
+	Voice.set_ptt(false); ptt_down = false
+	_charging = false; _charge = 0.0
+	_yanking = false; _yank_charge = 0.0
+	_jump_queued = 0.0; _mmb_t = 0.0; _mmb_steps = 0
+	if Build.drawing: Build.pen_up()
+	if _web: for h in 2: if _web.is_on(h) or _web.is_flying(h): web_release(h)
+	print("[flat] focus lost: held inputs released")
+
+## THE NO-MOUSE HINT: ~8 s of walking and not one mouse movement reached the game ⇒ say once how to turn without it
+## (Zeke's laptop 11-03: WASD walked, the touchpad didn't turn — Windows' palm rejection mutes a touchpad while keys are held)
+const NO_MOUSE_HINT := "Mouse or touchpad not turning you? Turn with the arrow keys ← →  (look up / down: ↑ ↓). A laptop touchpad is ignored while keys are held."
+var _walk_no_mouse := 0.0
+var _no_mouse_hinted := false
+func _no_mouse_hint(delta: float, walking: bool) -> void:
+	if _no_mouse_hinted or _mm_game > 0 or not walking: return
+	_walk_no_mouse += delta
+	if _walk_no_mouse >= 8.0:
+		_no_mouse_hinted = true; show_notice(NO_MOUSE_HINT, 9.0); print("[flat] no-mouse hint shown")
+
+## ---------- KEYBOARD TURNING (desktop-1103) ----------
+## ← → turn (smooth at input/key_turn_speed °/s, or snap by input/key_snap_angle on each press), ↑ ↓ look up / down. For a
+## laptop touchpad (Windows ignores it while keys are held — "palm rejection") or no mouse at all.
+func _key_turn(delta: float) -> void:
+	if _menu_layer.visible: return
+	var turn := float(Input.is_key_pressed(KEY_LEFT)) - float(Input.is_key_pressed(KEY_RIGHT))
+	var tilt := float(Input.is_key_pressed(KEY_UP)) - float(Input.is_key_pressed(KEY_DOWN))
+	if turn == 0.0 and tilt == 0.0: return
+	var spd := deg_to_rad(float(Settings.get_value("input", "key_turn_speed")))
+	if turn != 0.0 and str(Settings.get_value("input", "key_turn")) != "snap": _yaw += turn * spd * delta
+	if tilt != 0.0: _pitch = clamp(_pitch + tilt * spd * 0.6 * delta, -1.4, 1.4)
+	_apply_look()
+
+## ---------- MENU SIZE (desktop-1103: "too small" on a 1080p laptop) ----------
+## The panel is laid out for 600 px (the VR panel's SubViewport). Here it's scaled to the window — about ¾ of its height,
+## never past the edges — × Settings ▸ Graphics ▸ "Menu + text size". The Control itself is scaled (not the layer), so the
+## menu's own hit tests (dropdowns, drag-scroll: get_global_rect) stay in viewport pixels. The HUD lines scale with it.
+const MENU_BASE := Vector2(600, 480)
+var ui_scale := 1.0
+var _hud_s := 1.0
+static func menu_scale_for(vp: Vector2, user: float) -> float:
+	var fit := minf(vp.x * 0.9 / MENU_BASE.x, vp.y * 0.9 / MENU_BASE.y)          # never past the window
+	var want := minf(vp.x * 0.6 / MENU_BASE.x, vp.y * 0.72 / MENU_BASE.y)        # comfortable: ~¾ of the height
+	return clampf(minf(maxf(want, 1.0) * user, fit), 0.5, 4.0)
+
+func _apply_ui_scale() -> void:
+	var vp := get_viewport().get_visible_rect().size
+	ui_scale = menu_scale_for(vp, float(Settings.get_value("graphics", "ui_scale")))
+	_layout_menu()
+	var hud_s := clampf(vp.y / 900.0, 1.0, 2.5) * float(Settings.get_value("graphics", "ui_scale"))   # the key line + prompt + notices
+	_hud_s = hud_s
+	for l in [get_node_or_null("HudLayer/KeysHint"), _prompt, _notice]:
+		if l: l.add_theme_font_size_override("font_size", int(round((22.0 if l == _notice else 16.0) * hud_s)))
+	if _prompt: _prompt.size = Vector2(640, 40) * hud_s; _prompt.position = Vector2(-_prompt.size.x * 0.5, 18 * hud_s)
+
+func _layout_menu() -> void:
+	if _menu == null: return
+	var vp := get_viewport().get_visible_rect().size
+	ui_scale = menu_scale_for(vp, float(Settings.get_value("graphics", "ui_scale")))
+	_menu.scale = Vector2(ui_scale, ui_scale)
+	var sz: Vector2 = _menu.size * ui_scale
+	if sz.y > vp.y * 0.96 and _menu.size.y > 1.0:                                # a tall page: shrink to fit
+		ui_scale *= vp.y * 0.96 / sz.y; _menu.scale = Vector2(ui_scale, ui_scale); sz = _menu.size * ui_scale
+	_menu.position = ((vp - sz) * 0.5).floor()
+
+## the menu's on-screen rectangle (tests: harness/client/deskflat.sh)
+func menu_rect() -> Rect2:
+	return _menu.get_global_rect() if _menu else Rect2()
 
 var _menu: Control
 func set_menu(on: bool) -> void:
 	if not on and _menu_layer.visible and _menu.wizard_on() and Settings.setup_due(): Settings.setup_paused()
+	if not on and _menu.has_method("close_transient"): _menu.close_transient()      # an open dropdown / text field
 	_menu_layer.visible = on
+	if on: _layout_menu.call_deferred()
 	_capture(not on)
+	print("[flat] menu %s" % ("open" if on else "closed"))
 
 ## FIRST-LAUNCH SETUP (friends-1103, world._open_setup): the settings overlay with the setup wizard in it
 func open_setup() -> void:
@@ -319,6 +473,7 @@ func _physics_process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_S): dir += transform.basis.z
 	if Input.is_key_pressed(KEY_A): dir -= transform.basis.x
 	if Input.is_key_pressed(KEY_D): dir += transform.basis.x
+	_no_mouse_hint(delta, dir != Vector3.ZERO)
 	dir.y = 0
 	dir = dir.normalized()
 	var speed := RUN if (Input.is_key_pressed(KEY_SHIFT)) else WALK

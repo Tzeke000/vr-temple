@@ -1,13 +1,16 @@
 extends Node
 ## Settings — one autoload ("Settings"), persisted to user://settings.cfg.
 ## Rigs/world read values with Settings.get_value(section, key) and listen to `changed`.
-## Everything applies LIVE (no restart) except fullscreen on some platforms.
+## Everything applies LIVE (no restart).
 
 signal changed(section: String, key: String, value: Variant)
 signal setup_finished                               ## (friends-1103) the first-launch wizard ended (finished or skipped)
 signal setup_released                               ## …or its panel was closed half-way: either way the join may go ahead
 
 const PATH := "user://settings.cfg"
+## (desktop-1103) graphics/window_mode — replaces the old graphics/fullscreen bool (true ⇒ "borderless": Godot's
+## WINDOW_MODE_FULLSCREEN, which that checkbox set, IS the borderless kind; "exclusive" = WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
+const WINDOW_MODES := ["windowed", "borderless", "exclusive"]
 const BUSES := ["Music", "SFX", "Voice"]
 
 ## section -> key -> default
@@ -16,14 +19,14 @@ const DEFAULTS := {
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
 		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05, "mic_device": "Default", "mic_gain": 1.0, "dj_device": "Default", "artnet_in": false,
 		"iris_comm": true, "iris_comm_db": -14.0},   ## (10-30) Iris's in-ear comm when she's out of earshot (remote_avatar.gd) — on + quiet
-	"graphics": {"render_scale": 1.0, "auto_quality": true, "msaa": 2, "vsync": true, "max_fps": 0, "fullscreen": false, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0,
+	"graphics": {"render_scale": 1.0, "auto_quality": true, "msaa": 2, "vsync": true, "max_fps": 0, "window_mode": "windowed", "ui_scale": 1.0, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0,
 		"preset": "auto", "renderer": "auto", "gpu_seen": "", "auto_pick": ""},   ## (11-02) GPU auto-detect: gpu_profile.gd + auto_graphics() below
 	"boot": {"last_load_s": 0.0, "loads_ok": 0},  ## (11-02) the loading screen's "last time this took ~N s" (client_load.gd)
 	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
 		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "physics_hold": true,
 		"web_mode": "swing",
 		"run_mode": "both", "run_dir": "blend", "run_needs_stick": true, "sprint_speed": 6.0, "floor_offset_m": 0.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
-	"input": {"mouse_sens": 1.0, "invert_y": false},
+	"input": {"mouse_sens": 1.0, "invert_y": false, "key_turn": "smooth", "key_turn_speed": 120.0, "key_snap_angle": 45.0},   ## key_turn* (desktop-1103): the arrow keys turn you (player_flat.gd)
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},
 	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": "", "tunnel_ok": ""},   ## tunnel_ok (friends2-1103): the private-network key the temple once let in (net.gd tunnel_hint)
 	"archery": {"rest_side": "draw_hand"},       ## arrow side: draw_hand (Zeke 10-26, thumb-draw) | bow_hand (Western 3-finger)
@@ -41,6 +44,7 @@ func _ready() -> void:
 	else:
 		if not _cfg.has_section_key("graphics", "preset"):
 			_cfg.set_value("graphics", "preset", "custom")   # (11-02) an install from before auto-detect: the player's own values stay
+		migrate_window_mode(_cfg)
 		if not _cfg.has_section_key("setup", "done"):
 			# (friends-1103) a player from before the wizard (Zeke, the tower): already set up — never shown it
 			_cfg.set_value("setup", "done", true); _cfg.set_value("setup", "version", SetupFlow.VERSION)
@@ -50,6 +54,19 @@ func _ready() -> void:
 				_cfg.set_value(section, key, DEFAULTS[section][key])
 	if DisplayServer.get_name() != "headless": auto_graphics(GpuProfile.adapter())   # players (the server/bots draw nothing)
 	_apply_all()
+
+## (desktop-1103) the old "Fullscreen (desktop)" checkbox → the window-mode choice (kept: fullscreen = borderless)
+static func migrate_window_mode(cfg: ConfigFile) -> void:
+	if not cfg.has_section_key("graphics", "fullscreen"): return
+	if not cfg.has_section_key("graphics", "window_mode"):
+		cfg.set_value("graphics", "window_mode", "borderless" if bool(cfg.get_value("graphics", "fullscreen")) else "windowed")
+	cfg.erase_section_key("graphics", "fullscreen")
+
+static func window_mode_of(v: Variant) -> int:
+	match str(v):
+		"borderless": return DisplayServer.WINDOW_MODE_FULLSCREEN
+		"exclusive": return DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	return DisplayServer.WINDOW_MODE_WINDOWED
 
 func get_value(section: String, key: String) -> Variant:
 	var d = DEFAULTS.get(section, {}).get(key)
@@ -264,6 +281,18 @@ func _ensure_buses() -> void:
 			AudioServer.set_bus_name(idx, b)
 			AudioServer.set_bus_send(idx, "Master")
 
+## Windowed / Borderless fullscreen / Exclusive fullscreen, live. (Back to windowed, the engine restores the window it had
+## before fullscreen — on a start that was already fullscreen, the project's default window, centred.)
+func _apply_window_mode(v: String) -> void:
+	var want := window_mode_of(v)
+	var was := DisplayServer.window_get_mode()
+	if was != want: DisplayServer.window_set_mode(want)
+	print("[settings] window mode %s (%d → %d)" % [v, was, DisplayServer.window_get_mode()])
+
+func _window_mode_at_start(_v: String) -> void:
+	await get_tree().process_frame; await get_tree().process_frame
+	_apply_window_mode(str(get_value("graphics", "window_mode")))
+
 func _apply_all() -> void:
 	for section in DEFAULTS:
 		for key in DEFAULTS[section]:
@@ -288,10 +317,10 @@ func _apply(section: String, key: String, v: Variant) -> void:
 					if DisplayServer.get_name() != "headless" and not vp.use_xr:      # in VR OpenXR paces frames
 						DisplayServer.window_set_vsync_mode(
 							DisplayServer.VSYNC_ENABLED if v else DisplayServer.VSYNC_DISABLED)
-				"fullscreen":
-					if DisplayServer.get_name() != "headless":
-						DisplayServer.window_set_mode(
-							DisplayServer.WINDOW_MODE_FULLSCREEN if v else DisplayServer.WINDOW_MODE_WINDOWED)
+				"window_mode":
+					if DisplayServer.get_name() == "headless": pass
+					elif is_node_ready(): _apply_window_mode(str(v))
+					else: _window_mode_at_start.call_deferred(str(v))   # at start: once the window is up (X11 undid it here)
 		"profile":
 			if key == "height_m" and has_node("/root/XRToolsUserSettings"):
 				get_node("/root/XRToolsUserSettings").player_height = float(v)

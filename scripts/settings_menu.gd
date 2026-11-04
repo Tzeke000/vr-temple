@@ -101,6 +101,12 @@ func _ready() -> void:
 		b.pressed.connect(func():
 			var pl = Net.world.player if Net.world else null
 			if pl and pl.has_method("calibrate"): pl.calibrate(spec[1]))
+	# (desktop-1103) KEYBOARD TURNING — arrow keys; for a laptop touchpad that goes quiet while WASD is held (Windows palm
+	# rejection) or no mouse at all. At the END of Comfort: at the end of You they let that page scroll further and xr/menu M9f's
+	# stick-scroll of the open avatar list overshot (the rows above keep their places here; xr/remount's buttons too)
+	_option(p, "Arrow-key turning (desktop)", "input", "key_turn", ["smooth", "snap"], false, ["Smooth", "Snap"])
+	_slider(p, "Arrow-key turn speed (°/s)", "input", "key_turn_speed", 30.0, 360.0, 5.0)
+	_slider(p, "Arrow-key snap angle (°)", "input", "key_snap_angle", 15.0, 90.0, 5.0)
 
 	p = _page(tabs, "Audio")
 	_slider(p, "Master", "audio", "master", 0, 1, 0.05)
@@ -126,10 +132,12 @@ func _ready() -> void:
 	_check(p, "Auto quality (lower the render scale when frames run late)", "graphics", "auto_quality")
 	_option(p, "Anti-aliasing", "graphics", "msaa", ["Off", "2x", "4x", "8x"], true)
 	_check(p, "VSync", "graphics", "vsync")
-	_check(p, "Fullscreen (desktop)", "graphics", "fullscreen")
+	# (desktop-1103) was a "Fullscreen" checkbox (graphics/fullscreen — migrated in settings_manager.gd); applies live
+	_option(p, "Window mode (desktop)", "graphics", "window_mode", Settings.WINDOW_MODES, false, ["Windowed", "Borderless fullscreen", "Exclusive fullscreen"])
 	_option(p, "Mirror quality", "graphics", "mirror_quality", ["low", "medium", "high"])
 	_slider(p, "VR refresh cap (Hz)", "graphics", "vr_hz", 72.0, 120.0, 1.0)
 	_slider(p, "Field of view (desktop, °)", "graphics", "fov", 60.0, 120.0, 1.0)
+	_slider(p, "Menu + text size (desktop, ×)", "graphics", "ui_scale", 0.75, 1.5, 0.05)   # (desktop-1103) on top of the window-size scale
 
 	_build_page(_page(tabs, "Build"))
 	_powers_page(_page(tabs, "Powers"))
@@ -535,10 +543,10 @@ func _dj_row(parent: Control) -> void:
 		if err != "": b.set_pressed_no_signal(false); push_warning(err))
 	h.add_child(b)
 
-func _option(parent: Control, label: String, s: String, k: String, items: Array, by_index := false) -> void:
+func _option(parent: Control, label: String, s: String, k: String, items: Array, by_index := false, labels := []) -> void:
 	var h := _row(parent, label)
 	var o := _dd(); o.name = "dd_%s_%s" % [s, k]
-	for it in items: o.add_item(str(it))
+	for i in items.size(): o.add_item(str(labels[i]) if i < labels.size() else str(items[i]))   # labels: what it SAYS (items = what's saved)
 	var cur = Settings.get_value(s, k)
 	o.selected = int(cur) if by_index else max(items.find(cur), 0)
 	o.item_selected.connect(func(i: int): Settings.set_value(s, k, i if by_index else items[i]))
