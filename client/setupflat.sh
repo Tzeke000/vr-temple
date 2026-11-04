@@ -6,6 +6,7 @@
 #   SF1 the wizard opens after the loading cover    SF2 the join WAITS for it (no "[net] online" before it ends)
 #   SF3 every page in order, finished               SF4 online after it, and the server shows the picked name
 #   SF5 a second start: no wizard, joins at once    SF6 Skip setup on a fresh start: ends + joins
+#   SF7 (desktop-1103) every page says the join waits for it ("Finish setup (or Skip setup) to join")
 #   vr.sh setupflat            (env VR_PROJECT=<worktree>; stills → /tmp/iris_phys/setupflat/shots/*.png)
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd)
@@ -39,6 +40,8 @@ fin=$(first_line $L "[setup] wizard finished"); on=$(first_line $L "[net] online
 [ -n "$jw" ] && [ -n "$fin" ] && { [ -z "$on" ] || [ "$on" -gt "$fin" ]; } && pass "SF2 the join waited for it (online at line $on, finished at $fin)" || fail "SF2 waits=$jw finished=$fin online=$on"
 pages=$(grep -o "\[setup\] page [a-z]*" $B/$L.log | awk '{print $3}' | uniq | tr '\n' ' ')
 [ "$pages" = "welcome name avatar body comfort controls done " ] && [ -n "$fin" ] && pass "SF3 every page in order: $pages" || fail "SF3 pages: $pages"
+hp=$(grep -o "\[setup\] page [a-z]* (join hint)" $B/$L.log | awk '{print $3}' | uniq | tr '\n' ' ')
+[ "$hp" = "$pages" ] && [ -n "$hp" ] && pass "SF7 'Finish setup (or Skip setup) to join' shown on every page: $hp" || fail "SF7 join line on: '$hp' (pages: $pages)"
 grep -q 'shown as "Tess Flat"' $B/srv.log && [ -n "$on" ] && pass "SF4 online, the server shows \"Tess Flat\" (identity FlatFriend)" || fail "SF4 online=$on server: $(grep 'welcome' $B/srv.log | tail -1)"
 S="$B/xc/godot/app_userdata/VR Iris/settings.cfg"
 grep -q '^name="Tess Flat"' "$S" && grep -q '^avatar="anna"' "$S" && grep -q '^height_m=1.81' "$S" && grep -A3 '^\[setup\]' "$S" | grep -q 'done=true' \

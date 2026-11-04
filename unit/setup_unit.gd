@@ -167,8 +167,11 @@ func ui_tests() -> void:
 	var S = root.get_node("/root/Settings")
 	S.save_path = D + "/ui_settings.cfg"; S.calib_path = D + "/ui_calib.cfg"
 	S.set_value("profile", "avatar", "kyle")
+	var N = root.get_node("/root/Net")
+	var jf0: String = N.join_file
 	for vr in [false, true]:
 		var tag := "VR" if vr else "desktop"
+		N.join_file = "127.0.0.1:7777"           # (desktop-1103) a friend's install: join.txt ⇒ the join waits for the wizard
 		S.set_value("profile", "avatar", "kyle"); S.set_value("profile", "name", "")
 		var menu: Control = load("res://scenes/settings_menu.tscn").instantiate()
 		menu.size = Vector2(600, 428)
@@ -180,11 +183,12 @@ func ui_tests() -> void:
 		await process_frame; await process_frame
 		var w: Control = menu.wizard
 		t("U1 %s: the wizard replaces the tabs" % tag, w != null and not menu.tabs.is_visible_in_tree() and w.is_visible_in_tree())
-		var rows := {}; var pages := []
+		var rows := {}; var pages := []; var hinted := []
 		var stuck := false
 		while not w.flow.done and pages.size() < 12:
 			await process_frame; await process_frame
 			var st: String = w.flow.step(); pages.append(st)
+			if w.join_hint and w.join_hint.is_visible_in_tree() and "Finish setup (or Skip setup) to join" in w.join_hint.text: hinted.append(st)
 			rows[st] = [w._back.get_global_rect().position, w._next.get_global_rect().end, w._back.disabled, w._next.disabled, w._next.text]
 			if st == "name":
 				t("U2 %s: Next disabled with no name; Back enabled" % tag, w._next.disabled and not w._back.disabled)
@@ -220,6 +224,7 @@ func ui_tests() -> void:
 			if w._next.disabled: stuck = true; break
 			w._next.pressed.emit()
 		t("U12 %s: walked every page in order" % tag, pages == SetupFlow.STEPS and not stuck, str(pages))
+		t("U17 %s: \"not in the temple yet — Finish setup (or Skip setup) to join it\" on EVERY page while a join waits" % tag, hinted == pages and pages.size() == SetupFlow.STEPS.size(), str(hinted))
 		var xs := {}; var ys := {}
 		for st in rows: xs[str(rows[st][0].x) + "," + str(rows[st][1].x)] = 1; ys[str(rows[st][0].y)] = 1
 		var per := {}
@@ -235,4 +240,9 @@ func ui_tests() -> void:
 		menu.wizard._next.pressed.emit(); await process_frame
 		menu.wizard._skip_all.pressed.emit(); await process_frame
 		t("U16 %s: Skip setup ends it at once, marked skipped" % tag, ended == [false, true] and bool(S.get_value("setup", "done")) and bool(S.get_value("setup", "skipped")))
+		N.join_file = ""
+		menu.start_wizard(vr); await process_frame
+		t("U18 %s: no join waiting (no join.txt, no --join) ⇒ no join line" % tag, menu.wizard != null and not menu.wizard.join_hint.visible)
+		menu.wizard._skip_all.pressed.emit(); await process_frame
 		menu.queue_free(); await process_frame
+	N.join_file = jf0

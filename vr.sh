@@ -239,6 +239,16 @@
 #   vr.sh unit                    + unit/tunnel_unit.gd (tunnel.txt → the approval wording); gpu_profile_unit V1–V4 (NVIDIA /
 #                                 AMD / Intel, laptops, iGPUs, old cards) + C1–C7 (CPU threads / RAM caps, below-minimum, tips)
 #   CLIENTSMOKE_ARGS="--perfstats --smoke-hold=45" vr.sh clientsmoke   [gpu] CPU/RAM + [perf] lines in run*.txt (README specs)
+# ── added 11-03 (desktop-1103: Zeke's first friend-style desktop run — no mouse look, Esc, tiny menu, window mode) ──
+#   vr.sh deskflat                DESKTOP CONTROLS with the REAL mouse + keyboard (xdotool into the game window under Xvfb, a
+#                                 fresh install through the wizard): D1 mouse captured after the wizard, D2/D3 mouse motion turns
+#                                 the view (every event reaches the game — the crosshair ate them all since 10-23), D4/D5 Esc/Tab
+#                                 menu, D6/D13 arrow-key turning smooth + snap, D7/D12 menu size at 1366×768 + 1920×1080, D8/D11/
+#                                 D15 Settings ▸ Graphics ▸ Window mode clicked (live, saved, applied at start), D9 F + click,
+#                                 D10/D14 alt-tab with W + V held (~4 min). IRIS_FLAT_TRACE=1 = player_flat's [flat] trace lines
+#   vr.sh unit                    + unit/desktop_unit.gd (window-mode migration, menu scale, sheet = code, the real flat player:
+#                                 centre-of-screen motion turns, a screen-covering Control can't eat it, Esc, focus-out)
+#   vr.sh setupflat               + SF7 every wizard page says the join waits for it (unit/setup_unit U17/U18: flat + VR)
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -423,6 +433,7 @@ PY
     else bash $H/installer/build_installer.sh ${2:-}; fi ;;
   bundle) shift; bash $H/installer/make_bundle.sh "$@" ;;
   setupflat) guard; summary client/setupflat "$(bash $H/client/setupflat.sh 2>&1 | tee $RUN/setupflat_last.txt)" ;;
+  deskflat) guard; summary client/deskflat "$(bash $H/client/deskflat.sh 2>&1 | tee $RUN/deskflat_last.txt)" ;;   # (desktop-1103)
   client)   # (10-31 client-1031) the loading cover A/B (desktop, or `client xr` in the simulated headset)
     guard
     if [ "$2" = xr ]; then summary client/xr_boot "$(VR_HARNESS=$H bash $H/client/xr_boot_ab.sh ${3:-2} 2>&1)"
