@@ -56,6 +56,12 @@ setup's last page tells you which one your PC has.
 If no headset is found, the game starts in **desktop mode** and says what to fix. Start the VR app, connect the headset,
 then start VR Iris again.
 
+### Updating to a new version
+
+Close VR Iris, download the new `VRIris-Setup.exe` and run it. Your invite, your private-network key and your own avatars
+stay; you don't need the invite file again. Your version is on the Settings menu's title line (for example `VR Iris v26.11.4.3`),
+and the release on this page has the same number.
+
 ---
 
 ## Will my PC run it?

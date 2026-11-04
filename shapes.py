@@ -61,6 +61,22 @@ print("plate set down / dropped (5, 5 tilted 8°, 12 tilted 14°, 30 cm) — sin
 # (in-world, same placements: 10-30 before 5.1 / 7.7 / 6.3 / 5.6 mm · after 2.0 / 0 / 0 / 2.8 mm — the bar is Jolt's penetration slop
 #  (2 mm, a resting contact may legitimately sit that deep) + 1 mm)
 R["S7b set down or dropped (5–30 cm, level or tilted 8–14°) it rests ≤ 3 mm (slop + 1) into the top (before: 5.1–7.7 mm)"]= all(v is not None and v<=0.003 for v in d7)
+# S7c (bugpass-1104) a TURNED plate / bowl stays at rest: set down yawed 30/60/90/135° (the yaws that rocked), sampled at
+# 2.5 / 5 / 10 s: each ≤ 1 mm into the top and its height still (≤ 0.5 mm change 2.5 → 10 s). Before: the plate rocked rim to
+# rim 2.0–4.5 mm for 10 s+ — Godot's Jolt turns manifold reduction on for a body that reports no contacts, and Impacts
+# switched reports off once a prop was slow ⇒ ≤ 4 of a compound's contacts, which 4 depending on the yaw (probes/s7b_yaw.gd:
+# bare Jolt rests TILTED 2.9° at 5–30/90/135°, flat with reports on). prop.gd rest_reports keeps them on for compounds.
+d7c={}
+SPOT={"t_plate":(P0[0],P0[2]),"t_bowl":(P0[0]-0.32,P0[2]+0.31)}      # (the bowl's own spot — not on the plate)
+for pid,yw in (("t_plate",30),("t_plate",60),("t_plate",90),("t_plate",135),("t_bowl",30),("t_bowl",90)):
+    c({"cmd":"place","prop":pid,"at":[SPOT[pid][0],TOP+0.05,SPOT[pid][1]],"rot":[0,yw,0]})
+    t0=time.time(); row=[]
+    for tt in (2.5,5.0,10.0):
+        time.sleep(max(0,t0+tt-time.time())); lo=low(pid); row.append((None if lo is None else round(TOP-lo,4), probe(pid,n=0)["at"][1]))
+    d7c["%s@%d"%(pid,yw)]=row
+    c({"cmd":"place","prop":pid,"at":[SPOT[pid][0],TOP+0.02,SPOT[pid][1]],"rot":[0,0,0]})
+print("turned, sink (mm) at 2.5/5/10 s + height drift 2.5→10 s (mm):", {k:([None if v[0] is None else round(v[0]*1000,1) for v in r], round(abs(r[2][1]-r[0][1])*1000,2)) for k,r in d7c.items()})
+R["S7c a TURNED plate / bowl (30/60/90/135°) rests ON the top (within 1 mm) and STAYS (≤ 0.5 mm drift 2.5→10 s) — it rocked 2–4.5 mm"]= all(all(v[0] is not None and -0.001<=v[0]<=0.001 for v in r) and abs(r[2][1]-r[0][1])<=0.0005 for r in d7c.values())
 # S6 (bug pass 6) without the 12 mm floor a thin wall is its true 3 mm: thrown at 25 m/s into the 8 cm training board (edge-
 # first plate, sideways beaker + pint glass) nothing passes through — Jolt CCD (continuous_cd on every prop) holds it
 import math

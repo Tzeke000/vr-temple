@@ -91,6 +91,22 @@ Administrators only.
 2. `vr.sh installer test` — end to end on win101 (`WIN_WG=1` adds the WireGuard stage with a throwaway tunnel, incl. **I8: a NON-elevated
    Setup through UAC** — the only case that exercises the friend's path; `WIN_ONLY=uac` runs it alone)
 3. Upload `VRIris-Setup.exe` to the private GitHub release; bundles are NEVER uploaded there.
+   **The tag = `vr.sh version tag ../build`** (bugpass-1104: "v" + the version stamped into that build's pck, also
+   `installer_out/VRIris-Setup.exe.version`) — never a hand-picked or date-only tag. It refuses a version that's already a tag.
+
+**The version (bugpass-1104)** — ONE source: `YY.M.D.N` = the export date + a build counter (`installer/version.py`).
+`vr.sh deploy` stamps the next free one into `project/build_version.txt` (git-ignored) before exporting, so it rides INSIDE the
+pck, plus `build/version.txt`. The game shows it (Settings title row, F9 panel, the log's `[version]` line); `vr.sh installer`
+reads it back OUT of the pck (`pck_version.gd`), uses it for Apps & features + the exe's file version, and refuses an
+unstamped build (`INSTALLER_ALLOW_DEV=1` = a v0.0.0.0 test installer, never a release) or a version that is already a release
+tag. "Free" = not a tag on GitHub (release repo `ls-remote`) or locally, and not stamped before (`versions_used.txt`, so two
+exports on one night never share a number). Before 11-04 it was the build date and the tag was picked by hand: the build that
+said 26.11.3 went out as v26.11.4, the next had to be v26.11.4.2 (and said 26.11.4).
+
+**Setup run again** (an update, or a repair) starts from the copy already installed: the key + server from its `invite.txt` /
+`join.txt` (a bundle next to Setup, `/KEY=` or `/JOIN=` still override), the tunnel files and `MyAvatars` untouched — a
+silent `Setup.exe /S` with nothing else works (before 11-04 it refused with 2 and the GUI's key field was empty). With the
+game RUNNING, Setup and the uninstaller say so and stop (exit 4) — they used to overwrite / half-delete under it.
 
 **The old format-1 way** (a whole client config made on wg-gate — superseded by format 2 above):
 1. On wg-gate, per friend: a keypair (`wg genkey | tee priv | wg pubkey`), a tunnel address, and a `[Peer]` for them in

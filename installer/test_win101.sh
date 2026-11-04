@@ -210,7 +210,7 @@ if not isinstance(w,dict): w={}
 if not isinstance(i,dict): i={}
 if not isinstance(u,dict): u={}
 la=w.get("localappdata","")
-print(("PASS" if w and not w.get("admin") and not w.get("in_admins") and " " in la and ("O"+chr(39)+"Brien") in la and chr(0xeb) in la else "FAIL")+" I10 a STANDARD user (admin %s, in Administrators %s), profile with a space + apostrophe + non-ASCII: %s"%(w.get("admin"),w.get("in_admins"),la.encode("ascii","backslashreplace").decode()))
+print(("PASS" if w and not w.get("admin") and not w.get("in_admins") and w.get("space") and w.get("apostrophe") and w.get("nonascii") and w.get("profile_is_name") else "FAIL")+" I10 a STANDARD user (admin %s, in Administrators %s), profile = its name with a space %s + apostrophe %s + non-ASCII %s (as Windows reports it; the console mangles it here: %s)"%(w.get("admin"),w.get("in_admins"),w.get("space"),w.get("apostrophe"),w.get("nonascii"),la.encode("ascii","backslashreplace").decode()))
 ok=i.get("rc")==0 and not i.get("missing") and i.get("invite_ok") and i.get("join_ok") and (i.get("desktop") or {}).get("target","").startswith(la) and i.get("uninstall_entry") and len(i.get("start_menu") or [])>=4
 print(("PASS" if ok else "FAIL")+" I10b … installs silently with no admin into %s: rc %s, invite %s, join %s, shortcuts %s, Apps entry %s"%((i.get("dir") or "").encode("ascii","backslashreplace").decode(),i.get("rc"),i.get("invite_ok"),i.get("join_ok"),len(i.get("start_menu") or []),i.get("uninstall_entry")))
 left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left") if u.get(k)]
