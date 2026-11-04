@@ -97,8 +97,7 @@ func _ready() -> void:
 		b.angular_damp = 0.8
 		var pm := PhysicsMaterial.new(); pm.friction = 0.8; pm.bounce = 0.05; b.physics_material_override = pm
 		b.set_meta("ragdoll", true); b.set_meta("material", "rubber")
-		b.contact_monitor = true; b.max_contacts_reported = 4
-		b.body_entered.connect(_touched.bind(b))
+		b.max_contacts_reported = 4                               # (bootspam-1104) no contact_monitor: _touch_step() below
 		add_child(b)
 		_rest[n] = Transform3D(Basis(), d[2])
 		b.transform = _rest[n]
@@ -198,7 +197,20 @@ func _pack() -> Array:
 	for n in bodies: out.append(bodies[n].global_transform)
 	return out
 
+## = body_entered with contact_monitor on (bootspam-1104): a body this part wasn't touching last tick → _touched, once
+## per touch, on every peer (_touched itself only judges on the simulator) — contact_monitor's engine bookkeeping logged
+## "tree_entered … callable: ''" on every touch that ended in the release builds (impacts.gd reporting(), godot#95512)
+var _touching := {}
+func _touch_step() -> void:
+	for n in bodies:
+		var b: RigidBody3D = bodies[n]
+		var now: Array = Impacts.touching(b)
+		var was: Array = _touching.get(n, [])
+		for o in now: if not was.has(o): _touched(o, b)
+		_touching[n] = now
+
 func _physics_process(delta: float) -> void:
+	_touch_step()
 	if Net.online() and Net.is_server and sim_peer != 1 and not Net.names.has(sim_peer):
 		sim_peer = 1; _owner_down.rpc(1, _pack(), mounted)                # the player who had it left: it's mine again
 	var sim_now: bool = _i_sim()

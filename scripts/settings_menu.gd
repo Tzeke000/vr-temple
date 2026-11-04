@@ -28,7 +28,15 @@ func _ready() -> void:
 	var title := Label.new(); title.text = "Settings"; title.name = "Title"
 	title.add_theme_font_size_override("font_size", 28)
 	title.add_theme_color_override("font_color", ACCENT)
-	v.add_child(title)
+	# (bugpass-1104) the version on the title's row (a row of its own would push Close out of the 600×428 VR layout)
+	var trow := HBoxContainer.new(); trow.name = "TitleRow"
+	trow.add_child(title)
+	var ver := Label.new(); ver.name = "Version"; ver.text = preload("res://scripts/build_info.gd").label()
+	ver.add_theme_font_size_override("font_size", 13); ver.add_theme_color_override("font_color", Color(0.62, 0.58, 0.72))
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT; ver.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ver.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	trow.add_child(ver)
+	v.add_child(trow)
 	tabs = TabContainer.new(); tabs.name = "Tabs"
 	tabs.custom_minimum_size = Vector2(0, 300)       # (pages scroll now: 300 keeps title + tabs + Close inside the 600×428 VR layout)
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL

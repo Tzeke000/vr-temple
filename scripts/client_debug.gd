@@ -79,11 +79,11 @@ static func status_lines(short: bool) -> PackedStringArray:
 	var preset := "%s%s" % [st.get_value("graphics", "preset"), (" → " + str(st.get_value("graphics", "auto_pick"))) if str(st.get_value("graphics", "preset")) == "auto" else ""] if st else "?"
 	var phase: String = str(wd._phase) if wd else "?"
 	if short:
-		L.append("now: %s · %d s" % [phase, int(up)])
+		L.append("%s · now: %s · %d s" % [preload("res://scripts/build_info.gd").version(), phase, int(up)])
 		L.append("GPU %s · %s · preset %s" % [g.get("name", "?"), RenderingServer.get_current_rendering_driver_name(), preset])
 		L.append("net: %s · XR: %s" % [net.status if net else "?", _xr_state(wd)])
 		return L
-	L.append("VR Iris debug · up %d s · %d fps (%.1f ms)" % [int(up), Engine.get_frames_per_second(), 1000.0 / maxf(Engine.get_frames_per_second(), 1.0)])
+	L.append("%s debug · up %d s · %d fps (%.1f ms)" % [preload("res://scripts/build_info.gd").label(), int(up), Engine.get_frames_per_second(), 1000.0 / maxf(Engine.get_frames_per_second(), 1.0)])
 	L.append("GPU: %s (%s%s) · driver %s" % [g.get("name", "?"), g.get("type_name", "?"), (", ~%d GB" % g.vram_gb) if int(g.get("vram_gb", 0)) > 0 else "", g.get("driver", "")])
 	L.append("renderer: %s %s / %s · preset %s · render scale %.2f · MSAA %s" % [RenderingServer.get_current_rendering_driver_name(), g.get("api_version", ""),
 		RenderingServer.get_current_rendering_method(), preset, Engine.get_main_loop().root.scaling_3d_scale, ["off", "2×", "4×", "8×"][clampi(int(Engine.get_main_loop().root.msaa_3d), 0, 3)]])

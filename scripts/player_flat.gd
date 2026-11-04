@@ -1010,7 +1010,7 @@ func web_ball(dir := Vector3.ZERO) -> void:
 	var g = Net.powers.glue
 	g.fire_ball(_cam.global_position + d * 0.4, d, velocity, self, ball_size, ball_mat)      # (on the crosshair line: balls fly straight)
 var ball_size := 0                        ## desktop web balls: size 0/1/2 (normal/large/XL) — middle mouse held = cycle (release = select)
-var ball_mat := "sticky"                  ## "sticky" | "elastic" — X toggles (while you have the web power)
+var ball_mat := "sticky"                  ## "sticky" | "elastic" — B toggles (while you have the web power)
 const YANK_FULL_S := 0.6                  ## desktop: Shift held this long = the hardest pull
 var _mmb_t := 0.0
 var _mmb_cycled := false
