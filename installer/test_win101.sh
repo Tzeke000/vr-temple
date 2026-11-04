@@ -160,7 +160,7 @@ pages=$(grep -ao "\[setup\] page [a-z]*" <<<"$o" | awk '{print $3}' | uniq | tr 
 ws=$(grep -an -m1 "\[setup\] wizard shown" <<<"$o" | cut -d: -f1); fin=$(grep -an -m1 "\[setup\] wizard finished" <<<"$o" | cut -d: -f1); on=$(grep -an -m1 "\[net\] online" <<<"$o" | cut -d: -f1)
 sc=$(grep -ao '"start_crashes":\[[^]]*\]' <<<"$r"); [ -n "$sc" ] && [ "$sc" != '"start_crashes":[]' ] && echo "  (note: the game died at start and was retried: $sc)"
 [ -n "$ws" ] && grep -aq "\[setup\] the join waits" <<<"$o" && pass "I3 first start from the desktop shortcut (no args, exported build): the setup wizard opens, the join waits for it" || fail "I3 wizard shown=$ws; $(grep -a '\[setup\]\|\[net\]' <<<"$o" | head -5 | tr '\n' ' ')"
-[ "$pages" = "welcome name avatar body comfort controls done " ] && [ -n "$fin" ] && pass "I3b every page, finished: $pages" || fail "I3b pages: $pages finished=$fin"
+[ "$pages" = "welcome name avatar body comfort controls share done " ] && [ -n "$fin" ] && pass "I3b every page, finished: $pages" || fail "I3b pages: $pages finished=$fin"
 [ -n "$on" ] && [ -n "$fin" ] && [ "$on" -gt "$fin" ] && grep -q 'WinFriend.*shown as "Win Friend"' $B/srv.log && pass "I3c then online via join.txt + invite.txt: the server welcomed WinFriend shown as \"Win Friend\"" \
   || fail "I3c online=$on finished=$fin server: $(grep 'welcome' $B/srv.log | tail -1)"
 for f in $(grep -ao '"[0-9]_[a-z]*\.png"' <<<"$r" | tr -d '"'); do scp -q "$HOST:$WDF/friend_shots/$f" $B/shots/win_game_$f 2>/dev/null; done

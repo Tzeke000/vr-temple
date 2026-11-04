@@ -39,7 +39,7 @@ fin=$(first_line $L "[setup] wizard finished"); on=$(first_line $L "[net] online
 [ -n "$ws" ] && { [ -z "$co" ] || [ "$ws" -gt "$co" ]; } && pass "SF1 the wizard opens (after the loading cover: line $ws > $co)" || fail "SF1 wizard shown=$ws cover off=$co"
 [ -n "$jw" ] && [ -n "$fin" ] && { [ -z "$on" ] || [ "$on" -gt "$fin" ]; } && pass "SF2 the join waited for it (online at line $on, finished at $fin)" || fail "SF2 waits=$jw finished=$fin online=$on"
 pages=$(grep -o "\[setup\] page [a-z]*" $B/$L.log | awk '{print $3}' | uniq | tr '\n' ' ')
-[ "$pages" = "welcome name avatar body comfort controls done " ] && [ -n "$fin" ] && pass "SF3 every page in order: $pages" || fail "SF3 pages: $pages"
+[ "$pages" = "welcome name avatar body comfort controls share done " ] && [ -n "$fin" ] && pass "SF3 every page in order: $pages" || fail "SF3 pages: $pages"
 hp=$(grep -o "\[setup\] page [a-z]* (join hint)" $B/$L.log | awk '{print $3}' | uniq | tr '\n' ' ')
 [ "$hp" = "$pages" ] && [ -n "$hp" ] && pass "SF7 'Finish setup (or Skip setup) to join' shown on every page: $hp" || fail "SF7 join line on: '$hp' (pages: $pages)"
 grep -q 'shown as "Tess Flat"' $B/srv.log && [ -n "$on" ] && pass "SF4 online, the server shows \"Tess Flat\" (identity FlatFriend)" || fail "SF4 online=$on server: $(grep 'welcome' $B/srv.log | tail -1)"

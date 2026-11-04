@@ -261,6 +261,16 @@
 #                                 fails (allowlist client/boot_allow.txt, each with its reason; empty). Private port 7863,
 #                                 own user dirs (~5 min for 3). In regress (N=1) + a deploy gate (N=1 on build_server)
 #   vr.sh unit                    + boot_clean_unit C6: no script sets contact_monitor; touching() = get_colliding_bodies()
+# ── added 11-04 (perf-1104: OPT-IN performance reports — Zeke 11-03 "their PC, their choice") ──
+#   vr.sh perfmp                  a private test server (port 7871, own user dirs) + 3 headless clients at once: the one that
+#                                 said YES lands ONE whitelisted line in the server's perf_reports.jsonl, NO + a fresh install
+#                                 (default) send nothing (~1.5 min; no shared ports)
+#   vr.sh unit                    + unit/perf_report_unit.gd (consent default no, nothing sent when no, key whitelist, server
+#                                 one-per-session / per-invite / per-day + size cap, rotation, crash/hang flag, Settings toggle),
+#                                 tools/perf_table.py --selftest, installer/test/invite_page.py (the invite page says where the
+#                                 file comes from, Browse prominent)
+#   python3 tools/perf_table.py perf_reports.jsonl [perf_reports.1.jsonl]   "how it runs on what" (GPU × preset) markdown
+#   in game: setup wizard ▸ Sharing (No pre-picked) · Settings ▸ Online ▸ Share performance info · server: user://perf_reports.jsonl
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -311,10 +321,10 @@ hms() { local t=$1; [ $t -ge 3600 ] && printf '%dh%02dm' $((t/3600)) $((t%3600/6
 est_total() {   # suites a command will summarise (for "done/total")
   local c=$1; shift; local n=$*
   case $c in
-    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + 2 + $(wc -w <<<"$REGRESS_XR") )) ;;
+    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + 5 + $(wc -w <<<"$REGRESS_XR") )) ;;
     test) [ "$n" = all ] && wc -w <<<"$OFFLINE_ALL" || wc -w <<<"$n" ;;
     mp) [ "$n" = all ] && wc -w <<<"$MP_ALL" || wc -w <<<"$n" ;;
-    unit) echo $(( $(ls $H/unit/*.gd | wc -l) + 1 )) ;;
+    unit) echo $(( $(ls $H/unit/*.gd | wc -l) + 3 )) ;;
     *) echo 1 ;;
   esac; }
 newfails() { local a b; a=$(grep '^FAIL' "$1" | grep -vc '(known)$'); b=$(grep -c ': CRASHED$\|BOT FAILED TO BOOT' "$1"); echo $((a + b)); }
@@ -363,7 +373,7 @@ case "$1" in
   regress)
     [ "$2" = --bg ] && exec bash "$SELF" bg regress
     guard
-    body() { bash "$SELF" cc | grep "CC "; bash "$SELF" test all; bash "$SELF" mp all; bash "$SELF" unit; bash "$SELF" bootclean "" 1; for x in $REGRESS_XR; do bash "$SELF" xr $x; done; }
+    body() { bash "$SELF" cc | grep "CC "; bash "$SELF" test all; bash "$SELF" mp all; bash "$SELF" unit; bash "$SELF" perfmp; bash "$SELF" bootclean "" 1; for x in $REGRESS_XR; do bash "$SELF" xr $x; done; }
     if [ "$VR_BG" = 1 ]; then body; L=$VR_LOG     # detached: stdout IS the log; _bgrun writes header + END
     else L=$RUN/regress_$(date +%m%d_%H%M%S).log; ln -sfn "$L" $RUN/latest
       echo "# vr.sh cmd=regress | start=$(date +%s) | total=$(est_total regress) | pid=$$" > "$L"
@@ -445,6 +455,7 @@ PY
     else bash $H/installer/build_installer.sh ${2:-}; fi ;;
   bundle) shift; bash $H/installer/make_bundle.sh "$@" ;;
   version) shift; python3 -I $H/installer/version.py "$@" ;;   # (bugpass-1104) next | stamp P | check V | tag BUILD | taken
+  perfmp) summary client/perfmp "$(bash $H/client/perfmp.sh 2>&1 | grep -v '^Terminated' | tee $RUN/perfmp_last.txt)" ;;   # (perf-1104) private port 7871
   setupflat) guard; summary client/setupflat "$(bash $H/client/setupflat.sh 2>&1 | tee $RUN/setupflat_last.txt)" ;;
   deskflat) guard; summary client/deskflat "$(bash $H/client/deskflat.sh 2>&1 | tee $RUN/deskflat_last.txt)" ;;   # (desktop-1103)
   client)   # (10-31 client-1031) the loading cover A/B (desktop, or `client xr` in the simulated headset)
@@ -454,7 +465,9 @@ PY
   bootclean) guard; summary client/boot_clean "$(bash $H/client/boot_clean.sh "${2:-}" ${3:-3} 2>&1 | tee $RUN/boot_clean_last.txt)" ;;   # (bootspam-1104)
   unit)
     guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done
-    summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)" ;;   # (10-31) the CT deploy script's name guard
+    summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)"   # (10-31) the CT deploy script's name guard
+    summary "tools/perf_table" "$(timeout 60 python3 -I $H/tools/perf_table.py --selftest 2>&1)"       # (perf-1104)
+    summary "installer/invite_page" "$(timeout 60 python3 -I $H/installer/test/invite_page.py 2>&1)" ;;
   ct)    # (10-31) the CT-side tools: deploy script name guard (no CT needed) + `vr.sh ct nft` = the nftables limits in a netns (sudo)
     guard; summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)"
     [ "$2" = nft ] && summary "ct/nft_limits" "$(timeout 300 bash $H/ct/test_nft_limits.sh 2>&1)" ;;

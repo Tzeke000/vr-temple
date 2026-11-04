@@ -271,18 +271,22 @@ Function InvitePage
   !insertmacro MUI_HEADER_TEXT "Your invite" "The key that lets you into the temple."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 24u "Load the .irisinvite file Zeke sent you (Browse below — or put it next to Setup and run Setup again). No file? Paste the invite key instead: 18 letters/numbers like ABCDEF-GHJKLM-NPQRST."
+  ; (perf-1104, Zeke's hotspot test) the page has to say WHERE the invite comes from, and Browse is the big obvious button —
+  ; the key box is the fallback underneath it
+  ${NSD_CreateLabel} 0 0 100% 20u "Zeke sends you YOURNAME.irisinvite (on Discord or by text) — your own invite file. Put it in the same folder as this Setup and it loads by itself, or Browse to it:"
   Pop $0
-  ${NSD_CreateText} 0 28u 70% 14u "$Key"
-  Pop $KeyField
-  ${NSD_CreateButton} 72% 27u 28% 16u "Load invite file…"
+  ${NSD_CreateButton} 0 22u 100% 20u "Browse for your .irisinvite file…"
   Pop $0
   ${NSD_OnClick} $0 OnLoadBundle
-  ${NSD_CreateLabel} 0 48u 100% 30u ""
+  ${NSD_CreateLabel} 0 46u 100% 18u ""
   Pop $BundleLabel
-  ${NSD_CreateLabel} 0 82u 100% 10u "Server (filled in from your invite — leave it unless Iris tells you otherwise):"
+  ${NSD_CreateLabel} 0 66u 100% 10u "No file? Paste the invite key instead (18 letters/numbers, like ABCDEF-GHJKLM-NPQRST):"
   Pop $0
-  ${NSD_CreateText} 0 94u 70% 14u "$Join"
+  ${NSD_CreateText} 0 77u 70% 14u "$Key"
+  Pop $KeyField
+  ${NSD_CreateLabel} 0 96u 100% 10u "Server (filled in from your invite — leave it unless Iris tells you otherwise):"
+  Pop $0
+  ${NSD_CreateText} 0 107u 70% 14u "$Join"
   Pop $JoinField
   Call ShowBundle
   ${NSD_SetFocus} $KeyField
@@ -299,7 +303,7 @@ Function ShowBundle
   ${ElseIf} $Kept == 1
     ${NSD_SetText} $BundleLabel "Your invite from the copy already installed is kept (key + server).$\r$\nJust click Next to update ${APP}."
   ${Else}
-    ${NSD_SetText} $BundleLabel ""
+    ${NSD_SetText} $BundleLabel "No invite file found next to Setup yet — Browse to it (saved from Discord or a text, it's usually in your Downloads folder)."
   ${EndIf}
 FunctionEnd
 
