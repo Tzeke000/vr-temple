@@ -189,7 +189,7 @@ func _choices(label: String, id: String, items: Array, current: Variant, apply: 
 ## ---------- pages ----------
 func _page_welcome() -> void:
 	_para("Welcome to VR Iris!", 22, ACCENT)
-	_para("Five quick steps: your name, your avatar, your height, comfort, and which buttons do what. About a minute — and you can change all of it later in Settings.")
+	_para("Six quick steps: your name, your avatar, your height, comfort, which buttons do what, and whether to share performance info. About a minute — and you can change all of it later in Settings.")
 	if vr:
 		_para("Point at a button with your RIGHT controller and pull the TRIGGER to press it.", 17, OK_C)
 	else:
@@ -323,18 +323,28 @@ func _page_controls() -> void:
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.size_flags_horizontal = Control.SIZE_EXPAND_FILL; d.custom_minimum_size = Vector2(300, 0)
 		grid.add_child(k); grid.add_child(d)
 
+## (perf-1104) OPT-IN: No is pre-picked (nothing is sent unless they press Yes); Settings ▸ Online changes it later
+const PerfReportRef := preload("res://scripts/perf_report.gd")
+func _page_share() -> void:
+	_para(PerfReportRef.QUESTION, 20)
+	_choices("", "share", [[false, "No thanks"], [true, "Yes, share"]], bool(Settings.get_value("privacy", "perf_reports")),
+		func(v): Settings.set_value("privacy", "perf_reports", v))
+	_para(PerfReportRef.WHAT, 15, Color(1, 1, 1, 0.75))
+	_para("Your PC, your choice — it shows how the game runs on different machines, so it can run well on more of them. Change it any time: Settings ▸ Online.", 14, Color(1, 1, 1, 0.55))
+
 func _page_done() -> void:
 	_para("You're set!", 22, ACCENT)
 	var turn := "%s turn%s" % [Settings.get_value("comfort", "turn_mode"), (" %d°" % int(float(Settings.get_value("comfort", "snap_angle")))) if Settings.get_value("comfort", "turn_mode") == "snap" else ""]
 	_para("Name: %s\nAvatar: %s\nHeight: %.2f m%s" % [Settings.get_value("profile", "name"), pretty_avatar(str(Settings.get_value("profile", "avatar"))),
-		float(Settings.get_value("profile", "height_m")), ("\nComfort: %s, %s" % [turn, "vignette on" if Settings.get_value("comfort", "vignette") else "vignette off"]) if vr else ""])
+		float(Settings.get_value("profile", "height_m")), ("\nComfort: %s, %s" % [turn, "vignette on" if Settings.get_value("comfort", "vignette") else "vignette off"]) if vr else ""]
+		+ "\nPerformance info: %s" % ("shared" if bool(Settings.get_value("privacy", "perf_reports")) else "not shared"))
 	var where := "wrist menu ▸ Menu, or the left ≡ button" if vr else "Esc or Tab"
 	_para("Change any of it in Settings (%s) ▸ You ▸ Run setup again." % where, 15, Color(1, 1, 1, 0.7))
 	if Net.join_file != "" or Net.arg("join") != "":
 		_para("Press Finish to join the temple.", 17, OK_C)
 
 ## ---------- test hooks ----------
-## IRIS_SETUP_AUTO: "name=Tess;avatar=anna;turn=smooth;height=1.80;back;finish" — every action PRESSES the real button
+## IRIS_SETUP_AUTO: "name=Tess;avatar=anna;turn=smooth;height=1.80;share=yes;back;finish" — every action PRESSES the real button
 ## (same signal a click fires), one per ~0.6 s, so the page logic is exercised end to end. Steps not named just press Next.
 func _autodrive(spec: String) -> void:
 	var want := {}
@@ -362,6 +372,9 @@ func _autodrive(spec: String) -> void:
 			"comfort":
 				var b2 := _page.find_child("wiz_turn_" + str(want.get("turn", "")), true, false) as Button
 				if b2 and not b2.button_pressed: _press(b2); continue
+			"share":                                # share=yes|no (perf-1104)
+				var b3 := _page.find_child("wiz_share_" + ("true" if want.get("share", "") == "yes" else "false"), true, false) as Button
+				if want.has("share") and b3 and not b3.button_pressed: _press(b3); continue
 		_press(_next)
 
 func _press(b: Button) -> void:

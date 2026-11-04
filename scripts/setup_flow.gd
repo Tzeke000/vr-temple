@@ -2,17 +2,18 @@ class_name SetupFlow extends RefCounted
 ## FIRST-LAUNCH SETUP (friends-1103, Zeke 11-03: "the first launch runs a VR setup wizard — choose avatar, make username,
 ## calibrate height and other stuff, with button layouts that make sense"). The wizard's STATE MACHINE + the checks, no UI
 ## (setup_wizard.gd draws it; harness/unit/setup_unit.gd drives this headless). Steps, in order:
-##   welcome → name → avatar → body → comfort → controls → done
+##   welcome → name → avatar → body → comfort → controls → share → done
+## (perf-1104) "share": opt in to anonymous performance reports (perf_report.gd) — No is pre-picked, Next keeps it
 ## Back goes one step back (never past welcome), Next only when the step is valid (the name step needs a good name), Skip
 ## (body only) moves on with nothing measured, "Skip setup" (any step) ends it keeping what was already applied.
 ## The same steps flat and in VR; what a step SHOWS differs (VR: measure your height / snap turn / Touch buttons;
 ## desktop: a height slider / mouse feel / the keyboard).
 
 const VERSION := 1                                  ## bump to show a changed wizard again to everyone (Settings setup/version)
-const STEPS := ["welcome", "name", "avatar", "body", "comfort", "controls", "done"]
+const STEPS := ["welcome", "name", "avatar", "body", "comfort", "controls", "share", "done"]
 const SKIPPABLE := ["body"]                         ## steps with their own Skip (nothing measured)
 const TITLES := {"welcome": "Welcome", "name": "Your name", "avatar": "Your avatar", "body": "Your height",
-	"comfort": "Comfort", "controls": "Controls", "done": "All set"}
+	"comfort": "Comfort", "controls": "Controls", "share": "Sharing", "done": "All set"}
 
 ## ---- usernames: what other players see over your head. Identity still comes from the INVITE (net.gd: the server
 ## decides who you are; this is a display name the server may refuse — then you show as your invite name).
