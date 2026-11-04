@@ -46,8 +46,8 @@ var model_part := ""                     # MODEL PARTS (10-24, Zeke's Meshy prop
 ## for a compound it then keeps ≤ 4 of the pieces' contacts, and which 4 depends on the pose: the dinner plate set down
 ## turned 5–30/90/135° came to rest TILTED 2.9° with its foot 2.8 mm into the table (bare Jolt, probes/s7b_yaw.gd), 0°/45°/
 ## 180° flat. In game Impacts switched reports on while it moved and off once slow ⇒ reduction flipped with them ⇒ it
-## rocked rim to rim for 10 s+. With reports on it rests flat at every yaw (≤ 0.1 mm, ≤ 0.08°). Single-piece colliders
-## (balls, fruit — the slow rollers bug pass 2 measured) keep 0.
+## rocked rim to rim for 10 s+. With reports on it rests flat at every yaw (≤ 0.1 mm, ≤ 0.08°). Only flat dishes
+## (_decide_rest_reports), and only while touching something (impacts.gd _rest_reports); everything else keeps 0.
 var rest_reports := 0
 var mass_kg := 0.0                       # > 0: the real-world mass (a model's hull-volume estimate is only a guess)
 var com_local := Vector3.INF             # finite: a custom centre of mass (a sword balances just in front of its guard)
@@ -1227,7 +1227,16 @@ func _apply_vis() -> void:
 			var hull := ConvexPolygonShape3D.new(); hull.points = pts; hull.margin = 0.002
 			var cs := CollisionShape3D.new(); cs.shape = hull; add_child(cs)
 
+var _multi_piece := false
 func _compound_rest() -> void:
+	if _multi_piece: return
+	_multi_piece = true
+	_decide_rest_reports.call_deferred()             # (once the build has set `size`)
+## only a FLAT DISH (collider height < ¼ of its footprint: the plate 2.5 × 27 cm) keeps them — measured: the plate needs it,
+## the bowl rests within 0.7 mm either way, and a thin-walled pint glass with reduction OFF while slow pops (a bounce that
+## came back faster than it went in, then it tipped off the table: breaktest B1 broke 3/3)
+func _decide_rest_reports() -> void:
+	if size.y >= 0.25 * minf(size.x, size.z): return
 	rest_reports = 8
 	if max_contacts_reported < rest_reports: max_contacts_reported = rest_reports
 

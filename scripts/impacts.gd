@@ -135,7 +135,7 @@ func _physics_process_body(delta: float) -> void:
 		if (p.freeze and not p.follow_moved and not _prev_v.has(id)) or (not p.freeze and p.sleeping and not _prev_v.has(id)):
 			_active.erase(id); p._watched = false
 			if not p.freeze: _rested[id] = true
-			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = int(p.get("rest_reports") if p.get("rest_reports") != null else 0)   # asleep: stop paying for contact reports (a compound keeps Jolt's, prop.gd rest_reports)
+			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = _rest_reports(p)   # asleep: stop paying for contact reports (a resting compound keeps Jolt's: prop.gd rest_reports)
 			continue
 		# cheap skips first (this loop runs over every prop, every tick): a sleeping body I simulate, or a followed copy
 		# that the network playback didn't move this tick, has nothing to hear
@@ -170,7 +170,7 @@ func _physics_process_body(delta: float) -> void:
 			var need_cm: bool = held or v.length_squared() > Props.CLAIM_SPEED * Props.CLAIM_SPEED
 			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 8
 			elif not need_cm and p.contact_monitor and v.length_squared() < Props.CLAIM_SPEED * Props.CLAIM_SPEED * 0.5:
-				p.contact_monitor = false; p.max_contacts_reported = int(p.get("rest_reports") if p.get("rest_reports") != null else 0)     # (Jolt keeps reporting while max_contacts_reported > 0 — a compound keeps it: no manifold-reduction flip, prop.gd rest_reports)
+				p.contact_monitor = false; p.max_contacts_reported = _rest_reports(p)     # (Jolt keeps reporting while max_contacts_reported > 0)
 		var pv: Vector3 = _prev_v.get(id, Vector3.ZERO if (_rested.has(id) and not p.freeze) else v)
 		var pv2: Vector3 = _prev2_v.get(id, pv)
 		_rested.erase(id)
@@ -215,6 +215,16 @@ func _physics_process_body(delta: float) -> void:
 ## WHAT did it hit? (breakage depends on BOTH things — Zeke 10-24). Contacts if they're being reported, else a quick
 ## overlap query with its own shapes grown 1.5 cm; prefer the body on the side the velocity change came FROM.
 ## → the other node (a prop, a person's hand/body, a static surface) or null
+## (bugpass-1104) the reports a SLOW prop keeps: a compound collider (prop.gd rest_reports) keeps them while it TOUCHES
+## something — resting, so Jolt's manifold reduction never comes back on under it (the turned plate rocked, shapes S7c) —
+## and drops them in the air like everything else (kept at a bounce's apex, the pint glass's next bounce came back FASTER
+## than it went in: 1.2 → ~1.9 m/s, it tipped off the table — breaktest B1)
+static func _rest_reports(p) -> int:
+	var r := int(p.get("rest_reports") if p.get("rest_reports") != null else 0)
+	if r <= 0 or p.max_contacts_reported <= 0: return 0
+	var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+	return r if st != null and st.get_contact_count() > 0 else 0
+
 func hit_by(p, dvv: Vector3) -> Object:
 	var cands: Array = []
 	if p.contact_monitor: cands = p.get_colliding_bodies()
