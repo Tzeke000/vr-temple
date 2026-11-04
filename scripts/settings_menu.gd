@@ -11,6 +11,7 @@ signal close_requested
 signal text_focus(on: bool)               ## a text field gained / lost focus (rig_xr.gd shows the VR keyboard)
 
 const ACCENT := Color(0.72, 0.55, 1.0)
+const PerfReportRef := preload("res://scripts/perf_report.gd")
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(560, 0)
@@ -54,7 +55,7 @@ func _ready() -> void:
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
 	_check(p, "Invert mouse Y", "input", "invert_y")
 	# (friends-1103) the first-launch wizard again — at the END of the page: the rows above keep their places
-	var rs := _btn("Run setup again (name, avatar, height, comfort, controls)", func(): start_wizard(_in_vr()))
+	var rs := _btn("Run setup again (name, avatar, height, comfort, controls, sharing)", func(): start_wizard(_in_vr()))
 	rs.name = "RunSetup"; p.add_child(rs)
 
 	p = _page(tabs, "Online")
@@ -72,6 +73,10 @@ func _ready() -> void:
 	Net.status_changed.connect(func(t: String): st.text = "Status: " + t)
 	_text(p, "Host code (optional)", "net", "admin_code")
 	_check(p, "Personal space (people right up close fade out)", "social", "personal_space")
+	# (perf-1104) the opt-in the setup wizard asked about — same words, changeable any time
+	_check(p, "Share performance info (anonymous — helps improve the game)", "privacy", "perf_reports")
+	var pw := Label.new(); pw.name = "PerfWhat"; pw.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; pw.text = PerfReportRef.WHAT
+	pw.add_theme_font_size_override("font_size", 13); pw.add_theme_color_override("font_color", Color(1, 1, 1, 0.6)); p.add_child(pw)
 	var roster := VBoxContainer.new(); p.add_child(roster)
 	var rebuild := func():
 		for c in roster.get_children(): c.queue_free()

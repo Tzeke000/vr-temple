@@ -33,6 +33,7 @@ const DEFAULTS := {
 	"archery": {"rest_side": "draw_hand"},       ## arrow side: draw_hand (Zeke 10-26, thumb-draw) | bow_hand (Western 3-finger)
 	"powers": {"power": ""},                     ## my chosen superpower (powers.gd LIST) — the server still decides
 	"setup": {"done": false, "version": 0, "skipped": false},   ## (friends-1103) the first-launch wizard (setup_wizard.gd)
+	"privacy": {"perf_reports": false, "perf_reports_asked": false},          ## (perf-1104) share an anonymous performance report (perf_report.gd) — OFF unless the player says yes
 }
 
 var _cfg := ConfigFile.new()

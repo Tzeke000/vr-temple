@@ -83,6 +83,7 @@ var _dropped := false            ## lost the server while online — the next we
 
 func _ready() -> void:
 	powers = Node.new(); powers.set_script(load("res://scripts/powers.gd")); powers.name = "Powers"; add_child(powers)
+	var pr := Node.new(); pr.set_script(load("res://scripts/perf_report.gd")); pr.name = "PerfReport"; add_child(pr)   # (perf-1104) opt-in reports
 	_load_social()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)

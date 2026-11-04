@@ -16,6 +16,8 @@ const MEM_EVERY_S := 5.0
 const VRAM_BUDGET_MB := 5500.0           ## the tower's GPU has more; a friend's 6 GB card is the floor we plan for
 const RAM_LOW_MB := 1024.0
 var crashed_last_time := false
+var last_session := "ok"                  ## (perf-1104) how the last session ended: ok | crash | hang (a hang report newer than its lock)
+var hang_dir := "user://hang_reports"     ## (= hang_watchdog.gd reports_dir)
 var crash_report := ""
 var governor: Node
 var mem_warned := false
@@ -44,6 +46,7 @@ func clean_exit() -> void:
 func _check_last_session() -> void:
 	if not FileAccess.file_exists(lock_path): return
 	crashed_last_time = true
+	last_session = "hang" if hang_since(FileAccess.get_modified_time(lock_path)) else "crash"
 	var last := _previous_log()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(reports_dir))
 	if last != "":
@@ -51,6 +54,14 @@ func _check_last_session() -> void:
 		DirAccess.copy_absolute(ProjectSettings.globalize_path(last), ProjectSettings.globalize_path(crash_report))
 	print("[guard] the last session didn't close cleanly — its log kept as %s" % (crash_report if crash_report != "" else "(no log found)"))
 	_tell.call_deferred("the game closed unexpectedly last time — its log is saved (crash_reports) for Iris to look at")
+
+## a watchdog hang_*.txt written at/after `t` (unix s) = that session froze and never came back (a stall_ came back)
+func hang_since(t: int) -> bool:
+	var d := DirAccess.open(hang_dir)
+	if d == null: return false
+	for fn in d.get_files():
+		if fn.begins_with("hang_") and FileAccess.get_modified_time(hang_dir.path_join(fn)) >= t: return true
+	return false
 
 ## the newest rotated log (godot<date>.log) = the previous session's (this session writes godot.log)
 func _previous_log() -> String:
