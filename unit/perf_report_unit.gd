@@ -70,6 +70,9 @@ func client_tests(S) -> void:
 	pr.sample_s = 0.3
 	await create_timer(0.8).timeout
 	t("P2 sharing OFF: nothing is sent after the window (no bytes, not marked sent)", got.is_empty() and not pr.sent, str(got.size()))
+	var n_ft: int = pr._ft.size()
+	await create_timer(0.3).timeout
+	t("P2b past the window nothing more is recorded (the frame list never grows for a player who said no)", pr._ft.size() == n_ft and n_ft > 0, "%d → %d" % [n_ft, pr._ft.size()])
 	S.set_value("privacy", "perf_reports", true)
 	await create_timer(0.3).timeout
 	t("P3 turned ON later in the session: ONE report goes then", got.size() == 1 and pr.sent, str(got.size()))
