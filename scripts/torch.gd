@@ -21,6 +21,8 @@ func _ready() -> void:
 	add_child(cup); Solid.decor(cup)
 	var flame_at := Vector3(0, 0.5, 0.27)
 	add_child(_flame(flame_at))
+	var fp := Node3D.new(); fp.name = "FlamePoint"; fp.position = flame_at; fp.add_to_group("fire_static")   # (fire-1104) a static flame: Fire lights what's held in it
+	add_child(fp)
 	_light = OmniLight3D.new(); _light.light_color = Color(1.0, 0.58, 0.28); _light.omni_range = 10.0
 	_light.light_energy = 1.8; _light.position = flame_at + Vector3(0, 0.1, 0.05)
 	_light.shadow_enabled = false

@@ -58,6 +58,10 @@ func _ready() -> void:
 	for i in 6:
 		var at := Vector3(0.6 + (i % 3) * 0.48, 0.21 + (i / 3) * 0.425, 0.4)
 		_prop("pp_crate_%d" % i, "box", "wood", Vector3(0.42, 0.42, 0.42), Color(0.55, 0.4, 0.25), at, 0.3)
+	# --- (fire-1104) FAST FUEL beside the crates: three cardboard boxes + a stack of paper (fire.gd — a relic torch lights them) ---
+	for i in 3:
+		_prop("pp_box_%d" % i, "box", "cardboard", Vector3(0.36, 0.3, 0.3), Color(0.66, 0.5, 0.32), Vector3(0.2 + i * 0.46, 0.151, 1.55), 0.06)
+	_prop("pp_paper", "box", "paper", Vector3(0.3, 0.06, 0.21), Color(0.93, 0.92, 0.88), Vector3(1.6, 0.031, 1.55), 1.0)
 	# --- throwing range: tin cans on a stone shelf, throwables at the line ---
 	# (10-27, Zeke+Vale spec §7 P2 "can pyramid too small/sparse for throwing practice; the cans reset but the balls can't"):
 	# a carnival "tin can alley" pyramid — TEN cans 4-3-2-1 (the classic count) of a real #2½ food can, 401×411 =

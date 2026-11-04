@@ -1326,6 +1326,22 @@ func _handle(r: Dictionary) -> Dictionary:
 		"joints":                             # the hinge garden: door / lever (+ lamp) / seesaw / swing
 			var jg = Net.world.get_node_or_null("JointGarden") if Net.world else null
 			return {"ok": jg != null, "joints": jg.state() if jg else {}}
+		"fire":                               # (fire-1104) burn states (fire.gd): {"all": true} = every flammable; {"op": …} = TEST ops
+			if r.has("douse_local"):          # (tests, any peer) what my own pour landing on a prop sends: Fire.douse_local → the server
+				var dp = Props._props.get(str(r.douse_local))  #   clamps it (rate + reach) exactly as a real stream's (mp/firemp F6b)
+				Fire.douse_local(dp, float(r.get("l", 0.3)))
+				return {"ok": dp != null}
+			if r.has("op"):                   #   (ignite / douse / igniter / pin / unpin / reset / torch / crates) — offline or the server only
+				if Net.online() and not Net.is_server: return {"ok": false, "error": "fire test ops: offline / server only"}
+				return Fire.test_op(r)
+			var fst: Dictionary = Fire.state(bool(r.get("all", false))); fst["ok"] = true
+			return fst
+		"ignite":                             # (fire-1104) OFFLINE TESTS ONLY: set a flammable prop burning
+			if Net.online(): return {"ok": false}
+			return Fire.test_op({"op": "ignite", "prop": r.get("prop", "")})
+		"douse":                              # (fire-1104) OFFLINE TESTS ONLY: pour {"l"} litres onto a prop
+			if Net.online(): return {"ok": false}
+			return Fire.test_op({"op": "douse", "prop": r.get("prop", ""), "l": r.get("l", 0.3)})
 		"impacts":                            # what I've heard hit something (material, how hard): the impact system
 			var out := {"ok": true, "count": Impacts.count, "heard": Impacts.heard.slice(-int(r.get("n", 8))), "broken": Breaks.broken.keys(), "breaks": Breaks.count, "judged": Breaks.judged.slice(-int(r.get("n", 8))), "rollers": Impacts.rollers_state()}
 			if r.get("clear_judged", false): Breaks.judged.clear()          # (bugpass2, tests) the next read = only what came after

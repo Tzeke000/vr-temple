@@ -124,6 +124,7 @@ func _ready() -> void:
 	_dj_row(p)
 	_check(p, "Art-Net in (QLC+ drives the stage lights)", "audio", "artnet_in")
 	_check(p, "Reduce flashing (no strobes — photosensitivity)", "comfort", "reduce_flashing")
+	_check(p, "Fire flicker (off = steady firelight)", "comfort", "fire_flicker")      # (fire-1104) fire_fx.gd + torch_fire.gd
 	_check(p, "Physical holding (held things hit walls, heavy things lag — off = rigid)", "comfort", "physics_hold")
 
 	p = _page(tabs, "Graphics")

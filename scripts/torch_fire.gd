@@ -79,6 +79,7 @@ static func _additive() -> StandardMaterial3D:
 func _process(delta: float) -> void:
 	_t += delta
 	var n := _noise.get_noise_1d(_t) * 0.6 + _noise.get_noise_1d(_t * 4.3 + 50.0) * 0.3
-	light.light_energy = energy * (1.0 + n * 0.55)
+	# (fire-1104 comfort, research §5: < 3 Hz, ≤ ±30 %) — was n·0.55 (≈ ±50 %); Settings ▸ Comfort ▸ Fire flicker off = steady
+	light.light_energy = energy * (1.0 + n * (0.3 if Settings.get_value("comfort", "fire_flicker") != false else 0.0))
 	light.position = Vector3(n * 0.025, 0.08 + n * 0.02, 0)
 	flicker_min = min(flicker_min, light.light_energy); flicker_max = max(flicker_max, light.light_energy)

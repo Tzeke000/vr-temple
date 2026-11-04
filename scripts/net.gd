@@ -1028,6 +1028,7 @@ func _admit(id: int, a: Dictionary) -> void:
 	Build.send_all_to(id)              # built pieces must exist before the props snapshot names them
 	Water.send_all_to(id)
 	Breaks.send_all_to(id)
+	Fire.send_all_to(id)                # (fire-1104) what is burning / ash / doused right now, torches that are out
 	DJ._dj_is.rpc_id(id, DJ.dj_peer)
 	var shw = get_tree().get_first_node_in_group("stage_show")
 	if shw: DJ._show_down.rpc_id(id, {"look": shw.look, "lasers": shw.lasers_on, "speed": shw.shared_speed})   # (+ build speed, sweep 4 #12)

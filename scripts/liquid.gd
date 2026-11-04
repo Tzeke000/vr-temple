@@ -70,6 +70,7 @@ var pouring := 0.0                   # m³/s right now (for looks + tests)
 var poured_into := ""
 var lands := Vector3.ZERO           # where the stream ends (tests + me)
 var land_kind := ""                  # vessel | pool | surface | air
+var _hit_col: Object = null         # (fire-1104) what the stream's end hit (a burning prop ⇒ Fire.douse_local)
 var immersed := false                # my mouth is under a pool's surface right now
 var _imm_t := -10.0                  # when I last was (the server checks pool fills against it)
 var lip_r := 0.0                     # the stream's radius at the lip (tests)
@@ -307,6 +308,9 @@ func _tick(delta: float) -> void:
 			_PP.add("liquid.catcher", Time.get_ticks_usec() - tc)
 			if dst: poured_into = dst.id; land_kind = "vessel"
 			if is_mine(): Water.transfer(self, dst, dv)
+			# (fire-1104) a stream landing ON a prop that is burning or smoking puts it out (Fire clamps + syncs it)
+			if dst == null and land_kind == "surface" and is_mine() and is_instance_valid(_hit_col) and _hit_col.get("prop_id") != null:
+				Fire.douse_local(_hit_col, dv * 1000.0)
 			# a stream that hits a table / the floor makes a PUDDLE there (every peer draws its own — looks only)
 			if dst == null and land_kind == "surface" and _hit_static:
 				var ta := Time.get_ticks_usec()
@@ -355,7 +359,7 @@ func _stream_path(head: float) -> Array:
 	var s0: float = clamp(sqrt(2.0 * Strength.G * head), 0.15, 1.2)              # Torricelli
 	var v0: Vector3 = (out.normalized() if out.length() > 1e-4 else Vector3.FORWARD) * s0
 	var pts := [lip]; var p := lip; var v := v0
-	_path_v = [s0]; _hit_static = false; _hit_n = Vector3.UP; land_kind = "air"
+	_path_v = [s0]; _hit_static = false; _hit_col = null; _hit_n = Vector3.UP; land_kind = "air"
 	var space := get_world_3d().direct_space_state
 	for i in 18:
 		var dt := 0.035
@@ -371,6 +375,7 @@ func _stream_path(head: float) -> Array:
 			pts.append(h.position); _path_v.append(v.length()); land_kind = "surface"
 			_hit_n = h.normal
 			var col = h.collider
+			_hit_col = col
 			_hit_static = col is StaticBody3D or col is CSGShape3D     # puddles only on the world (a table, the floor), never on a prop that may move
 			return pts
 		pts.append(np); _path_v.append(v.length()); p = np

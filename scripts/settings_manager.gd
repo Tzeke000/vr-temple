@@ -23,7 +23,7 @@ const DEFAULTS := {
 		"preset": "auto", "renderer": "auto", "gpu_seen": "", "auto_pick": ""},   ## (11-02) GPU auto-detect: gpu_profile.gd + auto_graphics() below
 	"boot": {"last_load_s": 0.0, "loads_ok": 0},  ## (11-02) the loading screen's "last time this took ~N s" (client_load.gd)
 	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
-		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "physics_hold": true,
+		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "fire_flicker": true, "physics_hold": true,
 		"web_mode": "swing",
 		"run_mode": "both", "run_dir": "blend", "run_needs_stick": true, "sprint_speed": 6.0, "floor_offset_m": 0.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
 	"input": {"mouse_sens": 1.0, "invert_y": false, "key_turn": "smooth", "key_turn_speed": 120.0, "key_snap_angle": 45.0},   ## key_turn* (desktop-1103): the arrow keys turn you (player_flat.gd)
