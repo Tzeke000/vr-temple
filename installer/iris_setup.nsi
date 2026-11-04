@@ -76,7 +76,7 @@ Var XRNote         ; the Finish page's line about the PC's OpenXR runtime (the V
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP}"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP} for you and puts a shortcut on your desktop.$\r$\n$\r$\nHave your INVITE ready — the key you were sent (or the .irisinvite file). It's what lets you into the temple.$\r$\n$\r$\n(If Windows showed a blue $\"Windows protected your PC$\" box before this: that's because this small private setup isn't code-signed — $\"More info$\" → $\"Run anyway$\" is the right answer for a file you got from Zeke.)$\r$\n$\r$\nClick Next to continue."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP} for you and puts a shortcut on your desktop.$\r$\n$\r$\nHave your INVITE ready: the .irisinvite file ZEKE sent you (Discord or text). Easiest: save it in the SAME FOLDER as this Setup and it loads by itself. It's what lets you into the temple.$\r$\n$\r$\n(If Windows showed a blue $\"Windows protected your PC$\" box before this: that's because this small private setup isn't code-signed — $\"More info$\" → $\"Run anyway$\" is the right answer for a file you got from Zeke.)$\r$\n$\r$\nClick Next to continue."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom InvitePage InvitePageLeave
@@ -240,7 +240,7 @@ Function InvitePage
   !insertmacro MUI_HEADER_TEXT "Your invite" "The key that lets you into the temple."
   nsDialogs::Create 1018
   Pop $0
-  ${NSD_CreateLabel} 0 0 100% 24u "Paste the invite key Iris sent you — 18 letters/numbers like ABCDEF-GHJKLM-NPQRST (spaces, dashes and lower case are fine). Or load the invite file you were sent."
+  ${NSD_CreateLabel} 0 0 100% 24u "Load the .irisinvite file Zeke sent you (Browse below — or put it next to Setup and run Setup again). No file? Paste the invite key instead: 18 letters/numbers like ABCDEF-GHJKLM-NPQRST."
   Pop $0
   ${NSD_CreateText} 0 28u 70% 14u "$Key"
   Pop $KeyField

@@ -48,3 +48,6 @@ xr/throw      T1    # WATCH (bugpass4 11-02): "light can leaves at 0.4–1.25 ×
 #   the can 4.60 vs the hand read 3.60 off two aliased probe lines). WATCH: at 15 fps the release is ~2 frames into the swing
 xr/throw      T3    # WATCH (bugpass4): fails only together with T1 (same run), 11-02
 mp/hear      H5    # DEPENDENCY (night-1103): the WHERE line comes from IRIS branch vr-spatial-1102's vr_hear.py — fails on IRIS master until that merges; IRIS_REPO=<that checkout> vr.sh mp hear → 18/18, 11-03
+xr/mech       F2    # FLAKE (11-03): "grip on the flag holds a bit of it" — 1/3 on main AND branches (frbisect + kylecrouch runs); not a regression signal on its own
+xr/mech       F3    # FLAKE (11-03): fails together with F2 (same flag-grip case), same rate
+mp/eyeclear   *     # WATCH (11-03): crashed once parsing its pose dump under full-regress load (kylecrouch regress), 2/0 alone — rerun before calling it new
