@@ -148,6 +148,11 @@ func _build_next() -> void:
 			_ensure(id, e.p, true); _overlay(id, e.p, true); return
 		if int(e.state) == FIRE.SMOKING: _ensure(id, e.p, false); return
 
+func forget(id: String) -> void:                         # its prop was freed (fire.gd)
+	_queue.erase(id); overlaid.erase(id)
+	var f: Dictionary = fx.get(id, {})
+	if not f.is_empty(): f.node.queue_free(); fx.erase(id)
+
 func on_torch(_tid: String, lit: bool) -> void:
 	pass                                                         # (fire.gd hides/shows the torch's own Fire node)
 
@@ -261,7 +266,7 @@ func _assign_lights(F) -> void:
 	var cl: Array = []                                           # [pos·w sum, w sum, score]
 	for id in F.E:
 		var e: Dictionary = F.E[id]
-		if int(e.state) != FIRE.BURNING or not e.p.visible: continue
+		if int(e.state) != FIRE.BURNING or not is_instance_valid(e.p) or not e.p.visible: continue
 		var c: Vector3 = F._centre(e); var w: float = maxf(e.ab.size.x * e.ab.size.z, 0.02) * F._grow(e)
 		var hit := false
 		for k in cl:

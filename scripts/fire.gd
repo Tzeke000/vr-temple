@@ -120,7 +120,7 @@ func _scan() -> void:
 		if fl != null and fl.get("light") != null: torches[id] = {"p": p, "fire": fl, "lit": true}; continue
 		if _flammable(p): E[id] = _entry(p, family_of(p))
 	for id in E.keys():
-		if not Props._props.has(id) or not is_instance_valid(E[id].p): E.erase(id)
+		if not Props._props.has(id) or not is_instance_valid(E[id].p): _forget(id)
 	if statics.is_empty():
 		for sn in get_tree().get_nodes_in_group("fire_static"): statics.append((sn as Node3D).global_position)
 	_ids = E.keys()
@@ -209,6 +209,23 @@ var _active := {}                   ## id → entry: heating / smoking / wet / d
 var _prof := false
 var _pt := {}
 
+## every registered prop still alive? (cheap: Props unregisters what it frees; a size mismatch or a freed _ids entry = look)
+func _dead_checked() -> bool:
+	if Props._props.size() != _seen: _seen = -1; return false
+	for i in range(_rr, _ids.size(), IDLE_EVERY):
+		var e = E.get(_ids[i])
+		if e != null and not is_instance_valid(e.p): return false
+	for id in _active: if not is_instance_valid(_active[id].p): return false
+	for id in _burning: if not is_instance_valid(_burning[id].p): return false
+	return true
+
+func _forget(id: String) -> void:
+	var e = E.get(id)
+	if e != null: _unplace(e)
+	E.erase(id); _active.erase(id); _burning.erase(id); _ash.erase(id); _dirty.erase(id)
+	_ids.erase(id)
+	if fx: fx.forget(id)
+
 ## an entry's pose this tick + its bucket
 func _place(e: Dictionary) -> void:
 	_refresh(e)
@@ -256,6 +273,10 @@ func _tick(dt: float) -> void:
 	if _prof: _pt.s = Time.get_ticks_usec()
 	_tickn += 1
 	var t := now()
+	# a prop freed since the last look (a test sphere, a deleted build): forget it before anything reads it
+	if not _dead_checked():
+		for id in E.keys():
+			if not is_instance_valid(E[id].p): _forget(id)
 	# poses: a fifth of everyone (round-robin) + everything heating/burning
 	_rr = (_rr + 1) % IDLE_EVERY
 	for i in range(_rr, _ids.size(), IDLE_EVERY):
@@ -280,7 +301,7 @@ func _tick(dt: float) -> void:
 		var L2: float = s.L * s.L; var top: float = s.top
 		for nb in s.nb:
 			var n: Dictionary = nb
-			if n.state == BURNING or n.state == ASH or not n.p.visible: continue
+			if n.state == BURNING or n.state == ASH or not is_instance_valid(n.p) or not n.p.visible: continue
 			var key: String = s.p.prop_id + "|" + n.p.prop_id
 			var gc = _gaps.get(key)
 			var d: float
@@ -551,6 +572,7 @@ func state(all := false) -> Dictionary:
 	var counts := {}
 	for id in E:
 		var e: Dictionary = E[id]
+		if not is_instance_valid(e.p): continue
 		counts[NAMES[e.state]] = int(counts.get(NAMES[e.state], 0)) + 1
 		if all or e.state != COLD or float(e.heat) > 0.0:
 			props[id] = {"fam": e.fam, "state": NAMES[e.state], "heat": snappedf(float(e.heat), 0.001), "fuel": snappedf(float(e.fuel), 0.001),
