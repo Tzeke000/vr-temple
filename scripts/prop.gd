@@ -41,6 +41,14 @@ var jointed := false                     # on a hinge/joint (door, lever, seesaw
                                          # you swing it, you don't lift it (no lift limit, no gravity compensation)
 var model_part := ""                     # MODEL PARTS (10-24, Zeke's Meshy props): keep only this named node of the model (+ its
                                          # COL_<part>_* pieces) — e.g. one ring of the gyroscope, the chest's lid
+## (bugpass-1104, shapes S7b) contact reports kept on AT REST for a collider of several convex pieces. Godot's Jolt turns
+## manifold reduction ON for a body that reports nothing (jolt_body_3d.cpp: mUseManifoldReduction = !reports_contacts());
+## for a compound it then keeps ≤ 4 of the pieces' contacts, and which 4 depends on the pose: the dinner plate set down
+## turned 5–30/90/135° came to rest TILTED 2.9° with its foot 2.8 mm into the table (bare Jolt, probes/s7b_yaw.gd), 0°/45°/
+## 180° flat. In game Impacts switched reports on while it moved and off once slow ⇒ reduction flipped with them ⇒ it
+## rocked rim to rim for 10 s+. With reports on it rests flat at every yaw (≤ 0.1 mm, ≤ 0.08°). Single-piece colliders
+## (balls, fruit — the slow rollers bug pass 2 measured) keep 0.
+var rest_reports := 0
 var mass_kg := 0.0                       # > 0: the real-world mass (a model's hull-volume estimate is only a guess)
 var com_local := Vector3.INF             # finite: a custom centre of mass (a sword balances just in front of its guard)
 var mass_model: Array = []               # (10-27) the REAL mass distribution of a composite thing, in my frame — rods
@@ -1017,6 +1025,7 @@ func _build_model() -> void:
 			var h1 := mi.mesh.create_convex_shape(true, true) as ConvexPolygonShape3D
 			if h1 == null: continue
 			pieces = [h1.points]
+		if pieces.size() >= 2: _compound_rest()
 		for hp in pieces:
 			var pts: PackedVector3Array = (hp as PackedVector3Array).duplicate()
 			for i in pts.size(): pts[i] = pts[i] * sc
@@ -1207,6 +1216,7 @@ func _apply_vis() -> void:
 	for mi in inst.find_children("*", "MeshInstance3D", true, false):
 		var pieces: Array = model_hulls(vis_model, str(inst.get_path_to(mi)))
 		if pieces.is_empty(): continue
+		if pieces.size() >= 2: _compound_rest()
 		if not swapped:
 			for c in get_children(): if c is CollisionShape3D: remove_child(c); c.queue_free()
 			swapped = true
@@ -1216,6 +1226,10 @@ func _apply_vis() -> void:
 			for q in (hp as PackedVector3Array): pts.append(T * q)
 			var hull := ConvexPolygonShape3D.new(); hull.points = pts; hull.margin = 0.002
 			var cs := CollisionShape3D.new(); cs.shape = hull; add_child(cs)
+
+func _compound_rest() -> void:
+	rest_reports = 8
+	if max_contacts_reported < rest_reports: max_contacts_reported = rest_reports
 
 ## ---------- COLLIDER = THE SHAPE: offline convex pieces per model (<glb>.hulls.json by tools/decompose_models.gd) ----------
 static var _hull_cache := {}

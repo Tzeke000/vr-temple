@@ -135,7 +135,7 @@ func _physics_process_body(delta: float) -> void:
 		if (p.freeze and not p.follow_moved and not _prev_v.has(id)) or (not p.freeze and p.sleeping and not _prev_v.has(id)):
 			_active.erase(id); p._watched = false
 			if not p.freeze: _rested[id] = true
-			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = 0   # asleep: stop paying for contact reports
+			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = int(p.get("rest_reports") if p.get("rest_reports") != null else 0)   # asleep: stop paying for contact reports (a compound keeps Jolt's, prop.gd rest_reports)
 			continue
 		# cheap skips first (this loop runs over every prop, every tick): a sleeping body I simulate, or a followed copy
 		# that the network playback didn't move this tick, has nothing to hear
@@ -170,7 +170,7 @@ func _physics_process_body(delta: float) -> void:
 			var need_cm: bool = held or v.length_squared() > Props.CLAIM_SPEED * Props.CLAIM_SPEED
 			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 8
 			elif not need_cm and p.contact_monitor and v.length_squared() < Props.CLAIM_SPEED * Props.CLAIM_SPEED * 0.5:
-				p.contact_monitor = false; p.max_contacts_reported = 0     # (Jolt keeps reporting while max_contacts_reported > 0)
+				p.contact_monitor = false; p.max_contacts_reported = int(p.get("rest_reports") if p.get("rest_reports") != null else 0)     # (Jolt keeps reporting while max_contacts_reported > 0 — a compound keeps it: no manifold-reduction flip, prop.gd rest_reports)
 		var pv: Vector3 = _prev_v.get(id, Vector3.ZERO if (_rested.has(id) and not p.freeze) else v)
 		var pv2: Vector3 = _prev2_v.get(id, pv)
 		_rested.erase(id)
