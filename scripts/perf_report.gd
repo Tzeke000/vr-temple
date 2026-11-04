@@ -21,6 +21,7 @@ const QUESTION := "Share performance info to help improve the game?"
 const WHAT := "If yes: once per session the game sends the temple server your graphics card, CPU threads, RAM, OS version, graphics settings, frame rate, loading time, VR or desktop, and whether the last run crashed. Never your name, IP address, files or invite key."
 const SAMPLE_S := 120.0                 ## "the first minutes in the world"
 const MIN_SAMPLE_S := 3.0               ## (env overrides can't go below this)
+const CRASH_SAMPLE_S := 15.0            ## the LAST session crashed/hung: report early — a PC that dies inside 2 min must still tell us
 const MAX_BYTES := 1536                 ## a real report is ~600 bytes
 const MAX_PER_KEY := 3                  ## per invite per server run (reconnect loops can't fill the file)
 const MAX_PER_DAY := 500
@@ -66,6 +67,7 @@ func _ready() -> void:
 	if e != "": sample_s = maxf(float(e), MIN_SAMPLE_S)
 	if is_inside_tree() and not multiplayer.peer_disconnected.is_connected(_gone):
 		multiplayer.peer_disconnected.connect(_gone)
+	if not collects(): set_process(false)           # the server / a plain bot: no per-frame work at all
 
 func _gone(id: int) -> void:
 	_from_peer.erase(id)                        # (a new connection gets a new id anyway; this just keeps the dict small)
@@ -91,6 +93,8 @@ func _process(_d: float) -> void:
 	if _t0_us == 0:
 		if not _world_ready(): return
 		_t0_us = now; _last_us = now; _world_ready_s = now / 1e6
+		var g0 := _guard()
+		if g0 and str(g0.get("last_session")) in ["crash", "hang"]: sample_s = minf(sample_s, CRASH_SAMPLE_S)
 		return
 	_ft.append((now - _last_us) / 1000.0); _last_us = now
 	var g := _governor()
@@ -103,7 +107,7 @@ func _process(_d: float) -> void:
 		return                                  # (turned on later this session ⇒ it goes then)
 	payload = build(collect())
 	var bytes := JSON.stringify(payload).to_utf8_buffer()
-	sent = true
+	sent = true; set_process(false)
 	if send_fn.is_valid(): send_fn.call(bytes)
 	else: report_up.rpc_id(1, bytes)
 	print("[perf] report sent (%d bytes): %s" % [bytes.size(), ", ".join(payload.keys())])
@@ -128,7 +132,8 @@ func collect() -> Dictionary:
 	var gpu: Dictionary = s.gpu if s and not s.gpu.is_empty() else (GpuProfile.adapter() if DisplayServer.get_name() != "headless" else {})
 	var sys := GpuProfile.system()
 	var xr := XRServer.primary_interface
-	var headset := xr != null and xr.is_initialized() and get_viewport().use_xr
+	var rig := str(get_parent()._rig_kind()) if get_parent().has_method("_rig_kind") else ""
+	var headset := rig == "vr" or (xr != null and xr.is_initialized() and get_viewport().use_xr)
 	var g := _guard(); var gov := _governor()
 	var wd := get_tree().root.get_node_or_null("Watchdog")
 	var fps := fps_stats(_ft)
