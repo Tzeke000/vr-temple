@@ -254,6 +254,13 @@
 #                                 `vr.sh deploy` stamps it into the .pck (project/build_version.txt, git-ignored) + build/version.txt;
 #                                 the installer reads it back OUT of the pck and refuses a version that's already a release tag;
 #                                 the release tag = `vr.sh version tag ../build` (v + it). In game: Settings title row, F9, "[version]"
+# ── added 11-04 (bootspam-1104: 228 "tree_entered … callable: ''" ERRORs every server boot — RigidBody3D.contact_monitor vs
+#    godot#95512 in the release templates; props now report contacts without it, impacts.gd reporting()/touching()) ──
+#   vr.sh bootclean [BUILD_DIR] [N=3]   THE EXPORT boots clean: LinuxServer export (of $VR_PROJECT unless BUILD_DIR) as the
+#                                 server + the same template as a headless desktop client joined to it, N× → ANY "ERROR:" line
+#                                 fails (allowlist client/boot_allow.txt, each with its reason; empty). Private port 7863,
+#                                 own user dirs (~5 min for 3). In regress (N=1) + a deploy gate (N=1 on build_server)
+#   vr.sh unit                    + boot_clean_unit C6: no script sets contact_monitor; touching() = get_colliding_bodies()
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -304,7 +311,7 @@ hms() { local t=$1; [ $t -ge 3600 ] && printf '%dh%02dm' $((t/3600)) $((t%3600/6
 est_total() {   # suites a command will summarise (for "done/total")
   local c=$1; shift; local n=$*
   case $c in
-    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + 1 + $(wc -w <<<"$REGRESS_XR") )) ;;
+    regress) echo $(( $(wc -w <<<"$OFFLINE_ALL") + $(wc -w <<<"$MP_ALL") + $(ls $H/unit/*.gd | wc -l) + 2 + $(wc -w <<<"$REGRESS_XR") )) ;;
     test) [ "$n" = all ] && wc -w <<<"$OFFLINE_ALL" || wc -w <<<"$n" ;;
     mp) [ "$n" = all ] && wc -w <<<"$MP_ALL" || wc -w <<<"$n" ;;
     unit) echo $(( $(ls $H/unit/*.gd | wc -l) + 1 )) ;;
@@ -356,7 +363,7 @@ case "$1" in
   regress)
     [ "$2" = --bg ] && exec bash "$SELF" bg regress
     guard
-    body() { bash "$SELF" cc | grep "CC "; bash "$SELF" test all; bash "$SELF" mp all; bash "$SELF" unit; for x in $REGRESS_XR; do bash "$SELF" xr $x; done; }
+    body() { bash "$SELF" cc | grep "CC "; bash "$SELF" test all; bash "$SELF" mp all; bash "$SELF" unit; bash "$SELF" bootclean "" 1; for x in $REGRESS_XR; do bash "$SELF" xr $x; done; }
     if [ "$VR_BG" = 1 ]; then body; L=$VR_LOG     # detached: stdout IS the log; _bgrun writes header + END
     else L=$RUN/regress_$(date +%m%d_%H%M%S).log; ln -sfn "$L" $RUN/latest
       echo "# vr.sh cmd=regress | start=$(date +%s) | total=$(est_total regress) | pid=$$" > "$L"
@@ -444,6 +451,7 @@ PY
     guard
     if [ "$2" = xr ]; then summary client/xr_boot "$(VR_HARNESS=$H bash $H/client/xr_boot_ab.sh ${3:-2} 2>&1)"
     else summary client/boot "$(bash $H/client/boot_ab.sh ${2:-3} 2>&1)"; fi ;;
+  bootclean) guard; summary client/boot_clean "$(bash $H/client/boot_clean.sh "${2:-}" ${3:-3} 2>&1 | tee $RUN/boot_clean_last.txt)" ;;   # (bootspam-1104)
   unit)
     guard; for f in $H/unit/*.gd; do summary "unit/$(basename $f .gd)" "$(cd $P && timeout 200 $G --headless --path . -s $f 2>&1)"; done
     summary "ct/deploy_names" "$(timeout 60 bash $H/ct/test_deploy_names.sh 2>&1)" ;;   # (10-31) the CT deploy script's name guard

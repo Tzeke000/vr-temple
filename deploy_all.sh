@@ -13,6 +13,12 @@ timeout 300 ~/.local/bin/godot --headless --path . --export-release "LinuxServer
 timeout 400 ~/.local/bin/godot --headless --path . --export-release "Windows" ../build/VRIris.exe > /tmp/iris_phys/exp_win.log 2>&1
 echo "$V" > ../build/version.txt; echo "$V" > ../build_server/version.txt
 echo "exported v$V (release tag: v$V)"
+# (bootspam-1104) the export BOOTS CLEAN: the server (+ the same template as a client) logs no "ERROR:" line — 228 per boot
+# shipped unseen for days (only the release templates show them; editor runs are clean). client/boot_clean.sh, allowlist in it.
+if [ "${SKIP_BOOTCLEAN:-0}" = 1 ]; then echo "⚠ SKIP_BOOTCLEAN=1 — the boot-clean gate was SKIPPED"
+else bash /data/projects/vr_iris/harness/client/boot_clean.sh ../build_server 1 > /tmp/iris_phys/boot_clean_deploy.log 2>&1 \
+  && echo "boot clean ✓ ($(tail -1 /tmp/iris_phys/boot_clean_deploy.log))" \
+  || { grep -v '^PASS' /tmp/iris_phys/boot_clean_deploy.log | head -30; echo "BOOT NOT CLEAN — not deploying (SKIP_BOOTCLEAN=1 overrides)"; exit 1; }; fi
 # (10-30) the client is public (GitHub): no temple address, key or server file may ride in it (invite.txt/join.txt are
 # the friend's private part and never live in the project)
 bash /data/projects/vr_iris/harness/leakcheck.sh ../build/VRIris.exe ../build/VRIris.pck || { echo "LEAKCHECK FAILED — not deploying"; exit 1; }

@@ -10,6 +10,11 @@ extends SceneTree
 ##     judged hit) returns null WITHOUT ConfigFile's "Couldn't find the given section" error (~1000 lines per MP suite)
 ##  C5 (bugpass8) Net.self_id() with a DISCONNECTED ENet peer (dropped, before a rejoin) → 0 without "The multiplayer instance
 ##     isn't currently active" (my body's cable pull asks every tick: 2–4k lines per MP run); a CONNECTING one keeps its id
+##  C6 (bootspam-1104) NO contact_monitor ON A PROP: RigidBody3D.contact_monitor connects tree_entered on every body it
+##     touches and the release export templates fail the disconnect (godot#95512) → 228 "tree_entered … callable: ''" ERRORs
+##     per SERVER boot, ~80 per client (client/boot_clean.sh counts the EXPORT). Impacts.reporting()/touching() replace it:
+##     a prop with reports on still has contact_monitor OFF, touching() = what get_colliding_bodies() says on a monitored
+##     twin, and no game script sets contact_monitor at all (the editor binary never shows the bug, so the source is checked)
 var fails := 0
 func t(name: String, ok: bool, detail := "") -> void:
 	print(("PASS " if ok else "FAIL ") + name + (("  — " + detail) if detail != "" else "")); if not ok: fails += 1
@@ -80,6 +85,41 @@ func _init() -> void:
 		id_conn > 1 and ids.all(func(x): return x == 0) and e5.is_empty(),
 		"connecting id %d · disconnected status %d ids %s errors %d" % [id_conn, cl.get_connection_status(), ids, e5.size()])
 	net.multiplayer.multiplayer_peer = old_peer; cl.close()
+	# C6
+	var imp := root.get_node_or_null("Impacts")
+	var pr := root.get_node_or_null("Props")             # C2's arm registered its parts and was freed (test only: the game's arm
+	if pr: for id in pr._props.keys(): if not is_instance_valid(pr._props[id]): pr.unregister(id)   # never goes) — Props'
+	                                                     # out-of-bounds sweep would trip on them while C6 waits on physics
+	if imp == null or not imp.has_method("touching") or not imp.has_method("set_reporting"):
+		t("C6 props report contacts WITHOUT contact_monitor", false, "Impacts has no reporting()/touching() — props still use contact_monitor")
+	else:
+		var floor_b := StaticBody3D.new(); var fcs := CollisionShape3D.new(); var fb := BoxShape3D.new(); fb.size = Vector3(4, 0.2, 4)
+		fcs.shape = fb; floor_b.add_child(fcs); floor_b.position = Vector3(0, -0.1, 50); stage.add_child(floor_b)
+		var mk := func(x: float, monitored: bool) -> RigidBody3D:
+			var b := RigidBody3D.new(); var cs6 := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = Vector3(0.2, 0.2, 0.2)
+			cs6.shape = bs; b.add_child(cs6); b.position = Vector3(x, 0.3, 50); b.max_contacts_reported = 8; b.contact_monitor = monitored
+			stage.add_child(b); return b
+		var mine: RigidBody3D = mk.call(-0.5, false); var twin: RigidBody3D = mk.call(0.5, true)
+		if imp: imp.set_reporting(mine, true)
+		for i in 90: await physics_frame
+		var got: Array = imp.touching(mine) if imp else []
+		var ref: Array = twin.get_colliding_bodies()
+		var src_hits := []
+		for d in ["res://scripts"]:
+			for fn in DirAccess.get_files_at(d):
+				if not fn.ends_with(".gd"): continue
+				var ln := 0
+				for line in FileAccess.get_file_as_string(d + "/" + fn).split("\n"):
+					ln += 1
+					var code := line.split("#")[0]
+					if "contact_monitor" in code and "=" in code.split("contact_monitor")[1].substr(0, 3): src_hits.append("%s:%d" % [fn, ln])
+		t("C6 props report contacts WITHOUT contact_monitor: reporting on, monitor off, touching() = get_colliding_bodies(), no script sets it",
+			imp != null and imp.reporting(mine) and not mine.contact_monitor and got == [floor_b] and ref == [floor_b] and src_hits.is_empty(),
+			"reporting %s monitor %s touching %s vs %s · scripts setting contact_monitor: %s" % [imp.reporting(mine) if imp else "no Impacts",
+			mine.contact_monitor, got, ref, src_hits])
+		imp.set_reporting(mine, false)
+		t("C6b reporting off → the flag clears", not imp.reporting(mine) and not mine.has_meta(&"_reports"))
+		floor_b.queue_free(); mine.queue_free(); twin.queue_free()
 	OS.remove_logger(c)
 	print("boot_clean_unit: %d fail" % fails)
 	quit(1 if fails else 0)

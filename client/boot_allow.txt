@@ -1,0 +1,5 @@
+# client/boot_clean.sh ALLOWLIST — `server|client|both <fixed substring of the ERROR line>  # why it can't be fixed`
+# Every line here is a boot ERROR we have given up on: each needs a reason a later reader can re-check. Empty = all clean.
+# (bootspam-1104: 0 entries — the export template run as server AND as client boots with 0 ERROR lines.
+#  Note the REAL Windows client keeps OpenXR on, so on a PC without a headset it logs "OpenXR: Failed to enumerate …"
+#  before falling back to desktop; this gate's client is the LinuxServer template, where OpenXR is off.)
