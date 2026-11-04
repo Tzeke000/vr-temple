@@ -116,10 +116,10 @@ At the first start the game looks at your graphics card, CPU and RAM and picks a
 
 You can change any of it in *Settings ▸ Graphics*. Once you've changed something by hand, it stays yours.
 
-### Sharing performance info (optional, off unless you say yes)
+### Sharing performance info (optional — you can say no)
 
-The setup wizard asks once: *"Share performance info to help improve the game?"* — **No** is already picked. If you say
-yes, once per session the game sends the temple server your graphics card, CPU thread count, RAM, OS version, graphics
+The setup wizard asks once: *"Share performance info to help improve the game?"* — **Yes** is already picked (one tap on
+**No thanks** turns it off). If it's on, once per session the game sends the temple server your graphics card, CPU thread count, RAM, OS version, graphics
 settings, frame rate, loading time, VR or desktop, and whether the last run crashed — so we can see how it runs on
 different PCs. **Never** your name, IP address, files or invite key. Change it any time: *Settings ▸ Online ▸ Share
 performance info*. With it off, your specs only ever go to the game's own log on your PC.

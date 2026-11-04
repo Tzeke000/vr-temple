@@ -179,6 +179,7 @@ func ui_tests() -> void:
 		var tag := "VR" if vr else "desktop"
 		N.join_file = "127.0.0.1:7777"           # (desktop-1103) a friend's install: join.txt ⇒ the join waits for the wizard
 		S.set_value("profile", "avatar", "kyle"); S.set_value("profile", "name", "")
+		S.set_value("privacy", "perf_reports", false); S.set_value("privacy", "perf_reports_asked", false)   # each walk = a fresh install
 		var menu: Control = load("res://scenes/settings_menu.tscn").instantiate()
 		menu.size = Vector2(600, 428)
 		root.add_child(menu)
@@ -227,10 +228,10 @@ func ui_tests() -> void:
 				var grid := w.find_child("wiz_controls", true, false)
 				t("U10 %s: the controls sheet is drawn" % tag, grid != null and grid.find_children("*", "Label", true, false).size() >= 24)
 			if st == "share":
-				# (perf-1104) OPT-IN: "No thanks" pre-picked, the setting OFF; Yes turns it on, No back off — Next keeps what's picked
+				# (perf-1104, Zeke 11-04) FIRST ask: "Yes, share" pre-picked + the setting ON (friends just click Next); No turns it off
 				var no := w.find_child("wiz_share_false", true, false) as Button; var yes := w.find_child("wiz_share_true", true, false) as Button
-				t("U19 %s: Sharing page — the question, what is sent, 'No thanks' pre-picked, sharing OFF" % tag, no != null and yes != null and no.button_pressed
-					and not yes.button_pressed and not bool(S.get_value("privacy", "perf_reports"))
+				t("U19 %s: Sharing page — the question, what is sent, 'Yes, share' pre-picked on the first ask, sharing ON" % tag, no != null and yes != null and yes.button_pressed
+					and not no.button_pressed and bool(S.get_value("privacy", "perf_reports")) and bool(S.get_value("privacy", "perf_reports_asked"))
 					and "Share performance info" in _texts(w) and "Never your name, IP address" in _texts(w), _texts(w).left(160))
 				yes.button_pressed = true; yes.pressed.emit()
 				var on_ok := bool(S.get_value("privacy", "perf_reports"))
