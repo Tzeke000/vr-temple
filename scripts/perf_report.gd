@@ -54,6 +54,7 @@ var _last_us := 0
 var _world_ready_s := -1.0
 var _qmax := 0
 var _told_off := false
+var _collects := false                          ## collects(), decided once at start (not re-parsing the args every frame)
 ## server
 var _from_peer := {}                            ## peer_id -> true (one report per connection)
 var _per_key := {}                              ## invite key -> count (memory only, never written)
@@ -67,7 +68,8 @@ func _ready() -> void:
 	if e != "": sample_s = maxf(float(e), MIN_SAMPLE_S)
 	if is_inside_tree() and not multiplayer.peer_disconnected.is_connected(_gone):
 		multiplayer.peer_disconnected.connect(_gone)
-	if not collects(): set_process(false)           # the server / a plain bot: no per-frame work at all
+	_collects = collects()
+	if not _collects: set_process(false)            # the server / a plain bot: no per-frame work at all
 
 func _gone(id: int) -> void:
 	_from_peer.erase(id)                        # (a new connection gets a new id anyway; this just keeps the dict small)
@@ -88,7 +90,7 @@ func collects() -> bool:
 	return true
 
 func _process(_d: float) -> void:
-	if sent or not collects(): return
+	if sent or not _collects: return
 	var now := Time.get_ticks_usec()
 	if _t0_us == 0:
 		if not _world_ready(): return
@@ -96,10 +98,12 @@ func _process(_d: float) -> void:
 		var g0 := _guard()
 		if g0 and str(g0.get("last_session")) in ["crash", "hang"]: sample_s = minf(sample_s, CRASH_SAMPLE_S)
 		return
-	_ft.append((now - _last_us) / 1000.0); _last_us = now
-	var g := _governor()
-	if g: _qmax = maxi(_qmax, int(g.level))
-	if (now - _t0_us) / 1e6 < sample_s: return
+	if (now - _t0_us) / 1e6 < sample_s:
+		_ft.append((now - _last_us) / 1000.0); _last_us = now
+		var g := _governor()
+		if g: _qmax = maxi(_qmax, int(g.level))
+		return
+	# (past the window nothing more is recorded: the report is about the first minutes, and the list never grows)
 	# the window is over: send once we're online (the report waits for a welcome) — only if the player said yes
 	if not bool(get_parent().get("_accepted")): return
 	if not consent():
