@@ -160,7 +160,7 @@ switch ($mode) {
     $sec = ConvertTo-SecureString $pw -AsPlainText -Force
     Get-LocalUser -Name $user -EA SilentlyContinue | Remove-LocalUser -EA SilentlyContinue
     Get-CimInstance Win32_UserProfile | ? { $_.LocalPath -like "*\$user*" } | Remove-CimInstance -EA SilentlyContinue
-    Get-ChildItem C:\Users -Directory | ? { $_.Name -like "$user*" } | % { cmd /c rmdir /s /q "`"$($_.FullName)`"" }
+    Get-ChildItem C:\Users -Directory | ? { $_.Name.StartsWith($user) } | % { Remove-Item -LiteralPath $_.FullName -Recurse -Force -EA SilentlyContinue }
     New-LocalUser -Name $user -Password $sec -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
     Add-LocalGroupMember -Group (Get-LocalGroup -SID "S-1-5-32-545").Name -Member $user -EA SilentlyContinue   # Users only
     # a scheduled task with a password = a BATCH logon, which only admins may do by default: grant it to this throwaway user
@@ -191,7 +191,7 @@ public static class IrisLsa {
     foreach ($step in @("whoami", "install", "uninstall")) {
       $out = Join-Path $dir "$step.txt"
       $inner = if ($step -eq "whoami") {
-        "`$a = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent(); 'WHO ' + (@{ admin = `$a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); in_admins = [bool]((whoami /groups /fo csv) -match 'S-1-5-32-544'); localappdata = `$env:LOCALAPPDATA; profile_is_name = ((Split-Path -Leaf (Split-Path (Split-Path `$env:LOCALAPPDATA))) -ceq `$env:USERNAME); nonascii = [bool](`$env:LOCALAPPDATA -match '[^\x00-\x7F]'); apostrophe = `$env:LOCALAPPDATA.Contains([string][char]39); space = `$env:LOCALAPPDATA.Contains(' ') } | ConvertTo-Json -Compress)"
+        "`$a = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent(); 'WHO ' + (@{ admin = `$a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); in_admins = [bool]((whoami /groups /fo csv) -match 'S-1-5-32-544'); localappdata = `$env:LOCALAPPDATA; profile_is_name = ((Split-Path -Leaf (Split-Path (Split-Path `$env:LOCALAPPDATA))).StartsWith(`$env:USERNAME)); nonascii = [bool](`$env:LOCALAPPDATA -match '[^\x00-\x7F]'); apostrophe = `$env:LOCALAPPDATA.Contains([string][char]39); space = `$env:LOCALAPPDATA.Contains(' ') } | ConvertTo-Json -Compress)"
       } elseif ($step -eq "install") { "& '$me' install '$setup' '$dir\a.irisinvite'" } else { "& '$me' uninstall" }
       $cmd = "$inner *> '$out'"
       $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
@@ -211,6 +211,9 @@ public static class IrisLsa {
     [IrisLsa]::Batch($user, $false) | Out-Null
     Remove-LocalUser -Name $user -EA SilentlyContinue
     Get-CimInstance Win32_UserProfile | ? { $_.LocalPath -like "*\$user*" } | Remove-CimInstance -EA SilentlyContinue
+    # (a deleted user's folder belongs to a SID nobody has any more: take it over first, then delete)
+    Get-ChildItem C:\Users -Directory | ? { $_.Name.StartsWith($user) } | % { takeown /f $_.FullName /r /d y 2>&1 | Out-Null; icacls $_.FullName /grant "*S-1-5-32-544:(OI)(CI)F" /t /c /q 2>&1 | Out-Null; Remove-Item -LiteralPath $_.FullName -Recurse -Force -EA SilentlyContinue }
+    $res["profiles_left"] = @(Get-ChildItem C:\Users -Directory | ? { $_.Name.StartsWith($user) }).Count
     Remove-Item $dir -Recurse -Force -EA SilentlyContinue
     J "ASUSER" $res
   }

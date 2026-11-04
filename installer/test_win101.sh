@@ -27,6 +27,7 @@
 #      exercised - Zeke's laptop 11-03: "the administrator step didn't run", no prompt, because runas can't resolve sysnative).
 #      ConsentPromptBehaviorAdmin=0 around it (elevate without a click; the old value is restored, also on an abort). Must end
 #      with WireGuard + the tunnel running via UAC. WIN_ONLY=uac runs just this case (+ uninstall): e.g. against an old Setup.
+#   WIN_ONLY=tail (bugpass-1104) runs just I10 + I5
 #   I9 (bugpass-1104) SETUP AGAIN, the way Zeke told friends ("rerun Setup, invite and key stay"): the same Setup run again
 #      with NO invite file / key / server — a repair: rc 0, invite.txt + join.txt kept, the friend's tunnel.txt + public key
 #      + an avatar of their own survive, no VRIris.exe.old left. I9b the UPGRADE: WIN_OLD_SETUP (an older release's Setup)
@@ -112,6 +113,7 @@ if [ "${WIN_ONLY:-}" = uac ]; then
   exit 0
 fi
 
+if [ "${WIN_ONLY:-}" != tail ]; then   # (bugpass-1104) WIN_ONLY=tail = just I10 + I5
 # ---- I0 the installer's key + server checks (keycheck.nsh) as a tiny NSIS test exe: 23 cases
 NS=/data/projects/vr_iris/tools/nsis_pkg/root
 (cd $I/test && NSISDIR=$NS/usr/share/nsis $NS/usr/bin/makensis -V1 -DOUT=$B/keycheck_test.exe "-X!addincludedir .." keycheck_test.nsi) \
@@ -200,6 +202,7 @@ if [ -n "${WIN_OLD_SETUP:-}" ] && [ -f "$WIN_OLD_SETUP" ]; then
   reinst I9b "$WD\\old\\VRIris-Setup.exe"
 else echo "  (I9b skipped: WIN_OLD_SETUP=<an older release's VRIris-Setup.exe> runs the upgrade case)"; fi
 
+fi
 # ---- I10 a standard user with an unusual profile path (bugpass-1104)
 CHK uninstall >/dev/null
 UNAME=$(python3 -I -c "print('.'.join(str(ord(c)) for c in 'Zo\u00eb O\'Brien Test'))")
@@ -210,12 +213,13 @@ if not isinstance(w,dict): w={}
 if not isinstance(i,dict): i={}
 if not isinstance(u,dict): u={}
 la=w.get("localappdata","")
-print(("PASS" if w and not w.get("admin") and not w.get("in_admins") and w.get("space") and w.get("apostrophe") and w.get("nonascii") and w.get("profile_is_name") else "FAIL")+" I10 a STANDARD user (admin %s, in Administrators %s), profile = its name with a space %s + apostrophe %s + non-ASCII %s (as Windows reports it; the console mangles it here: %s)"%(w.get("admin"),w.get("in_admins"),w.get("space"),w.get("apostrophe"),w.get("nonascii"),la.encode("ascii","backslashreplace").decode()))
+print(("PASS" if w and not w.get("admin") and not w.get("in_admins") and w.get("space") and w.get("apostrophe") and w.get("nonascii") and w.get("profile_is_name") else "FAIL")+" I10 a STANDARD user (admin %s, in Administrators %s), profile = its name with a space %s + apostrophe %s + non-ASCII %s (as Windows reports it — Windows may add .PC / .000 to a reused name; the console mangles it here: %s), throwaway profiles left after: %s"%(w.get("admin"),w.get("in_admins"),w.get("space"),w.get("apostrophe"),w.get("nonascii"),la.encode("ascii","backslashreplace").decode(),r.get("profiles_left")))
 ok=i.get("rc")==0 and not i.get("missing") and i.get("invite_ok") and i.get("join_ok") and (i.get("desktop") or {}).get("target","").startswith(la) and i.get("uninstall_entry") and len(i.get("start_menu") or [])>=4
 print(("PASS" if ok else "FAIL")+" I10b … installs silently with no admin into %s: rc %s, invite %s, join %s, shortcuts %s, Apps entry %s"%((i.get("dir") or "").encode("ascii","backslashreplace").decode(),i.get("rc"),i.get("invite_ok"),i.get("join_ok"),len(i.get("start_menu") or []),i.get("uninstall_entry")))
 left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left") if u.get(k)]
 print(("PASS" if u.get("rc")==0 and not left else "FAIL")+" I10c … and uninstalls leaving nothing (left: %s)"%(left or "nothing"))' "$r"
 
+if [ "${WIN_ONLY:-}" != tail ]; then
 # ---- I11 the game running (bugpass-1104)
 CHK uninstall >/dev/null
 o=$(CHK running "$WD\\VRIris-Setup.exe" "$WD\\b\\winfriend.irisinvite"); r=$(js RUNNING "$o"); echo "$r" > $B/running.json
@@ -287,6 +291,7 @@ print(("PASS" if r.get("waiting") and r.get("through_tunnel") and not r.get("onl
   "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if not r.get("service_left") and not r.get("wireguard_left") else "FAIL")+" I6e tunnel + WireGuard removed again (%s)"%r)' "$r"
 fi
 
+fi
 # ---- I5 uninstall (a fresh copy from the bundle)
 CHK uninstall >/dev/null; CHK install "$WD\\VRIris-Setup.exe" "$WD\\b\\winfriend.irisinvite" >/dev/null
 o=$(CHK uninstall); r=$(js UNINST "$o")

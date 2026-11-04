@@ -49,6 +49,13 @@ try {
       if (Test-Path $wgExe) { & $wgExe /uninstalltunnelservice $Tunnel | Out-Null; Start-Sleep -Seconds 2 }
     }
     Remove-Item -LiteralPath $conf -Force -ErrorAction SilentlyContinue
+    # (bugpass-1104) the last tunnel gone: its folder (+ the WireGuard install log kept there) goes too, and "VR Iris" in
+    # ProgramData if that leaves it empty - win101 I5 found wg\wireguard_msi.log left after uninstall + tunnel removal
+    if (-not (Get-ChildItem -LiteralPath $dir -Filter *.conf -ErrorAction SilentlyContinue)) {
+      Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+      $top = Split-Path $dir
+      if (-not (Get-ChildItem -LiteralPath $top -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $top -Force -ErrorAction SilentlyContinue }
+    }
     Done "OK tunnel $Tunnel removed"
   }
 
