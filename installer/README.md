@@ -14,7 +14,7 @@ wizard (name, avatar, height, comfort, controls) and joins the temple.
 | Installer | NSIS 3.08, built headless here (`makensis` from Ubuntu's .deb, unpacked under `/data/projects/vr_iris/tools/nsis_pkg`) |
 | Install | per-user, **no admin**: `%LOCALAPPDATA%\Programs\VR Iris` · desktop shortcut · Start menu (game, desktop mode, My avatars folder, Uninstall) · Apps & features entry (HKCU) |
 | The invite | `invite.txt` + `join.txt` next to `VRIris.exe` — exactly what `net.gd` already reads (never copied into settings) |
-| Admin | only the WireGuard step (one UAC prompt): `wg_setup.ps1` installs the official MSI silently (signer checked: WireGuard LLC) + a tunnel **service** |
+| Admin | only the WireGuard step (one UAC prompt): `wg_setup.ps1` installs the official MSI silently (signer checked: WireGuard LLC) + a tunnel **service**. Launched through `ShellExecuteExW` "runas" on the real `System32` PowerShell with WOW64 redirection off — **never `sysnative`** (wgfix-1103: the 64-bit AppInfo service can't resolve it ⇒ no prompt, "didn't run"). `tools\wg_last.txt` = the result + how it ran, its exit code and the Windows error (1223 = declined) |
 | Uninstall | removes the game, invite, shortcuts, registry; asks before deleting the player's settings and before removing the tunnel (WireGuard itself stays) |
 | Silent | `VRIris-Setup.exe /S [/BUNDLE=x.irisinvite] [/KEY=…] [/JOIN=host:port] [/NOWG] [/D=dir]` → exit 0 ok · 2 bad key/server/bundle · 3 installed but WireGuard failed · 4 the game is running |
 
@@ -88,7 +88,8 @@ Administrators only.
 1. `vr.sh installer` (after `vr.sh deploy` exported `../build`) → `installer_out/VRIris-Setup.exe` + `.sha256`
    (`INSTALLER_JOIN=host:port vr.sh installer` bakes a preset server in: then only a key is needed, but that exe is no longer
    address-free — keep it in the private release)
-2. `vr.sh installer test` — end to end on win101 (`WIN_WG=1` adds the WireGuard stage with a throwaway tunnel)
+2. `vr.sh installer test` — end to end on win101 (`WIN_WG=1` adds the WireGuard stage with a throwaway tunnel, incl. **I8: a NON-elevated
+   Setup through UAC** — the only case that exercises the friend's path; `WIN_ONLY=uac` runs it alone)
 3. Upload `VRIris-Setup.exe` to the private GitHub release; bundles are NEVER uploaded there.
 
 **The old format-1 way** (a whole client config made on wg-gate — superseded by format 2 above):

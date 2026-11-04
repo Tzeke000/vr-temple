@@ -9,6 +9,8 @@
 #   wgkey SETUP BUNDLE TUN           (friends2-1103) silent install of a format-2 bundle (keys made HERE) -> "WGKEY {json}": the
 #                                    conf's address/peer/AllowedIPs, the desktop code = the conf's public key, no private key outside
 #                                    the locked conf. Never prints a key.
+#   uacwg SETUP BUNDLE TUN           (wgfix-1103, desktop session, NOT elevated) silent install of a WireGuard bundle from a
+#                                    FILTERED token (a UAC-split admin, like a friend's PC): the runas branch -> "UACWG {json}"
 #   waitkey SECS APPDATA             (desktop session) the game from the shortcut, wizard off, joining through a tunnel that can't
 #                                    handshake -> "WAITKEY {json}" + its [net] lines: it must say "waiting for Zeke to approve"
 $mode = $args[0]
@@ -202,9 +204,26 @@ switch ($mode) {
     "=== LOG"
     ($log -split "`n") | ? { $_ -match "\[net\]|\[gpu\]|SCRIPT ERROR" } | Select -First 20
   }
+  "uacwg" {
+    # (wgfix-1103, desktop session, NOT elevated - run_interactive.ps1 without "!") the WireGuard step the way a friend's PC
+    # runs it: a UAC-split admin whose Setup has a FILTERED token must take the runas branch (one UAC prompt). The test shell
+    # sets ConsentPromptBehaviorAdmin=0 around this, so the prompt elevates without a click. Zeke's laptop 11-03: "FAIL the
+    # administrator step didn't run", no prompt ever - every earlier run here was elevated (ssh / RunLevel Highest).
+    $setup = $args[1]; $bundle = $args[2]; $tun = $args[3]
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $elev = ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $inAdmins = [bool]((whoami /groups /fo csv) -match "S-1-5-32-544")   # (a filtered token lists it deny-only; .Groups hides that)
+    $t0 = Get-Date
+    $rc = RunSetup $setup @("/S", "/BUNDLE=$bundle")
+    $svc = Get-Service -Name "WireGuardTunnel`$$tun" -EA SilentlyContinue
+    J "UACWG" ([ordered]@{ rc = $rc; secs = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); elevated_before = $elev; admin_group = $inAdmins
+      service = $(if ($svc) { "$($svc.Status)" } else { "none" }); wireguard = Test-Path "C:\Program Files\WireGuard\wireguard.exe"
+      conf = Test-Path (Join-Path $env:ProgramData "VR Iris\wg\$tun.conf"); code_file = Test-Path (Join-Path $desk "VR Iris - send this code to Zeke.txt")
+      result = ((Get-Content (Join-Path $inst "tools\wg_last.txt") -Raw -EA SilentlyContinue) + "").Trim() })
+  }
   "wgclean" {
-    $msi = $args[1]; $tun = $args[2]
-    $r = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $inst "tools\wg_setup.ps1") -Remove -Tunnel $tun
+    $msi = $args[1]; $tun = $args[2]; $ps1 = if ($args[3]) { $args[3] } else { Join-Path $inst "tools\wg_setup.ps1" }   # (wgfix-1103: also with no game installed)
+    $r = & powershell -NoProfile -ExecutionPolicy Bypass -File $ps1 -Remove -Tunnel $tun
     $p = Start-Process msiexec.exe -ArgumentList @("/x", "`"$msi`"", "/qn", "/norestart") -Wait -PassThru -WindowStyle Hidden
     J "WGCLEAN" ([ordered]@{ remove = "$r"; msi_x = $p.ExitCode; service_left = [bool](Get-Service -Name "WireGuardTunnel`$$tun" -EA SilentlyContinue); wireguard_left = Test-Path "C:\Program Files\WireGuard\wireguard.exe" })
   }

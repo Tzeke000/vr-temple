@@ -408,6 +408,62 @@ Section "VR Iris" SecMain
   ${EndIf}
 SectionEnd
 
+; ---------------------------------------------------------------- the ONE admin step's launcher (wgfix-1103)
+; in: $R0 = the PowerShell arguments. out: $R1 = its exit code ("" = it never started), $R2 = the Win32 error when it never
+; started (1223 = the UAC box was answered No), $R3 = how it ran ("already elevated" / "UAC").
+; Zeke's laptop 11-03: "FAIL the administrator step didn't run (permission declined?)" and NO UAC box. This used to runas
+; "$WINDIR\sysnative\…\powershell.exe": sysnative exists only INSIDE a 32-bit process, and an elevated launch is carried out
+; by the 64-bit AppInfo service, which can't find it ⇒ "the system cannot find the path specified" before any prompt
+; (reproduced on win101 with a filtered token; the tests had only ever run elevated). Now the real $WINDIR\System32 path with
+; the WOW64 file-system redirection off around ShellExecuteExW, which also hands back the error + the process to wait on.
+; "Elevated" = the ACTUAL token (shell32 IsUserAnAdmin: a UAC-split admin's normal token is not), not group membership.
+!macro ELEVATED_PS UN
+Function ${UN}ElevatedPS
+  StrCpy $R1 ""
+  StrCpy $R2 ""
+  System::Call 'shell32::IsUserAnAdmin() i .R5'
+  ${If} $R5 <> 0
+    StrCpy $R3 "already elevated"
+    ; (an in-process start: sysnative is right HERE — the 32-bit installer's own CreateProcess resolves it)
+    StrCpy $R4 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    ${IfNot} ${FileExists} "$R4"
+      StrCpy $R4 "powershell.exe"
+    ${EndIf}
+    nsExec::Exec '"$R4" $R0'
+    Pop $R1
+    ${If} $R1 == "error"
+      StrCpy $R1 ""
+      StrCpy $R2 "nsExec"
+    ${EndIf}
+  ${Else}
+    StrCpy $R3 "UAC"
+    StrCpy $R4 "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+    ; SHELLEXECUTEINFOW: SEE_MASK_NOCLOSEPROCESS 0x40 | SEE_MASK_FLAG_NO_UI 0x400, nShow 0 (SW_HIDE); built BEFORE the
+    ; redirection goes off (nothing should load a DLL while it is off)
+    System::Call '*(&l4, i 0x440, p $HWNDPARENT, w "runas", w R4, w R0, p 0, i 0, p 0, p 0, p 0, p 0, i 0, p 0, p 0) p .R6'
+    ${DisableX64FSRedirection}
+    System::Call 'shell32::ShellExecuteExW(p R6) i .R7 ?e'
+    Pop $R5
+    ${EnableX64FSRedirection}
+    ${If} $R7 <> 0
+      System::Call '*$R6(i, i, p, p, p, p, p, i, p, p, p, p, i, p, p .R8)'
+      ${If} $R8 <> 0
+        System::Call 'kernel32::WaitForSingleObject(p R8, i -1)'
+        System::Call 'kernel32::GetExitCodeProcess(p R8, *i .R1)'
+        System::Call 'kernel32::CloseHandle(p R8)'
+      ${Else}
+        StrCpy $R1 "?"
+      ${EndIf}
+    ${Else}
+      StrCpy $R2 $R5
+    ${EndIf}
+    System::Free $R6
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro ELEVATED_PS ""
+!insertmacro ELEVATED_PS "un."
+
 Function SetupWG
   ${IfNot} ${RunningX64}
     DetailPrint "WireGuard: this setup carries the 64-bit WireGuard only — install it from wireguard.com, then import the tunnel."
@@ -419,25 +475,24 @@ Function SetupWG
   File "/oname=$PLUGINSDIR\wireguard-amd64.msi" "${WG_MSI}"
   Delete "$PLUGINSDIR\wg_result.txt"
   StrCpy $1 '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\tools\wg_setup.ps1" -Msi "$PLUGINSDIR\wireguard-amd64.msi" -Bundle "$Bundle" -Tunnel "$WGTunnel" -Result "$PLUGINSDIR\wg_result.txt"'
-  ; the 64-bit PowerShell (this installer is 32-bit: plain "powershell.exe" would be the 32-bit one — sysnative reaches past that)
-  StrCpy $4 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
-  ${IfNot} ${FileExists} "$4"
-    StrCpy $4 "powershell.exe"
-  ${EndIf}
-  ; already elevated (an admin shell / ssh) ⇒ run it here; else ONE UAC prompt
-  UserInfo::GetAccountType
-  Pop $0
-  ${If} $0 == "Admin"
-    nsExec::Exec '"$4" $1'
-    Pop $0
-  ${Else}
-    ExecShellWait "runas" "$4" '$1' SW_HIDE
-  ${EndIf}
+  ; (the step's start goes to tools\wg_last.txt FIRST: if Setup dies in the middle, support still sees it began)
+  FileOpen $0 "$INSTDIR\tools\wg_last.txt" w
+  FileWrite $0 "started: the administrator step (wg_setup.ps1), no result yet$\r$\n"
+  FileClose $0
+  ; already elevated (an admin shell / ssh) ⇒ run it here; else ONE UAC prompt (ElevatedPS)
+  StrCpy $R0 $1
+  Call ElevatedPS
   ClearErrors
   StrCpy $WGPub ""
   FileOpen $0 "$PLUGINSDIR\wg_result.txt" r
   ${If} ${Errors}
-    StrCpy $2 "FAIL the administrator step didn't run (permission declined?)"
+    ${If} $R1 != ""
+      StrCpy $2 "FAIL the administrator step ran but left no result (exit code $R1)"
+    ${ElseIf} $R2 == 1223
+      StrCpy $2 "FAIL the administrator permission was declined (Windows asked: 'allow this app to make changes?' - the answer was No)"
+    ${Else}
+      StrCpy $2 "FAIL the administrator step couldn't start (Windows error $R2 - not a declined permission)"
+    ${EndIf}
   ${Else}
     FileRead $0 $2
     FileRead $0 $5                                  ; line 2: "PUB <the friend's public key>" (keys made here)
@@ -451,7 +506,7 @@ Function SetupWG
   ${EndIf}
   DetailPrint "WireGuard: $2"
   FileOpen $0 "$INSTDIR\tools\wg_last.txt" w      ; (the result stays for support: "send Iris tools\wg_last.txt" — no keys in it)
-  FileWrite $0 "$2"
+  FileWrite $0 "$2$\r$\nstarted: the administrator step via $R3; exit code $\"$R1$\"; Windows error $\"$R2$\"$\r$\n"
   FileClose $0
   StrCpy $3 $2 2
   ${If} $WGPub != ""
@@ -532,11 +587,11 @@ Section "Uninstall"
   ${If} $5 != ""
   ${AndIfNot} ${Silent}
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also remove the '$5' private-network tunnel from WireGuard? (Windows asks for administrator permission; WireGuard itself stays installed.)$\r$\n$\r$\nIts key goes too: after a reinstall Zeke would have to approve a new code. Say No if you're just reinstalling." IDNO no_wg
-    StrCpy $4 "$WINDIR\sysnative\WindowsPowerShell\v1.0\powershell.exe"
-    ${IfNot} ${FileExists} "$4"
-      StrCpy $4 "powershell.exe"
+    StrCpy $R0 '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\tools\wg_setup.ps1" -Remove -Tunnel "$5"'
+    Call un.ElevatedPS        ; (the same launcher as Setup's: wgfix-1103)
+    ${If} $R1 == ""
+      MessageBox MB_OK|MB_ICONEXCLAMATION "The tunnel wasn't removed (Windows error $R2$\r$\n1223 = the permission was declined). The game is still uninstalled; the tunnel can be removed in the WireGuard app."
     ${EndIf}
-    ExecShellWait "runas" "$4" '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "$INSTDIR\tools\wg_setup.ps1" -Remove -Tunnel "$5"' SW_HIDE
     no_wg:
   ${EndIf}
   Delete "$INSTDIR\VRIris.exe"

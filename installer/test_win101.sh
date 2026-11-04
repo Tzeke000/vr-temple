@@ -22,6 +22,11 @@
 #      file = the conf's public key, the private key nowhere else; Setup again keeps the key (an approval isn't undone); the
 #      game joining through that never-handshaking tunnel says "waiting for Zeke to approve your key"; the GUI's "Send this code
 #      to Zeke" page + its Copy button (clipboard = the key)
+#   I8 (WIN_WG=1, wgfix-1103) the WireGuard step from a NON-ELEVATED Setup in the desktop session - a UAC-split admin, the
+#      way a friend's PC runs it (every other WireGuard case runs elevated: ssh / RunLevel Highest, so the UAC branch was never
+#      exercised - Zeke's laptop 11-03: "the administrator step didn't run", no prompt, because runas can't resolve sysnative).
+#      ConsentPromptBehaviorAdmin=0 around it (elevate without a click; the old value is restored, also on an abort). Must end
+#      with WireGuard + the tunnel running via UAC. WIN_ONLY=uac runs just this case (+ uninstall): e.g. against an old Setup.
 # Stills → /tmp/iris_phys/win_inst/shots (≤150 KB JPEGs).
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); I=$H/installer
@@ -63,6 +68,36 @@ DESK() { local lim=$1; shift; timeout $((lim + 60)) ssh $HOST "powershell -NoPro
 js() { grep -a -m1 "^$1 " <<<"$2" | cut -d' ' -f2-; }
 echo "installer test: $(basename "$SETUP") ($(du -m "$SETUP" | cut -f1) MB) on $HOST, test server $MYIP:$PORT here"
 CHK uninstall >/dev/null                              # (a leftover from a run that died)
+
+# ---- I8 the UAC path (wgfix-1103): a function, so WIN_ONLY=uac can run it alone
+UACK='HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+uac_restore() { [ -n "${UAC_OLD:-}" ] && ssh $HOST "reg add $UACK /v ConsentPromptBehaviorAdmin /t REG_DWORD /d $UAC_OLD /f" >/dev/null 2>&1 && echo "  (ConsentPromptBehaviorAdmin restored to $UAC_OLD)"; UAC_OLD=""; }
+uac_case() {
+  local spub tep o r
+  spub=$("$PY" -I $I/win/wg_testconf.py --server-pub); tep=$(echo 192 0 2 1 | tr ' ' .):51820       # (a throwaway: TEST-NET-1)
+  rm -rf $B/bundle_u; bash $I/make_bundle.sh WinFriend --key-file "$UD/invites/winfriend/invite.txt" --wg-server "$spub" --wg-endpoint "$tep" --tunnel iristest --out $B/bundle_u >/dev/null || { fail "I8 bundle"; return; }
+  scp -q $B/bundle_u/winfriend.irisinvite "$HOST:$WDF/b/u.irisinvite"
+  scp -q /data/projects/vr_iris/tools/wireguard/$(awk '{print $2}' $I/wireguard.sha256) "$HOST:$WDF/wireguard-amd64.msi"
+  CHK uninstall >/dev/null; CHK wgclean "$WD\\wireguard-amd64.msi" iristest "$WD\\wg_setup.ps1" >/dev/null      # (a PC without WireGuard)
+  UAC_OLD=$(ssh $HOST "reg query $UACK /v ConsentPromptBehaviorAdmin" 2>/dev/null | tr -d '\r' | awk '/ConsentPromptBehaviorAdmin/{print strtonum($3)}')
+  [ -n "$UAC_OLD" ] || { fail "I8 couldn't read ConsentPromptBehaviorAdmin"; return; }
+  trap 'uac_restore; exit 130' INT TERM; trap uac_restore EXIT
+  ssh $HOST "reg add $UACK /v ConsentPromptBehaviorAdmin /t REG_DWORD /d 0 /f" >/dev/null
+  o=$(DESK 900 "$WD\\inst_check.ps1" uacwg "$WD\\VRIris-Setup.exe" "$WD\\b\\u.irisinvite" iristest); printf '%s\n' "$o" > $B/uacwg.txt
+  uac_restore; trap - INT TERM EXIT
+  r=$(js UACWG "$o"); echo "$r" > $B/uacwg.json
+  "$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}"); res=r.get("result") or ""
+ok=r.get("elevated_before") is False and r.get("admin_group") and r.get("rc")==0 and res.startswith("OK") and "via UAC" in res and r.get("service")=="Running" and r.get("wireguard") and r.get("code_file")
+print(("PASS" if ok else "FAIL")+" I8 a NON-elevated Setup (UAC-split admin, filtered token: elevated %s, in Administrators %s) runs the WireGuard step through UAC: rc %s, WireGuard %s, tunnel %s, code file %s; %s"%(r.get("elevated_before"),r.get("admin_group"),r.get("rc"),r.get("wireguard"),r.get("service"),r.get("code_file"),res.replace("\r","").replace("\n"," | ")))' "$r"
+  CHK wgclean "$WD\\wireguard-amd64.msi" iristest "$WD\\wg_setup.ps1" >/dev/null
+}
+if [ "${WIN_ONLY:-}" = uac ]; then
+  uac_case
+  o=$(CHK uninstall); r=$(js UNINST "$o"); echo "  (uninstalled: $r)"
+  for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
+  exit 0
+fi
 
 # ---- I0 the installer's key + server checks (keycheck.nsh) as a tiny NSIS test exe: 23 cases
 NS=/data/projects/vr_iris/tools/nsis_pkg/root
@@ -183,6 +218,7 @@ print(("PASS" if r.get("waiting") and r.get("through_tunnel") and not r.get("onl
   grep -q "clipboard = the public key: True" <<<"$gl" && [ -f $B/shots/guiwg_3_send_code.png ] && pass "I7g GUI: private-network page → install → \"Send this code to Zeke\" page; Copy puts exactly the public key on the clipboard" \
     || fail "I7g GUI code page: $(grep -a 'wg step\|copy button\|clipboard\|FAIL' <<<"$gl" | tr '\n' ' ')"
   ssh $HOST "rmdir /s /q $WD\\guiwg 2>nul" >/dev/null 2>&1
+  uac_case                                              # I8 (it leaves the game installed + WireGuard removed)
   o=$(CHK wgclean "$WD\\wireguard-amd64.msi" iristest); r=$(js WGCLEAN "$o")
   "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if not r.get("service_left") and not r.get("wireguard_left") else "FAIL")+" I6e tunnel + WireGuard removed again (%s)"%r)' "$r"
 fi
