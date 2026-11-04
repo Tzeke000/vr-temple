@@ -42,6 +42,11 @@ var _streams := {}
 func _ready() -> void:
 	_noise.seed = 1104; _noise.frequency = FLICKER_HZ
 	_build()
+	# the procedural sounds take ~57k GDScript samples — made on a worker at boot, never on the first ignite (a 35 ms frame)
+	WorkerThreadPool.add_task(func():
+		var made := {}
+		for k in ["crackle", "whoosh", "hiss"]: made[k] = _make_stream(k)
+		(func(): _streams.merge(made)).call_deferred())
 	for i in N_LIGHTS:
 		var l := OmniLight3D.new(); l.name = "FireLight%d" % i; l.top_level = true; l.visible = false
 		l.light_color = Color(1.0, 0.58, 0.28); l.omni_range = 5.5; l.omni_attenuation = 1.4; l.shadow_enabled = false
@@ -81,6 +86,7 @@ func _build() -> void:
 	_prewarm.add_child(box)
 	for k in ["flame", "sparks", "smoke", "steam", "ash"]:
 		var gp := _particles(k, Vector3.ONE * 0.01, 4, 0.02, false); gp.emitting = true; _prewarm.add_child(gp)
+	var pl := OmniLight3D.new(); pl.omni_range = 0.5; pl.light_energy = 0.01; pl.shadow_enabled = false; _prewarm.add_child(pl)
 
 ## a boot-built process material (BOX emission; each fire uses a COPY with its own extents — the same shader)
 static func _proc(dir: Vector3, spread: float, vel: Vector2, grav: Vector3, scl: Vector2, cols: Array, offs: Array, curve: Array) -> ParticleProcessMaterial:
@@ -120,10 +126,9 @@ func on_state(id: String, e: Dictionary) -> void:
 	var p = e.p
 	if not is_instance_valid(p): return
 	match int(e.state):
-		FIRE.SMOKING: _ensure(id, p, false)
+		FIRE.SMOKING: if not _queue.has(id): _queue.append(id)
 		FIRE.BURNING:
-			if not fx.has(id) or fx[id].flame == null: ignites += 1; _sfx(p.global_position, "whoosh", -4.0)
-			_ensure(id, p, true); _overlay(id, p, true)
+			if not _queue.has(id): _queue.append(id)               # built in _process, ONE fire per frame (5 at once = a long frame)
 		FIRE.OUT_WET:
 			_stop(id, 2.5); _sfx(p.global_position, "hiss", -2.0); _burst(p, "steam", 14)
 		FIRE.ASH:
@@ -131,6 +136,17 @@ func on_state(id: String, e: Dictionary) -> void:
 		FIRE.COLD:
 			_stop(id, 0.0)
 			if float(e.fuel) >= 0.999: _overlay(id, p, false)            # whole again (respawned): no char
+
+var _queue: Array = []             ## prop ids whose smoke/flames are still to be built (one per frame)
+func _build_next() -> void:
+	while not _queue.is_empty():
+		var id: String = _queue.pop_front()
+		var e = get_parent().E.get(id)
+		if e == null or not is_instance_valid(e.p): continue
+		if int(e.state) == FIRE.BURNING:
+			if not fx.has(id) or fx[id].flame == null: ignites += 1; _sfx(e.p.global_position, "whoosh", -4.0)
+			_ensure(id, e.p, true); _overlay(id, e.p, true); return
+		if int(e.state) == FIRE.SMOKING: _ensure(id, e.p, false); return
 
 func on_torch(_tid: String, lit: bool) -> void:
 	pass                                                         # (fire.gd hides/shows the torch's own Fire node)
@@ -159,6 +175,7 @@ func _ensure(id: String, p, burning: bool) -> void:
 	f.t_end = -1.0
 
 func _stop(id: String, linger: float) -> void:
+	_queue.erase(id)
 	var f: Dictionary = fx.get(id, {})
 	if f.is_empty(): return
 	for k in ["flame", "sparks", "smoke"]:
@@ -197,6 +214,7 @@ func _fuel_now(e: Dictionary) -> float:
 func _process(delta: float) -> void:
 	_t += delta
 	_frame_stats(delta)
+	if not _queue.is_empty(): _build_next()
 	if not prewarm_done:
 		var cam := get_viewport().get_camera_3d()
 		if cam:                                                  # drawn 0.6 m ahead of whatever camera there is, for 1 s
@@ -268,7 +286,10 @@ func _sfx(at: Vector3, kind: String, db: float) -> void:
 
 ## procedural sounds (made once): crackle = soft noise bed + random pops (loops), whoosh = a noise swell, hiss = bright decaying noise
 func _stream(kind: String) -> AudioStreamWAV:
-	if _streams.has(kind): return _streams[kind]
+	if not _streams.has(kind): _streams[kind] = _make_stream(kind)     # (only if the boot worker hasn't finished yet)
+	return _streams[kind]
+
+static func _make_stream(kind: String) -> AudioStreamWAV:
 	var rate := 22050; var secs: float = {"crackle": 2.0, "whoosh": 0.6, "hiss": 0.9}[kind]
 	var n := int(rate * secs); var data := PackedByteArray(); data.resize(n * 2)
 	var rng := RandomNumberGenerator.new(); rng.seed = hash(kind)
@@ -287,7 +308,6 @@ func _stream(kind: String) -> AudioStreamWAV:
 		data.encode_s16(i * 2, int(clampf(s, -1.0, 1.0) * 32000.0))
 	var st := AudioStreamWAV.new(); st.format = AudioStreamWAV.FORMAT_16_BITS; st.mix_rate = rate; st.data = data
 	if kind == "crackle": st.loop_mode = AudioStreamWAV.LOOP_FORWARD; st.loop_end = n
-	_streams[kind] = st
 	return st
 
 # ---------------------------------------------------------------------------------------------------------- tests

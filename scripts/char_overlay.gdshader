@@ -20,11 +20,11 @@ void fragment() {
 	float t = 1.0 - char_amt;
 	float m = smoothstep(t - 0.04, t + 0.04, field);         // charred
 	// embers: a glowing RIM just inside the front + sparse slow-pulsing spots in the char (no lines)
-	float rim = smoothstep(t - 0.02, t + 0.03, field) * (1.0 - smoothstep(t + 0.03, t + 0.11, field));
-	float spot = smoothstep(0.72, 0.86, n3(lp * 23.0 + 13.0)) * m;
+	float rim = smoothstep(t - 0.01, t + 0.02, field) * (1.0 - smoothstep(t + 0.02, t + 0.06, field));
+	float spot = smoothstep(0.80, 0.90, n3(lp * 31.0 + 13.0)) * smoothstep(t + 0.06, t + 0.2, field);   // deep in the char only
 	float pulse = 0.7 + 0.3 * sin(TIME * 1.3 + n * 9.0);
-	float glow = clamp((rim * 0.9 + spot * 0.6 * pulse) * ember_amt, 0.0, 1.0);
-	vec3 coal = mix(vec3(0.03, 0.025, 0.022), vec3(0.065, 0.058, 0.052), n3(lp * 41.0));   // charcoal, not flat black
-	ALBEDO = mix(coal, vec3(1.0, 0.32, 0.05) * 1.6, glow);
+	float glow = clamp((rim * 0.8 + spot * 0.7 * pulse) * ember_amt, 0.0, 1.0);
+	vec3 coal = mix(vec3(0.028, 0.024, 0.021), vec3(0.055, 0.05, 0.045), n3(lp * 11.0));   // charcoal, not flat black
+	ALBEDO = mix(coal, mix(vec3(0.9, 0.12, 0.02), vec3(1.0, 0.42, 0.06), glow) * 1.3, glow);
 	ALPHA = clamp(m * 0.97 + glow, 0.0, 1.0);
 }
