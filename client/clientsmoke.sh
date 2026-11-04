@@ -16,7 +16,9 @@ set -u
 H=$(cd "$(dirname "$0")/.." && pwd); SM=$H/client/smoke
 P=${VR_PROJECT:-/data/projects/vr_iris/project}; G=${GODOT:-/home/iris/.local/bin/godot}
 BUILD=${CLIENTSMOKE_BUILD:-/data/projects/vr_iris/build}
-HOST=${1:-${CLIENTSMOKE_HOST:-tower}}; RUNS=${CLIENTSMOKE_RUNS:-3}; LIMIT=${CLIENTSMOKE_TIMEOUT:-150}
+HOST=${1:-${CLIENTSMOKE_HOST:-tower}}; RUNS=${CLIENTSMOKE_RUNS:-3}
+# (bugpass-1104) win101 renders in SOFTWARE (no GPU): its first start takes minutes (the installer's I3 needs ~2–4), 150 s timed out
+LIMIT=${CLIENTSMOKE_TIMEOUT:-$([ "$HOST" = win101 ] && echo 600 || echo 150)}
 PORT=${CLIENTSMOKE_PORT:-7811}; DUMP=${CLIENTSMOKE_DUMP:-1}
 PY=${CLIENTSMOKE_PY:-/data/projects/vr_iris/tools_venv/bin/python}
 RPS=/home/iris/IRIS/scripts/server/remote_ps.sh
@@ -24,6 +26,8 @@ B=/tmp/iris_phys/clientsmoke; XS=$B/xs; UD="$XS/godot/app_userdata/VR Iris"
 mkdir -p $B
 EXTRA=${CLIENTSMOKE_ARGS-}
 [ "$HOST" = win101 ] && [ -z "${CLIENTSMOKE_ARGS+x}" ] && EXTRA="--rendering-driver opengl3"
+# (bugpass-1104) the smoke folder on the box: win101 has no D: drive (every win101 run died at S0 "copying VRIris.exe")
+WSD=${CLIENTSMOKE_DIR:-$([ "$HOST" = win101 ] && echo 'F:\iris_smoke' || echo 'D:\iris_smoke')}; WSF=${WSD//\\//}
 fail() { echo "FAIL $*"; exit 1; }
 for f in VRIris.exe VRIris.pck; do [ -f "$BUILD/$f" ] || fail "S0 no exported client at $BUILD/$f"; done
 
@@ -31,7 +35,7 @@ for f in VRIris.exe VRIris.pck; do [ -f "$BUILD/$f" ] || fail "S0 no exported cl
 timeout 15 ssh -o BatchMode=yes -o ConnectTimeout=8 "$HOST" "echo ok" >/dev/null 2>&1 || fail "S0 $HOST unreachable over ssh"
 playing=$(timeout 20 ssh "$HOST" 'tasklist /FI "IMAGENAME eq VRIris.exe" /FI "SESSION ne 0" /FO CSV /NH' 2>/dev/null | grep -ci '"VRIris.exe"')
 [ "$playing" != 0 ] && fail "S0 the game is running on $HOST (someone is playing) — not smoke-testing over them; try later or CLIENTSMOKE_HOST=win101"
-echo 'Get-Process VRIris -EA SilentlyContinue | ? { $_.Path -like "D:\iris_smoke\*" } | Stop-Process -Force' | bash $RPS "$HOST" - >/dev/null 2>&1
+echo 'Get-Process VRIris -EA SilentlyContinue | ? { $_.Path -like "'"$WSD"'\*" } | Stop-Process -Force' | bash $RPS "$HOST" - >/dev/null 2>&1
 
 # ---- the private test server, here (its own data dir + port; same project as the build)
 for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
@@ -53,18 +57,26 @@ MYIP=$(ip -4 route get "$TIP" 2>/dev/null | grep -oP 'src \K[\d.]+')
 
 # ---- the build onto the box (only files that changed), the fixture + the dumper
 lsum=$(cd "$BUILD" && md5sum VRIris.exe VRIris.pck *.dll | awk '{print $1" "$2}')
-rsum=$(printf '%s\n' 'New-Item -ItemType Directory D:\iris_smoke\bin -Force | Out-Null' \
-  'Get-ChildItem D:\iris_smoke\bin -File | % { "{0} {1}" -f (Get-FileHash $_.FullName -Algorithm MD5).Hash.ToLower(), $_.Name }' | bash $RPS "$HOST" - 2>/dev/null | tr -d '\r')
+rsum=$(printf '%s\n' "New-Item -ItemType Directory $WSD\\bin -Force | Out-Null" \
+  "Get-ChildItem $WSD\\bin -File"'  | % { "{0} {1}" -f (Get-FileHash $_.FullName -Algorithm MD5).Hash.ToLower(), $_.Name }' | bash $RPS "$HOST" - 2>/dev/null | tr -d '\r')
 while read -r sum name; do
-  grep -qx "$sum $name" <<<"$rsum" || { scp -q "$BUILD/$name" "$HOST:D:/iris_smoke/bin/$name" || fail "S0 copying $name to $HOST"; echo "  (copied $name)"; }
+  grep -qx "$sum $name" <<<"$rsum" || { scp -q "$BUILD/$name" "$HOST:$WSF/bin/$name" || fail "S0 copying $name to $HOST"; echo "  (copied $name)"; }
 done <<<"$lsum"
-scp -q "$SM/smoke_settings.cfg" "$HOST:D:/iris_smoke/smoke_settings.cfg" && scp -q "$SM/dump.ps1" "$HOST:iris_smoke_dump.ps1" || fail "S0 copying the fixture to $HOST"
-echo "client smoke: $(basename "$BUILD") build on $HOST (session 0), test server $MYIP:$PORT here, $RUNS run(s) ${EXTRA:+[$EXTRA]}"
+[ "$HOST" = win101 ] && { scp -q "$SM/smoke_run.ps1" "$H/installer/win/run_interactive.ps1" "$HOST:$WSF/" || fail "S0 copying the runner to $HOST"; }
+scp -q "$SM/smoke_settings.cfg" "$HOST:$WSF/smoke_settings.cfg" && scp -q "$SM/dump.ps1" "$HOST:iris_smoke_dump.ps1" || fail "S0 copying the fixture to $HOST"
+echo "client smoke: $(basename "$BUILD") build on $HOST ($([ "$HOST" = win101 ] && echo "the VM's desktop session" || echo "session 0")), test server $MYIP:$PORT here, $RUNS run(s) ${EXTRA:+[$EXTRA]}"
 
 # ---- the runs
 bad=0; w0=$(grep -c "\[net\] welcome" $B/srv.log)
 for r in $(seq 1 $RUNS); do
-  out=$(bash $RPS "$HOST" "$SM/smoke_run.ps1" run$r 'D:\iris_smoke\bin' "$MYIP:$PORT" "$CODE" $LIMIT $DUMP $EXTRA 2>&1 | tr -d '\r')
+  if [ "$HOST" = win101 ]; then
+    # (bugpass-1104) win101 can't open a game window in session 0 (no OpenGL 3.3 there — the client hung before its first log
+    # line, 3/3): the run goes to the VM's own DESKTOP session (installer/win/run_interactive.ps1: a one-off interactive task
+    # as the logged-on user). win101 only — never the tower, where the desktop session is Zeke's screen.
+    out=$(timeout $((LIMIT + 120)) ssh "$HOST" "powershell -NoProfile -ExecutionPolicy Bypass -File $WSD\\run_interactive.ps1 $WSD\\run_out.txt $((LIMIT + 60)) $WSD\\smoke_run.ps1 run$r $WSD\\bin $MYIP:$PORT $CODE $LIMIT $DUMP $EXTRA" 2>&1 | tr -d '\r')
+  else
+  out=$(bash $RPS "$HOST" "$SM/smoke_run.ps1" run$r "$WSD\\bin" "$MYIP:$PORT" "$CODE" $LIMIT $DUMP $EXTRA 2>&1 | tr -d '\r')
+  fi
   printf '%s\n' "$out" > $B/run$r.txt
   js=$(grep -a -m1 '^SMOKE ' <<<"$out" | cut -c7-)
   w1=$(grep -c "\[net\] welcome" $B/srv.log); welcomed=$(( w1 > w0 )); w0=$w1
