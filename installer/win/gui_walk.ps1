@@ -2,6 +2,8 @@
 # VM's desktop session (a one-off scheduled task, win101 only - never the tower): Setup.exe from DIR with the friend's
 # .irisinvite next to it; Enter = the focused/default button. Stills of every page -> DIR\shots\*.png, a log -> DIR\gui.log.
 # Then Finish with "Start VR Iris now" ticked: the game starts (first launch -> the setup wizard) -> a still of that -> killed.
+# (bugpass-1104) Then Setup AGAIN from a folder with NO invite file (an update / repair, the way Zeke told friends: "rerun
+# Setup, invite and key stay"): the invite page must already hold the installed key - Next goes on without a message box.
 $dir = $args[0]
 $log = Join-Path $dir "gui.log"; $shots = Join-Path $dir "shots"
 Remove-Item $shots -Recurse -Force -EA SilentlyContinue; New-Item -ItemType Directory $shots -Force | Out-Null
@@ -71,4 +73,26 @@ if ($g) {
   }
   if (-not $g.HasExited) { [void][W]::SetForegroundWindow($g.MainWindowHandle); Start-Sleep 1; Shot "7_first_launch" $g.MainWindowHandle; $g.Kill() }
 }
+$again = Join-Path $dir "again"
+New-Item -ItemType Directory $again -Force | Out-Null; Copy-Item (Join-Path $dir "VRIris-Setup.exe") $again -Force
+$p = Start-Process (Join-Path $again "VRIris-Setup.exe") -PassThru
+$h = [IntPtr]::Zero
+for ($i = 0; $i -lt 240; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh(); $h = $p.MainWindowHandle; if ($h -ne [IntPtr]::Zero -and (Title $h) -like "VR Iris*Setup*") { break } }
+if ((Title $h) -like "VR Iris*Setup*") {
+  Start-Sleep 2; [void][W]::SetForegroundWindow($h); Start-Sleep 1
+  $before = (Get-Item "$inst\invite.txt").LastWriteTime
+  Keys "{ENTER}"; Keys "{ENTER}"; Shot "8_again_invite" $h
+  Keys "{ENTER}"; Start-Sleep 1
+  $fg = [W]::GetForegroundWindow()
+  L "setup again: invite page went on without a message box: $($fg -eq $h) (foreground '$(Title $fg)')"
+  if ($fg -ne $h) { Shot "8b_again_box" $fg; Keys "{ENTER}"; $p.Kill() }
+  else {
+    for ($i = 0; $i -lt 240; $i++) { Start-Sleep 1; if ((Get-Item "$inst\invite.txt").LastWriteTime -ne $before) { break } }
+    Start-Sleep 4; Shot "9_again_finish" $h
+    L "setup again: installed, invite kept: $((Get-Content "$inst\invite.txt" -Raw -EA SilentlyContinue).Trim() -eq $key)"
+    Keys "{ENTER}"; Start-Sleep 5
+    Get-Process VRIris -EA SilentlyContinue | Stop-Process -Force
+  }
+} else { L "setup again: FAIL no wizard window" }
+Remove-Item $again -Recurse -Force -EA SilentlyContinue
 L "done"

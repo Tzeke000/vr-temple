@@ -30,7 +30,7 @@ ${StrLoc}
   !define OUT_FILE "VRIris-Setup.exe"
 !endif
 !ifndef VERSION
-  !define VERSION "0.0.0"
+  !define VERSION "0.0.0.0"     ; (bugpass-1104) YY.M.D.N, read out of the build's .pck by build_installer.sh
 !endif
 !ifndef DEFAULT_JOIN
   !define DEFAULT_JOIN ""
@@ -46,10 +46,11 @@ InstallDir "$LOCALAPPDATA\Programs\${APP}"
 InstallDirRegKey HKCU "${REG}" "InstallDir"
 RequestExecutionLevel user
 BrandingText "${APP} ${VERSION}"
-VIProductVersion "${VERSION}.0"
+VIProductVersion "${VERSION}"     ; (4 parts already: "${VERSION}.0" made a 5-part version makensis refuses)
 VIAddVersionKey "ProductName" "${APP}"
 VIAddVersionKey "FileDescription" "${APP} setup"
 VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "VR Iris"
 !ifdef ICON
   !define MUI_ICON "${ICON}"
@@ -71,6 +72,7 @@ Var Bad            ; why a key / server was refused ("" = fine)
 Var WGMake         ; 1 = the bundle has server_pub + endpoint: the friend's WireGuard keypair is made here (format 2)
 Var WGPub          ; the friend's WireGuard PUBLIC key, made on this PC ("" = none) — safe to share, it's what Zeke approves
 Var PubField
+Var Kept           ; 1 = the key/server came from the copy already installed (Setup run again: an update / repair)
 Var XRNote         ; the Finish page's line about the PC's OpenXR runtime (the VR app the game talks to)
 !define CODE_FILE "VR Iris - send this code to Zeke.txt"
 
@@ -178,6 +180,35 @@ Function .onInit
   StrCpy $WGMake 0
   StrCpy $WGPub ""
   Call DetectXR
+  ; (bugpass-1104) Setup run AGAIN (an update, a repair) starts from the invite ALREADY INSTALLED. Zeke told friends "rerun
+  ; Setup, invite and key stay", but without the .irisinvite next to it the key field came up empty and a silent re-run quit
+  ; with 2 (win101 REINST rc_new=2). A bundle, /KEY or /JOIN below still override it. ($INSTDIR = InstallDirRegKey or /D=.)
+  StrCpy $Kept 0
+  ClearErrors
+  FileOpen $0 "$INSTDIR\invite.txt" r
+  ${IfNot} ${Errors}
+    FileRead $0 $R0
+    FileClose $0
+    ${TrimNewLines} $R0 $R0
+    Call NormKey
+    ${If} $R0 != ""
+      StrCpy $Key $R0
+      StrCpy $Kept 1
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  FileOpen $0 "$INSTDIR\join.txt" r
+  ${IfNot} ${Errors}
+    FileRead $0 $R0
+    FileClose $0
+    ${TrimNewLines} $R0 $R0
+    Call CheckJoin
+    ${If} $Bad == ""
+    ${AndIf} $R0 != ""
+      StrCpy $Join $R0
+    ${EndIf}
+  ${EndIf}
+  StrCpy $Bad ""
   ${GetParameters} $R9
   ; a bundle: /BUNDLE=path (a bad one is an error), else the first VALID *.irisinvite next to Setup.exe — a stray or broken
   ; file there is skipped (11-03 win101 I1b: the first one alphabetically was a broken file and the silent install quit)
@@ -265,6 +296,8 @@ Function ShowBundle
     ${Else}
       ${NSD_SetText} $BundleLabel "Invite file loaded$\r$\nfor: $BundleName · server preset."
     ${EndIf}
+  ${ElseIf} $Kept == 1
+    ${NSD_SetText} $BundleLabel "Your invite from the copy already installed is kept (key + server).$\r$\nJust click Next to update ${APP}."
   ${Else}
     ${NSD_SetText} $BundleLabel ""
   ${EndIf}
@@ -348,18 +381,18 @@ FunctionEnd
 ; ---------------------------------------------------------------- install
 Section "VR Iris" SecMain
   SetOutPath "$INSTDIR"
-  ; an older copy that's running holds its files: say so instead of a cryptic retry box
-  ${If} ${FileExists} "$INSTDIR\VRIris.exe"
-    ClearErrors
-    Rename "$INSTDIR\VRIris.exe" "$INSTDIR\VRIris.exe.old"
-    ${If} ${Errors}
-      ${IfNot} ${Silent}
-        MessageBox MB_OK|MB_ICONSTOP "${APP} is running — close it, then run Setup again."
-      ${EndIf}
-      SetErrorLevel 4
-      Quit
+  ; an older copy that's running: say so instead of overwriting files under it.
+  ; (bugpass-1104) this was a Rename test, but Windows LETS you rename a running exe (win101: renamed fine with the game up),
+  ; so exit 4 never happened: Setup wrote a new .pck under the running game and left VRIris.exe.old. A running image can't
+  ; be opened for WRITING (sharing violation) — that is the test now (append mode, nothing written).
+  Delete "$INSTDIR\VRIris.exe.old"
+  Call GameRunning
+  ${If} $0 == 1
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONSTOP "${APP} is running — close it, then run Setup again."
     ${EndIf}
-    Delete "$INSTDIR\VRIris.exe.old"
+    SetErrorLevel 4
+    Quit
   ${EndIf}
   DetailPrint "Installing the game…"
   File "${BUILD_DIR}\VRIris.exe"
@@ -407,6 +440,24 @@ Section "VR Iris" SecMain
     Call SetupWG
   ${EndIf}
 SectionEnd
+
+; ---------------------------------------------------------------- is the installed game running? (bugpass-1104) → $0 = 1 / 0
+!macro GAME_RUNNING UN
+Function ${UN}GameRunning
+  StrCpy $0 0
+  ${If} ${FileExists} "$INSTDIR\VRIris.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\VRIris.exe" a        ; (GENERIC_WRITE: refused while the image is mapped by a running process)
+    ${If} ${Errors}
+      StrCpy $0 1
+    ${Else}
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro GAME_RUNNING ""
+!insertmacro GAME_RUNNING "un."
 
 ; ---------------------------------------------------------------- the ONE admin step's launcher (wgfix-1103)
 ; in: $R0 = the PowerShell arguments. out: $R1 = its exit code ("" = it never started), $R2 = the Win32 error when it never
@@ -581,6 +632,16 @@ FunctionEnd
 ; ---------------------------------------------------------------- uninstall
 Section "Uninstall"
   SetShellVarContext current
+  ; (bugpass-1104) with the game running, Delete of VRIris.exe failed quietly and the rest went: half an install with no
+  ; uninstall entry. Same test as Setup's (GameRunning).
+  Call un.GameRunning
+  ${If} $0 == 1
+    ${IfNot} ${Silent}
+      MessageBox MB_OK|MB_ICONSTOP "${APP} is running — close it, then uninstall again."
+    ${EndIf}
+    SetErrorLevel 4
+    Quit
+  ${EndIf}
   Delete "$DESKTOP\${APP}.lnk"
   RMDir /r "$SMPROGRAMS\${APP}"
   ReadRegStr $5 HKCU "${REG}" "WGTunnel"
@@ -595,6 +656,7 @@ Section "Uninstall"
     no_wg:
   ${EndIf}
   Delete "$INSTDIR\VRIris.exe"
+  Delete "$INSTDIR\VRIris.exe.old"
   Delete "$INSTDIR\VRIris.pck"
   Delete "$INSTDIR\*.dll"
   Delete "$INSTDIR\invite.txt"
@@ -608,6 +670,8 @@ Section "Uninstall"
   ${IfNot} ${Silent}
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your ${APP} settings (name, calibration, avatars you added in the game)?" IDNO keep_data
     RMDir /r "$APPDATA\Godot\app_userdata\${APP}"
+    RMDir "$APPDATA\Godot\app_userdata"      ; (only if empty: other Godot games' data stays)
+    RMDir "$APPDATA\Godot"
     keep_data:
   ${EndIf}
   DeleteRegKey HKCU "${UNREG}"

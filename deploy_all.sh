@@ -6,9 +6,13 @@ cd /data/projects/vr_iris/project
 # stale in THIS checkout (helpers build in worktrees) and the cc gate fails with "Identifier X not declared"
 timeout 300 ~/.local/bin/godot --headless --path . --import >/dev/null 2>&1 || true
 /tmp/iris_phys/cc.sh | grep -q "failures: 0" || { echo "CC FAILED"; exit 1; }
+# (bugpass-1104) THE version: the next free YY.M.D.N, stamped INTO the export (res://build_version.txt) — the installer reads
+# it back out of the pck and the release tag is "v" + it (installer/version.py; 11-04 a date-only version collided with a tag)
+V=$(python3 -I "$(dirname "$(readlink -f "$0")")/installer/version.py" stamp .) || { echo "VERSION STAMP FAILED (see above) — not exporting"; exit 1; }
 timeout 300 ~/.local/bin/godot --headless --path . --export-release "LinuxServer" ../build_server/VRIrisServer.x86_64 > /tmp/iris_phys/exp_srv.log 2>&1
 timeout 400 ~/.local/bin/godot --headless --path . --export-release "Windows" ../build/VRIris.exe > /tmp/iris_phys/exp_win.log 2>&1
-echo exported
+echo "$V" > ../build/version.txt; echo "$V" > ../build_server/version.txt
+echo "exported v$V (release tag: v$V)"
 # (10-30) the client is public (GitHub): no temple address, key or server file may ride in it (invite.txt/join.txt are
 # the friend's private part and never live in the project)
 bash /data/projects/vr_iris/harness/leakcheck.sh ../build/VRIris.exe ../build/VRIris.pck || { echo "LEAKCHECK FAILED — not deploying"; exit 1; }

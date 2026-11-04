@@ -249,6 +249,11 @@
 #   vr.sh unit                    + unit/desktop_unit.gd (window-mode migration, menu scale, sheet = code, the real flat player:
 #                                 centre-of-screen motion turns, a screen-covering Control can't eat it, Esc, focus-out)
 #   vr.sh setupflat               + SF7 every wizard page says the join waits for it (unit/setup_unit U17/U18: flat + VR)
+# ── added 11-04 (bugpass-1104: installer + desktop + general bug passes) ──
+#   vr.sh version next|check V|tag [BUILD]|taken   THE VERSION (installer/version.py): YY.M.D.N = export date + build counter;
+#                                 `vr.sh deploy` stamps it into the .pck (project/build_version.txt, git-ignored) + build/version.txt;
+#                                 the installer reads it back OUT of the pck and refuses a version that's already a release tag;
+#                                 the release tag = `vr.sh version tag ../build` (v + it). In game: Settings title row, F9, "[version]"
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -432,6 +437,7 @@ PY
     if [ "${2:-}" = test ]; then summary installer/win101 "$(bash $H/installer/test_win101.sh ${3:-} 2>&1 | tee $RUN/installer_test_last.txt)"
     else bash $H/installer/build_installer.sh ${2:-}; fi ;;
   bundle) shift; bash $H/installer/make_bundle.sh "$@" ;;
+  version) shift; python3 -I $H/installer/version.py "$@" ;;   # (bugpass-1104) next | stamp P | check V | tag BUILD | taken
   setupflat) guard; summary client/setupflat "$(bash $H/client/setupflat.sh 2>&1 | tee $RUN/setupflat_last.txt)" ;;
   deskflat) guard; summary client/deskflat "$(bash $H/client/deskflat.sh 2>&1 | tee $RUN/deskflat_last.txt)" ;;   # (desktop-1103)
   client)   # (10-31 client-1031) the loading cover A/B (desktop, or `client xr` in the simulated headset)

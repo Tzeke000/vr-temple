@@ -27,6 +27,19 @@
 #      exercised - Zeke's laptop 11-03: "the administrator step didn't run", no prompt, because runas can't resolve sysnative).
 #      ConsentPromptBehaviorAdmin=0 around it (elevate without a click; the old value is restored, also on an abort). Must end
 #      with WireGuard + the tunnel running via UAC. WIN_ONLY=uac runs just this case (+ uninstall): e.g. against an old Setup.
+#   I9 (bugpass-1104) SETUP AGAIN, the way Zeke told friends ("rerun Setup, invite and key stay"): the same Setup run again
+#      with NO invite file / key / server — a repair: rc 0, invite.txt + join.txt kept, the friend's tunnel.txt + public key
+#      + an avatar of their own survive, no VRIris.exe.old left. I9b the UPGRADE: WIN_OLD_SETUP (an older release's Setup)
+#      from the bundle, then this Setup with nothing: the same, + the pck replaced and Apps & features shows this version
+#      (= the version inside the build's pck, VRIris-Setup.exe.version). I4d the same in the GUI: Setup again from a folder
+#      without the invite → the invite page already holds the key, Next goes on (no "No key" box)
+#   I10 (bugpass-1104) a STANDARD user (not an admin) whose profile path has a space, an apostrophe and a non-ASCII letter
+#      ("Zoë O'Brien Test", a throwaway local user, deleted after): silent install from the bundle → per-user folder under that
+#      path, invite/join, shortcuts, uninstall entry; then uninstall leaves nothing
+#   I11 (bugpass-1104) the game RUNNING: Setup again refuses (exit 4) and doesn't touch the pck or leave VRIris.exe.old (it
+#      used a Rename test, and Windows renames a running exe); uninstall refuses too (exit 4, nothing half-deleted); closed ⇒
+#      Setup again goes through
+#   I5 + the desktop "send this code" file and %ProgramData%\VR Iris are gone too; the game's settings stay (as Setup says)
 # Stills → /tmp/iris_phys/win_inst/shots (≤150 KB JPEGs).
 set -u
 H=$(cd "$(dirname "$0")/.." && pwd); I=$H/installer
@@ -159,7 +172,58 @@ n=$(ls $B/shots/gui_*.png 2>/dev/null | wc -l)
 grep -q "installed: True, invite: True" <<<"$gl" && pass "I4 GUI install: welcome → folder → invite (filled from the bundle) → install → finish ($n stills)" || fail "I4 GUI: $(tail -4 <<<"$gl" | tr '\n' ' ')"
 grep -q "after bad key: a message box: True" <<<"$gl" && [ -f $B/shots/gui_4_bad_key.png ] && pass "I4b a wrong key is refused with a message box" || fail "I4b no bad-key box ($(grep -o 'after bad key.*' <<<"$gl"))"
 grep -q "game started by Finish: True" <<<"$gl" && pass "I4c Finish starts the game ($(grep -o 'wizard up after [0-9]* s' <<<"$gl" || echo 'wizard not seen in time'))" || fail "I4c Finish didn't start the game"
+grep -q "setup again: invite page went on without a message box: True" <<<"$gl" && grep -q "setup again: installed, invite kept: True" <<<"$gl" \
+  && pass "I4d GUI: Setup again from a folder WITHOUT the invite file → the invite page holds the installed key, Next installs, key kept" \
+  || fail "I4d GUI Setup again: $(grep -o 'setup again.*' <<<"$gl" | tr '\n' ' ')"
+for f in 8_again_invite 8b_again_box 9_again_finish; do scp -q "$HOST:$WDF/gui/shots/$f.png" $B/shots/gui_$f.png 2>/dev/null; done
 echo 'Remove-Item "$env:APPDATA\Godot\app_userdata\VR Iris" -Recurse -Force -EA SilentlyContinue' | bash $RPS $HOST - >/dev/null 2>&1   # (the GUI run's player data: the VM had none)
+
+# ---- I9 Setup again / the upgrade (bugpass-1104)
+NEWV=$(tr -d '[:space:]' < "$SETUP.version" 2>/dev/null)
+reinst() {   # $1 = label, $2 = the OLD Setup (Windows path)
+  local o r; CHK uninstall >/dev/null
+  o=$(CHK reinstall "$2" "$WD\\VRIris-Setup.exe" "$WD\\b\\winfriend.irisinvite" "${NEWV:-?}"); r=$(js REINST "$o"); echo "$r" > $B/reinst_$1.json
+  "$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}"); lab=sys.argv[2]; up=lab=="I9b"
+kept=[k for k in ("invite_kept","join_kept","tunnel_kept","pub_kept","avatar_kept") if not r.get(k)]
+ok=r.get("rc_old")==0 and r.get("rc_new")==0 and not kept and not r.get("old_exe_left") and r.get("desktop")
+vok=(r.get("version_new")==r.get("version_want")) if r.get("version_want") not in ("?","",None) else True
+if up: ok=ok and r.get("pck_replaced") and vok
+print(("PASS" if ok and vok else "FAIL")+" %s %s: rc %s → %s, lost: %s, Apps & features %s → %s (want %s)%s"%(lab,"the UPGRADE (an older release, then this Setup with nothing)" if up else "Setup AGAIN with no invite file / key / server (a repair)",
+  r.get("rc_old"),r.get("rc_new"),kept or "nothing",r.get("version_old"),r.get("version_new"),r.get("version_want"),", pck replaced %s"%r.get("pck_replaced") if up else ""))' "$r" "$1"
+}
+reinst I9 "$WD\\VRIris-Setup.exe"
+if [ -n "${WIN_OLD_SETUP:-}" ] && [ -f "$WIN_OLD_SETUP" ]; then
+  ssh $HOST "mkdir $WD\\old 2>nul" >/dev/null 2>&1
+  ol=$(md5sum "$WIN_OLD_SETUP" | cut -c1-32); orr=$(echo "if (Test-Path $WD\\old\\VRIris-Setup.exe) { (Get-FileHash $WD\\old\\VRIris-Setup.exe -Algorithm MD5).Hash.ToLower() }" | bash $RPS $HOST - 2>/dev/null | tr -d '\r')
+  [ "$ol" = "$orr" ] || scp -q "$WIN_OLD_SETUP" "$HOST:$WDF/old/VRIris-Setup.exe"
+  reinst I9b "$WD\\old\\VRIris-Setup.exe"
+else echo "  (I9b skipped: WIN_OLD_SETUP=<an older release's VRIris-Setup.exe> runs the upgrade case)"; fi
+
+# ---- I10 a standard user with an unusual profile path (bugpass-1104)
+CHK uninstall >/dev/null
+UNAME=$(python3 -I -c "print('.'.join(str(ord(c)) for c in 'Zo\u00eb O\'Brien Test'))")
+o=$(timeout 1500 ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\inst_check.ps1 asuser $UNAME $WD\\VRIris-Setup.exe $WD\\b\\winfriend.irisinvite" 2>&1 | tr -d '\r'); r=$(js ASUSER "$o"); echo "$r" > $B/asuser.json
+"$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}"); w=r.get("whoami") or {}; i=r.get("install") or {}; u=r.get("uninstall") or {}
+if not isinstance(w,dict): w={}
+if not isinstance(i,dict): i={}
+if not isinstance(u,dict): u={}
+la=w.get("localappdata","")
+print(("PASS" if w and not w.get("admin") and not w.get("in_admins") and " " in la and ("O"+chr(39)+"Brien") in la and chr(0xeb) in la else "FAIL")+" I10 a STANDARD user (admin %s, in Administrators %s), profile with a space + apostrophe + non-ASCII: %s"%(w.get("admin"),w.get("in_admins"),la.encode("ascii","backslashreplace").decode()))
+ok=i.get("rc")==0 and not i.get("missing") and i.get("invite_ok") and i.get("join_ok") and (i.get("desktop") or {}).get("target","").startswith(la) and i.get("uninstall_entry") and len(i.get("start_menu") or [])>=4
+print(("PASS" if ok else "FAIL")+" I10b … installs silently with no admin into %s: rc %s, invite %s, join %s, shortcuts %s, Apps entry %s"%((i.get("dir") or "").encode("ascii","backslashreplace").decode(),i.get("rc"),i.get("invite_ok"),i.get("join_ok"),len(i.get("start_menu") or []),i.get("uninstall_entry")))
+left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left") if u.get(k)]
+print(("PASS" if u.get("rc")==0 and not left else "FAIL")+" I10c … and uninstalls leaving nothing (left: %s)"%(left or "nothing"))' "$r"
+
+# ---- I11 the game running (bugpass-1104)
+CHK uninstall >/dev/null
+o=$(CHK running "$WD\\VRIris-Setup.exe" "$WD\\b\\winfriend.irisinvite"); r=$(js RUNNING "$o"); echo "$r" > $B/running.json
+"$PY" -I -c '
+import json,sys; r=json.loads(sys.argv[1] or "{}"); a=r.get("after_uninstall") or {}
+print(("PASS" if r.get("game_up") and r.get("rc_setup_running")==4 and not r.get("pck_touched") and not r.get("old_exe_left") else "FAIL")+" I11 Setup while the game runs: exit %s (want 4), pck touched %s, VRIris.exe.old left %s (game up %s)"%(r.get("rc_setup_running"),r.get("pck_touched"),r.get("old_exe_left"),r.get("game_up")))
+print(("PASS" if r.get("rc_uninstall_running")==4 and all(a.values()) and r.get("game_survived") else "FAIL")+" I11b uninstall while it runs: exit %s (want 4), everything still there %s, game survived %s"%(r.get("rc_uninstall_running"),a,r.get("game_survived")))
+print(("PASS" if r.get("rc_setup_closed")==0 and not r.get("old_exe_after") else "FAIL")+" I11c closed ⇒ Setup again goes through: exit %s"%r.get("rc_setup_closed"))' "$r"
 
 # ---- I6 WireGuard (opt-in: installs WireGuard on the VM, removes it after)
 if [ "${WIN_WG:-0}" = 1 ]; then
@@ -223,10 +287,11 @@ print(("PASS" if r.get("waiting") and r.get("through_tunnel") and not r.get("onl
   "$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); print(("PASS" if not r.get("service_left") and not r.get("wireguard_left") else "FAIL")+" I6e tunnel + WireGuard removed again (%s)"%r)' "$r"
 fi
 
-# ---- I5 uninstall
+# ---- I5 uninstall (a fresh copy from the bundle)
+CHK uninstall >/dev/null; CHK install "$WD\\VRIris-Setup.exe" "$WD\\b\\winfriend.irisinvite" >/dev/null
 o=$(CHK uninstall); r=$(js UNINST "$o")
-"$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left") if r.get(k)]
-print(("PASS" if r.get("rc")==0 and not left else "FAIL")+" I5 uninstall: game, invite, shortcuts, registry gone (left: %s %s)"%(left or "nothing", r.get("files_left") or ""))' "$r"
+"$PY" -I -c 'import json,sys; r=json.loads(sys.argv[1] or "{}"); left=[k for k in ("folder_left","desktop_left","start_menu_left","reg_left","reg2_left","code_file_left","programdata_left") if r.get(k)]
+print(("PASS" if r.get("rc")==0 and not left else "FAIL")+" I5 uninstall: game, invite, shortcuts, registry, code file gone (left: %s %s)"%(left or "nothing", r.get("files_left") or ""))' "$r"
 ssh $HOST "rmdir /s /q $WD\\friend_appdata $WD\\friend_shots $WD\\b 2>nul & del $WD\\*.irisinvite $WD\\gui\\*.irisinvite $WD\\gui\\goodkey.txt 2>nul" >/dev/null 2>&1
 
 # stills: ≤ 900 px, JPEG ≤ 150 KB

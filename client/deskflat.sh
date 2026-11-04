@@ -16,6 +16,8 @@
 #      one was 44 %), the key line's font scaled                                        D13 snap turning: ← once = +45°
 #   D14 push-to-talk (V) held through that alt-tab is released                              D15 back to Windowed from the menu:
 #      applied + saved, the menu still fits
+#   D16 (bugpass-1104) the window resized live (menu open) 3×: the menu re-fits every time, the mouse turns after
+#   D17 (bugpass-1104) the log's first lines name the build ("[version] VR Iris v26.11.4.3" / "(dev build)")
 # (no window manager on Xvfb ⇒ a fullscreen mode doesn't RESIZE the window here: D8/D11 judge the mode the engine is put in)
 #   vr.sh deskflat     (env VR_PROJECT=<worktree>; logs /tmp/iris_phys/deskflat/)
 set -u
@@ -165,5 +167,17 @@ xdotool key Escape; tick 2
 y0=$(v yaw); xdotool key Left; tick 2; y1=$(v yaw); xdotool key Left; tick 2; y2=$(v yaw)
 near "$(fx "$y1 - $y0")" 0.785 0.01 && near "$(fx "$y2 - $y1")" 0.785 0.01 && pass "D13 snap turning: ← twice = +$(fx "$y1 - $y0"), +$(fx "$y2 - $y1") rad (45°)" \
   || fail "D13 snap: yaw $y0 → $y1 → $y2"
+# ---- D16 (bugpass-1104) the window RESIZED by the player (dragging its edge), the menu open: it re-fits each time, live
+xdotool key Escape; tick 2; W=$(win); res=""; okn=0
+for sz in "1280 720" "1600 900" "1024 640"; do
+  xdotool windowsize --sync $W $sz 2>/dev/null || xdotool windowsize $W $sz; sleep 1.0; tick 3
+  r=$(rect_ok "$(v menu_rect)" "$(v vp)"); res="$res$(v vp):${r#* } "; [ "${r%% *}" = ok ] && [ "$(v vp)" = "${sz/ /x}" ] && okn=$((okn + 1))
+done
+xdotool key Escape; tick 2; y0=$(v yaw); for k in $(seq 5); do xdotool mousemove_relative -- 20 0; sleep 0.03; done; tick 3; y1=$(v yaw)
+[ $okn = 3 ] && near "$(fx "$y1 - $y0")" -0.24 0.06 && pass "D16 the window resized live with the menu open (1280×720 → 1600×900 → 1024×640): the menu re-fits each time ($res), then the mouse still turns (Δ$(fx "$y1 - $y0"))" \
+  || fail "D16 live resize: $res ($okn/3 fit at the new size), turn after Δ$(fx "$y1 - $y0")"
+# ---- D17 (bugpass-1104) the version this is, first thing in the log (Settings shows the same on its title row)
+vl=$(grep -m1 '^\[version\] ' $LOG)
+[ -n "$vl" ] && pass "D17 the log names the build: \"$vl\"" || fail "D17 no [version] line in the log"
 stop
 echo "deskflat: logs $B/run1.log $B/run2.log"

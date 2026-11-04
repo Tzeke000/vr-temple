@@ -67,6 +67,25 @@ func sheet_tests() -> void:
 		and "KEY_LEFT" in pf and "KEY_RIGHT" in pf and "KEY_UP" in pf and "KEY_DOWN" in pf and "key_snap_angle" in pf)
 	var hud: String = load("res://scripts/player_flat.gd").HUD_KEYS
 	t("S4 the key line at the top says Esc / Tab = menu, F = mouse, arrows", "Esc or Tab: menu" in hud and "F: free / catch the mouse" in hud and "← →" in hud)
+	# S6 (bugpass-1104) EVERY key / button player_flat.gd handles is on the sheet — it had only half (no R + mouse, no powers:
+	# webs / web balls / B / flight, no building keys 1-6 P Z G N X [ ]). A key the code gains must get a row (or an exemption).
+	var tok := {"KEY_W": "W A S D", "KEY_A": "W A S D", "KEY_S": "W A S D", "KEY_D": "W A S D", "KEY_SHIFT": "Shift", "KEY_SPACE": "Space",
+		"KEY_CTRL": "Ctrl", "KEY_C": "C", "KEY_Q": "Q", "KEY_E": "E", "KEY_T": "T", "KEY_R": "R + mouse", "KEY_V": "V", "KEY_F": "F",
+		"KEY_F5": "F5", "KEY_ESCAPE": "Esc", "KEY_TAB": "Tab", "KEY_LEFT": "←", "KEY_RIGHT": "→", "KEY_UP": "↑", "KEY_DOWN": "↓",
+		"KEY_1": "1 – 6", "KEY_2": "1 – 6", "KEY_3": "1 – 6", "KEY_4": "1 – 6", "KEY_5": "1 – 6", "KEY_6": "1 – 6", "KEY_P": "P",
+		"KEY_Z": "Z fix", "KEY_G": "G glue", "KEY_N": "N copy", "KEY_X": "X delete", "KEY_BRACKETLEFT": "[ ]", "KEY_BRACKETRIGHT": "[ ]",
+		"KEY_B": "B = ", "MOUSE_BUTTON_LEFT": "left click", "MOUSE_BUTTON_RIGHT": "right click", "MOUSE_BUTTON_MIDDLE": "middle click",
+		"MOUSE_BUTTON_WHEEL_UP": "wheel", "MOUSE_BUTTON_WHEEL_DOWN": "wheel"}
+	var exempt := ["KEY_F3"]                  # the physics debug overlay (a developer key)
+	var all := JSON.stringify(sheet).to_lower()
+	var used := {}
+	for m in RegEx.create_from_string("\\b(KEY_[A-Z0-9_]+|MOUSE_BUTTON_[A-Z_]+)\\b").search_all(pf): used[m.get_string(1)] = true
+	var missing := []
+	for k in used:
+		if k in exempt: continue
+		if not tok.has(k): missing.append(k + " (no row known — add it to the sheet + this map)")
+		elif not str(tok[k]).to_lower() in all: missing.append("%s → '%s'" % [k, tok[k]])
+	t("S6 every key + mouse button player_flat.gd handles is on the controls sheet (%d of them)" % used.size(), missing.is_empty(), str(missing))
 	var wiz := FileAccess.get_file_as_string("res://scripts/setup_wizard.gd")
 	t("S5 the wizard says Esc or Tab (not just Tab) + offers arrow-key turning on the desktop", "Esc or Tab opens Settings" in wiz and "\"keyturn\"" in wiz)
 

@@ -13,6 +13,13 @@
 #                                    FILTERED token (a UAC-split admin, like a friend's PC): the runas branch -> "UACWG {json}"
 #   waitkey SECS APPDATA             (desktop session) the game from the shortcut, wizard off, joining through a tunnel that can't
 #                                    handshake -> "WAITKEY {json}" + its [net] lines: it must say "waiting for Zeke to approve"
+#   reinstall OLD NEW BUNDLE VER     (bugpass-1104) the UPGRADE / "run Setup again" path: OLD Setup from the bundle, a friend's
+#                                    own things added (MyAvatars file, tunnel.txt + public key as Setup writes them for a
+#                                    keys-made-here tunnel), then NEW Setup with NO bundle/key/server -> "REINST {json}"
+#   asuser USER PASS SETUP BUNDLE    (bugpass-1104) a STANDARD (non-admin) user with an unusual profile path (spaces, an
+#                                    apostrophe, non-ASCII) installs + uninstalls silently -> "ASUSER {json}"
+#   running SETUP BUNDLE             (bugpass-1104) Setup + uninstall while the game RUNS (--headless here): both must refuse
+#                                    with exit 4 and touch nothing -> "RUNNING {json}"
 $mode = $args[0]
 $inst = Join-Path $env:LOCALAPPDATA "Programs\VR Iris"
 $desk = [Environment]::GetFolderPath("Desktop")
@@ -117,12 +124,121 @@ switch ($mode) {
     "=== LOG"
     ($log -split "`n") | ? { $_ -match "\[setup\]|\[net\]|\[launch\]|\[load\] cover|SCRIPT ERROR|first frame|ANGLE|OpenGL API" } | Select -First 60
   }
+  "reinstall" {
+    $old = $args[1]; $new = $args[2]; $bundle = $args[3]; $want = $args[4]
+    $key = ""; $join = ""
+    foreach ($l in Get-Content -LiteralPath $bundle) { if ($l -match '^key=(.+)$') { $key = $matches[1].Trim() }; if ($l -match '^join=(.+)$') { $join = $matches[1].Trim() } }
+    $rc1 = RunSetup $old @("/S", "/BUNDLE=$bundle")
+    $v1 = (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRIris" -EA SilentlyContinue).DisplayVersion
+    # what a friend's install has by now (markers, not keys): an avatar of their own + the keys-made-here tunnel's files
+    Set-Content -LiteralPath "$inst\MyAvatars\mine.vrm" -Value "test avatar" -EA SilentlyContinue
+    Set-Content -LiteralPath "$inst\tunnel.txt" -Value "tunnel=iristest`r`npubkey=TESTMARKER" -EA SilentlyContinue
+    Set-Content -LiteralPath "$inst\tools\my_public_key.txt" -Value "TESTMARKER" -EA SilentlyContinue
+    $h1 = (Get-FileHash "$inst\VRIris.pck" -Algorithm MD5 -EA SilentlyContinue).Hash
+    $rc2 = RunSetup $new @("/S")                                   # Setup again: no bundle next to it, no /KEY, no /JOIN
+    $u = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRIris" -EA SilentlyContinue
+    J "REINST" ([ordered]@{ rc_old = $rc1; rc_new = $rc2; version_old = $v1; version_new = $u.DisplayVersion; version_want = $want
+      invite_kept = ((Get-Content "$inst\invite.txt" -Raw -EA SilentlyContinue) -replace '\s', '') -eq $key
+      join_kept = ((Get-Content "$inst\join.txt" -Raw -EA SilentlyContinue) -replace '\s', '') -eq $join
+      tunnel_kept = ((Get-Content "$inst\tunnel.txt" -Raw -EA SilentlyContinue) + "").Contains("pubkey=TESTMARKER")
+      pub_kept = ((Get-Content "$inst\tools\my_public_key.txt" -Raw -EA SilentlyContinue) + "").Trim() -eq "TESTMARKER"
+      avatar_kept = Test-Path "$inst\MyAvatars\mine.vrm"
+      pck_replaced = ($h1 -ne (Get-FileHash "$inst\VRIris.pck" -Algorithm MD5 -EA SilentlyContinue).Hash)
+      old_exe_left = Test-Path "$inst\VRIris.exe.old"; desktop = [bool](Lnk "$desk\VR Iris.lnk") })
+    Remove-Item "$inst\MyAvatars\mine.vrm" -Force -EA SilentlyContinue
+  }
+  "asuser" {
+    # (bugpass-1104) a friend who is NOT an administrator, with a profile path that has a space, an apostrophe and a non-ASCII
+    # letter. A throwaway local user (a random password made here, never printed) runs inst_check install/uninstall through a
+    # one-off scheduled task (a batch logon: no desktop, nothing on screen); the user + its profile are deleted after.
+    # $args[1] = the user name as UTF-16 code points joined by "." (ssh can't carry non-ASCII on a command line)
+    $user = -join ($args[1].Split(".") | % { [char][int]$_ }); $setup = $args[2]; $bundle = $args[3]
+    $dir = Join-Path (Split-Path $setup) "asuser"
+    Remove-Item $dir -Recurse -Force -EA SilentlyContinue; New-Item -ItemType Directory $dir -Force | Out-Null
+    $abc = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    $pw = (-join (1..20 | % { $abc[(Get-Random -Maximum $abc.Length)] })) + "#7a"
+    $sec = ConvertTo-SecureString $pw -AsPlainText -Force
+    Get-LocalUser -Name $user -EA SilentlyContinue | Remove-LocalUser -EA SilentlyContinue
+    New-LocalUser -Name $user -Password $sec -AccountNeverExpires -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+    Add-LocalGroupMember -Group (Get-LocalGroup -SID "S-1-5-32-545").Name -Member $user -EA SilentlyContinue   # Users only
+    # a scheduled task with a password = a BATCH logon, which only admins may do by default: grant it to this throwaway user
+    # (LSA; removed again below). Start-Process -Credential from ssh dies 0xC0000142 (no window station in session 0).
+    Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices; using System.Security.Principal;
+public static class IrisLsa {
+  [StructLayout(LayoutKind.Sequential)] struct U { public ushort L; public ushort M; [MarshalAs(UnmanagedType.LPWStr)] public string B; }
+  [StructLayout(LayoutKind.Sequential)] struct OA { public int Len; public IntPtr R; public IntPtr N; public int A; public IntPtr S; public IntPtr Q; }
+  [DllImport("advapi32.dll")] static extern int LsaOpenPolicy(IntPtr s, ref OA o, int acc, out IntPtr h);
+  [DllImport("advapi32.dll")] static extern int LsaAddAccountRights(IntPtr h, byte[] sid, U[] r, int n);
+  [DllImport("advapi32.dll")] static extern int LsaRemoveAccountRights(IntPtr h, byte[] sid, bool all, U[] r, int n);
+  [DllImport("advapi32.dll")] static extern int LsaClose(IntPtr h);
+  public static int Batch(string user, bool add) {
+    var sid = (SecurityIdentifier)new NTAccount(user).Translate(typeof(SecurityIdentifier));
+    var b = new byte[sid.BinaryLength]; sid.GetBinaryForm(b, 0);
+    var oa = new OA(); IntPtr h; int r = LsaOpenPolicy(IntPtr.Zero, ref oa, 0x00000800 | 0x00000010, out h); if (r != 0) return r;
+    var u = new U[] { new U { B = "SeBatchLogonRight", L = 34, M = 36 } };
+    r = add ? LsaAddAccountRights(h, b, u, 1) : LsaRemoveAccountRights(h, b, false, u, 1); LsaClose(h); return r;
+  }
+}
+"@
+    $res_batch = [IrisLsa]::Batch($user, $true)
+    $acl = Get-Acl $dir; $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($user, "Modify", "ContainerInherit,ObjectInherit", "None", "Allow"))); Set-Acl $dir $acl
+    Copy-Item -LiteralPath $bundle (Join-Path $dir "a.irisinvite")
+    $me = $MyInvocation.MyCommand.Path
+    $res = [ordered]@{ user = $user; batch_right = $res_batch }
+    foreach ($step in @("whoami", "install", "uninstall")) {
+      $out = Join-Path $dir "$step.txt"
+      $inner = if ($step -eq "whoami") {
+        "`$a = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent(); 'WHO ' + (@{ admin = `$a.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator); in_admins = [bool]((whoami /groups /fo csv) -match 'S-1-5-32-544'); localappdata = `$env:LOCALAPPDATA } | ConvertTo-Json -Compress)"
+      } elseif ($step -eq "install") { "& '$me' install '$setup' '$dir\a.irisinvite'" } else { "& '$me' uninstall" }
+      $cmd = "$inner *> '$out'"
+      $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cmd))
+      $name = "iris_asuser_" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+      $act = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -EncodedCommand $enc"
+      Register-ScheduledTask -TaskName $name -Action $act -User $user -Password $pw -Force | Out-Null
+      Start-ScheduledTask -TaskName $name; $t0 = Get-Date
+      while (((Get-Date) - $t0).TotalSeconds -lt 30 -and (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult -eq 267011 -and (Get-ScheduledTask -TaskName $name).State -ne "Running") { Start-Sleep 1 }
+      while (((Get-Date) - $t0).TotalSeconds -lt 600 -and (Get-ScheduledTask -TaskName $name).State -eq "Running") { Start-Sleep 2 }
+      $res["task_$step"] = (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult
+      Unregister-ScheduledTask -TaskName $name -Confirm:$false
+      $txt = (Get-Content $out -Raw -EA SilentlyContinue) + ""
+      $line = ($txt -split "`n" | ? { $_ -match '^(WHO|INST|UNINST) ' } | Select -First 1)
+      $res[$step] = if ($line) { $line.Substring($line.IndexOf(" ") + 1).Trim() | ConvertFrom-Json } else { $txt.Trim() }
+    }
+    $pw = ""
+    [IrisLsa]::Batch($user, $false) | Out-Null
+    Remove-LocalUser -Name $user -EA SilentlyContinue
+    Get-CimInstance Win32_UserProfile | ? { $_.LocalPath -like "*\$user*" } | Remove-CimInstance -EA SilentlyContinue
+    Remove-Item $dir -Recurse -Force -EA SilentlyContinue
+    J "ASUSER" $res
+  }
+  "running" {
+    $setup = $args[1]; $bundle = $args[2]
+    $rc0 = RunSetup $setup @("/S", "/BUNDLE=$bundle")
+    $p = Start-Process "$inst\VRIris.exe" -ArgumentList "--headless" -PassThru -WindowStyle Hidden
+    Start-Sleep 12
+    $up = -not $p.HasExited
+    $h0 = (Get-FileHash "$inst\VRIris.pck" -Algorithm MD5).Hash; $t0 = (Get-Item "$inst\VRIris.pck").LastWriteTimeUtc
+    $rc1 = RunSetup $setup @("/S", "/BUNDLE=$bundle")
+    $touched = ((Get-Item "$inst\VRIris.pck").LastWriteTimeUtc -ne $t0) -or ((Get-FileHash "$inst\VRIris.pck" -Algorithm MD5).Hash -ne $h0)
+    $old = Test-Path "$inst\VRIris.exe.old"
+    $rc2 = RunSetup "$inst\Uninstall.exe" @("/S", "_?=$inst")
+    $after = [ordered]@{ exe = Test-Path "$inst\VRIris.exe"; pck = Test-Path "$inst\VRIris.pck"; invite = Test-Path "$inst\invite.txt"
+      entry = Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRIris"; desktop = Test-Path "$desk\VR Iris.lnk" }
+    $still = -not $p.HasExited
+    if ($still) { $p.Kill(); $p.WaitForExit(5000) | Out-Null }
+    Start-Sleep 1
+    $rc3 = RunSetup $setup @("/S")                                  # closed now: Setup again goes through (and keeps the invite)
+    J "RUNNING" ([ordered]@{ rc_install = $rc0; game_up = $up; rc_setup_running = $rc1; pck_touched = $touched; old_exe_left = $old
+      rc_uninstall_running = $rc2; after_uninstall = $after; game_survived = $still; rc_setup_closed = $rc3; old_exe_after = Test-Path "$inst\VRIris.exe.old" })
+  }
   "uninstall" {
     $rc = -1
     if (Test-Path "$inst\Uninstall.exe") { $rc = RunSetup "$inst\Uninstall.exe" @("/S", "_?=$inst"); Remove-Item "$inst\Uninstall.exe" -Force -EA SilentlyContinue; Remove-Item $inst -Force -EA SilentlyContinue }
     J "UNINST" ([ordered]@{ rc = $rc; folder_left = Test-Path $inst; files_left = @(Get-ChildItem $inst -Recurse -EA SilentlyContinue | % Name)
       desktop_left = Test-Path "$desk\VR Iris.lnk"; start_menu_left = Test-Path $sm
-      reg_left = Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRIris"; reg2_left = Test-Path "HKCU:\Software\VR Iris" })
+      reg_left = Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\VRIris"; reg2_left = Test-Path "HKCU:\Software\VR Iris"
+      code_file_left = Test-Path (Join-Path $desk "VR Iris - send this code to Zeke.txt"); programdata_left = [bool](Get-ChildItem (Join-Path $env:ProgramData "VR Iris") -Recurse -File -EA SilentlyContinue) })
   }
   "wg" {
     $setup = $args[1]; $bundle = $args[2]; $tun = $args[3]
