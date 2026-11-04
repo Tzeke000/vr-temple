@@ -135,7 +135,7 @@ func _physics_process_body(delta: float) -> void:
 		if (p.freeze and not p.follow_moved and not _prev_v.has(id)) or (not p.freeze and p.sleeping and not _prev_v.has(id)):
 			_active.erase(id); p._watched = false
 			if not p.freeze: _rested[id] = true
-			if p.contact_monitor and p.sleeping: p.contact_monitor = false; p.max_contacts_reported = _rest_reports(p)   # asleep: stop paying for contact reports (a resting compound keeps Jolt's: prop.gd rest_reports)
+			if reporting(p) and p.sleeping: set_reporting(p, false); p.max_contacts_reported = _rest_reports(p)   # asleep: stop paying for contact reports (a resting compound keeps Jolt's: prop.gd rest_reports)
 			continue
 		# cheap skips first (this loop runs over every prop, every tick): a sleeping body I simulate, or a followed copy
 		# that the network playback didn't move this tick, has nothing to hear
@@ -168,9 +168,9 @@ func _physics_process_body(delta: float) -> void:
 		# 1 mm contact cache keeps a SLOW roller rolling forever (bug pass 2, measured); off again once it's slow
 		if not p.freeze:
 			var need_cm: bool = held or v.length_squared() > Props.CLAIM_SPEED * Props.CLAIM_SPEED
-			if need_cm and not p.contact_monitor: p.contact_monitor = true; p.max_contacts_reported = 8
-			elif not need_cm and p.contact_monitor and v.length_squared() < Props.CLAIM_SPEED * Props.CLAIM_SPEED * 0.5:
-				p.contact_monitor = false; p.max_contacts_reported = _rest_reports(p)     # (Jolt keeps reporting while max_contacts_reported > 0)
+			if need_cm and not reporting(p): set_reporting(p, true); p.max_contacts_reported = 8
+			elif not need_cm and reporting(p) and v.length_squared() < Props.CLAIM_SPEED * Props.CLAIM_SPEED * 0.5:
+				set_reporting(p, false); p.max_contacts_reported = _rest_reports(p)     # (Jolt keeps reporting while max_contacts_reported > 0)
 		var pv: Vector3 = _prev_v.get(id, Vector3.ZERO if (_rested.has(id) and not p.freeze) else v)
 		var pv2: Vector3 = _prev2_v.get(id, pv)
 		_rested.erase(id)
@@ -212,6 +212,31 @@ func _physics_process_body(delta: float) -> void:
 	if _prev_v.size() > 400: _prev_v.clear(); _prev_p.clear(); _prev2_v.clear()
 	if _audio: _roll_sounds(delta)
 
+## CONTACT REPORTS WITHOUT contact_monitor (bootspam-1104): RigidBody3D.contact_monitor makes the engine connect
+## tree_entered/tree_exiting on EVERY body a prop touches (bound callable_mp) and disconnect them unbound when the touch
+## ends — in the official GCC/LTO export templates that disconnect never matches (godot#95512, open in 4.7.2), so every
+## touch that ended logged "Attempt to disconnect a nonexistent connection … tree_entered, callable: ''" and the next one
+## "already connected" (228 per server boot, more in play; editor builds are clean). Jolt reports contacts whenever
+## max_contacts_reported > 0 — contact_monitor only feeds the signals/get_colliding_bodies(), which nothing here needs:
+## the "reports on" flag is a meta and the touching bodies are read off the direct state (the same contact list the
+## engine's body_map is built from). → never set contact_monitor on a prop.
+static func reporting(p: RigidBody3D) -> bool:
+	return p.get_meta(&"_reports", false)
+
+static func set_reporting(p: RigidBody3D, on: bool) -> void:
+	if on: p.set_meta(&"_reports", true)
+	elif p.has_meta(&"_reports"): p.remove_meta(&"_reports")
+
+## = get_colliding_bodies() with contact_monitor on: each body in contact (in the tree), once
+static func touching(p: RigidBody3D) -> Array:
+	var out: Array = []
+	var st := PhysicsServer3D.body_get_direct_state(p.get_rid())
+	if st == null: return out
+	for i in st.get_contact_count():
+		var o = st.get_contact_collider_object(i)
+		if o is Node3D and (o as Node).is_inside_tree() and not out.has(o): out.append(o)
+	return out
+
 ## WHAT did it hit? (breakage depends on BOTH things — Zeke 10-24). Contacts if they're being reported, else a quick
 ## overlap query with its own shapes grown 1.5 cm; prefer the body on the side the velocity change came FROM.
 ## → the other node (a prop, a person's hand/body, a static surface) or null
@@ -227,7 +252,7 @@ static func _rest_reports(p) -> int:
 
 func hit_by(p, dvv: Vector3) -> Object:
 	var cands: Array = []
-	if p.contact_monitor: cands = p.get_colliding_bodies()
+	if reporting(p): cands = touching(p)
 	if cands.is_empty():
 		var space: PhysicsDirectSpaceState3D = p.get_world_3d().direct_space_state
 		for cs in p.get_children():

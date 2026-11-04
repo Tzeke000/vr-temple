@@ -250,8 +250,8 @@ func _claim_contacts(delta: float, me: int) -> void:
 		var active: bool = p.is_picked_up() or p.get("desktop_held") == true \
 			or p.linear_velocity.length() > CLAIM_SPEED or p.angular_velocity.length() > 2.0
 		if not active: continue
-		if not p.contact_monitor: continue                        # (Impacts owns contact reporting: on for held/fast props)
-		for b in p.get_colliding_bodies():
+		if not Impacts.reporting(p): continue                      # (Impacts owns contact reporting: on for held/fast props)
+		for b in Impacts.touching(p):
 			if _claim_n >= CLAIM_PER_S: return
 			claim_now(b)
 

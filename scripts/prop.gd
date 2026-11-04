@@ -866,7 +866,7 @@ func _hj_step(st: PhysicsDirectBodyState3D, T: Transform3D, lp: Vector3, grip_no
 	# but only once the hand has CAUGHT me (grip within HJ_CAUGHT_M since the joint was built): a quiver draw pulls an arrow
 	# out of the range rack 13 m away, still touching its neighbours — clamped, it never came (xr/quiver Q4, 0/3)
 	if hj_press_d > 0.0:
-		if not contact_monitor: contact_monitor = true; max_contacts_reported = 8   # (Impacts turns it on only while I move)
+		if not Impacts.reporting(self): Impacts.set_reporting(self, true); max_contacts_reported = 8   # (Impacts turns it on only while I move)
 		if (grip_want - grip_now).length() < HJ_CAUGHT_M: _hj_caught = true
 		_hj_touch_t = 0.0 if st.get_contact_count() > 0 else _hj_touch_t + delta
 		if _hj_caught and _hj_touch_t < HJ_PRESS_HOLD_S and (lead.origin - com).length() > hj_press_d:
