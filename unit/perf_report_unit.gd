@@ -101,6 +101,24 @@ func client_tests(S) -> void:
 	await create_timer(0.2).timeout
 	t("P5 offline at the window's end: held until online, then sent", before == 0 and got2.size() == 1, "%d → %d" % [before, got2.size()])
 	net2.queue_free()
+	# the LAST session crashed: the window shrinks to CRASH_SAMPLE_S (a PC that dies inside 2 min still reports) + says so
+	var gg := GDScript.new(); gg.source_code = "extends Node\nvar last_session := \"crash\"\nvar governor = null\n"; gg.reload()
+	var net4 := Node.new(); net4.set_script(gs)
+	net4.world = Node3D.new(); net4.add_child(net4.world)
+	var cg := Node.new(); cg.set_script(gg); cg.name = "ClientGuard"; net4.world.add_child(cg)
+	var pr4 := Node.new(); pr4.set_script(PR); net4.add_child(pr4)
+	var got4: Array = []; pr4.send_fn = func(b): got4.append(b)
+	S.set_value("privacy", "perf_reports", true)
+	root.add_child(net4)
+	await process_frame; await process_frame
+	var shrunk: float = pr4.sample_s
+	pr4.sample_s = 0.2
+	await create_timer(0.5).timeout
+	var r4 = JSON.parse_string(got4[0].get_string_from_utf8()) if got4.size() else {}
+	t("P6 after a crash the report goes early (window %.0f s → %.0f s) and says last_session crash" % [PR.SAMPLE_S, PR.CRASH_SAMPLE_S],
+		shrunk == PR.CRASH_SAMPLE_S and got4.size() == 1 and r4.get("last_session") == "crash", "window %s, %s" % [shrunk, r4.get("last_session")])
+	net4.queue_free()
+	S.set_value("privacy", "perf_reports", false)
 	# the server / a plain bot never measure or send
 	var net3 := Node.new(); net3.set_script(gs); net3.is_server = true
 	net3.world = Node3D.new(); net3.add_child(net3.world)
