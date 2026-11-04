@@ -15,7 +15,8 @@ def lerp(a, b, f): return [a[i] + (b[i] - a[i]) * f for i in range(3)]
 def parse(path):
     F = []
     for ln in open(path):
-        parts = [p.strip() for p in ln.split("|")]
+        if not ln.endswith("\n"): break           # (bootspam-1104) the viewer is KILLED mid-write: its last frame can be cut off
+        parts = [p.strip() for p in ln.split("|")]  #   ("… | U 0.0 0.23") → a 2-number point crashed eyeclear E1 (IndexError)
         fr = {"t": float(parts[0]), "o": _v(parts[1].split())}
         for p in parts[2:]:
             tok = p.split()
