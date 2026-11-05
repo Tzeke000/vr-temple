@@ -10,7 +10,7 @@
 H=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd); P=${VR_PROJECT:-/data/projects/vr_iris/project}
 G=$HOME/.local/bin/godot; PORT=${BOOT_PORT:-7863}; N=${2:-3}
 W=$(mktemp -d /tmp/boot_clean.XXXXXX); trap 'pkill -f -- "--port=$PORT" 2>/dev/null; pkill -f -- "--join=127.0.0.1:$PORT" 2>/dev/null; rm -rf "$W"' EXIT
-B=${1:-}
+B=${1:-}; [ -n "$B" ] && B=$(readlink -f "$B")   # (11-04) ABSOLUTE: the strip check cd's to /tmp, so a relative ../build_server (deploy_all) opened nothing → "0 scenes"
 if [ -z "$B" ]; then B=$W/build; mkdir -p $B
   (cd $P && timeout 600 $G --headless --path . --export-release "LinuxServer" $B/VRIrisServer.x86_64 > $W/export.log 2>&1) \
     || { echo "FAIL BC0 export: rc $? ($(tail -1 $W/export.log))"; exit 1; }
