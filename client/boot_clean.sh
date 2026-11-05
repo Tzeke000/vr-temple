@@ -17,6 +17,11 @@ if [ -z "$B" ]; then B=$W/build; mkdir -p $B
   cp /data/projects/vr_iris/build_server/lib*.so $B/ 2>/dev/null   # (GDExtension libs the export copies too — belt and braces)
 fi
 [ -x $B/VRIrisServer.x86_64 ] || { echo "FAIL BC0 no $B/VRIrisServer.x86_64"; exit 1; }
+# (srvexport-1104) THE SERVER EXPORT IS A DEDICATED-SERVER EXPORT: every image texture a size-only placeholder (−700 MB RSS),
+# and NO mesh a placeholder (the server builds colliders from meshes) — server_strip_check.gd SS2/SS4 on the pack (~4 s)
+ss=$(cd /tmp && timeout 300 $G --headless --main-pack $B/VRIrisServer.pck -s $H/client/server_strip_check.gd -- --expect-stripped 2>&1 | grep -E '^(PASS|FAIL) SS')
+if [ -n "$ss" ] && ! grep -q '^FAIL' <<<"$ss"; then echo "PASS BCS strip: $(grep SS4 <<<"$ss" | cut -d' ' -f3-) · $(grep SS2b <<<"$ss" | cut -d' ' -f3-)"
+else echo "FAIL BCS strip: ${ss:-the check printed nothing}" | head -4; STRIP_FAIL=1; fi
 # the server refuses to start without its TLS key: seed a private user dir from the MP suites' one (mp/up.sh's xs)
 SEED="/tmp/iris_phys/mp/xs/godot/app_userdata/VR Iris"
 [ -f "$SEED/temple_server.key" ] || { echo "FAIL BC0 no seed key at $SEED (run \`vr.sh mp m\` once)"; exit 1; }
@@ -26,7 +31,7 @@ errs() {   # $1 = log, $2 = server|client → the ERROR lines not allowlisted fo
     BEGIN{while((getline l<A)>0){sub(/[ \t]*#.*/,"",l); if(l=="") continue; i=index(l," "); w=substr(l,1,i-1)
       if(w==S||w=="both") pat[++n]=substr(l,i+1)}}
     {for(k=1;k<=n;k++) if(index($0,pat[k])) next; print}'; }
-fails=0
+fails=${STRIP_FAIL:-0}
 for i in $(seq 1 $N); do
   U=$W/u$i; mkdir -p "$U/srv/godot/app_userdata/VR Iris" "$U/cli"
   cp -r "$SEED"/{temple_server.key,server.cfg,invites} "$U/srv/godot/app_userdata/VR Iris/"
@@ -42,6 +47,8 @@ for i in $(seq 1 $N); do
     e=$(errs $L $side); n=$(grep -c . <<<"$e")
     if [ $side = server ] && [ "$up" = 0 ]; then echo "FAIL BC$i server: never came up ($(grep -m1 'REFUSING\|ERROR' $L))"; fails=$((fails+1)); continue; fi
     if [ $side = client ] && [ "$joined" = 0 ]; then echo "FAIL BC$i client: never came online ($(grep '^\[net\]' $L | tail -1))"; fails=$((fails+1)); continue; fi
+    # (srvexport-1104) the voice GDExtension (twovoip) loaded in the release template — an earlier dedicated-server try lost it
+    if [ $side = client ] && ! grep -q '^\[voice\] ready' $L; then echo "FAIL BC$i client: no \"[voice] ready\" (twovoip not loaded?)"; fails=$((fails+1)); continue; fi
     if [ "$n" = 0 ]; then echo "PASS BC$i $side: 0 ERROR lines ($(grep -c '^ERROR' $L) before the allowlist$([ $side = client ] && echo ", join lines $joined"))"
     else echo "FAIL BC$i $side: $n ERROR lines"; sort <<<"$e" | uniq -c | sort -rn | head -8 | cut -c1-220; fails=$((fails+1)); fi
   done
