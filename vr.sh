@@ -261,6 +261,13 @@
 #                                 fails (allowlist client/boot_allow.txt, each with its reason; empty). Private port 7863,
 #                                 own user dirs (~5 min for 3). In regress (N=1) + a deploy gate (N=1 on build_server)
 #   vr.sh unit                    + boot_clean_unit C6: no script sets contact_monitor; touching() = get_colliding_bodies()
+# ── added 11-04 (srvexport-1104: LinuxServer = a DEDICATED SERVER export — textures are placeholders, meshes kept) ──
+#   vr.sh bootclean               + BCS: client/server_strip_check.gd on the pack — every image texture a sized placeholder, NO
+#                                 PlaceholderMesh (the server builds colliders from meshes) + the client logs "[voice] ready"
+#   MP_SERVER_BUILD=<export dir> vr.sh mp …   the MP server = that EXPORT (as the temple runs it), bots stay on $VR_PROJECT
+#   bash client/server_mem.sh BUILD_DIR [N=2] [SETTLE=60]   boot time + server/bot RSS of an export (11-04: 1147 → 447 MB)
+#   godot --headless --main-pack BUILD/VRIrisServer.pck -s client/server_strip_check.gd -- [--expect-stripped]
+#                                 [--world --server --port=P]   mesh/face + live-world collider FINGERPRINTS (compare 2 builds)
 # ── added 11-04 (perf-1104: OPT-IN performance reports — Zeke 11-03 "their PC, their choice") ──
 #   vr.sh perfmp                  a private test server (port 7871, own user dirs) + 3 headless clients at once: the one that
 #                                 said YES lands ONE whitelisted line in the server's perf_reports.jsonl, NO + a fresh install

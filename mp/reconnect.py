@@ -35,7 +35,7 @@ def server_pids():
         if not pid.isdigit(): continue
         try: cl = open("/proc/%s/cmdline" % pid, "rb").read().replace(b"\0", b" ").decode(errors="replace")
         except Exception: continue
-        if "--server" in cl and "--port=7801" in cl and "godot" in cl and not cl.startswith("timeout"): out.append(int(pid))
+        if "--server" in cl and "--port=7801" in cl and ("godot" in cl or "VRIrisServer" in cl) and not cl.startswith("timeout"): out.append(int(pid))
     return out
 
 srv2 = None
@@ -54,7 +54,9 @@ try:
     R["D2 …and the player stays in the world (offline, on the floor, not the void)"] = s.get("online") is False and me[1] > -1.0 and abs(me[0]) < 200
     print("Tester while offline:", me, "online", s.get("online"))
     time.sleep(3)
-    srv2 = subprocess.Popen([G, "--headless", "--path", ".", "--", "--server", "--port=7801"], cwd=P,
+    SB = os.environ.get("MP_SERVER_BUILD", "")   # (srvexport-1104) mp/up.sh ran the server from an export ⇒ restart THAT
+    srv2 = subprocess.Popen(["./VRIrisServer.x86_64", "--headless", "--", "--server", "--port=7801"] if SB else
+                            [G, "--headless", "--path", ".", "--", "--server", "--port=7801"], cwd=SB or P,
                             env=dict(os.environ, XDG_DATA_HOME=B + "/xs"), stdout=open(B + "/srv_reconnect.log", "w"), stderr=subprocess.STDOUT)
     t_up = time.time()
     t_back = wait(lambda: st(7796).get("online") and st(7795).get("online"), 45)
