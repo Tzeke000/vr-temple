@@ -282,6 +282,11 @@
 #                                 OFFERED ("Found NAME.irisinvite in your Downloads folder — use it?" + Use it; a newer broken one is
 #                                 skipped) and Use it fills the key. WIN_ONLY=dl runs just that (~1 min). installer/test/invite_page.py IP6/IP7
 #   in game: setup wizard ▸ Sharing (Yes pre-picked on the first ask — Zeke 11-04) · Settings ▸ Online ▸ Share performance info · server: user://perf_reports.jsonl
+# ── added 11-04 (players-1104: player counters, Zeke 11-03) ──
+#   vr.sh players [--json]        READ-ONLY counts: invites (names/admin/revoked + last seen from the temple journal), approved
+#                                 WireGuard peers on wg-gate (names, last handshake, up now), who is online now (welcome − left
+#                                 since vr-temple started; bots apart). Downloads = BLOCKED stub (no GitHub token). Never prints
+#                                 codes/keys/IPs. JSON → ~/IRIS/state/vr_temple/players.json (PLAYERS_OUT=…). `players selftest`
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>
 SELF=$(readlink -f "$0")   # (10-28) never a bare "$0": `bash vr.sh` in-dir made "$0" resolve via PATH to the INSTALLED copy
@@ -466,6 +471,7 @@ PY
     else bash $H/installer/build_installer.sh ${2:-}; fi ;;
   bundle) shift; bash $H/installer/make_bundle.sh "$@" ;;
   version) shift; python3 -I $H/installer/version.py "$@" ;;   # (bugpass-1104) next | stamp P | check V | tag BUILD | taken
+  players) shift; python3 -I $H/client/players.py "$@" ;;   # (players-1104) read-only counters — client/players.py
   perfmp) summary client/perfmp "$(bash $H/client/perfmp.sh 2>&1 | grep -v '^Terminated' | tee $RUN/perfmp_last.txt)" ;;   # (perf-1104) private port 7871
   setupflat) guard; summary client/setupflat "$(bash $H/client/setupflat.sh 2>&1 | tee $RUN/setupflat_last.txt)" ;;
   deskflat) guard; summary client/deskflat "$(bash $H/client/deskflat.sh 2>&1 | tee $RUN/deskflat_last.txt)" ;;   # (desktop-1103)
