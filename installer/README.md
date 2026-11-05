@@ -4,7 +4,8 @@ The player-facing README (install steps, specs, troubleshooting) is `release/REA
 
 Friends get **two files, privately**: `VRIris-Setup.exe` (the same for everyone — no address, no key inside unless you
 build a private one with a preset server) and **their own** `<name>.irisinvite`. They put both in one folder and run
-Setup: Welcome → Folder → **Your invite** (filled in from the file; or they paste the key) → **Private network** (only when
+Setup: Welcome → Folder → **Your invite** (filled in from the file next to Setup; else a valid invite in their Downloads
+folder is OFFERED — "Found NAME.irisinvite in your Downloads folder — use it?" + Use it; or Browse; or they paste the key) → **Private network** (only when
 the file carries a WireGuard tunnel) → Install → **Send this code to Zeke** (the friend's WireGuard PUBLIC key, made on their
 PC; Copy button + a desktop text file) → Finish ("Start VR Iris now"; it also says which OpenXR runtime the PC has). The first start then runs the in-game setup
 wizard (name, avatar, height, comfort, controls) and joins the temple.

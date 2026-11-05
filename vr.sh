@@ -277,6 +277,10 @@
 #                                 tools/perf_table.py --selftest, installer/test/invite_page.py (the invite page says where the
 #                                 file comes from, Browse prominent)
 #   python3 tools/perf_table.py perf_reports.jsonl [perf_reports.1.jsonl]   "how it runs on what" (GPU × preset) markdown
+# ── added 11-04 (invitepage-1104: the invite page names no one — "the person who invited you" — and offers an invite in Downloads) ──
+#   vr.sh installer test          + I4e/I4f an .irisinvite in the friend's Downloads folder (Setup elsewhere, nothing installed) is
+#                                 OFFERED ("Found NAME.irisinvite in your Downloads folder — use it?" + Use it; a newer broken one is
+#                                 skipped) and Use it fills the key. WIN_ONLY=dl runs just that (~1 min). installer/test/invite_page.py IP6/IP7
 #   in game: setup wizard ▸ Sharing (Yes pre-picked on the first ask — Zeke 11-04) · Settings ▸ Online ▸ Share performance info · server: user://perf_reports.jsonl
 # Lives in /data/projects/vr_iris/harness; /tmp/iris_phys is a SYMLINK to it (recreated here if a reboot wiped /tmp).
 H=${VR_HARNESS:-/data/projects/vr_iris/harness}   # (10-30) VR_HARNESS=<a harness worktree>

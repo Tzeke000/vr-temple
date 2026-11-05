@@ -73,12 +73,15 @@ Var WGMake         ; 1 = the bundle has server_pub + endpoint: the friend's Wire
 Var WGPub          ; the friend's WireGuard PUBLIC key, made on this PC ("" = none) — safe to share, it's what Zeke approves
 Var PubField
 Var Kept           ; 1 = the key/server came from the copy already installed (Setup run again: an update / repair)
+Var Offer          ; (invitepage-1104) a valid .irisinvite found in the friend's Downloads folder, offered on the invite page
+Var OfferBtn
+Var Downloads      ; the friend's Downloads folder ("" = none) — the Browse dialog starts there
 Var XRNote         ; the Finish page's line about the PC's OpenXR runtime (the VR app the game talks to)
 !define CODE_FILE "VR Iris - send this code to Zeke.txt"
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to ${APP}"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP} for you and puts a shortcut on your desktop.$\r$\n$\r$\nHave your INVITE ready: the .irisinvite file ZEKE sent you (Discord or text). Easiest: save it in the SAME FOLDER as this Setup and it loads by itself. It's what lets you into the temple.$\r$\n$\r$\n(If Windows showed a blue $\"Windows protected your PC$\" box before this: that's because this small private setup isn't code-signed — $\"More info$\" → $\"Run anyway$\" is the right answer for a file you got from Zeke.)$\r$\n$\r$\nClick Next to continue."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP} for you and puts a shortcut on your desktop.$\r$\n$\r$\nHave your INVITE ready: the .irisinvite file the person who invited you sent you (on Discord or by text). Easiest: save it in the SAME FOLDER as this Setup and it loads by itself (Setup also looks in your Downloads folder). It's what lets you into the temple.$\r$\n$\r$\n(If Windows showed a blue $\"Windows protected your PC$\" box before this: that's because this small private setup isn't code-signed — $\"More info$\" → $\"Run anyway$\" is the right answer for a file you got from the person who invited you.)$\r$\n$\r$\nClick Next to continue."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom InvitePage InvitePageLeave
@@ -272,44 +275,124 @@ Function InvitePage
   nsDialogs::Create 1018
   Pop $0
   ; (perf-1104, Zeke's hotspot test) the page has to say WHERE the invite comes from, and Browse is the big obvious button —
-  ; the key box is the fallback underneath it
-  ${NSD_CreateLabel} 0 0 100% 20u "Zeke sends you YOURNAME.irisinvite (on Discord or by text) — your own invite file. Put it in the same folder as this Setup and it loads by itself, or Browse to it:"
+  ; the key box is the fallback underneath it. (invitepage-1104) name-neutral: "the person who invited you", not a name;
+  ; and a valid invite sitting in Downloads is OFFERED ("use it?") — next to Setup it still loads by itself (.onInit)
+  Call FindDownloadsBundle
+  ${NSD_CreateLabel} 0 0 100% 28u "Your invite file is called YOURNAME.irisinvite — the person who invited you sends it to you (on Discord or by text). Save it in the same folder as this Setup and it loads by itself, or Browse to it:"
   Pop $0
-  ${NSD_CreateButton} 0 22u 100% 20u "Browse for your .irisinvite file…"
+  ${NSD_CreateButton} 0 30u 100% 20u "Browse for your .irisinvite file…"
   Pop $0
   ${NSD_OnClick} $0 OnLoadBundle
-  ${NSD_CreateLabel} 0 46u 100% 18u ""
-  Pop $BundleLabel
-  ${NSD_CreateLabel} 0 66u 100% 10u "No file? Paste the invite key instead (18 letters/numbers, like ABCDEF-GHJKLM-NPQRST):"
+  ${If} $Offer != ""
+    ${NSD_CreateLabel} 0 54u 76% 18u ""
+    Pop $BundleLabel
+    ${NSD_CreateButton} 78% 54u 22% 16u "Use it"
+    Pop $OfferBtn
+    ${NSD_OnClick} $OfferBtn OnUseOffer
+  ${Else}
+    ${NSD_CreateLabel} 0 54u 100% 18u ""
+    Pop $BundleLabel
+  ${EndIf}
+  ${NSD_CreateLabel} 0 74u 100% 10u "No file? Paste the invite key instead (18 letters/numbers, like ABCDEF-GHJKLM-NPQRST):"
   Pop $0
-  ${NSD_CreateText} 0 77u 70% 14u "$Key"
+  ${NSD_CreateText} 0 85u 70% 14u "$Key"
   Pop $KeyField
-  ${NSD_CreateLabel} 0 96u 100% 10u "Server (filled in from your invite — leave it unless Iris tells you otherwise):"
+  ${NSD_CreateLabel} 0 104u 100% 10u "Server (filled in from your invite — leave it unless Iris tells you otherwise):"
   Pop $0
-  ${NSD_CreateText} 0 107u 70% 14u "$Join"
+  ${NSD_CreateText} 0 115u 70% 14u "$Join"
   Pop $JoinField
   Call ShowBundle
   ${NSD_SetFocus} $KeyField
   nsDialogs::Show
 FunctionEnd
 
+; (invitepage-1104) $Downloads = the friend's Downloads folder (the shell's own setting — it can be moved, e.g. to OneDrive —
+; else %USERPROFILE%\Downloads). $Offer = the NEWEST valid *.irisinvite in it, only when nothing is loaded yet and this isn't
+; Setup-again keeping the installed invite. Never used by a silent install (pages don't run).
+Function FindDownloadsBundle
+  StrCpy $Offer ""
+  ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" "{374DE290-123F-4565-9164-39C4925E467B}"
+  ExpandEnvStrings $0 $0
+  ${If} $0 == ""
+  ${OrIfNot} ${FileExists} "$0\*.*"
+    StrCpy $0 "$PROFILE\Downloads"
+  ${EndIf}
+  StrCpy $Downloads ""
+  ${If} ${FileExists} "$0\*.*"
+    StrCpy $Downloads $0
+  ${EndIf}
+  ${If} $Downloads == ""
+  ${OrIf} $Bundle != ""
+  ${OrIf} $Kept == 1
+    Return
+  ${EndIf}
+  StrCpy $R6 0      ; newest so far: high / low FILETIME words
+  StrCpy $R7 0
+  FindFirst $1 $2 "$Downloads\*.irisinvite"
+  ${DoWhile} $2 != ""
+    ReadINIStr $3 "$Downloads\$2" "invite" "format"
+    ${If} $3 == "1"
+    ${OrIf} $3 == "2"
+      GetFileTime "$Downloads\$2" $4 $5
+      ${If} $Offer == ""
+        StrCpy $3 1
+      ${Else}
+        StrCpy $3 0
+        IntCmpU $4 $R6 +1 +3 +2     ; newer = a higher high word, or the same high word and a higher low word
+        IntCmpU $5 $R7 +2 +2 +1
+        StrCpy $3 1
+      ${EndIf}
+      ${If} $3 == 1
+        StrCpy $Offer "$Downloads\$2"
+        StrCpy $R6 $4
+        StrCpy $R7 $5
+      ${EndIf}
+    ${EndIf}
+    FindNext $1 $2
+  ${Loop}
+  FindClose $1
+FunctionEnd
+
+Function OnUseOffer
+  Pop $0
+  StrCpy $R0 $Offer
+  Call LoadBundle
+  ${If} $Bad != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$Bad"
+    Return
+  ${EndIf}
+  StrCpy $Offer ""
+  ShowWindow $OfferBtn ${SW_HIDE}
+  ${NSD_SetText} $KeyField "$Key"
+  ${NSD_SetText} $JoinField "$Join"
+  Call ShowBundle
+FunctionEnd
+
 Function ShowBundle
   ${If} $Bundle != ""
+    ${GetFileName} $Bundle $0
     ${If} $HasWG == 1
-      ${NSD_SetText} $BundleLabel "Invite file loaded$\r$\nfor: $BundleName · server preset · includes a private network (WireGuard) — next page."
+      ${NSD_SetText} $BundleLabel "Invite file loaded: $0$\r$\nfor: $BundleName · server preset · includes a private network (WireGuard) — next page."
     ${Else}
-      ${NSD_SetText} $BundleLabel "Invite file loaded$\r$\nfor: $BundleName · server preset."
+      ${NSD_SetText} $BundleLabel "Invite file loaded: $0$\r$\nfor: $BundleName · server preset."
     ${EndIf}
   ${ElseIf} $Kept == 1
     ${NSD_SetText} $BundleLabel "Your invite from the copy already installed is kept (key + server).$\r$\nJust click Next to update ${APP}."
+  ${ElseIf} $Offer != ""
+    ${GetFileName} $Offer $0
+    ${NSD_SetText} $BundleLabel "Found $0 in your Downloads folder — use it?"
   ${Else}
-    ${NSD_SetText} $BundleLabel "No invite file found next to Setup yet — Browse to it (saved from Discord or a text, it's usually in your Downloads folder)."
+    ${NSD_SetText} $BundleLabel "No invite file found next to Setup or in your Downloads folder — Browse to wherever you saved it, or paste the key below."
   ${EndIf}
 FunctionEnd
 
 Function OnLoadBundle
   Pop $0
-  nsDialogs::SelectFileDialog open "$EXEDIR\" "VR Iris invite (*.irisinvite)|*.irisinvite|All files|*.*"
+  StrCpy $1 "$EXEDIR\"
+  ${If} $Downloads != ""
+    StrCpy $1 "$Downloads\"
+  ${EndIf}
+  nsDialogs::SelectFileDialog open "$1" "VR Iris invite (*.irisinvite)|*.irisinvite|All files|*.*"
   Pop $R0
   ${If} $R0 == ""
     Return
@@ -321,6 +404,10 @@ Function OnLoadBundle
   ${EndIf}
   ${NSD_SetText} $KeyField "$Key"
   ${NSD_SetText} $JoinField "$Join"
+  ${If} $Offer != ""
+    StrCpy $Offer ""
+    ShowWindow $OfferBtn ${SW_HIDE}
+  ${EndIf}
   Call ShowBundle
 FunctionEnd
 
