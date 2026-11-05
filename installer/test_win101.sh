@@ -28,6 +28,9 @@
 #      ConsentPromptBehaviorAdmin=0 around it (elevate without a click; the old value is restored, also on an abort). Must end
 #      with WireGuard + the tunnel running via UAC. WIN_ONLY=uac runs just this case (+ uninstall): e.g. against an old Setup.
 #   WIN_ONLY=tail (bugpass-1104) runs just I10 + I5
+#   I4e (invitepage-1104) the invite page OFFERS an invite found in the friend's Downloads folder (Setup in a folder without
+#      one, nothing installed): "Found winfriend.irisinvite in your Downloads folder - use it?" + Use it (a newer non-invite
+#      .irisinvite there is skipped); Use it fills the key + hides the button. WIN_ONLY=dl runs just this case
 #   I9 (bugpass-1104) SETUP AGAIN, the way Zeke told friends ("rerun Setup, invite and key stay"): the same Setup run again
 #      with NO invite file / key / server — a repair: rc 0, invite.txt + join.txt kept, the friend's tunnel.txt + public key
 #      + an avatar of their own survive, no VRIris.exe.old left. I9b the UPGRADE: WIN_OLD_SETUP (an older release's Setup)
@@ -75,7 +78,7 @@ rsum=$(echo "if (Test-Path $WD\\VRIris-Setup.exe) { (Get-FileHash $WD\\VRIris-Se
 [ "$lsum" = "$rsum" ] || { scp -q "$SETUP" "$HOST:$WDF/VRIris-Setup.exe" && echo "  (copied Setup.exe)"; ssh $HOST "copy /Y $WD\\VRIris-Setup.exe $WD\\gui\\VRIris-Setup.exe" >/dev/null; }
 scp -q $I/win/inst_check.ps1 $I/win/run_interactive.ps1 $I/wg_setup.ps1 "$HOST:$WDF/"
 scp -q $B/bundle/winfriend.irisinvite $B/bad.irisinvite "$HOST:$WDF/b/"      # (not next to Setup.exe: the silent cases pick no bundle up)
-scp -q $B/bundle/winfriend.irisinvite $B/goodkey.txt $I/win/gui_walk.ps1 "$HOST:$WDF/gui/"
+scp -q $B/bundle/winfriend.irisinvite $B/goodkey.txt $I/win/gui_walk.ps1 $I/win/gui_downloads.ps1 "$HOST:$WDF/gui/"
 CHK() { ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\inst_check.ps1 $*" 2>&1 | tr -d '\r'; }
 # in the VM's DESKTOP session (win101 can't open a game window in session 0 over ssh): $1 = timeout s, then the script + args
 DESK() { local lim=$1; shift; timeout $((lim + 60)) ssh $HOST "powershell -NoProfile -ExecutionPolicy Bypass -File $WD\\run_interactive.ps1 $WD\\desk_out.txt $lim $*" 2>&1 | tr -d '\r'; }
@@ -109,6 +112,27 @@ print(("PASS" if ok else "FAIL")+" I8 a NON-elevated Setup (UAC-split admin, fil
 if [ "${WIN_ONLY:-}" = uac ]; then
   uac_case
   o=$(CHK uninstall); r=$(js UNINST "$o"); echo "  (uninstalled: $r)"
+  for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
+  exit 0
+fi
+
+# ---- I4e the Downloads offer (invitepage-1104): a function, so WIN_ONLY=dl can run it alone; on a PC with nothing installed
+dl_case() {
+  local gl
+  CHK uninstall >/dev/null
+  DESK 300 "$WD\\gui\\gui_downloads.ps1" "$WD\\gui" > $B/gui_dl_task.txt
+  gl=$(ssh $HOST "type $WD\\gui\\gui_dl.log 2>nul" | tr -d '\r'); printf '%s\n' "$gl" > $B/gui_dl.log
+  for f in 3c_downloads_offer 3d_downloads_used; do scp -q "$HOST:$WDF/gui/shots/$f.png" $B/shots/gui_$f.png 2>/dev/null; done
+  grep -q "offer names the valid file: True" <<<"$gl" && grep -q "use it button shown: True" <<<"$gl" && grep -q "key box empty before: True" <<<"$gl" \
+    && pass "I4e an invite in Downloads is OFFERED: '$(grep -o 'offer label: .*' <<<"$gl" | cut -c15- | head -1)' + Use it (the newer non-invite file skipped)" \
+    || fail "I4e Downloads offer: $(grep -E 'offer|use it|key box|FAIL' <<<"$gl" | tr '\n' ' ')"
+  grep -q "after use it: label loaded: True, key filled: True, button hidden: True" <<<"$gl" \
+    && pass "I4f Use it loads the invite: key filled, 'Invite file loaded: winfriend.irisinvite', button hidden" \
+    || fail "I4f Use it: $(grep -o 'after use it.*' <<<"$gl" || echo 'never clicked')"
+  grep -q "cleaned: True" <<<"$gl" || fail "I4e the test files are still in the VM's Downloads ($(grep -o 'downloads: .*' <<<"$gl"))"
+}
+if [ "${WIN_ONLY:-}" = dl ]; then
+  dl_case
   for pid in $(pgrep -x godot); do tr '\0' ' ' < /proc/$pid/cmdline | grep -q -- "--port=$PORT" && kill $pid; done
   exit 0
 fi
@@ -166,6 +190,7 @@ sc=$(grep -ao '"start_crashes":\[[^]]*\]' <<<"$r"); [ -n "$sc" ] && [ "$sc" != '
 for f in $(grep -ao '"[0-9]_[a-z]*\.png"' <<<"$r" | tr -d '"'); do scp -q "$HOST:$WDF/friend_shots/$f" $B/shots/win_game_$f 2>/dev/null; done
 
 # ---- I4 the GUI in the VM's desktop session (a one-off scheduled task) — on a clean PC: I2's copy goes first
+dl_case
 CHK uninstall >/dev/null
 DESK 700 "$WD\\gui\\gui_walk.ps1" "$WD\\gui" > $B/gui_task.txt
 gl=$(ssh $HOST "type $WD\\gui\\gui.log 2>nul" | tr -d '\r'); printf '%s\n' "$gl" > $B/gui.log
