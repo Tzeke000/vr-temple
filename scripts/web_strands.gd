@@ -24,6 +24,9 @@ const WebTuning := preload("res://scripts/web_tuning.gd")
 var T = WebTuning.get_tuning()
 const VICINITY_M := 60.0
 const ABANDON_S := 180.0          ## (spec: configurable 2–5 min)
+## (DK-60, Zeke VR 11-08: "lag after shooting MANY webs") — loose strands per PLAYER (by the creator in the strand id, the
+## same on every peer): the next one dissolves their OLDEST un-held strand (as if its 10 s ran out). Held ones never go.
+const MAX_LOOSE_PER_PLAYER := 16
 const LOOSE_DAMP := 1.5           ## /s on the free end: a 4 mm silk strand weighs ~0.4 g/m — air drag settles it to hanging in ~3 s
 
 var loose := {}                   ## id -> {anchor, body, local, len, end, vel, t_left, holders: {key: true}, damage, mi, owner}
@@ -53,9 +56,30 @@ func _make_loose(id: String, anchor: Vector3, body, local: Vector3, len: float, 
 	if not from.is_finite(): from = anchor
 	var end: Vector3 = from
 	if end.distance_to(anchor) > len: end = anchor + (end - anchor).normalized() * len
+	_cap_loose(_creator(id), MAX_LOOSE_PER_PLAYER - 1)
 	loose[id] = {"anchor": anchor, "body": body, "local": local, "len": len, "end": end, "vel": vel.limit_length(30.0), "t_left": float(T.loose_life_s),
-		"holders": {}, "damage": damage, "mi": null, "owner": owner, "ground": -INF, "gt": 0}
+		"holders": {}, "damage": damage, "mi": null, "owner": owner, "ground": -INF, "gt": 0, "seq": _seq}
+	_seq += 1
 	stats.loose_made += 1
+
+var _seq := 0
+static func _creator(id: String) -> String: return id.get_slice("_", 0)
+
+## (DK-60) keep `who`'s un-held loose strands to `keep`: the oldest dissolve (the same soft fade as running out of time)
+func _cap_loose(who: String, keep: int) -> void:
+	var mine := []
+	for k in loose:
+		if _creator(k) == who and loose[k].holders.is_empty(): mine.append(k)
+	if mine.size() <= keep: return
+	mine.sort_custom(func(x, y): return int(loose[x].seq) < int(loose[y].seq))
+	for i in mine.size() - keep: _dissolve_loose(mine[i])
+	stats.loose_capped = int(stats.get("loose_capped", 0)) + mine.size() - keep
+
+func _dissolve_loose(id: String) -> void:
+	var L = loose.get(id)
+	if L == null: return
+	if L.mi and is_instance_valid(L.mi): _recoil(L.mi, [L.anchor, L.end], true)
+	loose.erase(id); stats.loose_dissolved += 1
 
 @rpc("any_peer", "reliable")
 func _loose_up(id: String, anchor: Vector3, ref: String, local: Vector3, len: float, from: Vector3, damage: float) -> void:
@@ -265,8 +289,8 @@ func _solve(id: String, B: Dictionary, ends: Array, dt: float) -> void:
 		vsep += (sb.linear_velocity + sb.angular_velocity.cross(rb)).dot(n)
 	var target := -0.2 * (d - rest) / dt                    # close the stretch over ~5 steps
 	var lam: float = max(0.0, (vsep - target) / max(w, 1e-6))   # tension only: it can pull, never push
-	if da: da.apply_impulse(n * lam, pa - da.global_position)
-	if db: db.apply_impulse(-n * lam, pb - db.global_position)
+	if da: PhysSafe.impulse_at(da, n * lam, pa - da.global_position, "web_strands.gd:_solve")
+	if db: PhysSafe.impulse_at(db, -n * lam, pb - db.global_position, "web_strands.gd:_solve")
 	var t_now := lam / dt
 	B.tension = lerp(float(B.tension), t_now, clamp(dt / float(T.line_tau_s), 0.0, 1.0))
 	stats.max_tension = max(stats.max_tension, float(B.tension))
@@ -323,8 +347,7 @@ func _step_loose(dt: float) -> void:
 		if L.holders.is_empty():
 			L.t_left = float(L.t_left) - dt
 			if float(L.t_left) <= 0.0:
-				if L.mi and is_instance_valid(L.mi): _recoil(L.mi, [L.anchor, L.end], true)
-				loose.erase(id); stats.loose_dissolved += 1; continue
+				_dissolve_loose(id); continue
 		# the free end: a point on a one-sided rope (pendulum), damped, resting on the ground
 		L.gt = int(L.gt) - 1
 		if L.gt <= 0 and space:
@@ -352,14 +375,24 @@ func _process(_delta: float) -> void:
 		if L.mi == null: L.mi = WebLook.make_strand(self)
 		var span: float = (L.anchor as Vector3).distance_to(L.end)
 		var a: float = clamp(float(L.t_left) / 1.5, 0.0, 1.0)            # fades over its last 1.5 s
+		if _same_draw(L, L.anchor, L.end, a, L.len): continue           # (DK-60) a strand hanging still: its mesh is already right
 		WebLook.update_strand(L.mi, L.anchor, L.end, max(0.0, float(L.len) - span), 0.95 * a)
 	for id in built:
 		var B = built[id]
 		var ends := _ends(B)
 		if ends.is_empty(): continue
 		if B.mi == null: B.mi = WebLook.make_strand(self)
+		if _same_draw(B, ends[0], ends[1], 1.0, B.rest): continue
 		var span: float = (ends[0] as Vector3).distance_to(ends[1])
 		WebLook.update_strand(B.mi, ends[0], ends[1], max(0.0, float(B.rest) - span), 1.0)
+
+## (DK-60) was this strand drawn last frame with the same ends / alpha / length (to 1 mm)? Re-uploading an ImmediateMesh per
+## strand per frame was the cost of a sky full of hanging webs; it only changes while the end swings or it fades out.
+func _same_draw(S: Dictionary, a: Vector3, b: Vector3, alpha: float, len: float) -> bool:
+	var key := [a.snapped(Vector3.ONE * 0.001), b.snapped(Vector3.ONE * 0.001), snappedf(alpha, 0.01), snappedf(float(len), 0.001), (S.mi as Node3D).visible]
+	if S.get("drawn") == key: return true
+	S["drawn"] = key
+	return false
 
 func _recoil(mi: MeshInstance3D, ends: Array, soft := false) -> void:
 	var tw := create_tween()

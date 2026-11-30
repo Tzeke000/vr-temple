@@ -200,7 +200,7 @@ func _server_op(name_: String, d: Dictionary, who: int, by: String) -> void:
 			var kind := str(d.get("kind", "box"))
 			if not SHAPES.has(kind): return
 			var xf := xf_from(d.get("xf"))
-			if xf.origin.length() > 250.0: return
+			if TempleSite.local(xf.origin).length() > 250.0: return   # (tmove9d-1127) build near the temple
 			var spec := {"id": _new_id(), "xf": xf_to(xf), "fixed": false, "by": by,
 				"parts": [{"k": SHAPES[kind][0], "s": _clamp_size(SHAPES[kind][1]), "c": _col(d.get("c"), Color("#d23c3c")).to_html(), "m": _mat(d.get("m")), "o": xf_to(Transform3D())}]}
 			_commit("put", spec)
@@ -262,7 +262,7 @@ func _server_op(name_: String, d: Dictionary, who: int, by: String) -> void:
 			var pts = d.get("pts")
 			if sid == "" or not (pts is PackedVector3Array) or pts.size() > 200: return
 			for p in pts:
-				if not p.is_finite() or p.length() > 250.0: return
+				if not p.is_finite() or TempleSite.local(p).length() > 250.0: return
 			if strokes.has(sid):
 				if strokes[sid].by != by and not strokes[sid].get("local", false): return
 				if strokes[sid].pts.size() + pts.size() > MAX_STROKE_PTS: return
@@ -429,12 +429,15 @@ func _ensure_loaded() -> void:
 	if f == null: return
 	var d = JSON.parse_string(f.get_as_text())
 	if not d is Dictionary: return
+	var was := _v3(d.get("temple_at"))                                  # (fix9d1) where the temple stood when this was saved (none = the origin)
 	for spec in d.get("pieces", []):
-		if spec is Dictionary and spec.has("id") and spec.has("parts"): _apply("put", spec)
+		if not (spec is Dictionary and spec.has("id") and spec.has("parts")): continue
+		var xf := xf_from(spec.xf); xf.origin = TempleSite.carry(xf.origin, was); spec.xf = xf_to(xf)
+		_apply("put", spec)
 	for s in d.get("strokes", []):
 		if not s is Dictionary: continue
 		var pts := PackedVector3Array()
-		for p in s.get("pts", []): pts.append(_v3(p))
+		for p in s.get("pts", []): pts.append(TempleSite.carry(_v3(p), was))
 		_apply("stroke", {"sid": str(s.sid), "pts": pts, "c": str(s.c), "w": float(s.w), "by": str(s.by)})
 	_next = int(d.get("next", _next))
 	print("[build] loaded %d pieces, %d strokes" % [pieces.size(), strokes.size()])
@@ -450,7 +453,7 @@ func _save() -> void:
 		ss.append({"sid": sid, "pts": arr, "c": strokes[sid].c.to_html(), "w": strokes[sid].w, "by": strokes[sid].by})
 	var f := FileAccess.open(SAVE_PATH + ".tmp", FileAccess.WRITE)
 	if f == null: return
-	f.store_string(JSON.stringify({"pieces": ps, "strokes": ss, "next": _next})); f.close()
+	f.store_string(JSON.stringify({"pieces": ps, "strokes": ss, "next": _next, "temple_at": [TempleSite.AT.x, TempleSite.AT.y, TempleSite.AT.z]})); f.close()
 	DirAccess.rename_absolute(ProjectSettings.globalize_path(SAVE_PATH + ".tmp"), ProjectSettings.globalize_path(SAVE_PATH))
 
 func _process(delta: float) -> void:

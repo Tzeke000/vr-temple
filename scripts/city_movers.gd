@@ -23,6 +23,15 @@ class Crane extends Node3D:
 	var ground_a := 0.0                  ## where the load rests at A (its bottom)
 	var ground_b := 86.75                ## …and at B (the top slab)
 	var hook_hi := 114.0                 ## the hook's parked height (the load clears the tower top)
+	## (rest5b-1114, DK-128 — Zeke 11-13: "one crane in this entire build actually moves … get a couple others") the SAME crane,
+	## SHORTENED, on the half-built towers' roofs (construction_site.gd movers): the jib / counter-jib / bundle lengths + its
+	## visibility range + shadow are parameters; the defaults ARE the big city's original crane, unchanged
+	var jib_len := 62.0
+	var counter_len := 22.0
+	var load_len := 7.0
+	var vis := 480.0
+	var shadow := true
+	var col := YELLOW                    ## the lattice + hook colour (a site's crane colour)
 	const LOAD_H := 1.1                  ## the bundle's height; it hangs SLING m under the hook point
 	const SLING := 2.4
 	## phases: [name, seconds]
@@ -42,38 +51,38 @@ class Crane extends Node3D:
 		for p in PHASES: period += float(p[1])
 		jib = Movers_kin(self, "CraneJib")
 		var L := []
-		K.lattice(L, 1.5, 62.0, 1.0, 2.2, 3.0, 0.22, YELLOW)                       # the jib
-		K.lattice(L, -22.0, -1.5, 1.1, 1.2, 3.0, 0.22, YELLOW)                     # the counter-jib
-		for zz in [-1.6, 1.6]: L.append(K.bm(Vector3(0, 0, zz), Vector3(0, 9.5, 0), 0.35, YELLOW))   # the cat head (A-frame)
-		L.append(K.bm(Vector3(0, 9.5, 0), Vector3(44, 2.2, 0), 0.08, Color(0.2, 0.2, 0.2)))           # pendant ties
-		L.append(K.bm(Vector3(0, 9.5, 0), Vector3(-21, 1.2, 0), 0.08, Color(0.2, 0.2, 0.2)))
-		L.append(K.bx(Vector3(-19.0, -1.6, 0), Vector3(4.0, 3.2, 3.4), Color(0.55, 0.55, 0.53)))      # counterweights
+		K.lattice(L, 1.5, jib_len, 1.0, 2.2, 3.0, 0.22, col)                    # the jib
+		K.lattice(L, -counter_len, -1.5, 1.1, 1.2, 3.0, 0.22, col)              # the counter-jib
+		for zz in [-1.6, 1.6]: L.append(K.bm(Vector3(0, 0, zz), Vector3(0, 9.5, 0), 0.35, col))   # the cat head (A-frame)
+		L.append(K.bm(Vector3(0, 9.5, 0), Vector3(round(jib_len * 0.71), 2.2, 0), 0.08, Color(0.2, 0.2, 0.2)))   # pendant ties
+		L.append(K.bm(Vector3(0, 9.5, 0), Vector3(-counter_len + 1.0, 1.2, 0), 0.08, Color(0.2, 0.2, 0.2)))
+		L.append(K.bx(Vector3(-counter_len + 3.0, -1.6, 0), Vector3(4.0, 3.2, 3.4), Color(0.55, 0.55, 0.53)))   # counterweights
 		L.append(K.bx(Vector3(2.2, -1.7, 2.1), Vector3(2.6, 2.6, 2.4), Color(0.9, 0.9, 0.88)))        # the operator's cab
 		L.append(K.bx(Vector3(3.55, -1.4, 2.1), Vector3(0.1, 1.6, 2.0), Color(0.08, 0.12, 0.16)))
 		L.append(K.bx(Vector3(0, -0.6, 0), Vector3(3.4, 1.2, 3.4), Color(0.3, 0.3, 0.3)))             # the slewing ring
-		K.mesh_node(jib, L)
-		K.body_box(jib, Vector3(31.75, 1.0, 0), Vector3(60.5, 2.4, 2.3))
-		K.body_box(jib, Vector3(-11.75, 0.5, 0), Vector3(20.5, 1.4, 2.4))
-		K.body_box(jib, Vector3(-19.0, -1.6, 0), Vector3(4.0, 3.2, 3.4))
+		K.mesh_node(jib, L, "steel", shadow, vis)
+		K.body_box(jib, Vector3((1.5 + jib_len) * 0.5, 1.0, 0), Vector3(jib_len - 1.5, 2.4, 2.3))
+		K.body_box(jib, Vector3((-1.5 - counter_len) * 0.5, 0.5, 0), Vector3(counter_len - 1.5, 1.4, 2.4))
+		K.body_box(jib, Vector3(-counter_len + 3.0, -1.6, 0), Vector3(4.0, 3.2, 3.4))
 		K.body_box(jib, Vector3(0, 4.8, 0), Vector3(0.8, 9.6, 3.6))
 		K.body_box(jib, Vector3(2.2, -1.7, 2.1), Vector3(2.6, 2.6, 2.4))
-		trolley = K.mesh_node(self, [K.bx(Vector3.ZERO, Vector3(2.4, 0.7, 2.4), Color(0.25, 0.25, 0.27))], "steel", false)
+		trolley = K.mesh_node(self, [K.bx(Vector3.ZERO, Vector3(2.4, 0.7, 2.4), Color(0.25, 0.25, 0.27))], "steel", false, vis)
 		hook = Movers_kin(self, "CraneHook")
-		K.mesh_node(hook, [K.bx(Vector3(0, 0.3, 0), Vector3(1.1, 1.3, 0.7), YELLOW), K.bx(Vector3(0, -0.6, 0), Vector3(0.25, 0.7, 0.25), Color(0.15, 0.15, 0.15)),
-			K.bx(Vector3(0, -0.95, 0.15), Vector3(0.25, 0.2, 0.55), Color(0.15, 0.15, 0.15))])
+		K.mesh_node(hook, [K.bx(Vector3(0, 0.3, 0), Vector3(1.1, 1.3, 0.7), col), K.bx(Vector3(0, -0.6, 0), Vector3(0.25, 0.7, 0.25), Color(0.15, 0.15, 0.15)),
+			K.bx(Vector3(0, -0.95, 0.15), Vector3(0.25, 0.2, 0.55), Color(0.15, 0.15, 0.15))], "steel", shadow, vis)
 		K.body_box(hook, Vector3(0, 0.1, 0), Vector3(1.1, 1.7, 0.7))
 		load_body = Movers_kin(self, "CraneLoad")
 		var ld := []
 		for i in 3:
 			for j in 2:
 				var zc := -0.5 + i * 0.5; var yc := -LOAD_H * 0.5 + 0.275 + j * 0.55
-				ld.append(K.bx(Vector3(0, yc, zc), Vector3(7.0, 0.5, 0.12), Color(0.45, 0.2, 0.12)))          # I-beam web
-				ld.append(K.bx(Vector3(0, yc + 0.22, zc), Vector3(7.0, 0.06, 0.38), Color(0.45, 0.2, 0.12)))  # flanges
-				ld.append(K.bx(Vector3(0, yc - 0.22, zc), Vector3(7.0, 0.06, 0.38), Color(0.45, 0.2, 0.12)))
-		K.mesh_node(load_body, ld)
-		K.body_box(load_body, Vector3.ZERO, Vector3(7.0, LOAD_H, 1.5))
+				ld.append(K.bx(Vector3(0, yc, zc), Vector3(load_len, 0.5, 0.12), Color(0.45, 0.2, 0.12)))          # I-beam web
+				ld.append(K.bx(Vector3(0, yc + 0.22, zc), Vector3(load_len, 0.06, 0.38), Color(0.45, 0.2, 0.12)))  # flanges
+				ld.append(K.bx(Vector3(0, yc - 0.22, zc), Vector3(load_len, 0.06, 0.38), Color(0.45, 0.2, 0.12)))
+		K.mesh_node(load_body, ld, "steel", shadow, vis)
+		K.body_box(load_body, Vector3.ZERO, Vector3(load_len, LOAD_H, 1.5))
 		for i in 6:
-			var c: MeshInstance3D = K.mesh_node(self, [K.bx(Vector3.ZERO, Vector3.ONE, Color(0.12, 0.12, 0.12))], "steel", false, 260.0)
+			var c: MeshInstance3D = K.mesh_node(self, [K.bx(Vector3.ZERO, Vector3.ONE, Color(0.12, 0.12, 0.12))], "steel", false, minf(260.0, vis))
 			cables.append(c)
 		_apply(state(K.now()), true)
 
@@ -135,7 +144,7 @@ class Crane extends Node3D:
 		_rope(cables[1], tro + Basis(Vector3.UP, th) * Vector3(0, 0, 0.3), hp + Vector3(0, 0.9, 0) + Basis(Vector3.UP, th) * Vector3(0, 0, 0.3))
 		var on: bool = s.carrying or s.phase == "hook_on"
 		for k in 4:
-			var cn: Vector3 = lxf * Vector3(-3.2 if k < 2 else 3.2, LOAD_H * 0.5, -0.6 if k % 2 == 0 else 0.6)
+			var cn: Vector3 = lxf * Vector3((load_len * 0.5 - 0.3) * (-1.0 if k < 2 else 1.0), LOAD_H * 0.5, -0.6 if k % 2 == 0 else 0.6)
 			cables[2 + k].visible = on
 			if on: _rope(cables[2 + k], hp + Vector3(0, -0.9, 0), cn)
 
@@ -195,10 +204,13 @@ class SlewJib extends RigidBody3D:
 		if stuck and idle > 8.0 and abs(off) > deg_to_rad(0.3):                                    # the operator eases it home
 			w = -sign(off) * min(0.02, abs(off) / dt)
 		max_w = max(max_w, abs(w))
-		st.angular_velocity = Vector3(0, w, 0); st.linear_velocity = Vector3.ZERO
+		st.angular_velocity = PhysSafe.vel(Vector3(0, w, 0), "city_movers.gd:_integrate_forces"); st.linear_velocity = Vector3.ZERO
 
 ## a reactive crane: a static mast (the caller builds it in the district kit) + this jib. `at` = mast top (City-local).
-static func reactive_crane(parent: Node3D, nm: String, at: Vector3, heading: float, jib_len: float, col: Color) -> SlewJib:
+## (DK-62 rb) `far` (a city_kit Kit in the same frame as `parent`) + `near` > 0: the jib's own mesh (it slews, so it can't be
+## batched) draws + casts only within `near` m; beyond it a REST-POSE stand-in of the same boxes joins `far`'s add_far batch of
+## the cell `far_at` (one draw a cell for every jib in it, no shadow, out to the kit's 400 m) — the slewed jib eases home anyway
+static func reactive_crane(parent: Node3D, nm: String, at: Vector3, heading: float, jib_len: float, col: Color, far = null, near := 0.0, far_at := Vector3.ZERO) -> SlewJib:
 	var root := Node3D.new(); root.name = nm; root.position = at; parent.add_child(root)
 	var base := StaticBody3D.new(); base.name = "SlewRing"; base.collision_layer = Layers.WORLD; base.collision_mask = 0
 	root.add_child(base)
@@ -215,7 +227,11 @@ static func reactive_crane(parent: Node3D, nm: String, at: Vector3, heading: flo
 	L.append(K.bx(Vector3(2.0, -1.5, 1.9), Vector3(2.3, 2.3, 2.2), Color(0.9, 0.9, 0.88)))
 	L.append(K.bx(Vector3(0, -0.5, 0), Vector3(3.0, 1.0, 3.0), Color(0.3, 0.3, 0.3)))
 	L.append(K.bx(Vector3(jib_len - 3.0, -1.2, 0), Vector3(1.0, 1.4, 0.7), Color(0.95, 0.72, 0.08)))      # its parked hook
-	K.mesh_node(jib, L)
+	if far != null and near > 0.0:
+		K.mesh_node(jib, L, "steel", true, near)
+		var rest := Transform3D(Basis(Vector3.UP, heading), at)
+		for it in L: far.add_far("box", "steel", rest * (it[0] as Transform3D), it[1], near, far_at)
+	else: K.mesh_node(jib, L)
 	root.add_child(jib)
 	K.body_box(jib, Vector3((jib_len + 1.5) * 0.5, 0.9, 0), Vector3(jib_len - 1.5, 2.2, 2.0))
 	K.body_box(jib, Vector3(-7.75, 0.4, 0), Vector3(12.5, 1.3, 2.2))

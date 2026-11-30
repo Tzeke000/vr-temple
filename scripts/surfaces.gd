@@ -11,18 +11,13 @@ class_name Surfaces
 
 ## (10-26 materials.json) a HARD floor carries bounce 0.34 and a moving thing carries (its real e − 0.34) — Godot-Jolt ADDS
 ## the two — so a ball on stone/tile/metal bounces with its measured coefficient of restitution. Soft floors stay absorbent.
-const TABLE := {
-	"stone":  {"f": 0.75, "b": 0.34,  "absorb": false, "roll": 1.0},
-	"marble": {"f": 0.45, "b": 0.34,  "absorb": false, "roll": 0.6},
-	"tile":   {"f": 0.6,  "b": 0.34,  "absorb": false, "roll": 0.9},
-	"wood":   {"f": 0.55, "b": 0.3, "absorb": false, "roll": 1.3},
-	"metal":  {"f": 0.4,  "b": 0.34,  "absorb": false, "roll": 0.7},
-	"glass":  {"f": 0.3,  "b": 0.34,  "absorb": false, "roll": 0.6},
-	"rubber": {"f": 1.0,  "b": 0.1,  "absorb": true,  "roll": 3.0},
-	"carpet": {"f": 0.95, "b": 0.4,  "absorb": true,  "roll": 3.5},
-	"grass":  {"f": 0.85, "b": 0.35, "absorb": true,  "roll": 5.0},
-	"sand":   {"f": 0.9,  "b": 0.6,  "absorb": true,  "roll": 15.0},
-	"ice":    {"f": 0.03, "b": 0.34,  "absorb": false, "roll": 0.3, "walk": 0.08}}
+## (DK-96, Zeke 11-12/13 "every material: asphalt gets asphalt's properties, concrete gets concrete's") the per-surface rows
+## {f, b, absorb, roll, walk} live in THE material registry (data/material_behaviour.json "surface", Materials.surface): a static
+## surface NAMES a material (meta "surface" = any registry id/alias/class) and gets exactly that material's row — the same
+## wood whether it's a floor, the training board or a crate you stand on. Values moved unchanged from the old TABLE.
+const Materials = preload("res://scripts/materials.gd")
+static func row(surf: String) -> Dictionary:
+	return Materials.surface(surf if Materials.known(surf) else "stone")
 
 ## WALKING FRICTION (10-27, Zeke+Vale spec §6 "player walks identically on ice and stone even though rolling balls behave
 ## differently"). A walker's feet need a minimum friction to push off and to stop — the REQUIRED coefficient of friction,
@@ -63,10 +58,10 @@ const WALK_V := 1.4               ## comfortable level walking speed (m/s) — w
 static func walk_mu(collider: Object) -> float:
 	if collider == null: return 1.0
 	if collider.has_meta("surface"):
-		var t: Dictionary = TABLE.get(str(collider.get_meta("surface")), TABLE.stone)
+		var t := row(str(collider.get_meta("surface")))
 		return float(t.get("walk", t.f))
-	if "material_name" in collider:                          # standing on a prop: its material's surface equivalent
-		var t2: Dictionary = TABLE.get(PROP_AS.get(str(collider.material_name), "stone"), TABLE.stone)
+	if "material_name" in collider:                          # standing on a prop: its OWN material's surface row (DK-96)
+		var t2 := row(str(collider.material_name))
 		return float(t2.get("walk", t2.f))
 	return 1.0
 
@@ -94,35 +89,45 @@ static func walk_speed_for_grip(grip: float) -> float:
 			return WALK_V * lerpf(float(a[1]), float(b[1]), (mu_eq - float(a[0])) / (float(b[0]) - float(a[0])))
 	return WALK_V * float(WALK_FRAC[-1][1])
 
-## a PROP as the surface (a ball rolling on a crate / the seesaw): its material's equivalent
-const PROP_AS := {"wood": "wood", "stone": "stone", "metal": "metal", "glass": "glass", "ceramic": "tile", "plastic": "tile",
-	"rubber": "rubber", "bouncy": "rubber", "foam": "carpet"}
-const TEXTURE_AS := {"sandstone": "stone", "travertine": "stone", "monastery": "stone", "marble": "marble", "wood": "wood"}
+## a mesh's PBR texture → the registry material it shows (sandstone IS a registry id; the rest are the stones/woods they picture)
+const TEXTURE_AS := {"sandstone": "sandstone", "travertine": "limestone", "monastery": "stone", "marble": "marble", "wood": "wood"}
 static var _mats := {}
 
 static func material(surf: String) -> PhysicsMaterial:
 	if _mats.has(surf): return _mats[surf]
-	var t: Dictionary = TABLE.get(surf, TABLE.stone)
-	var pm := PhysicsMaterial.new(); pm.friction = t.f; pm.bounce = t.b; pm.absorbent = t.absorb
+	var t := row(surf)
+	var pm := PhysicsMaterial.new(); pm.friction = float(t.f); pm.bounce = float(t.b); pm.absorbent = bool(t.absorb)
 	pm.resource_name = surf
 	_mats[surf] = pm
 	return pm
 
 static func tag(sb: StaticBody3D, surf: String) -> void:
-	if not TABLE.has(surf): surf = "stone"
+	if not Materials.known(surf):
+		push_warning("Surfaces.tag: '%s' is not in the material registry — stone" % surf); surf = "stone"
 	sb.set_meta("surface", surf)
 	sb.physics_material_override = material(surf)
 
 ## what a static body is made of: its own meta → its mesh's material meta → the PBR texture name → stone
 static func infer(sb: StaticBody3D) -> String:
 	if sb.has_meta("surface"): return str(sb.get_meta("surface"))
+	if sb.has_meta("material") and Materials.known(str(sb.get_meta("material"))): return str(sb.get_meta("material"))   # (DK-96: the flag pole named steel, got stone)
 	var mi := sb.get_parent() as MeshInstance3D
+	if mi == null:                                           # (DK-96) a body that OWNS its mesh (a door leaf): that mesh's look
+		for c in sb.get_children(): if c is MeshInstance3D: mi = c; break
 	if mi:
 		var m: Material = mi.material_override if mi.material_override else (mi.mesh.surface_get_material(0) if mi.mesh and mi.mesh.get_surface_count() > 0 else null)
 		if m:
 			if m.has_meta("surface"): return str(m.get_meta("surface"))
 			if TEXTURE_AS.has(m.resource_name): return TEXTURE_AS[m.resource_name]
+			if m.resource_name != "" and Materials.known(m.resource_name): return m.resource_name
 	return "stone"
+
+## (DK-96) a solid built AFTER the world's tag pass (a door leaf, a kiosk post, a streamed chunk) names a material too —
+## world.gd routes SceneTree.node_added here (deferred: its builder sets its metas after add_child)
+static func tag_late(sb) -> void:
+	if not is_instance_valid(sb) or not sb.is_inside_tree(): return
+	if sb.physics_material_override and sb.has_meta("surface"): return
+	tag(sb, infer(sb))
 
 ## tag every untagged static body under `root` (the world after it builds; a summoned stage)
 static func tag_tree(root: Node) -> int:
@@ -135,8 +140,8 @@ static func tag_tree(root: Node) -> int:
 ## the surface under a rolling prop → multiplier on its rolling resistance (prop._resist)
 static func roll_mult(collider: Object) -> float:
 	if collider == null: return 1.0
-	if collider.has_meta("surface"): return float(TABLE.get(str(collider.get_meta("surface")), TABLE.stone).roll)
-	if "material_name" in collider: return float(TABLE.get(PROP_AS.get(str(collider.material_name), "stone"), TABLE.stone).roll)
+	if collider.has_meta("surface"): return float(row(str(collider.get_meta("surface"))).roll)
+	if "material_name" in collider: return float(row(str(collider.material_name)).roll)
 	return 1.0
 
 static func name_of(collider: Object) -> String:

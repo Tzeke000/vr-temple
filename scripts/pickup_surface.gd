@@ -16,15 +16,24 @@ func _physics_process(_delta: float) -> void:
 	if _ranged_area and is_instance_valid(_controller):
 		_ranged_area.global_transform = _controller.global_transform
 
+## (9HF-9, Zeke 11-28 "floor gun pickup too hard") the aim is judged against the thing's nearest COLLIDER SURFACE, not its origin (BONELAB
+## far-hovers the item's colliders): a shotgun's origin sits 0.30 m from its middle, so pointing AT it was > 5° off and never offered
+## (harness unit/floor_pickup_unit F1). Off-aim = the smallest surface gap ÷ range, at the aim ray's points abreast of each collider.
 func _get_closest_ranged() -> Node3D:
 	if not is_instance_valid(_controller): return super._get_closest_ranged()
 	var best: Node3D = null
-	var best_dp := cos(deg_to_rad(ranged_angle))
-	var fwd := -_controller.global_basis.z
+	var best_k := tan(deg_to_rad(ranged_angle))
+	var at := _controller.global_position; var fwd := -_controller.global_basis.z
 	for o in _object_in_ranged_area:
 		if not o.can_pick_up(self): continue
-		var dp := fwd.dot((o.global_position - _controller.global_position).normalized())
-		if dp > best_dp: best = o; best_dp = dp
+		for cs in o.get_children():                       # the body's own (coarse) colliders: an aim needs no hand-skin detail
+			if not (cs is CollisionShape3D and cs.shape and not cs.disabled): continue
+			var xf: Transform3D = (cs as Node3D).global_transform
+			var inv := xf.affine_inverse(); var tc := fwd.dot(xf.origin - at)
+			for dt in [-0.05, 0.0, 0.05]:
+				var tj := clampf(tc + dt, 0.2, ranged_distance)
+				var k := gap(cs.shape, inv * (at + fwd * tj)) / tj
+				if k < best_k: best = o; best_k = k
 	return best
 
 func _get_closest_grab() -> Node3D:
@@ -38,36 +47,34 @@ func _get_closest_grab() -> Node3D:
 			bd = d; best = o
 	return best
 
-## metres from `p` to the nearest point of `o`'s collision shapes (0 inside). Box / sphere / capsule / cylinder exact
-## (in the shape's frame), anything else by its debug mesh's AABB. No shapes: the origin distance.
+## metres from `p` to the nearest point of `o`'s collision shapes (0 inside). No shapes: the origin distance.
 static func surface_dist(o: Node3D, p: Vector3) -> float:
 	var best := INF
 	if o is CollisionObject3D:
-		for cs in o.find_children("*", "CollisionShape3D", true, false):
-			var c := cs as CollisionShape3D
+		# (proxy8e-1123) what a HAND meets, in o's frame: a skinned gun's skin leaves (prop.hand_shape_xfs), else every collider under o
+		var xfs: Array = o.hand_shape_xfs() if o.has_method("hand_shape_xfs") else []
+		if xfs.is_empty():
+			for cs in o.find_children("*", "CollisionShape3D", true, false): xfs.append([cs, o.global_transform.affine_inverse() * (cs as Node3D).global_transform])
+		for e in xfs:
+			var c := e[0] as CollisionShape3D
 			if c.disabled or c.shape == null: continue
-			var lp: Vector3 = c.global_transform.affine_inverse() * p
-			var d := INF
-			var sh := c.shape
-			if sh is BoxShape3D:
-				var q: Vector3 = lp.abs() - (sh as BoxShape3D).size * 0.5
-				d = Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length()
-			elif sh is SphereShape3D:
-				d = maxf(lp.length() - (sh as SphereShape3D).radius, 0.0)
-			elif sh is CapsuleShape3D:
-				var cap := sh as CapsuleShape3D
-				var hh := maxf(cap.height * 0.5 - cap.radius, 0.0)
-				d = maxf((lp - Vector3(0, clampf(lp.y, -hh, hh), 0)).length() - cap.radius, 0.0)
-			elif sh is CylinderShape3D:
-				var cy := sh as CylinderShape3D
-				var dr := maxf(Vector2(lp.x, lp.z).length() - cy.radius, 0.0); var dy := maxf(absf(lp.y) - cy.height * 0.5, 0.0)
-				d = Vector2(dr, dy).length()
-			else:
-				var m := sh.get_debug_mesh()
-				if m:
-					var bb := m.get_aabb()
-					var cl := Vector3(clampf(lp.x, bb.position.x, bb.end.x), clampf(lp.y, bb.position.y, bb.end.y), clampf(lp.z, bb.position.z, bb.end.z))
-					d = cl.distance_to(lp)
-			best = minf(best, d)
+			best = minf(best, gap(c.shape, (o.global_transform * (e[1] as Transform3D)).affine_inverse() * p))
 	if best == INF: best = o.global_position.distance_to(p)
 	return best
+
+## metres from `lp` (in the shape's frame) to the shape (0 inside). Box / sphere / capsule / cylinder exact, anything else its debug mesh's AABB.
+static func gap(sh: Shape3D, lp: Vector3) -> float:
+	if sh is BoxShape3D:
+		var q: Vector3 = lp.abs() - (sh as BoxShape3D).size * 0.5
+		return Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length()
+	if sh is SphereShape3D: return maxf(lp.length() - (sh as SphereShape3D).radius, 0.0)
+	if sh is CapsuleShape3D:
+		var hh := maxf((sh as CapsuleShape3D).height * 0.5 - (sh as CapsuleShape3D).radius, 0.0)
+		return maxf((lp - Vector3(0, clampf(lp.y, -hh, hh), 0)).length() - (sh as CapsuleShape3D).radius, 0.0)
+	if sh is CylinderShape3D:
+		var cy := sh as CylinderShape3D
+		return Vector2(maxf(Vector2(lp.x, lp.z).length() - cy.radius, 0.0), maxf(absf(lp.y) - cy.height * 0.5, 0.0)).length()
+	var m := sh.get_debug_mesh()
+	if m == null: return INF
+	var bb := m.get_aabb()
+	return Vector3(clampf(lp.x, bb.position.x, bb.end.x), clampf(lp.y, bb.position.y, bb.end.y), clampf(lp.z, bb.position.z, bb.end.z)).distance_to(lp)

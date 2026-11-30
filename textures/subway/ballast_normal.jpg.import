@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bho5fv4lq515q"
-path="res://.godot/imported/ballast_normal.jpg-995d6608e0c223e190bf3d0023097b49.ctex"
+path.s3tc="res://.godot/imported/ballast_normal.jpg-995d6608e0c223e190bf3d0023097b49.s3tc.ctex"
+path.etc2="res://.godot/imported/ballast_normal.jpg-995d6608e0c223e190bf3d0023097b49.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/ballast_normal.jpg"
-dest_files=["res://.godot/imported/ballast_normal.jpg-995d6608e0c223e190bf3d0023097b49.ctex"]
+dest_files=["res://.godot/imported/ballast_normal.jpg-995d6608e0c223e190bf3d0023097b49.s3tc.ctex", "res://.godot/imported/ballast_normal.jpg-995d6608e0c223e190bf3d0023097b49.etc2.ctex"]
 
 [params]
 

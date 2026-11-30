@@ -1,4 +1,6 @@
 extends PanelContainer
+const XrRender := preload("res://scripts/xr_render.gd")   ## (xrfix-1104) render scale + foveation in VR
+const ShadowQ := preload("res://scripts/shadow_quality.gd")   ## (shadows-1110)
 ## The settings menu — built entirely in code so the SAME Control works as a desktop overlay
 ## (CanvasLayer) and on a floating panel in VR (SubViewport). Every widget writes straight to
 ## the Settings autoload, which applies + saves immediately.
@@ -25,6 +27,7 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 8)
 	add_child(v)
 	_v = v
+	add_to_group("hide_for_bug_shot")                             # (bugreport-1105) the screenshot is of the game, not this panel
 
 	var title := Label.new(); title.text = "Settings"; title.name = "Title"
 	title.add_theme_font_size_override("font_size", 28)
@@ -47,16 +50,33 @@ func _ready() -> void:
 	var p := _page(tabs, "You")
 	_text(p, "Name", "profile", "name")
 	_slider(p, "Height (m)", "profile", "height_m", 1.2, 2.2, 0.01)
+	# (avatarscale-1105, docket A7) off = you take the AVATAR's height (a giant sees the world from up there); on = the old way
+	_check(p, "Match my height (resize the avatar to me)", "profile", "match_height")
 	_slider(p, "Your weight (kg, 0 = from avatar)", "profile", "weight_kg", 0.0, 180.0, 0.5)   # Zeke 10-29: the scale read his avatar at 220 lb
-	_slider(p, "Strength", "profile", "strength", 0.5, 1.5, 0.05)
 	_option(p, "Units (scale)", "profile", "units", ["lb", "kg"])     # 10-27 spec §7: the scale reads lb by default
 	_option(p, "Avatar", "profile", "avatar", Array(AvatarBodyList.ids()) + Array(AvatarBodyList.private_ids()))
 	_option(p, "Others see me as", "profile", "avatar_public", Array(AvatarBodyList.ids()))
+	# (d7a-body-1115) weight in lb too + the XS–XXL size pick + what it makes. (menu7b-1118) BELOW the avatar rows, Strength too: rows
+	# above them pushed Units + Avatar under the 428-px VR view (xr/menu M9a–M9f) — new rows go BELOW the dropdowns (settings_dd7b_unit D3)
+	_body_size_rows(p)
+	_slider(p, "Strength", "profile", "strength", 0.5, 1.5, 0.05)
 	_slider(p, "Mouse sensitivity", "input", "mouse_sens", 0.2, 3.0, 0.05)
 	_check(p, "Invert mouse Y", "input", "invert_y")
 	# (friends-1103) the first-launch wizard again — at the END of the page: the rows above keep their places
 	var rs := _btn("Run setup again (name, avatar, height, comfort, controls, sharing)", func(): start_wizard(_in_vr()))
 	rs.name = "RunSetup"; p.add_child(rs)
+	# (b3s 11-07) UNSTUCK for everyone (desktop Esc menu + the big VR menu; VR also has wrist ▸ Spawn): a server-ordered hop
+	var us := _btn("Stuck? Back to the temple spawn", func(): Net.unstuck_request(); close_requested.emit())
+	us.name = "Unstuck"; p.add_child(us)
+	var tt := _btn("End my time trial (the ring course)", func(): load("res://scripts/city.gd").menu_cancel(); close_requested.emit())   # (9HF-15)
+	tt.name = "EndCourse"; p.add_child(tt)
+	# (nanguard-1124, BONELAB "Unstick controllers") RESET HANDS for everyone (VR also has wrist ▸ Reset hands): let go of everything,
+	# hands back to you (rig_xr / player_flat .reset_hands) — moves no body, nothing to tell the server beyond the normal release
+	var rh := _btn("Reset hands (let go of everything, hands back to you)", func():
+		var me = Net.world.player if Net.world else null
+		if me and me.has_method("reset_hands"): me.reset_hands()
+		close_requested.emit())
+	rh.name = "ResetHands"; p.add_child(rh)
 
 	p = _page(tabs, "Online")
 	_text(p, "Server address", "net", "address")
@@ -101,11 +121,12 @@ func _ready() -> void:
 	_option(p, "Turning", "comfort", "turn_mode", ["snap", "smooth"])
 	_option(p, "Running (VR)", "comfort", "run_mode", ["both", "armswing", "joystick"])     # Zeke 10-26
 	_option(p, "Arm-swing direction", "comfort", "run_dir", ["blend", "head", "hands"])
-	_check(p, "Arm-swing only while walking (stick)", "comfort", "run_needs_stick")   # Zeke 10-28: must be walking before you can run
-	_slider(p, "Sprint speed (m/s)", "comfort", "sprint_speed", 4.5, 8.0, 0.5)
+	_check(p, "Arm-swing only with the stick maxed (fwd / back)", "comfort", "run_needs_stick")   # Zeke 10-28 + VR-251 (11-11): stick fully forward = run, fully back = run backward
 	_slider(p, "Snap angle (°)", "comfort", "snap_angle", 15, 90, 15)
 	_slider(p, "Smooth turn speed", "comfort", "smooth_turn_speed", 0.5, 5.0, 0.1)
-	_slider(p, "Move speed (m/s)", "comfort", "move_speed", 1.0, 6.0, 0.25)
+	# (stride-1105, Zeke 11-05) walk + sprint come from your AVATAR's legs (Gait); 1.0 = real speed (a 1.75 m adult walks
+	# 1.4 m/s, sprints 8 m/s), more = faster for comfort
+	_slider(p, "Speed multiplier (1 = real)", "comfort", "speed_mult", 0.5, 3.0, 0.1)
 	_check(p, "Comfort vignette while moving", "comfort", "vignette")
 	_slider(p, "Haptics (controller buzz)", "comfort", "haptics", 0.0, 1.0, 0.05)
 	var hrow := HFlowContainer.new(); p.add_child(hrow)
@@ -120,6 +141,10 @@ func _ready() -> void:
 	_option(p, "Arrow-key turning (desktop)", "input", "key_turn", ["smooth", "snap"], false, ["Smooth", "Snap"])
 	_slider(p, "Arrow-key turn speed (°/s)", "input", "key_turn_speed", 30.0, 360.0, 5.0)
 	_slider(p, "Arrow-key snap angle (°)", "input", "key_snap_angle", 15.0, 90.0, 5.0)
+	# (7A) at the END of Comfort too (xr/menu + xr/remount press rows by place)
+	_option(p, "Dominant eye (scopes, VR)", "comfort", "dominant_eye", ["right", "left"], false, ["Right", "Left"])   # (7A, Zeke 22:33)
+	_option(p, "Scope on right-click (desktop)", "comfort", "desk_scope", ["toggle", "hold"], false, ["Toggle", "Hold"])   # (7A, Zeke 22:33)
+	_check(p, "Crouch on the right stick (pull down, VR)", "comfort", "stick_crouch")   # (7A, Zeke 22:41)
 
 	p = _page(tabs, "Audio")
 	_slider(p, "Master", "audio", "master", 0, 1, 0.05)
@@ -128,6 +153,7 @@ func _ready() -> void:
 	_slider(p, "Voices", "audio", "voice", 0, 1, 0.05)
 	_check(p, "Iris in-ear comm (hear her quietly when she's out of earshot)", "audio", "iris_comm")
 	_slider(p, "Comm volume (dB)", "audio", "iris_comm_db", -30.0, -6.0, 1.0)
+	_check(p, "Intercom radio sound (band-pass, crackle, click on/off)", "audio", "iris_comm_radio")
 	_check(p, "Microphone on", "audio", "mic_on")
 	_check(p, "Show speech bubbles", "social", "speech_bubbles")
 	_option(p, "Talk mode", "audio", "voice_mode", ["open", "push"])
@@ -136,14 +162,17 @@ func _ready() -> void:
 	_slider(p, "Mic boost (×)", "audio", "mic_gain", 0.5, 4.0, 0.25)
 	_dj_row(p)
 	_check(p, "Art-Net in (QLC+ drives the stage lights)", "audio", "artnet_in")
-	_check(p, "Reduce flashing (no strobes — photosensitivity)", "comfort", "reduce_flashing")
+	_option(p, "Stage strobes (photosensitivity: gentle = ≤ 3 flashes/s)", "comfort", "strobe", StrobeComfort.MODES, false, ["Off", "Gentle", "Full show"])   # (stage-1105 S1)
 	_check(p, "Fire flicker (off = steady firelight)", "comfort", "fire_flicker")      # (fire-1104) fire_fx.gd + torch_fire.gd
 	_check(p, "Physical holding (held things hit walls, heavy things lag — off = rigid)", "comfort", "physics_hold")
 
 	p = _page(tabs, "Graphics")
 	_graphics_head(p)                                               # (11-02) GPU auto-detect: preset + renderer
-	_slider(p, "Render scale", "graphics", "render_scale", 0.5, 1.5, 0.05)
-	_check(p, "Auto quality (lower the render scale when frames run late)", "graphics", "auto_quality")
+	_slider(p, "Render scale (in VR: applies next start)", "graphics", "render_scale", 0.5, 1.5, 0.05)   # (xrfix-1104) xr_session.gd RENDER SCALE
+	_check(p, "Auto quality (when frames run late: render scale on desktop, detail + shadows in VR)", "graphics", "auto_quality")
+	# (foveation-1105) foveated rendering: lower detail at the edges of each eye — SMOOTH by default (Zeke 11-05: save GPU,
+	# but don't let the circle show); max = more savings, a visible ring at the far edge
+	_option(p, "Foveation (VR: lower detail at the edges)", "graphics", "foveation", XrRender.FOVEATION, false, ["Off", "Smooth (default)", "Max savings"])
 	_option(p, "Anti-aliasing", "graphics", "msaa", ["Off", "2x", "4x", "8x"], true)
 	_check(p, "VSync", "graphics", "vsync")
 	# (desktop-1103) was a "Fullscreen" checkbox (graphics/fullscreen — migrated in settings_manager.gd); applies live
@@ -151,11 +180,21 @@ func _ready() -> void:
 	_option(p, "Mirror quality", "graphics", "mirror_quality", ["low", "medium", "high"])
 	_slider(p, "VR refresh cap (Hz)", "graphics", "vr_hz", 72.0, 120.0, 1.0)
 	_slider(p, "Field of view (desktop, °)", "graphics", "fov", 60.0, 120.0, 1.0)
-	_slider(p, "Menu + text size (desktop, ×)", "graphics", "ui_scale", 0.75, 1.5, 0.05)   # (desktop-1103) on top of the window-size scale
+	_slider(p, "Menu + text size (desktop, ×)", "graphics", "ui_scale", 0.75, 2.0, 0.05)   # (desktop-1103) on top of the window-size scale
+	# (shadows-1110, Zeke 11-10) at the END of the page (the rows above keep their places: xr/menu + remount press them by position)
+	_option(p, "Shadows (sun + moon; lower = fewer draws)", "graphics", "shadows", ShadowQ.LEVELS, false, ["Off", "Low", "Medium (default)", "High"])
+	# (fpscap-1111, Zeke 11-11) desktop frame cap — LAST row (rows above keep their places for xr/menu + remount)
+	_option(p, "Frame cap (desktop; VR follows the headset)", "graphics", "max_fps", [60, 90, 120, 144, 165, 240, 0], false, ["60", "90", "120 (default)", "144", "165", "240", "Unlimited"])
+	# (mirrors9b-1124, Zeke 11-24) the rider's own bike mirrors — LAST row (rows above keep their places for xr/menu + remount)
+	_option(p, "Vehicle mirrors (what you see in your bike's mirrors; off = plain glass)", "graphics", "vehicle_mirrors", ["off", "low", "medium"], false, ["Off", "Low (default)", "Medium"])
 
 	_build_page(_page(tabs, "Build"))
 	_powers_page(_page(tabs, "Powers"))
+	var fp := _page(tabs, "Fire")                                   # (5A, Zeke 11-13) the fire power's options
+	_check(fp, "Linked hand power (both sticks move both jets together; off = left stick → left hand, right stick → right hand)", "fire", "linked_power")
+	controls_page(_page(tabs, "Controls"))                         # (deskctl-1111) desktop keybinds (keybinds.gd)
 	_debug_page(_page(tabs, "Debug"))
+	_bug_page(_page(tabs, "Report a bug"))                        # (bugreport-1105) bug_report.gd
 	Settings.changed.connect(_on_setting_changed)
 
 	p = _page(tabs, "Credits")
@@ -257,7 +296,16 @@ func _scroll_root() -> Control:
 func scroll_at(pos: Vector2, px: float) -> bool:
 	for b in _bars_at(pos):
 		var before := _bar_pos(b)
-		if absf(_bar_set(b, before + px) - before) > 0.001: return true
+		var want := before + px
+		# (menu7b-1118) the laser on an OPEN dropdown scrolls through its LIST and stops at the list's ends — the last choice at the
+		# view's bottom, the button at its top — instead of running the page past it (xr/menu M9f: one stick push carried the
+		# avatar list's last choice from just below the view to above it). Already outside that span ⇒ only moves toward it.
+		if _open_dd and is_instance_valid(_open_dd) and _open_dd.open and _open_dd.hit(pos):
+			var sc := _open_dd.scroller()
+			if sc and sc.get_v_scroll_bar() == b:
+				var span: Vector2 = _open_dd.scroll_span(sc)
+				want = clampf(want, minf(minf(span.x, span.y), before), maxf(maxf(span.x, span.y), before))
+		if absf(_bar_set(b, want) - before) > 0.001: return true
 	return false
 
 ## (kept for callers without a point) scroll the open tab's page
@@ -295,6 +343,7 @@ var _dragging := false
 ## (NOTIFICATION_DRAG_BEGIN clears a BaseButton's press attempt — measured in a bare probe 10-29) so a drag never clicks.
 func _input(e: InputEvent) -> void:
 	if not is_visible_in_tree(): return
+	if rebinding != "" and _rebind_input(e): return                # (deskctl-1111) Controls: the next key / button IS the new key
 	var st := e as InputEventScreenTouch
 	var mb := e as InputEventMouseButton
 	if mb and mb.button_index != MOUSE_BUTTON_LEFT: mb = null
@@ -401,6 +450,12 @@ class Dropdown extends Button:
 		else: _refresh()
 
 	func get_item_text(i: int) -> String: return items[i] if i >= 0 and i < items.size() else ""
+	func set_item_disabled(i: int, off: bool) -> void:   ## (powersfw-1110) a choice I can't have right now (greyed, can't be picked)
+		var b = _grid.get_node_or_null("item%d" % i) if _grid else null
+		if b is Button: b.disabled = off
+	func is_item_disabled(i: int) -> bool:
+		var b = _grid.get_node_or_null("item%d" % i) if _grid else null
+		return b is Button and b.disabled
 	func select(i: int) -> void: selected = i
 
 	func _set_selected(i: int) -> void:
@@ -430,11 +485,24 @@ class Dropdown extends Button:
 	func _show_in(sc: ScrollContainer) -> void:
 		await get_tree().process_frame                      # (the list's size exists after one layout pass)
 		if not open or not is_instance_valid(sc) or sc.get_child_count() == 0: return
+		var span := scroll_span(sc)
+		sc.scroll_vertical = roundi(minf(maxf(sc.scroll_vertical, span.y), span.x))
+
+	## the page ScrollContainer I live in (null = none)
+	func scroller() -> ScrollContainer:
+		var sc := get_parent()
+		while sc and not (sc is ScrollContainer): sc = sc.get_parent()
+		return sc as ScrollContainer
+
+	## (menu7b-1118) the page scroll values that frame me while open: x = my button at the view's top, y = my list's last row at
+	## the view's bottom (x < y when the list is taller than the view). _show_in and the stick scroll (scroll_at) both use it.
+	func scroll_span(sc: ScrollContainer) -> Vector2:
+		if not is_instance_valid(sc) or sc.get_child_count() == 0: return Vector2(sc.scroll_vertical, sc.scroll_vertical)
 		var page := sc.get_child(0) as Control
 		var k: float = maxf(0.01, page.get_global_transform().get_scale().y)
 		var top: float = (get_global_rect().position.y - page.get_global_rect().position.y) / k
 		var bottom: float = (list.get_global_rect().end.y - page.get_global_rect().position.y) / k
-		sc.scroll_vertical = roundi(minf(maxf(sc.scroll_vertical, bottom - sc.size.y + 4.0), top - 4.0))
+		return Vector2(top - 4.0, bottom - sc.size.y + 4.0)
 
 	## a point (viewport coords) on me or my open list — only the part the page's scroll view actually shows (a click on
 	## the tab bar over my scrolled-away rect is OUTSIDE: it closes me, it doesn't switch tabs behind an open list)
@@ -482,6 +550,41 @@ func _debug_page(p: Control) -> void:
 	var upd := func(): if txt.is_visible_in_tree(): txt.text = "\n".join(ClientDebug.status_lines(false))
 	tm.timeout.connect(upd); upd.call()
 
+## ---------- (bugreport-1105) REPORT A BUG: what happened + category + screenshot toggle → bug_report.gd → the server ----------
+## The text field is a LineEdit like every other one here, so in VR the VR keyboard comes up with its focus (text_focus).
+func _bug_page(p: Control) -> void:
+	var BR := preload("res://scripts/bug_report.gd")
+	var what := LineEdit.new(); what.name = "BugText"; what.placeholder_text = "What happened? (e.g. the door went through the wall)"
+	what.max_length = BR.MAX_TEXT; what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	what.text_submitted.connect(func(_t: String): what.release_focus.call_deferred())   # Enter = done (the VR keyboard closes)
+	what.focus_entered.connect(func(): text_focus.emit(true))
+	what.focus_exited.connect(func(): text_focus.emit(false))
+	p.add_child(what)
+	var h := _row(p, "Category")
+	var cat := _dd(); cat.name = "BugCategory"
+	for c in BR.CATEGORIES: cat.add_item(c)
+	cat.selected = 0
+	h.add_child(cat)
+	var shot := CheckBox.new(); shot.name = "BugShot"; shot.text = "Include a small screenshot of my view"; shot.button_pressed = true
+	p.add_child(shot)
+	var send := Button.new(); send.name = "BugSend"; send.text = "Send report"
+	p.add_child(send)
+	var st := Label.new(); st.name = "BugStatus"; st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; st.custom_minimum_size = Vector2(500, 0)
+	p.add_child(st)
+	var info := Label.new(); info.name = "BugWhat"; info.text = BR.WHAT; info.add_theme_font_size_override("font_size", 12)
+	info.add_theme_color_override("font_color", Color(0.7, 0.66, 0.8))
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; info.custom_minimum_size = Vector2(500, 0)
+	p.add_child(info)
+	var br = get_node_or_null("/root/Net/BugReport")
+	if br: br.result.connect(func(t: String):
+		if is_instance_valid(st): st.text = t
+		if t.begins_with("Report sent") and is_instance_valid(what): what.text = "")
+	send.pressed.connect(func():
+		var b = get_node_or_null("/root/Net/BugReport")
+		if b == null: st.text = "Not sent: reporting isn't available here."; return
+		end_text()
+		b.file(what.text, cat.get_item_text(cat.selected), shot.button_pressed))
+
 ## a widget follows its setting when something else changes it (a preset moves the sliders; auto quality doesn't — it's live only)
 var _widgets := {}                        ## "section/key" -> [widget, items | step | null]
 func _on_setting_changed(s: String, k: String, v: Variant) -> void:
@@ -495,9 +598,18 @@ func _on_setting_changed(s: String, k: String, v: Variant) -> void:
 	elif n is CheckBox: n.set_pressed_no_signal(bool(v))
 	elif n is Dropdown: n.selected = int(v) if w[1] == null else maxi((w[1] as Array).find(v), 0)
 
+## (u7a-ui-1115, Zeke 11-15 22:4x: "from Audio on, half the page is cut off / off-centre") EVERYTHING ON A PAGE FITS THE PANEL.
+## Root cause: a row label (fixed 220 px) or a CheckBox did NOT wrap, so its min width was its whole text — "Stage strobes
+## (photosensitivity: gentle = ≤ 3 flashes/s)", "Physical holding (…)", "Auto quality (…)", the Powers row (power + flight on
+## one line) — and the page's min width grew past the 600 × 428 VR layout; the panel grew to the RIGHT of its viewport and
+## the right part (the Invulnerable cheat on Powers) was off the texture. You / Online / Comfort had no text that long.
+## Now row labels + checkboxes wrap; unit/settings_fit7a_unit checks every tab's content against PAGE_W.
+const ROW_LABEL_W := 220.0
+const PAGE_W := 600.0                      ## the VR layout's width (rig_xr _scale_menu) — the desktop overlay uses the same
 func _row(parent: Control, label: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	var l := Label.new(); l.text = label; l.custom_minimum_size = Vector2(220, 0)
+	var l := Label.new(); l.text = label; l.custom_minimum_size = Vector2(ROW_LABEL_W, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	h.add_child(l)
 	parent.add_child(h)
 	return h
@@ -520,22 +632,55 @@ func _slider(parent: Control, label: String, s: String, k: String, lo: float, hi
 func _fmt(x: float, step: float) -> String:
 	return str(int(round(x))) if step >= 1.0 else ("%.2f" % x)
 
+## (d7a-body-1115, Zeke D7 answer 11) BODY SIZE: the torso the avatar mapping uses (body_model.gd) — from height + weight (AUTO,
+## ANSUR fit) or a picked shirt size XS–XXL (BONELAB-style: the size alone sets the torso). The weight slider above stays in kg (the
+## scale's own key); a line under it says it in the player's units, and what torso that makes.
+var _size_note: Label
+func _body_size_rows(p: Control) -> void:
+	_option(p, "Body size (torso)", "profile", "body_size", BodyModel.SIZES, false, ["Auto (height + weight)", "XS", "S", "M", "L", "XL", "XXL"])
+	_size_note = Label.new(); _size_note.name = "lbl_body_size"; _size_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_size_note.add_theme_font_size_override("font_size", 13)
+	p.add_child(_size_note)
+	_update_size_note()
+	Settings.changed.connect(func(sec, key, _v):
+		if sec == "profile" and key in ["weight_kg", "body_size", "height_m", "units"]: _update_size_note())
+
+func _update_size_note() -> void:
+	if not is_instance_valid(_size_note): return
+	var kg = Settings.get_value("profile", "weight_kg"); var sz = Settings.get_value("profile", "body_size")
+	_size_note.text = BodyModel.size_text(float(Settings.get_value("profile", "height_m")), float(kg) if kg != null else 0.0, str(sz) if sz != null else "AUTO", str(Settings.get_value("profile", "units")))
+
 func _check(parent: Control, label: String, s: String, k: String) -> void:
 	var c := CheckBox.new(); c.text = label; c.name = "ck_%s_%s" % [s, k]
+	_wrap(c)
 	c.button_pressed = bool(Settings.get_value(s, k))
 	c.toggled.connect(func(on: bool): Settings.set_value(s, k, on))
 	parent.add_child(c)
 	_widgets[s + "/" + k] = [c, null]
 
-## MICROPHONE: which input my voice comes from. "Default" = Windows' default recording device (in VR over Link
-## that's normally "Headset Microphone (Oculus Virtual Audio Device)"); pick one to pin it.
+## MICROPHONE: which input my voice comes from (ears8c-1121). "Auto" = the HEADSET's mic while in VR (by name: the Oculus
+## virtual audio device, SteamVR, Virtual Desktop…), else Windows' default — and re-picked after a headset sleep or when
+## devices come and go (voice.gd choose_input). "Windows default" = always follow Windows. A device name = pin it.
+## The old setting value "Default" means Auto. mic_pick_items() is pure (unit/voice_micpick_unit.gd).
+static func mic_pick_items(devs: PackedStringArray) -> Array:
+	var items := [["Auto (headset mic in VR)", "auto"], ["Windows default", "system"]]
+	for d in devs:
+		if d != "Default": items.append([d, d])
+	return items
+
+static func mic_pick_index(items: Array, value: String) -> int:
+	if value == "" or value == "Default": value = "auto"
+	for i in items.size():
+		if items[i][1] == value: return i
+	return 0
+
 func _mic_row(parent: Control) -> void:
 	var h := _row(parent, "Microphone")
 	var o := _dd(); o.name = "dd_audio_mic_device"
-	var devs := AudioServer.get_input_device_list()
-	for d in devs: o.add_item(d)
-	o.selected = max(devs.find(str(Settings.get_value("audio", "mic_device"))), 0)
-	o.item_selected.connect(func(i: int): Settings.set_value("audio", "mic_device", devs[i]))
+	var items := mic_pick_items(AudioServer.get_input_device_list())
+	for it in items: o.add_item(it[0])
+	o.selected = mic_pick_index(items, str(Settings.get_value("audio", "mic_device")))
+	o.item_selected.connect(func(i: int): Settings.set_value("audio", "mic_device", items[i][1]))
 	h.add_child(o)
 
 ## DJ LINE-IN: pick the input your music plays into (a loopback like VB-Cable / Stereo Mix, or your interface),
@@ -630,9 +775,15 @@ func _build_page(p: VBoxContainer) -> void:
 	pd.toggled.connect(func(on): PhysDebug.toggle(on)); pen.add_child(pd)
 	pen.add_child(_btn("Clear my drawings", func(): Build.op("clear_strokes", {})))
 	var help := Label.new(); help.add_theme_font_size_override("font_size", 12)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # (tf7b-1116) the one-line help made the Build page 616 px > the 600-px VR layout
 	help.text = "Desktop: 1-6 make · E grab/select · Z fix/unfix · G glue · N copy · X delete · [ ] size · P pen (hold click)\nVR: grab to select · pen on ⇒ right trigger draws"
 	p.add_child(help)
 	Build.changed.connect(_refresh_sel); _refresh_sel()
+
+## (u7a) a page-level checkbox / button wraps its text inside the page instead of widening it
+static func _wrap(b: Button) -> Button:
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return b
 
 func _btn(t: String, f: Callable) -> Button:
 	var b := Button.new(); b.text = t; b.pressed.connect(f); return b
@@ -686,35 +837,153 @@ func _long_axis() -> Vector3:
 func _powers_page(p: VBoxContainer) -> void:
 	var pw = Net.powers
 	var h := _row(p, "My power")
-	var o := _dd(); o.name = "dd_powers_power"; var ids: Array = pw.LIST.keys()
+	var all_ids: Array = pw.LIST.keys()
+	var ids: Array = all_ids.filter(func(id): return not pw.Registry.is_addon(id))   # (flystack-1110) ONE main power …
+	var o := _dd(); o.name = "dd_powers_power"
 	for id in ids: o.add_item(pw.label(id))
 	o.selected = max(ids.find(pw.mine()), 0)
 	o.item_selected.connect(func(i: int): pw.pick(ids[i]))
 	h.add_child(o)
+	var fb := CheckBox.new(); fb.name = "cb_powers_flight"; fb.text = "+ " + pw.label(pw.FLIGHT) + " (with any power)"   # … + the flight add-on
+	fb.button_pressed = pw.flies_mine(); fb.toggled.connect(func(on: bool): if on != pw.flies_mine(): pw.set_flight(on))
+	p.add_child(_wrap(fb))                                         # (u7a) its OWN line: beside the power list it pushed the page wide
 	var desc := Label.new(); desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; desc.custom_minimum_size = Vector2(500, 0)
 	p.add_child(desc)
 	_option(p, "Web style", "comfort", "web_mode", ["swing", "pull"])
+	_option(p, "Earth jump", "powers", "earth_jump", ["launch", "shove"], false, ["Launch (set speed)", "Shove (the pillar pushes)"])   # (7A, Zeke 11-16 12:5x)
 	var pol := Label.new(); pol.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; p.add_child(pol)
 	var admin_box := VBoxContainer.new(); p.add_child(admin_box)
 	var refresh := func():
 		var mine: String = pw.mine()
+		for i in ids.size(): o.set_item_disabled(i, not pw.may_pick(ids[i]))   # (powersfw-1110) only what the server's open/grants let me have
 		o.select(max(ids.find(mine), 0))
+		fb.set_pressed_no_signal(pw.flies_mine()); fb.disabled = not pw.may_pick(pw.FLIGHT) and not pw.flies_mine()
 		desc.text = str(pw.LIST.get(mine, {}).get("desc", ""))
+		if pw.flies_mine(): desc.text = (desc.text + "\n\n" if mine != "" else "") + "Flight: " + str(pw.LIST[pw.FLIGHT].desc)
 		if not Net.online(): pol.text = "Offline: every power is yours."
 		else: pol.text = "On this server: " + ("anyone may use any power." if pw.open else "only hosts and people a host gives a power to.")
 		for c in admin_box.get_children(): c.queue_free()
+		# (dec6c-1114, Zeke 21:0x) the INVULNERABLE cheat: per player, default off, server-authoritative (damage.gd
+		# invuln_server). Gated like the other host cheats (make_day/night): offline always, online hosts only.
+		if Net.damage and (not Net.online() or Net.is_admin):
+			var ib := CheckBox.new(); ib.name = "cb_cheat_invulnerable"; ib.text = "Invulnerable (cheat — no damage to me)"
+			ib.button_pressed = Net.damage.is_invulnerable(); admin_box.add_child(_wrap(ib))
+			ib.toggled.connect(func(on: bool): Net.damage.set_invulnerable(on))
+			# (d7c-small-1115, Zeke VR 11-14 23:14:44) FALL DAMAGE on/off, right beside it: default ON; off = a cheat (damage.gd
+			# nofall_server — the same host gate). (int7d-1117) it switches 7A's server fall damage (> 3 m, > 6 m with earth; damage.gd _fall_tick).
+			var fb2 := CheckBox.new(); fb2.name = "cb_fall_damage"; fb2.text = "Fall damage (off = cheat)"
+			fb2.button_pressed = Net.damage.fall_damage_on(); admin_box.add_child(fb2)
+			fb2.toggled.connect(func(on: bool): Net.damage.set_fall_damage(on))
+		# (d7c-ammo-1115, Zeke 11-14 22:13 "an INFINITE AMMO toggle in the menu, like the Invulnerable cheat (same place + same
+		# gating)") per player, default off, server-authoritative (ammo.gd inf_server). Offline always, online hosts only.
+		# (d7b-ready-1115 merge) sits right AFTER int6c's Invulnerable checkbox (dec6c 9597dba): same box, same gating, Invulnerable first.
+		if Net.ammo and (not Net.online() or Net.is_admin):
+			var ab := CheckBox.new(); ab.name = "cb_cheat_infinite_ammo"; ab.text = "Infinite ammo (cheat — the hip never runs dry)"
+			ab.button_pressed = Net.ammo.my_inf; admin_box.add_child(_wrap(ab))
+			ab.toggled.connect(func(on: bool): Net.ammo.set_infinite(on))
+		if Net.is_admin or not Net.online():           # (wreset-1117, Zeke 11-17) hosts: put the whole world back (the server decides)
+			var wr := Button.new(); wr.name = "btn_world_reset"; wr.text = "Reset the world (props, ammo, burnt + broken things)"
+			admin_box.add_child(_wrap(wr)); wr.pressed.connect(func(): Net.do_action("world_reset"))
 		if Net.is_admin and Net.online():
-			var ob := CheckBox.new(); ob.text = "Powers for everyone"; ob.button_pressed = pw.open; admin_box.add_child(ob)
+			var ob := CheckBox.new(); ob.text = "Powers for everyone"; ob.button_pressed = pw.open; admin_box.add_child(_wrap(ob))
 			ob.toggled.connect(func(on: bool): pw.set_open(on))
 			for id in Net.names.keys():
 				if id == multiplayer.get_unique_id(): continue
-				var row := HBoxContainer.new(); admin_box.add_child(row)
-				var nl := Label.new(); nl.text = "%s — %s" % [Net.shown_name(id), pw.label(pw.power_of(id))]; nl.custom_minimum_size = Vector2(240, 0); row.add_child(nl)
-				for pid in ids:
+				var row := HFlowContainer.new(); admin_box.add_child(row)     # (u7a) 10 "give …" boxes flow onto more lines
+				var nl := Label.new(); nl.text = "%s — %s" % [Net.shown_name(id), pw.label_of(id)]; nl.custom_minimum_size = Vector2(240, 0); row.add_child(nl)
+				for pid in all_ids:
 					if pid == "": continue
 					var gb := CheckBox.new(); gb.text = "give " + pw.label(pid).to_lower()
 					gb.button_pressed = pid in pw.grants.get(str(Net.names[id]).to_lower(), [])
 					gb.toggled.connect(func(on: bool): pw.grant(id, pid, on)); row.add_child(gb)
-	pw.changed.connect(func(_id): refresh.call())
+	var on_changed := func(_id): refresh.call()
+	pw.changed.connect(on_changed)
 	Net.roster_changed.connect(refresh)
+	p.tree_exiting.connect(func():                                # (powersfw-1110) a freed menu must not stay on the signals:
+		if pw.changed.is_connected(on_changed): pw.changed.disconnect(on_changed)          # the next pick called a lambda of a
+		if Net.roster_changed.is_connected(refresh): Net.roster_changed.disconnect(refresh))   # freed menu → SCRIPT ERROR
 	refresh.call()
+
+## ---------- CONTROLS (deskctl-1111, DK-72 — Bee 11-11: "custom keybinds would be great") ----------
+## Every desktop action (Keybinds.ACTIONS) with its keys. Click a key button, then press the new key or mouse button
+## (Esc = cancel); "+" adds a second key. A key used by two actions turns both red + a warning line. "Reset to defaults" =
+## the Standard layout; "Classic layout" = the keys from before 11-11 (T left hand, Q sit, X delete). Saved in
+## settings.cfg [keys] and live at once (Settings._apply → Keybinds.reload). Desktop only — VR uses the controllers.
+var rebinding := ""                     ## the action waiting for its new key ("" = none)
+var _rebind_add := false                ## …as an extra key (the "+" button) instead of replacing
+var _key_btns := {}                     ## action → its key Button
+var _conflict_lbl: Label
+
+func controls_page(p: VBoxContainer) -> void:
+	var intro := Label.new(); intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; intro.custom_minimum_size = Vector2(480, 0)
+	intro.text = "Keyboard + mouse (desktop). Click a key, then press the new key or mouse button — Esc cancels. + adds a second key."
+	p.add_child(intro)
+	var lay := HFlowContainer.new(); lay.name = "ControlsLayouts"; p.add_child(lay)
+	var rs := Button.new(); rs.name = "ResetKeys"; rs.text = "Reset to defaults"; lay.add_child(rs)
+	rs.pressed.connect(func(): Settings.set_keys("standard"); _refresh_keys())
+	var cl := Button.new(); cl.name = "ClassicKeys"; cl.text = "Classic layout (T left hand, Q sit)"; lay.add_child(cl)
+	cl.pressed.connect(func(): Settings.set_keys("classic"); _refresh_keys())
+	_check(p, "Air strafe (steer a little in the air with the move keys)", "input", "air_strafe")
+	# (deskcore8f-1122, 8F) DESKTOP POWERS (desk_bend.gd) — the accessibility options of spec §6 (GAG / XAG 107: toggles for holds)
+	var pw := Label.new(); pw.text = "Powers (fire / water / earth on desktop)"; pw.add_theme_color_override("font_color", ACCENT); p.add_child(pw)
+	# (mmb8f-1122) no power-mode toggle any more: HOLD the power key (Powers rows below) = the power moves; let go = normal keys
+	_check(p, "Swap hands (left click = RIGHT hand)", "input", "desk_swap_hands")
+	_slider(p, "Both hands: buttons together within (ms)", "input", "desk_chord_ms", 80.0, 250.0, 10.0)
+	_option(p, "Charge a ball", "input", "desk_charge", ["hold", "click"], false, ["Hold the button", "Click to start, click to throw"])
+	_option(p, "Grip (jets, blizzard, kick)", "input", "desk_grip", ["hold", "toggle"], false, ["Hold", "Toggle"])
+	_option(p, "Control (hold a ball / rock)", "input", "desk_control", ["hold", "toggle"], false, ["Hold", "Toggle"])
+	_option(p, "Earth Flick", "input", "desk_flick", ["hold", "toggle"], false, ["Hold", "Toggle"])
+	_option(p, "Earth Dash", "input", "desk_dash", ["tap", "off"], false, ["Tap Shift", "Off"])
+	_conflict_lbl = Label.new(); _conflict_lbl.name = "KeyConflicts"; _conflict_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_conflict_lbl.custom_minimum_size = Vector2(480, 0); _conflict_lbl.add_theme_color_override("font_color", Color(1, 0.55, 0.45))
+	p.add_child(_conflict_lbl)
+	var group := ""
+	for a in Keybinds.ACTIONS:
+		if a[2] != group:
+			group = a[2]
+			var hd := Label.new(); hd.text = group; hd.add_theme_color_override("font_color", ACCENT); p.add_child(hd)
+		var h := _row(p, a[1])
+		h.get_child(0).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		h.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var kb := Button.new(); kb.name = "key_" + a[0]; kb.custom_minimum_size = Vector2(150, 30)
+		kb.pressed.connect(func(): start_rebind(a[0], false))
+		h.add_child(kb); _key_btns[a[0]] = kb
+		var plus := Button.new(); plus.name = "add_" + a[0]; plus.text = "+"; plus.custom_minimum_size = Vector2(30, 30)
+		plus.pressed.connect(func(): start_rebind(a[0], true))
+		h.add_child(plus)
+	var fx := Label.new(); fx.text = "Fixed"; fx.add_theme_color_override("font_color", ACCENT); p.add_child(fx)
+	for r in Keybinds.FIXED_ROWS:
+		var h := _row(p, r[1]); var l := Label.new(); l.text = r[0]; h.add_child(l)
+	_refresh_keys()
+	Settings.changed.connect(func(sec, _k, _v): if sec == "keys" and rebinding == "": _refresh_keys())
+
+func start_rebind(action: String, add: bool) -> void:
+	rebinding = action; _rebind_add = add
+	var b: Button = _key_btns.get(action)
+	if b: b.text = "press a key…"
+
+## the key / button that arrives while rebinding (true = it was ours)
+func _rebind_input(e: InputEvent) -> bool:
+	if not (e is InputEventKey or e is InputEventMouseButton): return false
+	if not e.is_pressed() or e.is_echo(): return true                   # (the matching key-up / button-up: swallow it too)     # (the matching key-up / button-up: swallow it too)
+	get_viewport().set_input_as_handled()
+	var a := rebinding; rebinding = ""
+	var tok := Keybinds.token_of_event(e)
+	if e is InputEventKey and e.keycode == KEY_ESCAPE: _refresh_keys(); return true
+	var others: Array = Settings.bind_key(a, tok, _rebind_add)
+	_refresh_keys()
+	if others == ["reserved"]: _conflict_lbl.text = "%s can't be changed (it's the menu / a fixed key)." % Keybinds.nice(tok)
+	return true
+
+func _refresh_keys() -> void:
+	var c := Keybinds.conflicts(Keybinds.current())
+	var bad := {}
+	for t in c: for a in c[t]: bad[a] = true
+	for a in _key_btns:
+		var b: Button = _key_btns[a]
+		if not is_instance_valid(b): continue
+		b.text = Keybinds.label(a, " / ")
+		b.modulate = Color(1, 0.5, 0.45) if bad.has(a) else Color.WHITE
+	var lines := []
+	for t in c: lines.append("%s is on %s" % [Keybinds.nice(t), " AND ".join(c[t].map(func(x): return Keybinds.label_of(x).get_slice(" ·", 0)))])
+	if _conflict_lbl: _conflict_lbl.text = ("⚠ Two actions share a key — only one will work: " + "; ".join(lines)) if not lines.is_empty() else ""

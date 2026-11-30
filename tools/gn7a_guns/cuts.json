@@ -1,0 +1,400 @@
+{
+ "_doc": "gn7a-1116: per-gun cut configs for cut.py \u2014 every point is in the TURNED frame (Godot axes, metres) BEFORE the origin shift; read off gridded side/top stills (scratch prep). src = the slug under assets_in/sf_guns_1116/",
+ "revolver": {
+  "src": "colt_python",
+  "scale": 1.0,
+  "rot": [],
+  "objrot": {
+   "_low": [
+    "Z",
+    21.8,
+    [
+     0.0005,
+     0.0015,
+     0.05
+    ]
+   ]
+  },
+  "parts": {
+   "Cylinder": {
+    "objs": [
+     "wheel_low",
+     "wheel_pan_low",
+     "handle_low"
+    ]
+   },
+   "Crane": {
+    "objs": [
+     "wheel_rot_low"
+    ]
+   }
+  },
+  "origin": [
+   0.0005,
+   -0.055,
+   0.075
+  ],
+  "_crane_src": "(gfmisc-1123, DK-GF-13, Zeke 8E: the under-barrel part spins with the cylinder) wheel_rot_low is the CRANE arm (its islands sit 17/28 mm off the drum axis in the source): its own part, swung out with the cylinder, never spun. handle_low (the ejector rod) is coaxial with the drum (mid x/z = the drum mid within 0.5 mm) and stays with it.",
+  "_roll": "(fix9cguns, Zeke VR 11-26 14:06 'the REVOLVER is COCKEYED \u2014 barrel and grip/cylinder don't line up') the SOURCE gun is posed rolled ~20 deg about its cylinder axis (grip, trigger AND frame/barrel together); gn7a rolled only grip_low upright, so the frame + barrel stayed tilted against it (the barrel 4 mm right of the cylinder axis). Every object now turns the same angle about the cylinder axis."
+ },
+ "mp5": {
+  "src": "mp5",
+  "drop": [
+   "Icosphere",
+   "part pile",
+   "Plane"
+  ],
+  "scale": 0.01,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "mag": {
+   "box": [
+    [
+     -0.011,
+     0.0,
+     -0.2
+    ],
+    [
+     0.011,
+     0.195,
+     -0.045
+    ]
+   ]
+  },
+  "origin": [
+   0.0,
+   0.085,
+   0.105
+  ],
+  "knobs": [
+   {
+    "name": "Bolt",
+    "at": [
+     -0.035,
+     0.27,
+     -0.21
+    ],
+    "r": 0.006,
+    "len": 0.035,
+    "axis": "X"
+   }
+  ]
+ },
+ "ak47": {
+  "src": "ak47",
+  "drop": [
+   "cal_7_62"
+  ],
+  "scale": 0.01,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "parts": {
+   "Bolt": {
+    "objs": [
+     "bolt_carrier"
+    ]
+   },
+   "Trigger": {
+    "objs": [
+     "AKM_trigger"
+    ]
+   }
+  },
+  "mag": {
+   "objs": [
+    "AKM_magazine"
+   ]
+  },
+  "pivot": {
+   "Trigger": [
+    -0.004,
+    -0.016,
+    0.095
+   ]
+  },
+  "origin": [
+   0.0,
+   -0.068,
+   0.157
+  ]
+ },
+ "desert_eagle": {
+  "src": "desert_eagle",
+  "drop": [
+   "Bullet_low",
+   "BulletCase_low"
+  ],
+  "scale": 0.01,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "parts": {
+   "Slide": {
+    "objs": [
+     "Slide_low",
+     "BoltMain_low",
+     "BoltAdd_low",
+     "BoltBack_low",
+     "BoltButton_low",
+     "RearSight_low",
+     "Safety_low"
+    ]
+   },
+   "Trigger": {
+    "objs": [
+     "Trigger_low"
+    ]
+   }
+  },
+  "mag": {
+   "objs": [
+    "Magazine_low",
+    "MagazineBase_low",
+    "BaseInside_low"
+   ]
+  },
+  "pivot": {
+   "Trigger": [
+    0.0,
+    0.212,
+    0.058
+   ]
+  },
+  "origin": [
+   0.0,
+   0.159,
+   0.103
+  ]
+ },
+ "pulse_pistol": {
+  "src": "scifi_pistol",
+  "scale": 0.00046,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "origin": [
+   0.0,
+   -0.045,
+   0.1
+  ],
+  "decimate": 0.6,
+  "tex": 512
+ },
+ "heavy_cannon": {
+  "src": "plasma_rifle",
+  "scale": 0.28,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "origin": [
+   -0.0634,
+   0.05,
+   0.1
+  ],
+  "tex": 1024
+ },
+ "henry_lever": {
+  "src": "henry_lever",
+  "scale": 0.01,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "parts": {
+   "Lever": {
+    "box": [
+     [
+      -0.009,
+      0.064,
+      0.044
+     ],
+     [
+      0.009,
+      0.154,
+      0.201
+     ]
+    ]
+   }
+  },
+  "origin": [
+   0.0,
+   0.14,
+   0.225
+  ]
+ },
+ "double_barrel": {
+  "src": "double_barrel",
+  "scale": 0.55,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "parts": {
+   "Barrels": {
+    "box": [
+     [
+      -0.1,
+      -0.3,
+      -0.6
+     ],
+     [
+      0.1,
+      0.3,
+      0.07
+     ]
+    ],
+    "mn_max": [
+     null,
+     null,
+     -0.005
+    ]
+   }
+  },
+  "partrot": {
+   "Barrels": [
+    "X",
+    23.2,
+    [
+     0.0,
+     0.08,
+     0.02
+    ]
+   ]
+  },
+  "origin": [
+   0.0,
+   0.075,
+   0.2
+  ]
+ },
+ "grenade_launcher": {
+  "_why": "(guns8e5-1122, Zeke VR 11-22 23:03 'find a better grenade launcher, I don't even like it') the M79 (balaganila, CC BY 4.0) replaces the GL-06: a SKINNED source (one mesh + bones), the barrel = the faces skinned to its bone (the author's own reload split); the 3 loose display rounds + the bone-display icosphere dropped; muzzle was +X (blender) -> turned 90 deg; origin = the stock WRIST (the trigger hand)",
+  "src": "gl_m79",
+  "drop": [
+   "Icosphere",
+   "Object_17",
+   "Object_19",
+   "Object_21"
+  ],
+  "scale": 1.0,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "parts": {
+   "Barrel": {
+    "vgroup": [
+     "Barrel_8",
+     "Socket_Grenade_6",
+     "Socket_Muzzle_7"
+    ]
+   }
+  },
+  "origin": [
+   0.0,
+   -0.008,
+   0.01
+  ]
+ },
+ "crossbow": {
+  "src": "crossbow",
+  "scale": 0.5,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "rotm": [
+   [
+    0.96612,
+    -0.21729,
+    0.1393
+   ],
+   [
+    0.2417,
+    0.95098,
+    -0.19291
+   ],
+   [
+    -0.09055,
+    0.22004,
+    0.97128
+   ]
+  ],
+  "dropmat": [
+   "Rope"
+  ],
+  "_note": "xb7a-1116: tilt MEASURED (tools/xb7a/measure_tilt.py): pitch \u221212.7\u00b0 (nose down), roll \u221212.7\u00b0, yaw \u22125.3\u00b0 \u2014 rotm squares the string chord to X and the stock's long axis to \u2212Z (the prod is \u27c2 the stock: dot 0.0003). The modelled string (Rope) is cut away: crossbow.gd draws a string it can pull to the nut.",
+  "origin": [
+   0,
+   0,
+   0.12
+  ],
+  "parts": {
+   "Trigger": {
+    "box": [
+     [
+      -0.02,
+      -0.07,
+      0.02
+     ],
+     [
+      0.02,
+      -0.012,
+      0.21
+     ]
+    ]
+   },
+   "Nut": {
+    "box": [
+     [
+      -0.0137,
+      0.041,
+      0.009
+     ],
+     [
+      0.019,
+      0.0605,
+      0.0325
+     ]
+    ]
+   }
+  },
+  "pivot": {
+   "Trigger": [
+    0,
+    -0.022,
+    0.034
+   ],
+   "Nut": [
+    0,
+    0.04,
+    0.022
+   ]
+  }
+ }
+}

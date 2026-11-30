@@ -6,7 +6,10 @@ extends Node
 ##  · The server makes it official for everyone: the prop vanishes (no collision), each player spawns the same burst of
 ##    shards locally (seeded, cosmetic, they fall and fade) + a shatter sound, and a glass spills what it held.
 ##  · It comes back whole at its home spot after RESPAWN_S (the server decides; late joiners just see it whole).
-const LIMIT := {"glass": 4.6, "ceramic": 5.2, "tempered_glass": 11.2}   ## the velocity change that breaks it against something HARD and HEAVY (a wall)
+## (DK-96) the break limit (the velocity change that breaks it against something HARD and HEAVY, a wall) and the hardness of
+## the other side live in THE material registry (material_behaviour.json "break" / "hard", Materials.break_limit/hardness):
+## every glass breaks like glass, every porcelain like porcelain. Values moved unchanged: glass 4.6, ceramic 5.2, tempered 11.2.
+const Materials = preload("res://scripts/materials.gd")
 ## (subway2 11-01) TEMPERED glass (materials.json glass_tempered: EN 12150 120 MPa vs annealed 41 MPa in bending): a plate's
 ## peak bending stress ∝ the Hertz contact force ∝ v^1.2, so v_crit × (120/41)^(1/1.2) = × 2.44 → 11.2 m/s against a wall.
 ## BOTH THINGS DECIDE (Zeke 10-24: "a ceramic mug thrown at another ceramic mug — they both break; a plastic bottle thrown
@@ -19,9 +22,7 @@ const LIMIT := {"glass": 4.6, "ceramic": 5.2, "tempered_glass": 11.2}   ## the v
 ##    off-centre and spins, so each only gets Δv ≈ 3.3 at 9 m/s, ≈ 4+ at 12)
 ##  · a 40 g plastic bottle into a 330 g mug: the mug's Δv is tiny and plastic is soft → no break; the bottle bounces
 ##  · a mug dropped 2 m onto carpet survives (soft), onto stone it doesn't; a hand slap needs ~10 m/s to break a glass
-const HARD := {"glass": 1.0, "tempered_glass": 1.0, "ceramic": 1.0, "stone": 1.0, "metal": 1.0, "marble": 1.0, "tile": 1.0, "ice": 1.0,
-	"wood": 0.75, "plastic": 0.45, "bouncy": 0.3, "rubber": 0.25, "foam": 0.06,
-	"carpet": 0.35, "grass": 0.4, "sand": 0.2, "slime": 0.05, "flesh": 0.4}
+const HARD_NOT_MATERIAL := {"slime": 0.05, "flesh": 0.4}   ## things that aren't registry materials (a slime puddle, a body)
 var judged: Array = []           ## the last judgements (tests): [{id, dv, eff, other, kg_other, hard}]
 var recent: Array = []           ## [[prop, msec]] what broke in the last moments — the thing it hit may only NOTICE the hit
                                  ##   a tick later, when this one is already gone (Impacts.hit_by looks here)
@@ -34,22 +35,24 @@ var broken := {}                 ## prop id -> time it broke (server/offline: wh
 var count := 0
 
 func is_breakable(p) -> bool:
-	return LIMIT.has(_cls(p)) and not str(p.prop_id).begins_with("b") and p.has_meta("home")
+	return Materials.break_limit(str(p.get("material_name"))) > 0.0 and not str(p.prop_id).begins_with("b") and p.has_meta("home")
 
 ## how hard (unyielding) a thing is, 0..1
 static func hardness(o) -> float:
 	if o == null or not is_instance_valid(o): return 1.0
-	if o.has_meta("surface"): return float(HARD.get(str(o.get_meta("surface")), 1.0))
-	if o.get("material_name") != null: return float(HARD.get(_fam(o), 0.8))
-	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.OWN_ARMS)) != 0:
-		return float(HARD.flesh)                                  # a hand, an arm, a body
-	if o is CharacterBody3D: return float(HARD.flesh)
+	if o.has_meta("surface"):
+		var sf := str(o.get_meta("surface"))
+		return Materials.hardness(sf) if Materials.known(sf) else float(HARD_NOT_MATERIAL.get(sf, 1.0))
+	if o.get("material_name") != null: return Materials.hardness(str(o.material_name), 0.8)
+	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.SELF_LEGS | Layers.OWN_ARMS)) != 0:
+		return float(HARD_NOT_MATERIAL.flesh)                     # a hand, an arm, a body
+	if o is CharacterBody3D: return float(HARD_NOT_MATERIAL.flesh)
 	return 1.0
 
 ## the break limit for THIS prop: a FULL vessel breaks at a lower speed (research water_fracture §3.2 — equal peak contact
 ## force, Hertz F ∝ m^0.6·v^1.2 ⇒ v_crit ∝ m^−½): LIMIT × √(m_empty / m_total). A 0.2 kg beaker + 0.25 kg water: 4.6 → 3.1 m/s
 static func limit_of(p) -> float:
-	var lim := float(LIMIT[_cls(p)])
+	var lim := Materials.break_limit(str(p.get("material_name")))
 	if p.has_meta("shell_kg") and p.mass > 0.001: lim *= sqrt(clampf(float(p.get_meta("shell_kg")) / p.mass, 0.05, 1.0))
 	return lim
 
@@ -81,12 +84,13 @@ func maybe_break_proxy(victim, dv_hitter: float, hitter) -> void:
 	if judged.size() > 30: judged.pop_front()
 	if eff < limit_of(victim): return
 	var v: Vector3 = hitter.linear_velocity * (ma / (ma + mb))
-	if not Net.online(): _do_break(victim.prop_id, victim.global_position, v, randi()); return
-	if Net.is_server: var sd := randi(); _do_break(victim.prop_id, victim.global_position, v, sd); _break_down.rpc(victim.prop_id, victim.global_position, v, sd); return
-	_break_hit_up.rpc_id(1, victim.prop_id, hitter.prop_id, victim.global_position, v)
+	var hl := Shards.hit_local(victim, hitter.global_position - victim.global_position)   # (fracture2) where it was hit, its frame
+	if not Net.online(): _do_break(victim.prop_id, victim.global_position, v, randi(), false, hl); return
+	if Net.is_server: var sd := randi(); _do_break(victim.prop_id, victim.global_position, v, sd, false, hl); _break_down.rpc(victim.prop_id, victim.global_position, v, sd, false, hl); return
+	_break_hit_up.rpc_id(1, victim.prop_id, hitter.prop_id, victim.global_position, v, hl)
 
 @rpc("any_peer", "reliable")
-func _break_hit_up(id: String, hitter_id: String, at: Vector3, v: Vector3) -> void:
+func _break_hit_up(id: String, hitter_id: String, at: Vector3, v: Vector3, hl := Vector3.INF) -> void:
 	if not Net.is_server: return
 	var who := multiplayer.get_remote_sender_id()
 	var p = Props._props.get(id); var h = Props._props.get(hitter_id)
@@ -94,9 +98,10 @@ func _break_hit_up(id: String, hitter_id: String, at: Vector3, v: Vector3) -> vo
 	if h.owner_peer != who or not at.is_finite() or not v.is_finite() or v.length() > 40.0: return
 	var href: Vector3 = h._net_target.origin if h._has_net_target else h.global_position
 	if p.global_position.distance_to(at) > 1.0 or href.distance_to(at) > 2.0 + v.length() * 0.25: return   # really next to it
+	hl = _hl_ok(hl)
 	var seed := randi()
-	_do_break(id, at, v, seed)
-	_break_down.rpc(id, at, v, seed)
+	_do_break(id, at, v, seed, false, hl)
+	_break_down.rpc(id, at, v, seed, false, hl)
 
 ## called by Impacts on the peer that simulates the prop; `other` = what it hit (null = unknown → judged like a wall)
 ## PER-CONTACT BREAK LOG (10-31, Zeke+Vale spec §3 P1: "log collision relative speed, impulse, material and break threshold
@@ -137,15 +142,18 @@ func maybe_break(p, dv: float, other = null, dvv := Vector3.ZERO, v_in := Vector
 	if p.freeze and not p.is_picked_up(): j.outcome = "copy"; return  # a followed copy: its simulator decides
 	j.outcome = "broke"; _judge_log(j, true)
 	var v: Vector3 = p.linear_velocity
-	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi()); return
-	if Net.is_server: _do_break(p.prop_id, p.global_position, v, randi()); _break_down.rpc(p.prop_id, p.global_position, v, randi()); return
-	_break_up.rpc_id(1, p.prop_id, p.global_position, v)
+	# (fracture2-1105) WHERE it was hit, in its own frame: the hit pushed it along Δv, so the contact is on the side
+	# facing −Δv. It travels in the break RPC so every client centres the SAME pattern on the same spot
+	var hl := Shards.hit_local(p, -dvv) if dvv.length() > 1e-3 else Vector3.INF
+	if not Net.online(): _do_break(p.prop_id, p.global_position, v, randi(), false, hl); return
+	if Net.is_server: var sd := randi(); _do_break(p.prop_id, p.global_position, v, sd, false, hl); _break_down.rpc(p.prop_id, p.global_position, v, sd, false, hl); return
+	_break_up.rpc_id(1, p.prop_id, p.global_position, v, hl)
 
 static func _other_mat(o) -> String:
 	if o == null or not is_instance_valid(o): return ""
 	if o.has_meta("surface"): return str(o.get_meta("surface"))
 	if o.get("material_name") != null: return str(o.material_name)
-	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.OWN_ARMS)) != 0: return "flesh"
+	if o is CollisionObject3D and (o.collision_layer & (Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.PLAYER_BODY | Layers.SELF_BODY | Layers.SELF_LEGS | Layers.OWN_ARMS)) != 0: return "flesh"
 	return "?"
 
 func _judge_log(j: Dictionary, update := false) -> void:
@@ -154,7 +162,7 @@ func _judge_log(j: Dictionary, update := false) -> void:
 		"  " if update else "", j.id, j.mat, j.kg, j.dv, j.dv_h, j.dv_v, j.v_in, j.v_in_h, j.impulse_ns, j.other, j.other_mat, j.hard, j.kg_other, j.eff, j.lim, j.outcome])
 
 @rpc("any_peer", "reliable")
-func _break_up(id: String, at: Vector3, v: Vector3) -> void:
+func _break_up(id: String, at: Vector3, v: Vector3, hl := Vector3.INF) -> void:
 	if not Net.is_server: return
 	var who := multiplayer.get_remote_sender_id()
 	var p = Props._props.get(id)
@@ -162,20 +170,29 @@ func _break_up(id: String, at: Vector3, v: Vector3) -> void:
 	# the server's copy plays back 150 ms+ behind a fast throw (3–4 m at 12–16 m/s): check against the NEWEST state it has
 	var ref: Vector3 = p._net_target.origin if p._has_net_target else p.global_position
 	if p.owner_peer != who or not at.is_finite() or not v.is_finite() or at.distance_to(ref) > 3.0 + v.length() * 0.25: return
+	hl = _hl_ok(hl)
 	var seed := randi()
-	_do_break(id, at, v, seed)
-	_break_down.rpc(id, at, v, seed)
+	_do_break(id, at, v, seed, false, hl)
+	_break_down.rpc(id, at, v, seed, false, hl)
 
 @rpc("authority", "reliable")
-func _break_down(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
-	_do_break(id, at, v, seed, silent)
+func _break_down(id: String, at: Vector3, v: Vector3, seed: int, silent := false, hl := Vector3.INF) -> void:
+	_do_break(id, at, v, seed, silent, _hl_ok(hl))
 
-func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
-	var t0 := Time.get_ticks_usec()
-	_do_break_now(id, at, v, seed, silent)
-	_PP.add("break", Time.get_ticks_usec() - t0)
+## a hit point from the wire: in the prop's frame, finite, within 2 m of its origin — else none (INF)
+static func _hl_ok(hl: Vector3) -> Vector3:
+	return hl if hl.is_finite() and hl.length() < 2.0 else Vector3.INF
 
-func _do_break_now(id: String, at: Vector3, v: Vector3, seed: int, silent := false) -> void:
+var last_break_us := 0           ## (tests) main-thread µs of the last break (prop hidden + shards spawned + sounds)
+var last_parts := {}             ## (tests) …split: release, spill, hide, shards, sound (µs)
+var _t_break := 0
+func _do_break(id: String, at: Vector3, v: Vector3, seed: int, silent := false, hl := Vector3.INF) -> void:
+	var t0 := Time.get_ticks_usec(); _t_break = t0
+	_do_break_now(id, at, v, seed, silent, hl)
+	last_break_us = Time.get_ticks_usec() - t0
+	_PP.add("break", last_break_us)
+
+func _do_break_now(id: String, at: Vector3, v: Vector3, seed: int, silent := false, hl := Vector3.INF) -> void:
 	var p = Props._props.get(id)
 	if p == null or broken.has(id): return
 	_PP.count("break")
@@ -187,16 +204,23 @@ func _do_break_now(id: String, at: Vector3, v: Vector3, seed: int, silent := fal
 	if p.is_picked_up(): p.drop()
 	var pl = Net.world.player if Net.world else null
 	if pl and pl.has_method("release_prop"): pl.release_prop(p)
+	var tq := Time.get_ticks_usec(); last_parts = {"release": tq - _t_break}
 	# a glass spills what it held (the simulator moves the volume; everyone else gets it through Water)
 	for lq in p.get_children():
 		if lq.has_meta("home_v") and lq.volume > 0.0:
 			Water.puddles.spill(at, lq.volume, lq.dye, lq.conc)        # (10-27) it lands as a puddle (every peer draws its own)
 			if lq.is_mine(): Water.transfer(lq, null, lq.volume)
+	last_parts.spill = Time.get_ticks_usec() - tq; tq = Time.get_ticks_usec()
 	_set_whole(p, false)
+	last_parts.hide = Time.get_ticks_usec() - tq; tq = Time.get_ticks_usec()
 	if silent: return                                              # a late joiner: it's just already broken
-	_shards(p, at, v, seed)
-	Impacts.play(at, _fam(p), 6.0, 2.0, 0.3)          # the heavy smash
-	Impacts.play(at + Vector3(0, 0.05, 0), _fam(p), 3.0, 0.4, 0.1)   # + the tinkle
+	_shards(p, at, v, seed, hl)
+	last_parts.shards = Time.get_ticks_usec() - tq; tq = Time.get_ticks_usec()
+	# the smash on the NEXT frame, the tinkle the one after (fracture2-1105): a play() is ~0.75 ms on the main thread (two were
+	# half of a break's frame, measured) — and sound needs ~10 ms to cross a room (3.4 m at 343 m/s), about one frame anyway
+	_sound_q.append([at, _fam(p), 6.0, 2.0, 0.3])                 # the heavy smash
+	_sound_q.append([at + Vector3(0, 0.05, 0), _fam(p), 3.0, 0.4, 0.1])   # + the tinkle
+	last_parts.sound = Time.get_ticks_usec() - tq
 	print("[breaks] %s shattered" % id)
 
 func _set_whole(p, whole: bool) -> void:
@@ -213,9 +237,13 @@ func _set_whole(p, whole: bool) -> void:
 ## REAL FRAGMENTS (field test 10-26 P0): the object's own volume + mass split into rigid convex pieces you can pick up, that
 ## knock things, float or sink by density — shards.gd. Local to each client, seeded so everyone sees the same burst.
 const Shards = preload("res://scripts/shards.gd")
-const Materials = preload("res://scripts/materials.gd")
-func _shards(p, at: Vector3, v: Vector3, seed: int) -> void:
-	if DisplayServer.get_name() == "headless": return
+var shards_headless := false     ## (tests) spawn shards on a headless peer too (a server never draws them)
+func _shards(p, at: Vector3, v: Vector3, seed: int, hl := Vector3.INF) -> void:
+	if DisplayServer.get_name() == "headless" and not shards_headless: return
+	var pre = Shards.spawn_pre(p, at, v * 0.6, seed, hl)          # (fracture2-1105) pre-fractured: no fallback look to build
+	if pre != null:
+		last_shards = (pre as Array).size(); _PP.count("shards", last_shards); _PP.count("shards.pre")
+		return
 	var col: Color = p.color
 	var mat: StandardMaterial3D
 	if Materials.has(str(p.material_name)): mat = Materials.visual(str(p.material_name), str(p.get("finish") if p.get("finish") else "smooth"), col).duplicate()
@@ -224,13 +252,47 @@ func _shards(p, at: Vector3, v: Vector3, seed: int) -> void:
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; mat.albedo_color.a = minf(mat.albedo_color.a, 0.55)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED                 # (a shard's hull seen from any side)
 	var ts := Time.get_ticks_usec()
-	# (10-31 puddle lag) the cut runs on a worker thread; the pieces appear when it's done (shards.gd spawn_async)
-	Shards.spawn_async(p, at, v * 0.6, seed, _fam(p), mat, func(made: Array):   # (part of the speed went into the hit)
+	# (fracture2-1105) PRE-FRACTURED: a set made at idle is placed on the hit — the pieces exist THIS frame, as the real
+	# crack (≈ 1,500 m/s in glass) has them. Not built yet ⇒ the old worker cut, a few frames late (shards.gd spawn_async)
+	var done := func(made: Array):
 		last_shards = made.size(); _PP.count("shards", made.size())
-		if Shards.last_mode == "mesh": _PP.add("shards.cut_thread", int(Shards.last_ms * 1000.0)))
+		if Shards.last_mode == "pre": _PP.count("shards.pre")
+		if Shards.last_mode == "mesh": _PP.add("shards.cut_thread", int(Shards.last_ms * 1000.0))
+	Shards.spawn_async(p, at, v * 0.6, seed, _fam(p), mat, done, hl)   # (v × 0.6: part of the speed went into the hit)
 	_PP.add("shards.spawn", Time.get_ticks_usec() - ts)
 
 var last_shards := 0
+
+## PRE-FRACTURE AT IDLE (fracture2-1105): every breakable prop's model gets its shard sets built in the background —
+## one prop's surfaces read per PREWARM_EVERY_S (a few ms of mesh reading), the cuts on a worker, meshes + hulls in
+## ≤ 1.5 ms slices (shards.gd prewarm). A headless server never draws shards, so it never builds them.
+const PREWARM_AFTER_S := 2.0
+const PREWARM_EVERY_S := 0.25
+static var _pre_off := OS.get_environment("IRIS_PREFRACTURE") == "0"
+var _pre_done := {}              ## prop id -> its instance (seen: queued, or not breakable)
+var _pre_t := 0.0
+var _pre_next := PREWARM_AFTER_S
+var _sound_q: Array = []
+func _process(delta: float) -> void:
+	if not _sound_q.is_empty():
+		var sq: Array = _sound_q.pop_front()
+		Impacts.play(sq[0], sq[1], sq[2], sq[3], sq[4])
+	_pre_t += delta
+	if _pre_t < _pre_next: return
+	_pre_next = _pre_t + PREWARM_EVERY_S
+	if DisplayServer.get_name() == "headless" and not shards_headless: return
+	if _pre_off: return                                            # (IRIS_PREFRACTURE=0: the old late cut, for A/B + a kill switch)
+	for id in Props._props:
+		var p = Props._props[id]
+		if _pre_done.get(id) == p and not (is_instance_valid(p) and Shards.pre_wanted_again(p)): continue   # (7A perf) evicted + near: again
+		if not is_instance_valid(p): continue
+		if not is_breakable(p):
+			if p.has_meta("home"): _pre_done[id] = p          # (decided: not breakable)
+			continue
+		if broken.has(id): continue
+		Shards.prewarm(p)
+		if Shards._pre_sig.has(p.get_instance_id()): _pre_done[id] = p
+		return                                                     # one prop's surfaces per step
 
 func _physics_process(_delta: float) -> void:
 	if broken.is_empty() or (Net.online() and not Net.is_server): return
@@ -258,6 +320,8 @@ func _respawn(id: String) -> void:
 		if lq.has_meta("home_v"):
 			lq.volume = lq.get_meta("home_v"); lq.color = lq.get_meta("home_c")
 			if Net.online() and Net.is_server: Water._changed[lq.id] = true     # everyone gets the refill
+		if lq.has_method("respawned"): lq.respawned()                       # (u7a) the potion: corked + full again
+	if Net.damage and Net.damage.has_method("potion_reset"): Net.damage.potion_reset(id)
 
 ## a late joiner: what's broken right now (so they don't see a whole one that isn't there)
 func send_all_to(peer: int) -> void:
@@ -289,7 +353,9 @@ static func _cls(p) -> String:
 ##    (materials.json 120 vs 41 MPa) × (6/4 mm)² thickness × the stiffer, dicing tempered plate). So: a punch (PUNCH_KG of
 ##    fist + forearm, flesh) holds up to ~28 m/s, a 1 kg steel prop to ~23 m/s, a 5 kg one to ~13 m/s — only extreme hits.
 ## A hit is judged by whoever simulates the hitter (my hand, my prop); the SERVER makes a break official for everyone.
-const PANE_LIMIT := {"glass": 2.45, "tempered_glass": 44.0}
+## (DK-96) a fixed PANE's limit is the registry's "pane" field of its pane_class material (glass 2.45, tempered 44.0 — moved unchanged)
+static func pane_limit(cls: String) -> float:
+	return float(Materials.row(cls if Materials.known(cls) else "glass").get("pane", 2.45))
 const PUNCH_KG := 2.5                ## a punch's effective mass (fist + forearm, boxing studies 1.5–3 kg)
 var panes_broken := 0
 
@@ -301,7 +367,7 @@ func pane_hit(pane: Node, pid: int, at: Vector3, v: float, kg: float, hard: floa
 	if pane == null or not is_instance_valid(pane) or not pane.has_meta("pane_owner"): return false
 	var cls := str(pane.get_meta("pane_class", "glass"))
 	var idx := pane_index(kg, v, hard)
-	var lim := float(PANE_LIMIT.get(cls, PANE_LIMIT.glass))
+	var lim := pane_limit(cls)
 	var j := {"id": "%s#%d" % [pane.name, pid], "mat": cls, "kg": snappedf(kg, 0.001), "dv": snappedf(v, 0.01), "eff": snappedf(idx, 0.01),
 		"lim": lim, "other": who, "hard": snappedf(hard, 0.01), "pane": true, "outcome": "held" if idx < lim else "broke"}
 	judged.append(j)
@@ -317,7 +383,7 @@ func pane_hit(pane: Node, pid: int, at: Vector3, v: float, kg: float, hard: floa
 
 ## my hand punched a pane (subway.gd tracks my collision hands against the windows)
 func pane_punch(pane: Node, pid: int, at: Vector3, v: float) -> bool:
-	return pane_hit(pane, pid, at, v, PUNCH_KG, float(HARD.flesh), "hand")
+	return pane_hit(pane, pid, at, v, PUNCH_KG, float(HARD_NOT_MATERIAL.flesh), "hand")
 
 @rpc("any_peer", "reliable")
 func _pane_up(path: String, pid: int, at: Vector3, kg: float, v: float, hard: float) -> void:
@@ -327,7 +393,7 @@ func _pane_up(path: String, pid: int, at: Vector3, kg: float, v: float, hard: fl
 	var pane := get_node_or_null(path)
 	if pane == null or not pane.has_meta("pane_owner") or not at.is_finite() or kg > 200.0 or v > 60.0: return
 	if (pane as Node3D).global_position.distance_to(at) > 12.0: return            # (on that car)
-	if pane_index(kg, v, hard) < float(PANE_LIMIT.get(str(pane.get_meta("pane_class", "glass")), 2.45)): return   # its own claim must break it
+	if pane_index(kg, v, hard) < pane_limit(str(pane.get_meta("pane_class", "glass"))): return   # its own claim must break it
 	_pane_do(path, pid, at)
 	_pane_down.rpc(path, pid, at)
 

@@ -1,0 +1,5 @@
+# props/double_barrel — a working gun cut from a Sketchfab model (gn7a-1116, list 7A)
+
+- **Source model:** "Double-Barrelled Shotgun" by Charlie Tinley (https://sketchfab.com/Tnkii) — Sketchfab, https://sketchfab.com/3d-models/double-barrelled-shotgun-57dec8af9ad242369565363987559d9d — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's page / API record).
+- **Changes (licence: changes must be indicated):** scaled to 1.14 m, turned 90° (the source lay along X); the model is posed BROKEN OPEN — the barrels + fore-end were separated as `Barrels` and turned 23.2° shut about the hinge, so the game can break it open again; origin moved to the stock's wrist.
+- Made by `tools/gn7a_guns/run_cut.sh double_barrel` (headless Blender 5.2; config `tools/gn7a_guns/cuts.json`, points `tools/gn7a_guns/spec.py`). Textures ≤ 1024 px. No collision meshes in the GLB — the game builds ≤ 4 authored boxes (scripts/firearm.gd LAYOUT["double_barrel"].prims).

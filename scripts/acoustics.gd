@@ -65,7 +65,9 @@ static func setup(p: AudioStreamPlayer3D) -> void:
 ## the listener this client hears with (its camera; a headless bot has none → the origin)
 static func listener(n: Node) -> Vector3:
 	var cam := n.get_viewport().get_camera_3d() if n.is_inside_tree() else null
-	return cam.global_position if cam else Vector3.ZERO
+	if cam: return cam.global_position
+	var me = Net.world.player if Net.world else null   # (fix9d2) no camera (Iris's headless body): MY head — the world origin was the old temple
+	return (me.get_pose()["head"] as Transform3D).origin if me != null and me.has_method("get_pose") else Vector3.ZERO
 
 ## the music sound field at a point: the loudest playing music source there (dB SPL), else the ambient floor
 static func noise_at(at: Vector3, sources: Array) -> float:

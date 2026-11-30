@@ -55,6 +55,7 @@ func _make_mesh() -> void:
 	if m.albedo_texture == null: m.albedo_color = color; m.roughness = 0.95
 	_mi.material_override = m
 	_mi.top_level = true; add_child(_mi); Solid.decor(_mi)
+	_rebuild.call_deferred()        # (hitch-1111) the first surface (+ its pipelines) now, at the build, under the loading cover
 
 func _pin(a: PhysicsBody3D, b: PhysicsBody3D, at: Vector3) -> void:
 	var j := PinJoint3D.new(); add_child(j); j.global_position = at
@@ -75,10 +76,22 @@ func points() -> PackedVector3Array:
 	for b in links: pts.append(b.global_transform * Vector3(0, -seg * 0.5, 0))
 	return pts
 
+## (hitch-1111, VR-226) the tube is re-made only when the rope MOVED: at rest (most of the time) the same surface was rebuilt
+## and re-uploaded every frame (a new mesh surface = pipeline lookups each frame; rs4bisect_1108 saw one 74 ms call)
+var _last_pts := PackedVector3Array()
 func _process(_d: float) -> void:
+	_rebuild()
+
+func _rebuild() -> void:
 	if _im == null: return
 	var p := points()
 	if p.size() < 2: return
+	if p.size() == _last_pts.size():
+		var same := true
+		for i in p.size():
+			if not p[i].is_equal_approx(_last_pts[i]): same = false; break
+		if same: return
+	_last_pts = p
 	_im.clear_surfaces(); _im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SIDES := 6
 	for i in p.size() - 1:

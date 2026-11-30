@@ -1,0 +1,5 @@
+# props/sight_red_dot — the game's "RED DOT" gun sight (s7b-1116, list 7B)
+
+- **Source model:** "Generic Red Dot Scope / Rifle Attachment Lowpoly" by valterjherson1 (https://sketchfab.com/valterjherson1) — Sketchfab, https://sketchfab.com/3d-models/generic-red-dot-scope-rifle-attachment-lowpoly-8bf2794c30d04fa0aed1e3df92cd8a9e — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's API record).
+- **Changes (licence: changes must be indicated):** turned so the optical axis is −Z and scaled to a real length, the rail clamp's bottom moved to the origin under the optical axis; the glass removed (the game draws its own reticle glass); joined + decimated to ≤ 3000 faces; textures ≤ 1024 px JPEG; nothing else.
+- The in-game item has a GENERIC name ("RED DOT"); no maker's trademark is used for it. Made by `tools/s7b_sights/run.sh red_dot_generic` (headless Blender; config `tools/s7b_sights/sights.json`). No collision mesh — the game builds one box (scripts/gun_sight.gd).

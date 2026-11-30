@@ -114,4 +114,4 @@ func _impulse_next(rb: RigidBody3D, j: Vector3, at: Vector3) -> void:
 	await get_tree().physics_frame                           # (a just-claimed copy un-freezes on this tick)
 	if is_instance_valid(rb) and not rb.freeze:
 		rb.sleeping = false
-		rb.apply_impulse(j, at - rb.global_position)
+		PhysSafe.impulse_at(rb, j, at - rb.global_position, "kick.gd:_impulse_next")

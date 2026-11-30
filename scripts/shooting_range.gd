@@ -10,12 +10,22 @@ extends Node3D
 ##   animates. Scores per name on the board.
 ## · Iris's LASER: rig_iris "laser" → laser_shot() → hits + a beam everyone sees.
 ## · A BEANBAG SOFA beside the line (sit with Q / VR B).
+## · (zekeanswers-1109, VR-231 — Zeke 11-09: "the same firing range we have for the bow and arrow — it's meant for ALL the
+##   ranged weapons") a GLASS BOTTLE STAND down range, left of the target line, 1.2 m short of the backstop: breakables for
+##   SONIC-1 (its 5 m blast — sonic_station.gd blast) and anything else. Fire at it from the firing line at x = BOTTLE_STAND.x:
+##   the lane down that side clears every target plate. A blast there reaches only the range: the backstop, the left baffle,
+##   the 14 m target's post and the column ring behind (all static — nothing is thrown); the bench, the bows and the balls are
+##   15 m back (armory.py AR12 measures it).
 
 const HIT_J := 0.4          # N·s: a 70 g ball thrown ~8 m/s+ (measured after its bounce), an arrow, my laser — not a gentle toss
 const RESET_S := 3.0
 const PLATE := Vector2(0.5, 0.5)
 const LONG := [[-0.6, 5.0], [0.7, 8.0], [-0.4, 11.0], [0.5, 14.0]]     # [x, distance] down range
 const CLOSE := [[-0.9, 3.0], [0.9, 4.5]]                                # small targets for thrown balls
+const BOTTLE_STAND := Vector3(-1.3, 1.0, -15.4)     ## the stand top (my frame), between the left baffle (−1.9) and the 14 m target
+const BOTTLE_IDS := ["range_glass_0", "range_glass_1", "range_glass_2"]
+const BOTTLE_RANGE := 24.0                          ## m: drawn from the firing line (15.4 m) + margin, not across the temple
+var bottles: Array = []
 var targets: Array = []              # {pivot, plate, up, dist, small}
 var scores := {}
 var _board: Label3D
@@ -25,7 +35,7 @@ func _ready() -> void:
 	var i := 0
 	for t in LONG: _target(i, Vector3(t[0], 0, -t[1]), false); i += 1
 	for t in CLOSE: _target(i, Vector3(t[0], 0, -t[1]), true); i += 1
-	_board = Label3D.new(); _board.pixel_size = 0.002; _board.font_size = 44; _board.outline_size = 10
+	_board = Label3D.new(); _board.pixel_size = 0.002; _board.font_size = 44; _board.outline_size = 10; TextBoard.board(_board)
 	_board.position = Vector3(1.9, 2.1, 0.4); _board.rotation_degrees = Vector3(0, 0, 0); _board.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	add_child(_board); _refresh_board()
 
@@ -50,8 +60,9 @@ func _build_lane() -> void:
 	for lx in [-1.6, -0.2]:
 		_box(Vector3(0.06, 0.87, 0.5), Vector3(lx, 0.435, 0.45), wood)
 	_props_on_bench()
+	_bottle_stand(stone)
 	_beanbag(Vector3(2.9, 0, 1.4))
-	var sign_ := Label3D.new(); sign_.text = "SHOOTING RANGE\nknock 'em down — they pop back up"; sign_.pixel_size = 0.0025
+	var sign_ := Label3D.new(); sign_.text = "SHOOTING RANGE\nknock 'em down — they pop back up"; sign_.pixel_size = 0.0025; TextBoard.board(sign_)
 	sign_.font_size = 48; sign_.outline_size = 10; sign_.position = Vector3(0, 2.9, -16.25); add_child(sign_)
 
 ## throwing balls + two bows + a bin of 12 real arrows on the bench (real props, ids stable on every peer)
@@ -64,6 +75,9 @@ func _arrow_bin(at: Vector3) -> void:
 		var a := RigidBody3D.new(); a.set_script(load("res://scripts/arrow_item.gd")); a.prop_id = "range_arrow_%d" % k
 		var p := at + Vector3(-0.08 + (k % 4) * 0.053, 0.02 + 0.39 + 0.003, -0.05 + (k / 4) * 0.05)
 		a.transform = Transform3D(Basis(), p); a.home = Transform3D(Basis(), to_global(p)) if is_inside_tree() else Transform3D(Basis(), p)
+		# arrow_bin: Zeke 11-12 keep as is — the 12 arrows stand on their points in the bin and lean on each other (their fletching
+		# colliders are wider than the 5 cm slots); he ruled the bin stays. The prop-settle audit skips them, listed on an info line.
+		a.set_meta("propsettle_exempt", "arrow_bin: Zeke 11-12 keep as is")
 		add_child(a); Props.register(a)
 		a.home = a.global_transform
 
@@ -71,7 +85,7 @@ func _props_on_bench() -> void:
 	_arrow_bin(Vector3(-0.95, 0.93, 0.45))
 	for i in 2:
 		var bw := RigidBody3D.new(); bw.set_script(load("res://scripts/bow.gd")); bw.prop_id = "range_bow_%d" % i
-		bw.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.55 + i * 0.3, 0.96, 0.45))
+		bw.transform = Transform3D(Basis(Vector3.FORWARD, PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5), Vector3(-0.55 + i * 0.3, 0.966, 0.45))   # (propguard-1112) +6 mm: 5 mm INTO the bench (PS1)
 		add_child(bw); Props.register(bw)
 	for i in 4:
 		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
@@ -79,6 +93,35 @@ func _props_on_bench() -> void:
 		p.size = Vector3(0.04, 0, 0); p.color = Color.from_hsv(0.08 * i, 0.75, 0.95); p.hollow = 0.25
 		p.position = Vector3(-1.5 + i * 0.12, 0.98, 0.4)
 		add_child(p); Props.register(p)
+
+## (zekeanswers-1109) the glass bottle stand (the bottles were SONIC-1's, at its station's own lane — that lane is gone)
+func _bottle_stand(stone: Material) -> void:
+	var st := _box(Vector3(0.9, BOTTLE_STAND.y, 0.3), Vector3(BOTTLE_STAND.x, BOTTLE_STAND.y * 0.5, BOTTLE_STAND.z), stone)
+	st.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for i in BOTTLE_IDS.size():
+		var b := RigidBody3D.new(); b.set_script(load("res://scripts/prop.gd"))
+		b.prop_id = BOTTLE_IDS[i]; b.shape_kind = "cylinder"; b.material_name = "glass"; b.size = Vector3(0.04, 0.26, 0)
+		b.color = Color(0.45, 0.75, 0.55, 0.6); b.hollow = 0.12
+		b.position = BOTTLE_STAND + Vector3(-0.3 + i * 0.3, 0.131, 0)
+		add_child(b); Props.register(b); bottles.append(b)
+	var nodes: Array = [st] + bottles
+	_bottle_ranges(nodes)
+	_bottle_ranges.call_deferred(nodes)         # prop.gd's models land deferred (_apply_vis) — catch those too
+	if is_inside_tree(): get_tree().create_timer(1.0).timeout.connect(_bottle_ranges.bind(nodes))
+
+func _bottle_ranges(nodes: Array) -> void:
+	for n in nodes:
+		if not is_instance_valid(n): continue
+		var gs: Array = (n as Node).find_children("*", "GeometryInstance3D", true, false)
+		if n is GeometryInstance3D: gs.append(n)
+		for g in gs:
+			(g as GeometryInstance3D).visibility_range_end = BOTTLE_RANGE; (g as GeometryInstance3D).visibility_range_end_margin = 2.0
+
+## (tests) the bottle stand in WORLD + how many are broken
+func bottle_state() -> Dictionary:
+	var a := to_global(BOTTLE_STAND)
+	return {"stand": [snappedf(a.x, 0.001), snappedf(a.y, 0.001), snappedf(a.z, 0.001)], "ids": BOTTLE_IDS,
+		"broken": BOTTLE_IDS.filter(func(id): return Breaks.broken.has(id)).size()}
 
 func _beanbag(at: Vector3) -> void:
 	var fabric := _mat(Color(0.55, 0.2, 0.32), 0.95)
@@ -179,26 +222,45 @@ func _refresh_board() -> void:
 	_board.text = "\n".join(lines)
 
 ## ---------- arrows: the shooter flies + judges its own; everyone else flies a copy for the look ----------
-func fire_arrow(from: Vector3, v: Vector3, ex: Array[RID] = []) -> void:
+## (bf7a-1116, list 7A) `bolt` rides the arrow messages: a crossbow BOLT flies as a bolt on EVERY peer, not only the shooter's
+## (before: the others saw an arrow until it stuck). Look only — same flight model. The server keeps the flag only from a peer that
+## owns a crossbow (bolt_allowed); a spoofed flag is stripped (the shot still flies, as an arrow), never the shot rejected.
+func fire_arrow(from: Vector3, v: Vector3, ex: Array[RID] = [], item: Node = null, bolt := false) -> void:
 	if OS.get_environment("IRIS_ARROWDBG") != "": print("[arrowdbg] fire from %s v %s (%.1f m/s)" % [from, v, v.length()])
+	bolt = is_bolt(item, bolt)
 	var Arrow = load("res://scripts/arrow.gd")
-	Arrow.make(self, from, v, true, ex)
+	var a: Node3D = Arrow.make(self, from, v, true, ex, item, bolt)    # (lb7a) a bolt flies as a bolt
+	if item != null and is_instance_valid(item): a.item = item          # (bowfix-1114) it sticks as the real, pick-up-able arrow
 	if Net.online():
-		if Net.is_server: _arrow_down.rpc(from, v)
-		else: _arrow_up.rpc_id(1, from, v)
+		if Net.is_server: _arrow_down.rpc(from, v, bolt)
+		else: _arrow_up.rpc_id(1, from, v, bolt)
 	_trim_arrows()
 
+## (bf7a) a bolt item (arrow_item.as_bolt) or the caller says so (the crossbow's desktop virtual bolt has no item)
+static func is_bolt(item: Node, bolt := false) -> bool:
+	return bolt or (item != null and is_instance_valid(item) and bool(item.get("bolt")))
+
+## (bf7a) the server's check on a client's bolt flag: only a peer that owns (holds / last held) a crossbow shoots bolts
+func bolt_allowed(id: int) -> bool:
+	if not is_inside_tree(): return false
+	for xb in get_tree().get_nodes_in_group("crossbow"):
+		if int(xb.get("owner_peer")) == id: return true
+	return false
+
+const NO_EX: Array[RID] = []    ## make() wants Array[RID] — an untyped [] literal fails the call (bow.gd's lesson; bf7a's unit caught it)
+
 @rpc("any_peer", "unreliable_ordered")
-func _arrow_up(from: Vector3, v: Vector3) -> void:
+func _arrow_up(from: Vector3, v: Vector3, bolt: bool) -> void:
 	if not Net.is_server: return
 	var id := multiplayer.get_remote_sender_id()
 	if not Net.names.has(id) or not Net._rate_ok(id, "shots") or not from.is_finite() or not v.is_finite() or v.length() > 65.0: return
-	load("res://scripts/arrow.gd").make(self, from, v, false)         # the server flies it too (no judging)
-	for other in Net.names.keys(): if other != id: _arrow_down.rpc_id(other, from, v)
+	bolt = bolt and bolt_allowed(id)                                  # (bf7a) no crossbow ⇒ it flies as an arrow
+	load("res://scripts/arrow.gd").make(self, from, v, false, NO_EX, null, bolt)   # the server flies it too (no judging)
+	for other in Net.names.keys(): if other != id: _arrow_down.rpc_id(other, from, v, bolt)
 
 @rpc("authority", "unreliable_ordered")
-func _arrow_down(from: Vector3, v: Vector3) -> void:
-	load("res://scripts/arrow.gd").make(self, from, v, false); _trim_arrows()
+func _arrow_down(from: Vector3, v: Vector3, bolt: bool) -> void:
+	load("res://scripts/arrow.gd").make(self, from, v, false, NO_EX, null, bolt); _trim_arrows()
 
 ## ---------- bow draw, seen by everyone (string pulled back, arrow on it) ----------
 ## The holder (the bow's owner) reports [loaded, draw metres] ~12 Hz while an arrow is on; the server relays.
@@ -253,7 +315,7 @@ func laser_shot(from: Vector3, at: Vector3, exclude: Array[RID], src := "", heat
 	if not h.is_empty() and h.collider and h.collider.has_meta("range_target"):
 		hit_i = int(h.collider.get_meta("range_target")); hit(hit_i, 2.0 * LaserGun.delivered(d, 0.25), "laser")
 	elif not h.is_empty() and h.collider is RigidBody3D and "prop_id" in h.collider and h.collider.owner_peer == Props.my_id():
-		h.collider.apply_impulse(dir * 2.0 * e, h.position - h.collider.global_position)   # it pushes what it hits (if I own it)
+		PhysSafe.impulse_at(h.collider, dir * 2.0 * e, h.position - h.collider.global_position, "shooting_range.gd:laser_shot")   # it pushes what it hits (if I own it)
 	show_beam(from, end, not h.is_empty(), src)
 	if Net.online() and not Net.is_server: _beam_up.rpc_id(1, from, end, not h.is_empty(), src, heat_lv, over)
 	return {"hit_target": hit_i, "end": [snappedf(end.x, 0.01), snappedf(end.y, 0.01), snappedf(end.z, 0.01)], "dist_m": snappedf(d, 0.1),

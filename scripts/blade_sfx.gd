@@ -25,29 +25,25 @@ const V_MAX := 12.0
 const CLANG_V := 1.5               ## a hard glance knocks (clang) only if its into-the-surface speed is ≥ this …
 const CLANG_SQUARE := 0.6          ## … and the hit is square enough (v_n ≥ 0.6·|v|); otherwise it skids (scrape)
 const MIN_GAP := {"slice": 0.2, "scrape": 0.25}
+## (materials2-1113, Zeke 11-13: "I was hitting the AXE off of the WOODEN thing" — it made a GLASS-breaking sound) an EDGE that BITES
+## (an axe chop; pierce.gd's edge entry) is a CHOP, not a drawing cut: wood_slice holds wood_cracking_01 (centroid ≈ 8.0 kHz, 93 % of
+## its energy above 4 kHz) and knifeSlice (6.9 kHz, 67 %) — a crack + a metallic shing, the glassiest sounds in the set — which suit
+## a blade DRAWN through wood, not a hatchet biting in. A chop plays the dull hits (chop.ogg 2.4 kHz, wood_hit_09 1.4 kHz, ≤ 2 %
+## above 4 kHz) — the same CC0 files, re-used by name (assets/sfx/blade/SOURCES.md). Materials without a chop set keep their slice.
+const CHOP := {"wood_chop": ["wood_slice_00", "wood_stab_03", "wood_stab_02"]}
 const MIN_GAP_DEFAULT := 0.12
 
-## material key (pierce.gd's MATS keys, or a materials.json family) → [sound material, pitch ×, volume dB]
-const SOUND_OF := {
-	"wood": ["wood", 1.0, 0.0], "wood_pine": ["wood", 1.05, 0.0], "wood_oak": ["wood", 0.92, 0.0],
-	"plastic": ["wood", 1.35, -4.0],                         # a hard tick: the wood thunk pitched up, quieter
-	"leather": ["leather", 1.0, 0.0],
-	"flesh": ["flesh", 1.0, 0.0], "skin": ["flesh", 1.05, 0.0], "gel": ["flesh", 1.1, -2.0],
-	"rubber": ["rubber", 1.0, 0.0], "bouncy": ["rubber", 1.1, 0.0], "elastomer": ["rubber", 1.0, 0.0],
-	"fabric": ["cloth", 1.0, 0.0], "cloth": ["cloth", 1.0, 0.0], "carpet": ["cloth", 0.85, -2.0], "foam": ["cloth", 0.8, -6.0],
-	"grass": ["cloth", 0.9, -6.0], "sand": ["cloth", 0.7, -4.0],
-	"stone": ["stone", 1.0, 0.0], "marble": ["stone", 1.1, 0.0], "tile": ["stone", 1.2, -1.0],
-	"ceramic": ["stone", 1.35, -2.0], "glass": ["stone", 1.5, -3.0], "ice": ["stone", 1.25, -2.0],
-	"metal": ["metal", 1.0, 0.0]}
+## (DK-96) material → [sound material, pitch ×, volume dB] lives in THE material registry (material_behaviour.json "blade",
+## Materials.blade_sound): every material of a class sounds the same under a blade. Values moved unchanged.
 ## the materials a blade can never enter (their phases are clang / scrape)
 const HARD := ["stone", "metal"]
 const CATS := ["wood_stab", "wood_slice", "wood_pull", "leather_stab", "leather_slice", "leather_pull", "flesh_stab", "flesh_slice",
 	"flesh_pull", "rubber_stab", "rubber_slice", "rubber_pull", "cloth_stab", "cloth_slice", "cloth_pull", "stone_clang", "stone_scrape",
-	"metal_clang", "metal_scrape"]
+	"metal_clang", "metal_scrape", "wood_chop"]
 const CAT_DB := {"stone_scrape": -4.0, "metal_scrape": -5.0, "cloth_stab": -3.0, "cloth_pull": -6.0, "wood_pull": -4.0,
 	"leather_pull": -3.0, "flesh_pull": -4.0, "rubber_pull": -5.0, "metal_clang": -1.0}
 ## haptic [amp at 0, amp at 1, seconds, freq Hz (0 = runtime default)]
-const FEEL := {"stab": [0.35, 0.95, 0.06, 0.0], "slice": [0.2, 0.5, 0.035, 320.0], "pull": [0.15, 0.35, 0.03, 0.0],
+const FEEL := {"stab": [0.35, 0.95, 0.06, 0.0], "chop": [0.35, 0.95, 0.06, 0.0], "slice": [0.2, 0.5, 0.035, 320.0], "pull": [0.15, 0.35, 0.03, 0.0],
 	"clang": [0.5, 1.0, 0.05, 0.0], "scrape": [0.18, 0.5, 0.14, 160.0]}
 
 static var heard: Array = []       ## the last blade sounds (tests): [{cat, mat, I, db, pitch, src, phase, haptic}]
@@ -57,9 +53,7 @@ static var _last := {}             ## "<node id>:<cat>" → msec
 
 ## the sound material for a material key: "wood" / "leather" / "flesh" / "rubber" / "cloth" / "stone" / "metal"
 static func sound_mat(key: String) -> Array:
-	if SOUND_OF.has(key): return SOUND_OF[key]
-	var fam := str(load("res://scripts/materials.gd").family(key))
-	return SOUND_OF.get(fam, ["stone", 1.0, 0.0])
+	return load("res://scripts/materials.gd").blade_sound(key)
 
 ## which category a blade event makes. phase = "stab" | "slice" | "pull" | "glance"; v_n = speed INTO the surface,
 ## v_t = speed along it. A soft-material glance (not enough to go in) → "" (the ordinary impact sound covers it).
@@ -70,6 +64,7 @@ static func category(key: String, phase: String, v_n: float, v_t: float) -> Stri
 		var v := sqrt(v_n * v_n + v_t * v_t)
 		return sm + ("_clang" if v_n >= CLANG_V and v_n >= CLANG_SQUARE * v else "_scrape")
 	if phase == "glance": return ""
+	if phase == "chop": return (sm + "_chop") if CHOP.has(sm + "_chop") else (sm + "_slice")
 	return sm + "_" + phase
 
 static func intensity(v: float) -> float:
@@ -78,6 +73,10 @@ static func intensity(v: float) -> float:
 static func _load_cat(cat: String) -> Array:
 	if _streams.has(cat): return _streams[cat]
 	var arr := []
+	if CHOP.has(cat):
+		for nm in CHOP[cat]: if ResourceLoader.exists(DIR + nm + ".ogg"): arr.append(load(DIR + nm + ".ogg"))
+		_streams[cat] = arr
+		return arr
 	for k in 8:
 		var p := DIR + "%s_%02d.ogg" % [cat, k]
 		if ResourceLoader.exists(p): arr.append(load(p))
@@ -106,7 +105,7 @@ static func hit(src: Node, key: String, phase: String, v_n: float, v_t: float, a
 	var speed := v_n if kind == "clang" else maxf(v_n, v_t)      # a knock: how hard INTO it; the rest: how fast it moves
 	var I := intensity(speed)
 	var db: float = lerpf(-22.0, 0.0, sqrt(I)) + float(sm[2]) + float(CAT_DB.get(cat, 0.0))
-	var link := (0.94 + 0.12 * I) if kind in ["stab", "slice", "pull", "scrape"] else (1.06 - 0.14 * I)   # thrust rises, strike falls
+	var link := (0.94 + 0.12 * I) if kind in ["stab", "chop", "slice", "pull", "scrape"] else (1.06 - 0.14 * I)   # thrust rises, strike falls
 	var pitch: float = clampf(float(sm[1]) * link * pow(0.4 / clampf(kg, 0.1, 5.0), 0.08) * randf_range(0.96, 1.04), 0.5, 2.0)
 	var fl: Array = FEEL.get(kind, FEEL.stab)
 	var amp := lerpf(float(fl[0]), float(fl[1]), I)

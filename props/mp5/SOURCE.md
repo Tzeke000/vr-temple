@@ -1,0 +1,5 @@
+# props/mp5 — a working gun cut from a Sketchfab model (gn7a-1116, list 7A)
+
+- **Source model:** "MP5 submachinegun" by Michael Karel (https://sketchfab.com/michaelkarel) — Sketchfab, https://sketchfab.com/3d-models/mp5-submachinegun-2a9ce66fe96643fc8f20927401e5054c — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's page / API record).
+- **Changes (licence: changes must be indicated):** the scene's ground plane, icosphere and exploded 'part pile' removed; scaled cm → m, turned 180° (the source faced +Z); the magazine separated as its own model (props/mp5/mp5_mag.glb); a small COCKING-HANDLE peg added at the front-left of the cocking tube (`Bolt`, made by Iris, CC0 — the source has none as a separate piece); origin moved to the pistol grip.
+- Made by `tools/gn7a_guns/run_cut.sh mp5` (headless Blender 5.2; config `tools/gn7a_guns/cuts.json`, points `tools/gn7a_guns/spec.py`). Textures ≤ 1024 px. No collision meshes in the GLB — the game builds ≤ 4 authored boxes (scripts/firearm.gd LAYOUT["mp5"].prims).

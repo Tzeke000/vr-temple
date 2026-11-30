@@ -24,7 +24,7 @@ const SHOPS := ["RESONANCE NOODLES", "ECHO", "PLANET NINE", "HERTZ & DAUGHTERS",
 	"BAR 191", "NEON DUMPLING", "SKYLINE SUSHI", "CORE GYM", "QUIET HOURS", "KOWLOON SKY"]
 const DISTRICTS := [["LUMEN AVENUE", Vector3(-9.0, 0, 70.0)], ["GLASSHOUSE HEIGHTS", Vector3(9.0, 0, -80.0)],
 	["NEON MARKET", Vector3(-124.0, 0, -12.0)], ["THE SPIRES", Vector3(78.0, 0, 68.0)], ["PRECINCT ROW", Vector3(157.0, 0, 52.0)],
-	["THE WORKS", Vector3(155.0, 0, -30.0)], ["WATERFRONT", Vector3(-12.0, 0, -358.0)]]
+	["THE WORKS", Vector3(155.0, 0, -30.0)], ["WATERFRONT", Vector3(-12.0, 0, -718.0)]]
 
 var big: Node3D
 var core: Node3D
@@ -43,14 +43,18 @@ func build(big_city: Node3D) -> void:
 	# (draw calls, 11-01 VR A/B: per-110 m-cell batches × 3 range classes added +33 draws at Kowloon street) — ONE batch per
 	# material for the whole city (one cell, no ranges): the dressing is ~300 boxes ≈ 3.6k triangles, cheaper drawn whole
 	# than split (every split is a draw call in every view that looks across the city)
-	k = Kit.new(big, "Lumen", "stone"); k.vis_end = 0.0; k.cell = 4000.0; k.cell_origin = Vector3(-2000, 0, -2000)
+	k = Kit.new(big, "Lumen", "concrete"); k.vis_end = 0.0; k.cell = 4000.0; k.cell_origin = Vector3(-2000, 0, -2000)
 	_avenue()
 	_spires()
 	_heights()
 	_market()
 	_pylons()
+	await big._yield("_lumen")                   # (bootchunks-1106) a player's build: the street signs are a chunk (two) of their own
+	await _street_signs()
 	big._done("Lumen", k)
-	_plant_trees()
+	if sign_lettering: k.root.add_child(sign_lettering); Solid.decor(sign_lettering)
+	if big.get("spread"): _plant_trees_later()       # (bootchunks-1106) a player's build under the cover: see there
+	else: _plant_trees()
 
 # ---------------------------------------------------------------- LUMEN AVENUE
 func _avenue() -> void:
@@ -65,7 +69,9 @@ func _avenue() -> void:
 		if rng.randf() < 0.6: _holo_x(fx, Vector3(0, rng.randf_range(12.0, 22.0), c.z + rng.randf_range(-6.0, 6.0)), Vector2(5.0, 3.2))
 	# cyan kerb glow down both avenue kerbs (the core + the Heights), broken at every cross street
 	for bz in core.BLOCK_Z + big.NZ:
-		for sx in [-1.0, 1.0]: k.box(Vector3(sx * 6.02, 0.11, bz), Vector3(0.08, 0.03, 24.0), CYAN, "neon", false, Basis(), false, -1.0)
+		for sx in [-1.0, 1.0]:
+			if big.FUTURE_PLAZA.has_point(Vector2(sx * 6.02, bz)): continue      # (aurspace-1107) no kerb on Aurelion's plaza
+			k.box(Vector3(sx * 6.02, 0.11, bz), Vector3(0.08, 0.03, 24.0), CYAN, "neon", false, Basis(), false, -1.0)
 	# the welcome GANTRY over the arrival plaza: two legs + a lit beam, LUMEN on both faces (solid: swing from it)
 	var gz := 66.0; var gy := 15.0                          # (between the START ring (z 70) and ring 2: the course line is ~4 m up here; power_test swings from z 62 forward)
 	for sx in [-1.0, 1.0]: k.box(Vector3(sx * 6.4, gy * 0.5, gz), Vector3(0.7, gy, 0.7), Color(0.85, 0.87, 0.9, 0.0), "concrete", true, Basis(), false)
@@ -77,12 +83,23 @@ func _avenue() -> void:
 
 ## a holo panel on a face at x = fx (normal ±X): centre (fx, at.y, at.z), w along z × h
 func _holo_x(fx: float, at: Vector3, wh: Vector2) -> void:
-	k.box(Vector3(fx, at.y, at.z), Vector3(0.05, wh.y, wh.x), HOLO[rng.randi() % HOLO.size()], "holo", false, Basis(), false, -1.0)
+	# (city1-1107) THE hologram box template (holo_board.gd): a 0.6 m deep light volume, the card from the shared atlas;
+	# its centre stays where the old panel was (≥ 0.4 m off the wall: the box never pokes into it); no collider: webs pass through
+	var col: Color = HOLO[rng.randi() % HOLO.size()]
+	k.box(Vector3(fx, at.y, at.z), Vector3(wh.x, wh.y, HOLO_D), Kit.HoloBoard.color(col, _card()), "holobox", false, Basis(Vector3.UP, PI * 0.5), false, -1.0)
 	holos += 1; holo_at.append(Vector3(fx, at.y, at.z))
 
 func _holo_z(fz: float, at: Vector3, wh: Vector2) -> void:
-	k.box(Vector3(at.x, at.y, fz), Vector3(wh.x, wh.y, 0.05), HOLO[rng.randi() % HOLO.size()], "holo", false, Basis(), false, -1.0)
+	var col: Color = HOLO[rng.randi() % HOLO.size()]
+	k.box(Vector3(at.x, at.y, fz), Vector3(wh.x, wh.y, HOLO_D), Kit.HoloBoard.color(col, _card()), "holobox", false, Basis(), false, -1.0)
 	holos += 1; holo_at.append(Vector3(at.x, at.y, fz))
+
+## (city1-1107) the next ad card for a city hologram: the shops + Zeke's music + spleef, in a fixed cycle (no rng draw:
+## every other piece of Lumen stays where it was)
+const HOLO_D := 0.6
+func _card() -> int:
+	return CARD_CYCLE[holos % CARD_CYCLE.size()]
+const CARD_CYCLE := [4, 1, 5, 6, 3, 7, 8, 2, 9, 10, 11, 12, 13, 0, 4, 6, 1, 8, 10, 3]
 
 # ---------------------------------------------------------------- THE SPIRES
 func _spires() -> void:
@@ -167,16 +184,58 @@ func _market() -> void:
 				n_lb += 1
 
 # ---------------------------------------------------------------- name pylons
+## (street-1105 W11, Zeke 11-04 22:34 "looks like a VR test"): the name was a floating, outlined, always-facing-you Label3D
+## over the pylon; now it's lettering ON a glass name plate at the pylon's top (both faces), in the street signs' Lumen
+## look — and in the signs' one glyph mesh instead of 7 labels × 2 draws (text + outline).
+var _sign_items: Array = []
+var sign_lettering: MeshInstance3D
+var street_signs: Array = []        ## tests: [{p: Vector3 (City-local), names}]
 func _pylons() -> void:
+	var st: Dictionary = StreetSigns.STYLE.lumen
 	for d in DISTRICTS:
 		var at: Vector3 = d[1]
 		k.box(at + Vector3(0, 3.5, 0), Vector3(0.6, 7.0, 0.6), Color(0.85, 0.87, 0.9, 0.0), "concrete", true, Basis(), false)
 		for s2 in [-1.0, 1.0]: k.box(at + Vector3(s2 * 0.31, 3.5, 0), Vector3(0.03, 6.6, 0.12), CYAN, "neon", false, Basis(), false, -1.0)
-		var lb := _label(String(d[0]), at + Vector3(0, 7.9, 0), Color(0.85, 0.97, 1.0), 0.012, -1.0)
-		lb.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		var nm := String(d[0]); var cap := 0.32
+		var w := StreetSigns.run_width(nm, "lumen", cap, cap * 0.2) + 0.7
+		var pc := at + Vector3(0, 7.75, 0)
+		k.box(pc, Vector3(w, 0.9, 0.12), Color(st.plate.r, st.plate.g, st.plate.b, 0.0), "concrete", false, Basis(), false)
+		for sy in [-1.0, 1.0]: k.box(pc + Vector3(0, sy * 0.46, 0), Vector3(w, 0.03, 0.14), CYAN, "neon", false, Basis(), false, -1.0)
+		for f: float in [1.0, -1.0]:
+			var fn := Vector3(0, 0, f); var fx := Vector3.UP.cross(fn)
+			_sign_items.append({"text": nm, "font": "lumen", "cap": cap, "track": cap * 0.2, "align": 0.5, "col": st.ink,
+				"at": Transform3D(Basis(fx, Vector3.UP, fn), pc + fn * 0.064 + Vector3.UP * (-cap * 0.5))})
+
+## LUMEN'S STREET SIGNS (StreetSigns: the grid's corners, two diagonal corners per crossing, Lumen's own look)
+func _street_signs() -> void:
+	if not StreetSigns.enabled: return
+	var t0 := Time.get_ticks_usec()
+	var fps: Array = (core.towers if core and core.get("towers") != null else []) + big.towers
+	var ticks := {}                                               # the district's colour on its signs' end tick
+	var box := func(c: Vector3, size: Vector3, b: Basis, col: Color, part: String) -> void:
+		var mat := "neon" if part == "neon" else "concrete"
+		var cc := col if part == "neon" else Color(col.r, col.g, col.b, 0.0)
+		k.box(c, size, cc, mat, part == "pole", b, false, -1.0)
+	for cn in StreetSigns.lumen_corners(fps):
+		var p: Vector2 = cn.p
+		if big.in_future_base(p): continue                           # (aurspace-1107) the streets there are Aurelion's plaza now
+		if big.in_d1(p, Vector2(2.0, 2.0)): continue                 # (oldcityB-1114) D1's corners are the tall-core kind (sidewalk + dressing)
+		var base := Vector3(p.x, 0.10, p.y)                          # (the block sidewalk's top: 0.03 + 0.14 / 2)
+		var arms := []
+		for a in cn.arms: arms.append([a[0], Vector3(a[1].x, 0, a[1].y)])
+		var tick: Color = HOLO[int(absf(float(cn.z)) / 37.0) % HOLO.size()]
+		_sign_items.append_array(StreetSigns.pole(base, arms, "lumen", box, {"tick": tick}))
+		street_signs.append({"p": base, "names": [cn.arms[0][0], cn.arms[1][0]]})
+	var t1 := Time.get_ticks_usec()
+	var pole_ms := (t1 - t0) / 1000.0
+	await big._yield("_lumen")                   # (bootchunks-1106) the poles, then the lettering mesh: ~25 + ~37 ms on the desktop probe
+	t1 = Time.get_ticks_usec()
+	sign_lettering = StreetSigns.lettering(_sign_items, 1.4)
+	print("[lumen] street signs: %d poles, %d lettering runs, %.1f ms (+ lettering %.1f ms)%s" % [street_signs.size(), _sign_items.size(),
+		pole_ms, (Time.get_ticks_usec() - t1) / 1000.0, (" first %s" % str(street_signs[0].p)) if not street_signs.is_empty() else ""])
 
 func _label(text: String, at: Vector3, col: Color, px: float, vis: float, outline := 14) -> Label3D:
-	var lb := Label3D.new(); lb.text = text; lb.font_size = 96; lb.pixel_size = px; lb.outline_size = outline   # (an outline = a 2nd draw)
+	var lb := Label3D.new(); lb.text = text; lb.font_size = 96; lb.pixel_size = px; lb.outline_size = outline; TextBoard.board(lb)   # (an outline = a 2nd draw)
 	lb.modulate = col; lb.outline_modulate = Color(0.02, 0.03, 0.06); lb.position = at
 	lb.visibility_range_end = vis; lb.visibility_range_end_margin = vis * 0.1
 	lb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -188,7 +247,26 @@ func _tree(at: Vector3, s: float) -> void:
 	trees.append(at); tree_sizes.append(s)
 	k.add_box_shape(at + Vector3(0, 1.6 * s, 0), Vector3(0.4, 3.2, 0.4) * s)
 
+## (bootchunks-1106) the roof trees on a PLAYER: TreeKit.species() built on the main thread (every tree model's load + mesh merge)
+## was 5.9–6.8 s of ONE boot frame on the desktop probe. Its threaded path (prefetch + warm_species: what city2 uses) only runs
+## while LoadGate is open — never under the loading cover (the 11-02 deadlock) — so the trees go in once the cover is off and
+## the species table is in. The same trees, a few seconds later; from the temple spawn the full city is hidden anyway (city.gd
+## perf-1105), and they're impostors past 200 m. Bots/server/tests: as before (a headless build plants none).
+var trees_planted := false
+func _plant_trees_later() -> void:
+	var tree := big.get_tree() if big and big.is_inside_tree() else null
+	if tree == null: _plant_trees(); return
+	LoadGate.hold("roof_trees", "rooftop trees")                     # (hitch-1111) …now normally still UNDER the cover: it waits for this
+	TreeKit.prefetch()
+	await TreeKit.warm_species(tree)
+	while not TreeKit.species_ready(): await tree.create_timer(0.25).timeout
+	if is_instance_valid(big) and is_instance_valid(k.root):
+		var t0 := Time.get_ticks_usec(); _plant_trees()
+		print("[city] lumen roof trees planted %s the cover: %d trees, %.1f ms" % ["under" if LoadGate._cover_up() else "after", trees.size(), (Time.get_ticks_usec() - t0) / 1000.0])
+	LoadGate.release("roof_trees")
+
 func _plant_trees() -> void:
+	trees_planted = true
 	if trees.is_empty() or DisplayServer.get_name() == "headless": return     # (a server/bot: the trunk colliders only)
 	# ONE species (broadleaf) and impostors only to 200 m: 4 species × LOD/impostor cells added ~16 draws to the views
 	# that look across the Heights (11-01 VR A/B); a roof tree past 200 m is a few pixels in the fog
@@ -202,4 +280,4 @@ func _plant_trees() -> void:
 		if c is GeometryInstance3D and (c as GeometryInstance3D).visibility_range_end > 200.0: (c as GeometryInstance3D).visibility_range_end = 200.0
 
 func describe() -> Dictionary:
-	return {"holos": holos, "first_holos": holo_at.slice(0, 4), "gardens": gardens, "trees": trees.size(), "labels": labels, "pieces": k.pieces}
+	return {"holos": holos, "first_holos": holo_at.slice(0, 4), "gardens": gardens, "trees": trees.size(), "labels": labels, "pieces": k.pieces, "street_signs": street_signs.size()}

@@ -20,6 +20,7 @@ func _post_import(scene: Node) -> Object:
 					mat.clearcoat_enabled = true; mat.clearcoat = 1.0; mat.clearcoat_roughness = 0.06
 					mat.roughness = 1.0                      # × the map: paint 0.1, satin trim 0.6, rubber seals 0.9
 					mat.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+					mat.cull_mode = BaseMaterial3D.CULL_DISABLED      # (vehicles-1105) one-sided shell: the roof seen from the cabin
 				"car_glass":
 					mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 					mat.albedo_color = Color(0.015, 0.02, 0.025, 0.62)

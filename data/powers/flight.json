@@ -1,0 +1,14 @@
+{
+ "id": "flight",
+ "name": "Flight",
+ "desc": "Desktop: jump, then Space again in the air = fly. WASD = where you look, Space up, C down, Shift fast, nothing = hover; double-tap Space = stop.\nVR: jump (A — tap, or HOLD for a bigger jump), then A again in the air = fly. Make a FIST and punch out where you want to go (further = faster, both fists = boost); open hands = hover; left stick drifts. A twice = stop.",
+ "category": "mobility",
+ "element": "",
+ "status": "live",
+ "proposal": false,
+ "slot": "addon",
+ "tags": [
+  "power.mobility.flight"
+ ],
+ "notes": "Zeke 11-10: \"everyone only has one power at a time except flight\" — flight is an ADD-ON (slot addon): it stacks on whichever ONE main power is picked (web, fire, …), with its own toggle and its own server check ([powers] open / host grants, spleef bans it). Behaviour lives in flight.gd / player_flat.gd / power_web_vr.gd."
+}

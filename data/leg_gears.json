@@ -1,0 +1,11 @@
+{
+  "_doc": "(d7a-legs-1115) BONELAB-style footstep planner gears — LUMEN's own numbers seeded from BONELAB's SLZ_Body locomotion gears (research/bonelab_ammo_bodyvitals_2026-11-14.md §2.4, deploy7 plan §9.4). Speeds in m/s for the REFERENCE leg (hip joint 0.925 m); a body with leg L uses speed × sqrt(L/0.925), lengths × L/0.925, rates × sqrt(0.925/L) (Froude scaling, as gait.gd). up = enter this gear at ≥ (from below), down = leave it to the gear below at <. step_h = foot lift peak (m) at step_h_at (progress 0..1). heel = heel lift peak (deg) at heel_at. lift/land = the part of the step the foot is off the ground. next = the progress of the stepping foot at which the other foot may start, [at 0 m/s, at next_v m/s]. rate = steps per second vs speed [[v, steps/s], ...]. tol = landing-zone tolerance (m) [at 0 m/s, at 10 m/s]. lean = how far the hips shift toward the stepping foot (BONELAB stepfromtoWeight).",
+  "ref_leg": 0.925,
+  "still_v": 0.06,
+  "gears": [
+    {"name": "shuffle", "up": 0.0, "down": 0.0, "step_h": 0.0, "step_h_at": 0.5, "heel": 40.0, "heel_at": 0.79, "lift": 0.0, "land": 0.82, "next": [0.70, 0.615], "next_v": 4.0, "rate": [[0.0, 1.6], [0.6, 1.4], [2.0, 1.7], [4.0, 2.1]], "tol": [0.13, 0.02], "lean": 0.5},
+    {"name": "walk", "up": 0.3, "down": 0.05, "step_h": 0.06, "step_h_at": 0.9, "heel": 50.0, "heel_at": 0.33, "lift": 0.21, "land": 0.93, "next": [0.70, 0.64], "next_v": 2.0, "rate": [[0.0, 1.6], [2.0, 1.75], [12.0, 4.0]], "tol": [0.13, 0.02], "lean": 0.3},
+    {"name": "jog", "up": 3.0, "down": 2.5, "step_h": 0.32, "step_h_at": 0.52, "heel": 105.0, "heel_at": 0.53, "lift": 0.20, "land": 0.98, "next": [0.62, 0.54], "next_v": 6.0, "rate": [[0.0, 1.6], [4.0, 2.1], [12.4, 2.8]], "tol": [0.10, 0.02], "lean": 0.3},
+    {"name": "sprint", "up": 5.8, "down": 5.3, "step_h": 0.35, "step_h_at": 0.35, "heel": 108.0, "heel_at": 0.38, "lift": 0.08, "land": 0.90, "next": [0.54, 0.54], "next_v": 8.0, "rate": [[0.0, 1.6], [0.6, 1.4], [2.0, 1.7], [4.0, 2.1], [8.0, 2.6], [12.4, 2.8]], "tol": [0.08, 0.02], "lean": 0.3}
+  ]
+}

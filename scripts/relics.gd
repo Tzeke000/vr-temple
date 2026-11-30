@@ -9,7 +9,7 @@ extends Node3D
 ##   TORCHES      two, resting in wall brackets (sockets too): pull one out — real flame + flickering light that goes with it
 ##   CHEST        heavy oak chest (static), its LID on a real hinge; open inside — put things in it
 ##   SWORD        arming sword, 1.2 kg, balanced just in front of the guard, grip on the hilt
-##   FLASK        corked glass potion flask with red liquid inside — it shatters (breaks.gd) and spills
+##   FLASK        corked glass HEALTH POTION (u7a: potion.gd — uncork, drink at your mouth = heal) — it shatters (breaks.gd) and spills
 ## All loose pieces are synced Props (Props autoload); the jointed ones (lid, rings) ride their hinges on whoever simulates.
 const P := "res://props/"
 var sockets := {}               ## name -> socket node
@@ -43,9 +43,9 @@ func _ready() -> void:
 	var inlay := MeshInstance3D.new(); var im := BoxMesh.new(); im.size = Vector3(7.2, 0.006, 4.4)
 	inlay.mesh = im; inlay.position = Vector3(0, 0.003, 0); inlay.material_override = PBR.mat("marble", 1.5, Color(0.6, 0.58, 0.55))
 	add_child(inlay); Solid.decor(inlay)
-	var sign := Label3D.new(); sign.text = "RELICS"; sign.font_size = 90; sign.pixel_size = 0.005; sign.outline_size = 14
+	var sign := Label3D.new(); sign.text = "RELICS"; sign.font_size = 90; sign.pixel_size = 0.005; sign.outline_size = 14; TextBoard.board(sign)
 	sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(0, 2.6, -1.9); add_child(sign)
-	var sub := Label3D.new(); sub.text = "made by Zeke · pick them up"; sub.font_size = 40; sub.pixel_size = 0.004; sub.outline_size = 8
+	var sub := Label3D.new(); sub.text = "made by Zeke · pick them up"; sub.font_size = 40; sub.pixel_size = 0.004; sub.outline_size = 8; TextBoard.board(sub)
 	sub.modulate = Color(0.9, 0.85, 0.75); sub.position = Vector3(0, 2.25, -1.9); add_child(sub)
 	_gyroscope()
 	_chest(stone)
@@ -80,6 +80,7 @@ func _chest(_stone: Material) -> void:
 	chest_body.set_meta("surface", "wood")
 	chest_body.set_meta("surface_map", P + "chest/chest_metal.json")      # (10-31) its iron straps/corners: a stab there clangs
 	var lid := _prop("relic_chest_lid", "chest/chest.glb", cxf * Transform3D(Basis(), HINGE), "wood", 6.0)
+	lid.set("mass_why", "an iron-strapped chest lid: 6 kg tuned for the hinge (pine of its drawn size 4.5 kg + the iron straps)")
 	lid.model_part = "chest_lid"; lid.jointed = true
 	lid.grips = [{"at": Vector3(0, 0.1, 0.655), "curl": Vector2(0.85, 0.75)}]           # the hasp at the front edge
 	lid.angular_damp = 1.0                                              # a heavy lid on an old iron hinge
@@ -126,14 +127,21 @@ func _table(stone: Material) -> void:
 	# SHARP (pierce.gd): the point (thrust) goes in up to the guard; both edges cut 2 cm max and drag (B&S SwordPierce/Slash)
 	var PC = load("res://scripts/pierce.gd")
 	PC.add(sw, {"mode": "point", "tip_local": Vector3(0, -0.578, 0), "axis_local": Vector3(0, -1, 0), "max_depth": 0.70, "short_depth": 0.10,
-		"s_tip": 1.3, "damp_held": Vector2(1000, 500), "damp_free": 1250.0, "lock_s": 0.5}, "Pierce")
+		"s_tip": 1.3, "damp_held": Vector2(1000, 500), "damp_free": 1250.0, "lock_s": 0.5, "tip_mm2": 2.0, "melee_cls": "sword_pierce"}, "Pierce")
 	for e in [["EdgeL", -0.0226, Vector3.LEFT], ["EdgeR", 0.0226, Vector3.RIGHT]]:   # (edges measured on the model: x ±22.6 mm)
 		PC.add(sw, {"mode": "edge", "tip_local": Vector3(e[1], -0.22, 0), "axis_local": Vector3(0, -1, 0), "edge_out_local": e[2], "edge_len": 0.62,
-			"max_depth": 0.02, "short_depth": 0.1, "s_tip": 2.5, "slide": true, "damp_held": Vector2(10000, 100), "damp_free": 100.0, "lock_s": 0.5}, e[0])
+			"max_depth": 0.02, "short_depth": 0.1, "s_tip": 2.5, "slide": true, "damp_held": Vector2(10000, 100), "damp_free": 100.0, "lock_s": 0.5, "tip_mm2": 8.0, "melee_cls": "sword_slash"}, e[0])
+	# (melee6b-1114) B&S: SwordPierce point, SwordSlash1H edges, the cross/grip/pommel a HandleHeavy damager
+	sw.set_meta("melee", "handle_heavy")
+	sw.set_meta("melee_zones", [{"cls": "handle_heavy", "from": Vector3(0, 0.10, 0), "to": Vector3(0, 0.36, 0), "r": 0.06}])
 	_add(sw); props["sword"] = sw
 	# FLASK standing at the table's end, red liquid inside, corked (sealed: it sloshes, it doesn't pour)
 	var fl := _prop("relic_flask", "potion_flask/potion_flask.glb", Transform3D(Basis(Vector3.UP, 2.4), TABLE_AT + Vector3(0.5, TABLE_H + 0.002, 0.12)), "glass", 0.55)
+	fl.set("mass_why", "a real thin-walled potion flask's glass (+ the liquid it holds)")
 	fl.color = Color(0.75, 0.06, 0.1)                                    # (shard colour when it breaks)
+	# (propguard-1112) a ROUND-bottomed flask (Zeke 11-12: "mace and flask are fine as they are" — round things rolling is fine):
+	# its 14 cm bulb has a 2.5 cm flat dimple, so the collider alone reads as a (narrow) flat base — geometry can't tell here
+	fl.set_meta("prop_base", "round")
 	fl.grips = [{"at": Vector3(0, 0.16, 0), "curl": Vector2(0.85, 0.8)}]                   # the neck
 	var lq := Node3D.new(); lq.set_script(load("res://scripts/liquid.gd")); lq.name = "Liquid"
 	# (10-27, Zeke+Vale spec §7 P1 "potion liquid looks offset, flat/see-through"): it was an 8 × 8 cm CYLINDER on the flask's
@@ -147,6 +155,10 @@ func _table(stone: Material) -> void:
 	lq.height = 2.0 * 0.0628; lq.radius = sqrt(4.0 / 3.0 * 0.0548 * 0.0628 * 0.0476 / lq.height)
 	lq.volume = 0.00045; lq.color = Color(0.78, 0.04, 0.14, 0.9); lq.shell_kg = 0.3; lq.sealed = true
 	fl.add_child(lq)
+	# (u7a-ui-1115, Zeke 11-15 22:46) a REAL HEALTH POTION: the cork comes off (pinch it with the other hand, pull), drink it at
+	# your mouth = heals (server-checked); spilled or broken = no heal — potion.gd
+	var pot := Node3D.new(); pot.set_script(load("res://scripts/potion.gd")); fl.add_child(pot)
+	fl.set_meta("prop_name", "health potion")
 	_add(fl); props["flask"] = fl
 
 # ---------------------------------------------------------------- energy cell + the POWER ALTAR + the floor lever
@@ -164,11 +176,18 @@ var _hum: AudioStreamPlayer3D
 func _cell_and_altar(stone: Material, _iron: Material) -> void:
 	_block(Vector3(0.36, 0.4, 0.36), CELL_STAND_AT + Vector3(0, 0.2, 0), stone)
 	var cell := _prop("relic_cell", "energy_cell/energy_cell.glb", Transform3D(Basis(Vector3.UP, 0.5), CELL_STAND_AT + Vector3(0, 0.4 + CELL_HALF + 0.003, 0)), "metal", 6.0)
+	cell.set("mass_why", "a cased energy cell (hollow shell + cells), not a solid metal cylinder")
 	cell.grips = [{"at": Vector3(0.136, 0.019, 0), "curl": Vector2(0.95, 0.85), "reach": 0.12},
 		{"at": Vector3(-0.136, 0.019, 0), "curl": Vector2(0.95, 0.85), "reach": 0.12}]       # the two side handles
 	cell.set_meta("plug_tag", "energy_cell")
 	cell.set_meta("plugs", [{"at": Vector3(0, -CELL_HALF, 0), "dir": Vector3.DOWN}, {"at": Vector3(0, CELL_HALF, 0), "dir": Vector3.UP}])
 	_add(cell); props["cell"] = cell
+	# (propguard-1112) the cell's STAND is a dock (socket.gd, like the mic's clip and the torch brackets): the cell stands on 3 prong
+	# tips 12 cm across with its 6 kg centre of mass 28 cm up — 5-6° from tipping (propsettle PS6: a 5° nudge sent it off the
+	# stand, 58 cm down). Docked it is held upright on its stand until someone grabs it; put it back and it snaps in again.
+	var st := Node3D.new(); st.set_script(load("res://scripts/socket.gd")); st.name = "CellStandSocket"
+	st.tag = "energy_cell"; st.position = CELL_STAND_AT + Vector3(0, 0.4 + 0.003, 0)       # its bottom prong tips, as spawned
+	add_child(st); sockets["stand"] = st
 	_cell_mat = _glow_material(cell)
 	# THE POWER ALTAR (Zeke's Meshy model): static, its receptacle takes the cell (socket.gd at the real hole)
 	altar = StaticBody3D.new(); altar.name = "PowerAltar"; altar.position = ALTAR_AT
@@ -243,7 +262,7 @@ func _physics_process(_delta: float) -> void:
 	var w: float = core.angular_velocity.dot(ax)
 	if w < CORE_SPIN:
 		core.sleeping = false
-		core.apply_torque(ax * clamp((CORE_SPIN - w) * 0.004, 0.0, 0.01))        # ~1 s to spin up (core I ≈ 0.0014 kg·m²)
+		PhysSafe.torque(core, ax * clamp((CORE_SPIN - w) * 0.004, 0.0, 0.01), "relics.gd:_physics_process")        # ~1 s to spin up (core I ≈ 0.0014 kg·m²)
 
 const TORCH_PLUG := 0.30          ## where the bracket ring holds the handle (m above the handle's end)
 const TORCH_FLAME := 0.55

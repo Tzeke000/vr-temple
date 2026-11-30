@@ -31,6 +31,12 @@ const FRAME_S := 0.02            ## Opus frame (voice.gd: 48 kHz, 20 ms)
 const UNIT_M := 3.0              ## remote_avatar.gd voice.unit_size / max_db
 const MAX_DB := 6.0
 const _RA := preload("res://scripts/remote_avatar.gd")
+## (ears8c-1121, 11-21: Zeke talked for 20+ min after a drop and NOTHING reached me — and nothing said so) EARS STATUS: every
+## STATUS_EVERY_S I write <spool>/ears_status.state (atomic): online?, ears on?, every player connected to me with WHEN their
+## last voice packet ARRIVED (counted before the mute/header checks: arrival ≠ a line) and whether I have them muted/blocked.
+## vr_hear.py (IRIS) turns "a player present, no audio for > 3 min" into state/vr_temple/ears_alert.json so I notice.
+const STATUS_FILE := "ears_status.state"
+const STATUS_EVERY_S := 10.0
 const DEFAULT_INTERCOM := ["zeke"]   ## the private Zeke↔Iris channel (lower-case invite names; [] = none, ["*"] = anyone)
 
 var rig: Node3D                  ## rig_iris (my eye = rig._pos)
@@ -41,6 +47,10 @@ var _seq := 0
 var stats := {"written": 0, "dropped_far": 0, "dropped_short": 0, "dropped_spool_full": 0, "cut_long": 0, "write_errors": 0, "intercom": 0}
 var last := {}                   ## the last utterance closed (written or not) — for tests / `hearing`
 var intercom_to: Array = DEFAULT_INTERCOM.duplicate()
+var arrived := {}                ## peer id -> {name, first (unix), last_pkt (unix, 0 = none yet), pkts, gated}
+var pkts_total := 0
+var _status_at := 0.0
+var _was_on := false
 
 func _ready() -> void:
 	_mode = Net.arg("hear").to_lower()
@@ -53,6 +63,33 @@ func enabled() -> bool:
 	if _mode == "off": return false
 	if _mode == "on": return true
 	return Net.online() and str(Net.names.get(multiplayer.get_unique_id(), "")) == "Iris"
+
+## RemoteAvatar.hear → EVERY voice packet that arrived for a remote, before its mute/block/header checks (status only)
+func note(ra, gated: bool) -> void:
+	var a: Dictionary = arrived.get_or_add(ra.peer_id, {"name": str(Net.names.get(ra.peer_id, ra.display_name)), "first": Time.get_unix_time_from_system(), "last_pkt": 0.0, "pkts": 0, "gated": false})
+	a.last_pkt = Time.get_unix_time_from_system(); a.pkts += 1; a.gated = gated
+	pkts_total += 1
+
+## who is connected to me right now + when their audio last arrived (pure-ish: the dict written to STATUS_FILE)
+func status_doc(now: float) -> Dictionary:
+	var players := []
+	for id in Net._remotes:
+		var ra = Net._remotes[id]
+		var a: Dictionary = arrived.get_or_add(int(id), {"name": str(Net.names.get(id, ra.display_name)), "first": now, "last_pkt": 0.0, "pkts": 0, "gated": false})
+		players.append({"name": a.name, "peer": int(id), "since": a.first, "last_pkt": a.last_pkt if a.last_pkt > 0.0 else null, "pkts": a.pkts,
+			"muted": bool(ra.get("_muted")), "blocked": bool(ra.get("blocked"))})
+	for id in arrived.keys():
+		if not Net._remotes.has(id): arrived.erase(id)          # left (a rejoin = a new peer id = a fresh entry)
+	return {"v": 1, "t": now, "online": Net.online(), "enabled": enabled(), "me_peer": multiplayer.get_unique_id() if Net.online() else 0,
+		"players": players, "pkts_total": pkts_total, "lines_written": stats.written}
+
+func write_status() -> void:
+	if _mode == "off" or not DirAccess.dir_exists_absolute(dir): return
+	var p := dir + "/" + STATUS_FILE
+	var f := FileAccess.open(p + ".tmp", FileAccess.WRITE)
+	if f == null: return
+	f.store_string(JSON.stringify(status_doc(Time.get_unix_time_from_system()))); f.close()
+	DirAccess.rename_absolute(p + ".tmp", p)
 
 ## RemoteAvatar.hear → every packet that reached their speaker
 func feed(ra, packet: PackedByteArray) -> void:
@@ -161,8 +198,12 @@ static func intercom_switch_m() -> float:
 	return _RA.comm_switch_m()
 
 func _process(_dt: float) -> void:
-	if _open.is_empty(): return
 	var now := Time.get_unix_time_from_system()
+	if now >= _status_at:
+		_status_at = now + STATUS_EVERY_S
+		if enabled(): _was_on = true                  # these are MY ears (test bots never write) — and stay reporting while offline
+		if _was_on: write_status()
+	if _open.is_empty(): return
 	for id in _open.keys():
 		var u: Dictionary = _open[id]
 		if not is_instance_valid(u.ra) or now - float(u.last_t) > GAP_CLOSE_S: _close(id, "gap")

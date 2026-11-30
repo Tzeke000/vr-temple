@@ -7,6 +7,7 @@ extends CanvasLayer
 ## "Copy diagnostics" (F10 or the Settings ▸ Debug button) puts all of it + the log's tail on the clipboard and in
 ## user://diagnostics/ for Iris. Invite/admin codes are blanked (Watchdog._redacted + _scrub).
 const REFRESH_S := 0.5
+const Brand := preload("res://scripts/brand.gd")   ## (lumen-rename-1107) the game's name — one place
 static var instance: ClientDebug
 var shown := false
 var last_copy := ""                       ## the last diagnostics file (tests read it)
@@ -60,7 +61,7 @@ func _place_3d() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null: return
 	if not is_instance_valid(_3d):
-		_3d = Label3D.new(); _3d.font_size = 28; _3d.pixel_size = 0.0007; _3d.no_depth_test = true; _3d.outline_size = 6
+		_3d = Label3D.new(); _3d.font_size = 28; _3d.pixel_size = 0.0007; _3d.no_depth_test = true; _3d.outline_size = 6; TextBoard.exempt(_3d, "debug")
 		_3d.render_priority = Material.RENDER_PRIORITY_MAX; _3d.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_3d.top_level = true; _3d.layers = 0xFFFFF
 		get_tree().root.add_child(_3d)
@@ -95,6 +96,8 @@ static func status_lines(short: bool) -> PackedStringArray:
 	L.append("video memory used %.0f MB · RAM free %.0f MB" % [Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 		float(OS.get_memory_info().get("available", -1)) / 1048576.0])
 	L.append("net: %s · XR: %s" % [net.status if net else "?", _xr_state(wd)])
+	var pv = Engine.get_main_loop().get_first_node_in_group("power_vr") if Engine.get_main_loop() else null
+	if pv and pv.has_method("arb_describe"): L.append("input: %s" % pv.arb_describe())   # (6C W0) per-hand arbiter state: accidental mode switches show
 	L.append("load: %s" % load_summary(wd))
 	L.append("phase now: %s" % phase)
 	var rep: String = wd.last_report() if wd else ""
@@ -132,7 +135,7 @@ static func slowest(marks: Array, n: int) -> Array:
 func copy_diagnostics() -> String:
 	var wd = get_node_or_null("/root/Watchdog")
 	var st = get_node_or_null("/root/Settings")
-	var out := PackedStringArray(["VR Iris client diagnostics — %s" % Time.get_datetime_string_from_system()])
+	var out := PackedStringArray(["%s client diagnostics — %s" % [Brand.NAME, Time.get_datetime_string_from_system()]])
 	out.append_array(status_lines(false))
 	out.append("--- engine: %s · %s · %d cores · pool %s" % [Engine.get_version_info().string, OS.get_name(), OS.get_processor_count(),
 		str(ProjectSettings.get_setting_with_override("threading/worker_pool/max_threads"))])

@@ -1,5 +1,6 @@
 extends Node3D
 const _PERF = preload("res://scripts/perf_stats.gd")
+const WindSources := preload("res://scripts/wind_sources.gd")
 ## FORCE FIELDS — PHYSICS PASS 7 (gap #9: "no gravity zones, fans, wind, magnets"). Local +Z faces the visitors.
 ##  · MOON ZONE — a glowing column where gravity is the Moon's (1.62 m/s², 1/6 g). Jolt does this natively: an Area3D
 ##    that REPLACES gravity (Area3D.gravity_space_override). Thrown things float in slow arcs; a dropped ball takes
@@ -40,7 +41,7 @@ func _ready() -> void:
 	_self = self
 	add_to_group("force_fields")
 	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.77, 0.74))
-	var sign := Label3D.new(); sign.text = "FORCE FIELDS"; sign.font_size = 80; sign.pixel_size = 0.005
+	var sign := Label3D.new(); sign.text = "FORCE FIELDS"; sign.font_size = 80; sign.pixel_size = 0.005; TextBoard.board(sign)
 	sign.outline_size = 14; sign.modulate = Color(0.85, 0.75, 1.0); sign.position = Vector3(0.6, 4.6, -1.4)
 	add_child(sign)
 	_moon()
@@ -50,7 +51,7 @@ func _ready() -> void:
 	_magnet(stone)
 
 func _label(text: String, at: Vector3) -> void:
-	var l := Label3D.new(); l.text = text; l.font_size = 34; l.pixel_size = 0.0025; l.outline_size = 8
+	var l := Label3D.new(); l.text = text; l.font_size = 34; l.pixel_size = 0.0025; l.outline_size = 8; TextBoard.board(l)
 	l.position = at; l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
 
 func _block(size: Vector3, at: Vector3, m: Material) -> StaticBody3D:
@@ -114,7 +115,7 @@ func _fan(stone: Material) -> void:
 	fan_lever.transform = Transform3D(Basis(), FAN_AT + Vector3(-1.1, 0.47, 0.6))
 	fan_lever.angular_damp = 2.0
 	add_child(fan_lever); Props.register(fan_lever)
-	fan_lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
+	fan_lever.set("mass_why", "a hollow lever"); fan_lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
 	var j := HingeJoint3D.new()
 	j.transform = Transform3D(Basis(Vector3.UP, PI * 0.5), FAN_AT + Vector3(-1.1, 0.47, 0.6))   # axis (local Z) along +X
 	add_child(j); j.node_a = j.get_path_to(base); j.node_b = j.get_path_to(fan_lever)
@@ -130,13 +131,7 @@ func wind_at(pos: Vector3) -> Vector3:
 	if not fan_on or _fan_dir == Vector3.ZERO: return Vector3.ZERO
 	var fan_o: Vector3 = to_global(FAN_AT + Vector3(0, 1.1 + FAN_R, 0))
 	var fan_d: Vector3 = (global_transform.basis * _fan_dir).normalized()
-	var rel := pos - fan_o
-	var along := rel.dot(fan_d)
-	if along <= 0.0 or along >= FAN_LEN: return Vector3.ZERO
-	var radial := (rel - fan_d * along).length()
-	var spread := FAN_R + along * 0.15
-	if radial >= spread: return Vector3.ZERO
-	return fan_d * WIND * (1.0 - along / FAN_LEN) * (1.0 - radial / spread * 0.6)
+	return WindSources.cone_at(fan_o, fan_d, WIND, FAN_LEN, FAN_R, 0.15, pos)    # (fire5a) ONE wind model: fans + flame jets
 
 ## CLOTH: a flag on a pole standing in the fan's jet — limp in the breeze, streaming when the fan is on
 func _flag() -> void:
@@ -246,26 +241,15 @@ func _physics_process_body(delta: float) -> void:
 		var pos: Vector3 = p.global_position
 		if pos.distance_squared_to(c) > 100.0: continue
 		if fan_on:
-			var rel := pos - fan_o
-			var along := rel.dot(fan_d)
-			if along > 0.0 and along < FAN_LEN:
-				var radial := (rel - fan_d * along).length()
-				var spread := FAN_R + along * 0.15                    # the jet widens as it goes
-				if radial < spread:
-					var w: float = WIND * (1.0 - along / FAN_LEN) * (1.0 - radial / spread * 0.6)
-					var vrel: float = w - p.linear_velocity.dot(fan_d)
-					var area: float = _cross_section(p)
-					var f: float = 0.6 * area * vrel * abs(vrel)       # ½·ρ·Cd·A·v|v|, ρ 1.2, Cd 1
-					if abs(f) > 1e-4: p.apply_central_force(fan_d * f)
+			# (fire5a) the jet's wind from the ONE model (WindSources.cone_at), drag along the jet's axis: ½·ρ·Cd·A·v|v|, ρ 1.2, Cd 1
+			var w: float = WindSources.cone_at(fan_o, fan_d, WIND, FAN_LEN, FAN_R, 0.15, pos).dot(fan_d)
+			if w > 0.0:
+				var vrel: float = w - p.linear_velocity.dot(fan_d)
+				var f: float = WindSources.RHO_CD_HALF * WindSources.cross_section(p) * vrel * abs(vrel)
+				if abs(f) > 1e-4: PhysSafe.force(p, fan_d * f, "force_fields.gd:_physics_process_body")
 		_magnetism(p, pos)
 
-static func _cross_section(p) -> float:
-	var s: Vector3 = p.size
-	match str(p.shape_kind):
-		"sphere": return PI * s.x * s.x
-		"cylinder": return 2.0 * s.x * s.y
-	if not p.parts.is_empty(): return 0.05
-	return (s.x * s.y + s.y * s.z + s.x * s.z) / 3.0
+static func _cross_section(p) -> float: return WindSources.cross_section(p)
 
 func state() -> Dictionary:
 	var v3 := func(v: Vector3) -> Array: return [snappedf(v.x, 0.01), snappedf(v.y, 0.01), snappedf(v.z, 0.01)]
@@ -296,7 +280,8 @@ func _poles() -> Array:
 	var out := []
 	var tip := to_global(_mag_tip)
 	var sx := global_basis.x.normalized() * 0.18
-	out.append({"pos": tip + sx, "q": HORSE_Q, "body": null}); out.append({"pos": tip - sx, "q": -HORSE_Q, "body": null})
+	out.append({"pos": tip + sx, "q": HORSE_Q, "body": null, "piece": _mag_tip + Vector3(0.18, -0.01, 0.0)})
+	out.append({"pos": tip - sx, "q": -HORSE_Q, "body": null, "piece": _mag_tip + Vector3(-0.18, -0.01, 0.0)})
 	for id in Props._props:
 		var b = Props._props[id]
 		if not is_instance_valid(b) or not b.has_meta("magnet") or b.get_meta("broken", false): continue
@@ -321,6 +306,24 @@ func _Bmag2(at: Vector3, skip) -> float:
 		B += MU0 / (4.0 * PI) * float(pl.q) / d2 * r / sqrt(d2)
 	return B.length_squared()
 
+const PIECE_HALF := Vector3(0.07, 0.04, 0.07)   ## the horseshoe's steel pole pieces (the 0.14 × 0.08 × 0.14 tips in _magnet)
+const PIECE_TOUCH := 0.02                        ## m — a pole this close to a pole piece's surface is touching it
+func _piece_gap(at: Vector3, piece_local: Vector3) -> float:   ## distance from a point to a pole piece's surface (0 inside)
+	var q: Vector3 = (to_local(at) - piece_local).abs() - PIECE_HALF
+	return Vector3(maxf(q.x, 0.0), maxf(q.y, 0.0), maxf(q.z, 0.0)).length()
+
+const CONTACT_LIN_K := 12.0             ## 1/s — contact damping on the closing speed (10-29 "snap then bust apart")
+const CONTACT_ANG_K := 0.02             ## N·m·s/kg — on the relative spin
+## (q7a-props-1115) the contact damping of a magnet touching another one: −k·m·(v − v_partner). Static: it is the magnet
+## system's ONLY velocity-dependent force, and it is zero for two magnets moving together (a stuck pair falls at g).
+## Returns [force, torque].
+static func contact_damp(v: Vector3, w: Vector3, v_partner: Vector3, w_partner: Vector3, mass: float) -> Array:
+	return [-(v - v_partner) * mass * CONTACT_LIN_K, -(w - w_partner) * mass * CONTACT_ANG_K]
+static func partner_vel(b) -> Vector3:
+	return (b as RigidBody3D).linear_velocity if b is RigidBody3D and is_instance_valid(b) and not (b as RigidBody3D).freeze else Vector3.ZERO
+static func partner_ang(b) -> Vector3:
+	return (b as RigidBody3D).angular_velocity if b is RigidBody3D and is_instance_valid(b) and not (b as RigidBody3D).freeze else Vector3.ZERO
+
 var _poles_cache := []
 var _poles_frame := -1
 func _magnetism(p, pos: Vector3) -> void:
@@ -330,6 +333,7 @@ func _magnetism(p, pos: Vector3) -> void:
 	if p.has_meta("magnet"):
 		# each of MY poles feels every OTHER magnet's poles; applied AT the pole ⇒ force + torque
 		var closest := INF
+		var partner = null                   # (q7a-props-1115) the body whose pole is closest (null = the fixed horseshoe)
 		for mine in _poles_cache:
 			if mine.body != p: continue
 			var f := Vector3.ZERO
@@ -337,14 +341,27 @@ func _magnetism(p, pos: Vector3) -> void:
 				if other.body == p: continue
 				var dd: float = (other.pos as Vector3).distance_to(mine.pos)
 				if dd > 2.0: continue
-				closest = minf(closest, dd)
+				if dd < closest: closest = dd; partner = other.body
+				# (flakes-1111) the horseshoe's pole sits INSIDE its 14 × 8 × 14 cm steel pole piece (7 cm from the side faces) —
+				# a bar stuck to the piece's SIDE never got within 4 cm of the pole point, so it was never damped and rocked
+				# −44° ↔ −89° for good (magnets M4, 1 drop in 6). Touching the piece counts as contact: my pole within 2 cm
+				# of its surface (a bar side-on 1.5 cm, end-on 0.5 cm; on top the old 4 cm already fired at ~1 cm above it)
+				if other.has("piece"):
+					var pg := 0.04 * _piece_gap(mine.pos as Vector3, other.piece as Vector3) / PIECE_TOUCH
+					if pg < closest: closest = pg; partner = null
 				f += _pole_F(other.q, other.pos, mine.q, mine.pos)
-			if f.length() > 1e-4: p.apply_force(f.limit_length(F_CAP), (mine.pos as Vector3) - p.global_position)
+			if f.length() > 1e-4: PhysSafe.force_at(p, f.limit_length(F_CAP), (mine.pos as Vector3) - p.global_position, "force_fields.gd:_magnetism")
 		# (10-29 "they snap together and then bust apart") two magnets at contact: damp the closing speed + spin so the snap
 		# SETTLES instead of rebounding off the solver's penetration push
+		# (q7a-props-1115, 7A #8 Zeke: "after throwing the big magnet the two small ones sink SLOWLY to the floor") the damping
+		# was on the ABSOLUTE velocity — a stuck pair falling together is still "in contact", so −12·m·v was an air drag with a
+		# terminal speed of g/12 ≈ 0.8 m/s: they floated down. Contact damping must only resist RELATIVE motion (the snap), never
+		# the pair's shared fall: v_rel = mine − the partner's (the fixed horseshoe = 0). BONELAB/Jolt carry no velocity damping
+		# on a free body (rigidbody drag 0.12 on guns/mags, bonelab_prop_collision §1.2) — a falling pair falls at g.
 		if closest < 0.04:
-			p.apply_central_force(-p.linear_velocity * p.mass * 12.0)
-			p.apply_torque(-p.angular_velocity * p.mass * 0.02)
+			var f := contact_damp(p.linear_velocity, p.angular_velocity, partner_vel(partner), partner_ang(partner), p.mass)
+			PhysSafe.force(p, f[0], "force_fields.gd:_magnetism")
+			PhysSafe.torque(p, f[1], "force_fields.gd:_magnetism")
 		return
 	if not (p.has_method("family") and p.Materials.ferromagnetic(p.material_name)): return
 	var near := false
@@ -356,4 +373,4 @@ func _magnetism(p, pos: Vector3) -> void:
 		(_Bmag2(pos + Vector3(0, h, 0), null) - _Bmag2(pos - Vector3(0, h, 0), null)),
 		(_Bmag2(pos + Vector3(0, 0, h), null) - _Bmag2(pos - Vector3(0, 0, h), null))) / (2.0 * h)
 	var f2: Vector3 = (CHI * vol / (2.0 * MU0) * g).limit_length(F_CAP)
-	if f2.length() > 1e-4: p.apply_central_force(f2)
+	if f2.length() > 1e-4: PhysSafe.force(p, f2, "force_fields.gd:_magnetism")

@@ -759,6 +759,13 @@ func _update_ground_information(delta: float):
 		ground_node = null
 		ground_physics = null
 		_previous_ground_node = null
+		var ec0 = _earth_casts()                # (IRIS earthE5-1114) off the rock
+		if ec0 != null and not ec0.riding.is_empty() and ec0._my_body() == self:
+			# (IRIS tf7a-1116) leaving a RIDDEN earth rock keeps its velocity (a moving platform's ADD_VELOCITY on leave): a rider
+			# carried by ground_velocity has ~0 velocity of his own, so zeroing it stopped him DEAD in mid-air — let go of a held
+			# Cube 8 m up and it fell away at −9 m/s while I hung, then I landed on it 6.5 m/s and broke it (earthpow R15b).
+			if not bool(ec0.riding.get("shed", false)): velocity += ground_velocity
+			ec0.ride_none()
 		ground_velocity = Vector3.ZERO      # (IRIS TEMPLE PATCH 10-26: a lost ground used to leave its velocity behind)
 		return
 
@@ -779,6 +786,11 @@ func _update_ground_information(delta: float):
 	# TODO: consider reworking this magic angle
 	if ground_angle > 85:
 		on_ground = false
+	# (IRIS 9HF-18) LEAVING the ground is not being on it: within ON_GROUND_DISTANCE (0.1 m) a body knocked/jumping up at 2 m/s stayed
+	# "on ground" ~7 ticks and its ground drag ate a third of the knock in the air (6 → 4.0 m/s; a desktop body keeps 5.8 ⇒ a VR player
+	# was knocked 2.2 m where a desktop one went 3.35 — harness unit/crossplay_parity_unit). Away along the NORMAL, so walking up a slope stays on it.
+	if on_ground and (velocity - ground_velocity).dot(ground_vector) > 0.5:     # (relative: a rider on a RISING earth rock stays on it)
+		on_ground = false
 
 	# Detect ground velocity under players feet
 	# (IRIS TEMPLE PATCH 10-26, field test P0 "standing on a ball / props flings or shifts me"): XR Tools used the velocity
@@ -787,7 +799,17 @@ func _update_ground_information(delta: float):
 	# squirts out under you instead), only with its OWN linear velocity (never its spin), never upward, ≤ 1.5 m/s sideways.
 	# Hinged/frozen things (seesaw, lifts, the boat on its joint) keep the surface velocity, capped the same way.
 	var rb := ground_node as RigidBody3D
-	if rb and not rb.freeze and not bool(rb.get("jointed")):
+	# (IRIS earthE5-1114) an EARTH ROCK carries its rider: its LINEAR velocity, uncapped here (the server caps a ridden rock's
+	# speed), never its spin (no camera roll/pitch); > 90°/s ⇒ shed (zero). EarthCasts.ride_carry decides; null = not a rock.
+	var ec = _earth_casts()
+	var ecv = ec.ride_carry(ground_node, delta, self) if ec != null and (ground_node.has_meta("earth_rid") or not ec.riding.is_empty()) else null
+	if ecv != null:
+		if _previous_ground_node == ground_node:                   # feet STICK to a ridden rock SIDEWAYS: its horizontal acceleration
+			var dgv: Vector3 = ecv - ground_velocity               # is mine (else a surf Straight slides it out from under me — R14).
+			velocity += Vector3(dgv.x, 0.0, dgv.z)                 # Never vertically: the floor contact carries me up, and a landing
+			                                                       # rock's +Δv would LAUNCH me (R15b: +12.7 m/s ⇒ 7 m up)
+		ground_velocity = ecv
+	elif rb and not rb.freeze and not bool(rb.get("jointed")):
 		var pkg: float = Strength.body_kg(get_parent())
 		if rb.mass < 0.5 * pkg:
 			ground_velocity = Vector3.ZERO
@@ -1020,3 +1042,10 @@ static func find_instance(node: Node) -> XRToolsPlayerBody:
 		XRHelpers.get_xr_origin(node),
 		"*",
 		"XRToolsPlayerBody") as XRToolsPlayerBody
+
+
+# (IRIS earthE5-1114) the earth power's EarthCasts node (null when there is none) — ride_carry() lives there
+func _earth_casts():
+	var net := get_node_or_null("/root/Net")
+	var pw = net.get("powers") if net else null
+	return pw.get("earth") if pw else null

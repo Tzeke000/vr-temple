@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cse7x6qror6ty"
-path="res://.godot/imported/dark_albedo.jpg-fb21c898a0120bfc664cadcf28bab8af.ctex"
+path.s3tc="res://.godot/imported/dark_albedo.jpg-fb21c898a0120bfc664cadcf28bab8af.s3tc.ctex"
+path.etc2="res://.godot/imported/dark_albedo.jpg-fb21c898a0120bfc664cadcf28bab8af.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/dark_albedo.jpg"
-dest_files=["res://.godot/imported/dark_albedo.jpg-fb21c898a0120bfc664cadcf28bab8af.ctex"]
+dest_files=["res://.godot/imported/dark_albedo.jpg-fb21c898a0120bfc664cadcf28bab8af.s3tc.ctex", "res://.godot/imported/dark_albedo.jpg-fb21c898a0120bfc664cadcf28bab8af.etc2.ctex"]
 
 [params]
 

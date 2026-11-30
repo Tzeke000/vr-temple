@@ -86,6 +86,7 @@ uniform vec4 top_color : source_color = vec4(0.75, 0.9, 1.0, 0.75);
 uniform vec3 plane_point = vec3(0.0);
 uniform vec3 plane_normal = vec3(0.0, 1.0, 0.0);
 varying vec3 wpos;
+// world-anchored: the liquid's surface is a WORLD plane (it stays level as the glass tilts) — no pattern slides (zfight Z3)
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	if (dot(wpos - plane_point, plane_normal) > 0.0) discard;

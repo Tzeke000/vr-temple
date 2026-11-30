@@ -1,0 +1,72 @@
+[
+ {
+  "file": "fire_palm_crackle_B_loop.ogg",
+  "from": "fire_palm_crackle_B.ogg",
+  "window_s": [
+   0.0,
+   4.0
+  ],
+  "xfade_s": 0.3,
+  "len_s": 3.7,
+  "rms_db": -22.48,
+  "seam_level_step_db": 0.55,
+  "seam_sample_jump": 0.0031,
+  "what": "palm crackle 1B (whole file)"
+ },
+ {
+  "file": "fire_fist_aura_loop.ogg",
+  "from": "fire_fist_aura.ogg",
+  "window_s": [
+   0.0,
+   2.52
+  ],
+  "xfade_s": 0.25,
+  "len_s": 2.269,
+  "rms_db": -22.66,
+  "seam_level_step_db": 1.23,
+  "seam_sample_jump": 0.0198,
+  "what": "burning-fist aura 8 (whole file)"
+ },
+ {
+  "file": "fire_flight_thrust_loop.ogg",
+  "from": "fire_flight_thrust.ogg",
+  "window_s": [
+   0.55,
+   2.75
+  ],
+  "xfade_s": 0.35,
+  "len_s": 1.85,
+  "rms_db": -14.38,
+  "seam_level_step_db": 0.86,
+  "seam_sample_jump": 0.0075,
+  "what": "flight thrust 7: its steady middle"
+ },
+ {
+  "file": "fire_jet_low_loop.ogg",
+  "from": "fire_jet_ramp.ogg",
+  "window_s": [
+   4.6,
+   6.75
+  ],
+  "xfade_s": 0.35,
+  "len_s": 1.8,
+  "rms_db": -11.24,
+  "seam_level_step_db": 0.13,
+  "seam_sample_jump": 0.002,
+  "what": "jet 6 at LOW output: the same window LOW-PASSED 900 Hz, no hiss (the ramp's own 'closed' end)"
+ },
+ {
+  "file": "fire_jet_high_loop.ogg",
+  "from": "fire_jet_ramp.ogg",
+  "window_s": [
+   4.6,
+   6.75
+  ],
+  "xfade_s": 0.35,
+  "len_s": 1.8,
+  "rms_db": -11.16,
+  "seam_level_step_db": 0.15,
+  "seam_sample_jump": 0.0723,
+  "what": "jet 6 at MAX output (loud, bright, the hiss)"
+ }
+]

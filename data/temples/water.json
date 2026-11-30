@@ -1,0 +1,1432 @@
+{
+ "_about": "THE WATER MINI TEMPLE's ONE SOURCE (6C water W9, water9-1114): one station per water/ice move, in this order. Keys = the figure's hands in the VISITOR's frame [x right, y up from the floor, z forward, palm] (the figure plays them as a mirror). 'hold'/'at'/'for' are EXPRESSIONS over the code's own constants (InputArbiter + WaterPower: ORDER_WIN_S, GEN_HOLD_S, TAP_MAX_S, DT_GAP_S, CHORD_S, ICE_1/2/4, ...) and Kn = the start of key n, so a hint can't drift from the code. 'expect' = the arbiter events the demo's own presses must produce (unit/water_temple_unit drives the REAL InputArbiter). '%NAME%' in desc/how = that constant's value. 'ev' = the rig water_events a try-it pad counts. (fb8b-cross-1120, DK-D8-47/48) 'sections' = the teaching order (basic spawns → MODIFY → SPECIAL; the two-player moves in their OWN area by the gate — power_temple section 'coop'); every station names its 'section'.",
+ "title": "WATER TEMPLE",
+ "kinds": [
+  "water",
+  "ice",
+  "movement"
+ ],
+ "stations": [
+  {
+   "move": "pool_add",
+   "kind": "water",
+   "name": "Make water",
+   "pool": true,
+   "desc": "+1 shot of water into your floating pool (full = 10 shots).",
+   "how": "Right or left palm UP, no grip. Hold the trigger about %GEN_HOLD_S% s. Let go and hold again for the next one.",
+   "desk": "Hold %bend_left% / %bend_right% NOT at water = +1 water every %GEN_HOLD_S% s.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "GEN_HOLD_S+0.5",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.12,
+      1.05,
+      0.32,
+      "up"
+     ]
+    },
+    {
+     "hold": "0.3",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.12,
+      1.12,
+      0.3,
+      "up"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "GEN_HOLD_S+0.4"
+    }
+   ],
+   "expect": {
+    "r": [
+     "gen"
+    ]
+   },
+   "ev": [
+    "gen"
+   ],
+   "section": "basic"
+  },
+  {
+   "move": "draw",
+   "kind": "water",
+   "name": "Draw water",
+   "pool": true,
+   "desc": "Pull water you aim at (river, fountain, a puddle, a cup or glass) from up to %DRAW_RANGE_M% m into your pool. BOTH hands = a big suck that fills it all the way.",
+   "how": "Palm DOWN, pointed at the water. Hold the trigger about %GEN_HOLD_S% s for 1 shot. Both palms down + both triggers held = keep sucking till full.",
+   "desk": "Aim at water (up to %DRAW_RANGE_M% m) and hold %bend_left% / %bend_right% = draw it into your pool. Both buttons at water = suck in till full.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "GEN_HOLD_S+0.5",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.15,
+      1.0,
+      0.5,
+      "floor"
+     ]
+    },
+    {
+     "hold": "0.3",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.12,
+      1.05,
+      0.35,
+      "down"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "GEN_HOLD_S+0.4"
+    }
+   ],
+   "expect": {
+    "r": [
+     "draw"
+    ]
+   },
+   "ev": [
+    "draw"
+   ],
+   "section": "basic"
+  },
+  {
+   "move": "scoop",
+   "kind": "water",
+   "name": "Scoop + throw",
+   "pool": true,
+   "desc": "Grab a handful (%SCOOP_U% shot) out of your pool and throw it.",
+   "how": "Put your hand INTO the pool and squeeze the GRIP only. Throw and let go of the grip.",
+   "desk": "Hold %bend_grip% + tap %bend_left% / %bend_right% = scoop %SCOOP_U% and lob it.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.05,
+      1.15,
+      0.32,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.25",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.2,
+      1.3,
+      0.05,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.25,
+      1.5,
+      0.7,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K1+0.1",
+     "for": "K3-(K1+0.1)"
+    }
+   ],
+   "expect": {
+    "r": [
+     "grip_down",
+     "!trig_down"
+    ]
+   },
+   "ev": [
+    "throw"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "punch",
+   "kind": "water",
+   "name": "Punch a shot",
+   "pool": true,
+   "desc": "Your fist through the pool fires one water shot where you punch.",
+   "how": "GRIP first, then the TRIGGER within %ORDER_WIN_S% s (fist mode). Punch through the pool.",
+   "desk": "TAP %bend_left% / %bend_right% = that fist punches a water shot where you look.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.2,
+      1.2,
+      0.02,
+      "fist"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.1,
+      1.2,
+      0.68,
+      "fist"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K1",
+     "for": "K2+0.3-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+ORDER_WIN_S*0.4",
+     "for": "K2+0.3-K1-ORDER_WIN_S*0.4"
+    }
+   ],
+   "expect": {
+    "r": [
+     "grip_then_trig"
+    ]
+   },
+   "ev": [
+    "shot"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "dump",
+   "kind": "water",
+   "name": "Whole punch",
+   "pool": true,
+   "desc": "Both fists through the pool together throw the WHOLE pool forward as one big water ball.",
+   "how": "Fist mode on BOTH hands (grip, then trigger). Punch both FORWARD through the pool within %DUMP_SYNC_S% s of each other, at your target.",
+   "desk": "TAP %bend_left% and %bend_right% together = punch the WHOLE pool out.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.15,
+      1.45,
+      0.22,
+      "fist"
+     ],
+     "r": [
+      0.15,
+      1.45,
+      0.22,
+      "fist"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.12,
+      0.95,
+      0.38,
+      "fist"
+     ],
+     "r": [
+      0.12,
+      0.95,
+      0.38,
+      "fist"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "grip",
+     "at": "K1",
+     "for": "K2+0.3-K1"
+    },
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1+ORDER_WIN_S*0.4",
+     "for": "K2+0.3-K1-ORDER_WIN_S*0.4"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K1",
+     "for": "K2+0.3-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+ORDER_WIN_S*0.4",
+     "for": "K2+0.3-K1-ORDER_WIN_S*0.4"
+    }
+   ],
+   "expect": {
+    "l": [
+     "grip_then_trig"
+    ],
+    "r": [
+     "grip_then_trig"
+    ]
+   },
+   "ev": [
+    "dump"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "jet",
+   "kind": "water",
+   "name": "Water jets",
+   "desc": "Water jets from your palms: fly, or push things away. Each stick sets that hand's power.",
+   "how": "TRIGGER first, then the GRIP within %ORDER_WIN_S% s. Point your palms down to rise. Stick forward = more.",
+   "desk": "Hold %bend_left% / %bend_right%, then %bend_grip% = water JETS lift you; %crouch% = sink. Let go = drop.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.3,
+      0.82,
+      -0.02,
+      "down"
+     ],
+     "r": [
+      0.3,
+      0.82,
+      -0.02,
+      "down"
+     ]
+    },
+    {
+     "hold": "1.4",
+     "l": [
+      -0.32,
+      0.78,
+      -0.06,
+      "down"
+     ],
+     "r": [
+      0.32,
+      0.78,
+      -0.06,
+      "down"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.3-K1"
+    },
+    {
+     "hand": "l",
+     "btn": "grip",
+     "at": "K1+ORDER_WIN_S*0.4",
+     "for": "K2+1.3-K1-ORDER_WIN_S*0.4"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.3-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K1+ORDER_WIN_S*0.4",
+     "for": "K2+1.3-K1-ORDER_WIN_S*0.4"
+    },
+    {
+     "hand": "l",
+     "btn": "stick",
+     "at": "K2",
+     "for": "1.2"
+    },
+    {
+     "hand": "r",
+     "btn": "stick",
+     "at": "K2",
+     "for": "1.2"
+    }
+   ],
+   "expect": {
+    "l": [
+     "trig_then_grip"
+    ],
+    "r": [
+     "trig_then_grip"
+    ]
+   },
+   "ev": [
+    "jet_on"
+   ],
+   "section": "special"
+  },
+  {
+   "move": "whip",
+   "kind": "water",
+   "name": "Water whip",
+   "desc": "A water TENTACLE whip grows from your raised hand: whip it to SLAP (it hurts), TRIGGER = the tip grabs what it touches (swing from the world, fling a prop). Free: no pool water.",
+   "how": "Base stance, HOLD the GRIP, lift that hand UP (earth's Wall hand, palm up), then LET GO of the grip. One hand or both. Hold the grip about %DISMISS_S% s to send it back.",
+   "desk": "%bend_form_3% = tentacles. TAP %bend_left% / %bend_right% = a whip; HOLD = the tip grabs what you look at. %bend_form_3% again = back into the pool.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "0.6",
+     "l": [
+      -0.2,
+      1.05,
+      0.15,
+      "in"
+     ],
+     "r": [
+      0.2,
+      1.05,
+      0.15,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.2,
+      1.05,
+      0.15,
+      "in"
+     ],
+     "r": [
+      0.2,
+      1.55,
+      0.35,
+      "up"
+     ]
+    },
+    {
+     "hold": "0.8",
+     "l": [
+      -0.2,
+      1.05,
+      0.15,
+      "in"
+     ],
+     "r": [
+      0.22,
+      1.5,
+      0.4,
+      "up"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K1",
+     "for": "K3-K1"
+    }
+   ],
+   "expect": {
+    "r": [
+     "grip_down",
+     "grip_up",
+     "!trig_down"
+    ]
+   },
+   "ev": [
+    "tent:cast"
+   ],
+   "section": "special"
+  },
+  {
+   "move": "icicle",
+   "kind": "ice",
+   "name": "Icicle",
+   "desc": "A thrown icicle slows whoever it hits by 25 % for 3 s.",
+   "how": "DOUBLE-TAP the trigger and hold the 2nd press: ice. Hold about %ICE_1% s until it is ready, then throw and let go.",
+   "desk": "%bend_form_2% = ice. Hold %bend_left% / %bend_right% about %ICE_1% s, then let go = throw the icicle.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+ICE_1+0.3",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.2,
+      1.25,
+      0.2,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.25,
+      1.5,
+      0.72,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+0.1)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    }
+   ],
+   "expect": {
+    "r": [
+     "double_tap_hold"
+    ]
+   },
+   "ev": [
+    "icicle"
+   ],
+   "section": "basic"
+  },
+  {
+   "move": "iceball",
+   "kind": "ice",
+   "name": "Ice ball",
+   "desc": "Both ice hands together make an ice ball: a hit slows by 50 %.",
+   "how": "Ice in BOTH hands (double-tap + hold each trigger), hands together. Hold about %ICE_2% s, then throw with both.",
+   "desk": "Ice: both buttons together about %ICE_2% s, then let go = the ice ball.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+ICE_2+0.3",
+     "l": [
+      -0.08,
+      1.18,
+      0.3,
+      "in"
+     ],
+     "r": [
+      0.08,
+      1.18,
+      0.3,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.1,
+      1.45,
+      0.72,
+      "fwd"
+     ],
+     "r": [
+      0.1,
+      1.45,
+      0.72,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+0.1)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+0.1)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    }
+   ],
+   "expect": {
+    "l": [
+     "double_tap_hold"
+    ],
+    "r": [
+     "double_tap_hold"
+    ]
+   },
+   "ev": [
+    "iceball"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "coop_mega",
+   "kind": "ice",
+   "name": "Co-op mega ice ball",
+   "figures": 2,
+   "desc": "Two players, four ice hands together: a mega ice ball that FREEZES for 2 s, then thaws over 4 s.",
+   "how": "Both players: ice in both hands, all four hands together. Hold about %ICE_4% s, then throw TOGETHER.",
+   "desk": "Ice, both players: both buttons while LOOKING at each other up close, about %ICE_4% s, then let go.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "figs": [
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      },
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+ICE_4+0.3",
+     "figs": [
+      {
+       "l": [
+        0.24,
+        1.2,
+        0.3,
+        "in"
+       ],
+       "r": [
+        0.36,
+        1.2,
+        0.3,
+        "in"
+       ]
+      },
+      {
+       "l": [
+        -0.36,
+        1.2,
+        0.3,
+        "in"
+       ],
+       "r": [
+        -0.24,
+        1.2,
+        0.3,
+        "in"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "0.4",
+     "figs": [
+      {
+       "l": [
+        0.21999999999999997,
+        1.45,
+        0.75,
+        "fwd"
+       ],
+       "r": [
+        0.38,
+        1.45,
+        0.75,
+        "fwd"
+       ]
+      },
+      {
+       "l": [
+        -0.38,
+        1.45,
+        0.75,
+        "fwd"
+       ],
+       "r": [
+        -0.21999999999999997,
+        1.45,
+        0.75,
+        "fwd"
+       ]
+      }
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+0.1)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+0.1)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    }
+   ],
+   "expect": {
+    "l": [
+     "double_tap_hold"
+    ],
+    "r": [
+     "double_tap_hold"
+    ]
+   },
+   "ev": [
+    "ice_coop_release"
+   ],
+   "section": "coop"
+  },
+  {
+   "move": "coop_blizzard",
+   "kind": "ice",
+   "section": "coop",
+   "name": "Co-op mega blizzard",
+   "figures": 2,
+   "desc": "Two players, four hands: two joined blizzards side by side, aimed the same way, become ONE mega blizzard — it FREEZES whoever it holds (frozen 2 s after it lets go, then a 4 s thaw).",
+   "how": "Each player: an icicle READY in each hand (double-tap + hold, about %ICE_1% s — hands APART, or it becomes an ice ball), then squeeze BOTH GRIPS and bring your palms together. Stand side by side and aim the same way.",
+   "desk": "Ice, both players: an icicle ready in EACH hand (buttons apart), hold %bend_grip% and aim at each other up close.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "figs": [
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      },
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+ICE_1+0.2",
+     "figs": [
+      {
+       "l": [
+        -0.22,
+        1.25,
+        0.2,
+        "in"
+       ],
+       "r": [
+        0.22,
+        1.25,
+        0.2,
+        "in"
+       ]
+      },
+      {
+       "l": [
+        -0.22,
+        1.25,
+        0.2,
+        "in"
+       ],
+       "r": [
+        0.22,
+        1.25,
+        0.2,
+        "in"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "1.6",
+     "figs": [
+      {
+       "l": [
+        0.16,
+        1.3,
+        0.55,
+        "fwd"
+       ],
+       "r": [
+        0.28,
+        1.3,
+        0.55,
+        "fwd"
+       ]
+      },
+      {
+       "l": [
+        -0.28,
+        1.3,
+        0.55,
+        "fwd"
+       ],
+       "r": [
+        -0.16,
+        1.3,
+        0.55,
+        "fwd"
+       ]
+      }
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+1.5)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+1.5)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "l",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.5"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.5"
+    }
+   ],
+   "expect": {
+    "l": [
+     "double_tap_hold",
+     "ready_grip"
+    ],
+    "r": [
+     "double_tap_hold",
+     "ready_grip"
+    ]
+   },
+   "ev": [
+    "blizzard_on"
+   ]
+  },
+  {
+   "move": "blizzard",
+   "kind": "ice",
+   "name": "Blizzard",
+   "desc": "A freezing stream: the longer it touches someone, the slower they get, up to frozen.",
+   "how": "Get an icicle READY (double-tap + hold, about %ICE_1% s), then squeeze the GRIP too and aim.",
+   "desk": "Ice, icicle ready: hold %bend_grip% = a BLIZZARD where you look.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+ICE_1+0.2",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.2,
+      1.25,
+      0.2,
+      "in"
+     ]
+    },
+    {
+     "hold": "1.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.3,
+      0.55,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+1.5)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.5"
+    }
+   ],
+   "expect": {
+    "r": [
+     "double_tap_hold",
+     "ready_grip"
+    ]
+   },
+   "ev": [
+    "blizzard_on"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "pillar",
+   "kind": "ice",
+   "name": "Ice pillar",
+   "desc": "A blizzard aimed at the ground grows an ice pillar straight UP (3 m in 2 s) that lifts whoever stands on it.",
+   "how": "Blizzard (icicle READY + GRIP), aimed at the GROUND. Keep it on the spot while it grows.",
+   "desk": "Blizzard with the crosshair on the GROUND, keep it there = an ice pillar grows.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+ICE_1+0.2",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.2,
+      1.2,
+      0.2,
+      "in"
+     ]
+    },
+    {
+     "hold": "1.8",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.18,
+      1.0,
+      0.5,
+      "floor"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K2+1.7)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.7"
+    }
+   ],
+   "expect": {
+    "r": [
+     "double_tap_hold",
+     "ready_grip"
+    ]
+   },
+   "ev": [
+    "pillar:new"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "skating",
+   "kind": "movement",
+   "name": "Ice skating",
+   "desc": "Skate on a trail of ice you lay as you go. You steer where you LOOK; loops are allowed.",
+   "how": "Ice + GRIP on both hands, then press B + Y together (toggle on/off). Left stick forward = faster, back = brake. A = jump · click the left stick or swing your arms = sprint.",
+   "desk": "Ice: %bend_power% = SKATING on/off. The mouse steers, %forward% = faster, %back% = brake, %run% = sprint, %jump% = jump.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "TAP_MAX_S*0.5+DT_GAP_S*0.5+0.3",
+     "l": [
+      -0.2,
+      1.1,
+      0.25,
+      "in"
+     ],
+     "r": [
+      0.2,
+      1.1,
+      0.25,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.6",
+     "l": [
+      -0.2,
+      1.1,
+      0.25,
+      "fist"
+     ],
+     "r": [
+      0.2,
+      1.1,
+      0.25,
+      "fist"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.2,
+      1.15,
+      0.25,
+      "fist"
+     ],
+     "r": [
+      0.2,
+      1.15,
+      0.25,
+      "fist"
+     ]
+    },
+    {
+     "hold": "1.5",
+     "l": [
+      -0.32,
+      0.95,
+      0.15,
+      "down"
+     ],
+     "r": [
+      0.32,
+      0.95,
+      0.15,
+      "down"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K3+0.4)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "TAP_MAX_S*0.5"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1+TAP_MAX_S*0.5+DT_GAP_S*0.5",
+     "for": "(K3+0.4)-(K1+TAP_MAX_S*0.5+DT_GAP_S*0.5)"
+    },
+    {
+     "hand": "l",
+     "btn": "grip",
+     "at": "K2",
+     "for": "K3+0.4-K2"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "K3+0.4-K2"
+    },
+    {
+     "hand": "l",
+     "btn": "face",
+     "at": "K3+0.1",
+     "for": "0.25"
+    },
+    {
+     "hand": "r",
+     "btn": "face",
+     "at": "K3+0.1+CHORD_S*0.3",
+     "for": "0.25"
+    },
+    {
+     "hand": "l",
+     "btn": "stick",
+     "at": "K4",
+     "for": "1.4"
+    }
+   ],
+   "expect": {
+    "both": [
+     "chord"
+    ]
+   },
+   "ev": [
+    "skate_on"
+   ],
+   "section": "special"
+  }
+ ],
+ "sections": [
+  {
+   "id": "basic",
+   "name": "1 · BASICS — make water + ice"
+  },
+  {
+   "id": "modify",
+   "name": "2 · MODIFY it"
+  },
+  {
+   "id": "special",
+   "name": "3 · SPECIAL moves"
+  },
+  {
+   "id": "coop",
+   "name": "TEAM MOVES — bring a friend"
+  }
+ ]
+}

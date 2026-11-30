@@ -187,5 +187,59 @@
    "licence": "CC-BY",
    "url": "https://sketchfab.com/3d-models/futuristic-car-61f388fc0abd44d4b811de0e5aeebf51"
   }
+ },
+ "firefighter": {
+  "src_tris": 20510,
+  "tris": 13720,
+  "far_tris": 1208,
+  "materials": 2,
+  "size": [
+   4.4,
+   7.0,
+   3.72
+  ],
+  "lo": [
+   -2.2,
+   -3.5,
+   0.0
+  ],
+  "hi": [
+   2.2,
+   3.5,
+   3.72
+  ],
+  "source": {
+   "name": "flying_firefighter_ca.glb",
+   "author": "Zeke (Tzeke000), modelled with Meshy",
+   "licence": "own work (Zeke's, for Lumen)",
+   "url": null
+  }
+ },
+ "police": {
+  "src_tris": 19974,
+  "tris": 13720,
+  "far_tris": 1199,
+  "materials": 2,
+  "size": [
+   3.97,
+   5.0,
+   1.21
+  ],
+  "lo": [
+   -1.99,
+   -2.5,
+   0.0
+  ],
+  "hi": [
+   1.98,
+   2.5,
+   1.21
+  ],
+  "source": {
+   "name": "flying_police_car_god.glb",
+   "author": "Zeke (Tzeke000), modelled with Meshy",
+   "licence": "own work (Zeke's, for Lumen)",
+   "url": null
+  }
  }
 }

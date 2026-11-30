@@ -24,6 +24,8 @@ const IDLE := 10.0
 const FADE := 6.0
 const MAX := 12
 const SPREAD_T := 0.3
+const FAR_M := 40.0               ## (7A perf) a puddle (≤ ~1 m, a transparent layer) isn't drawn past this — it lives under the Water
+                                  ##   autoload, outside the LOD kit's watched world, so it had no far range at all
 const _PP = preload("res://scripts/perf_probe.gd")
 var list: Array = []             # {at, n, vol, vol0, r, r_ok, edge, dye, conc, idle, fading, mi, mat}
 var _t := 0.0
@@ -31,6 +33,8 @@ var _shader: Shader              # one for every puddle (compiled once, at boot)
 var _quad: QuadMesh
 var _pool: Array = []            # freed puddles' [MeshInstance3D, ShaderMaterial], hidden, for the next one
 
+const SURFACE_SHADER := "res://scripts/water_surface.gdshader"
+static var _nor_tex: Texture2D = load("res://textures/water_calm/nor.png") if ResourceLoader.exists("res://textures/water_calm/nor.png") else null
 const SHADER := """
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, blend_mix;
@@ -53,13 +57,18 @@ func _vol_cap(r: float) -> float:
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless": return
-	_shader = Shader.new(); _shader.code = SHADER
+	# (lk7a look pass) the shared flat-water shader (scripts/water_surface.gdshader: drifting CC0 normal map, fresnel, wet rim,
+	# meniscus) — still ONE shader for every puddle, made here at boot; the inline SHADER below is the fallback
+	if ResourceLoader.exists(SURFACE_SHADER): _shader = load(SURFACE_SHADER)
+	else: _shader = Shader.new(); _shader.code = SHADER
 	_quad = QuadMesh.new(); _quad.size = Vector2(2, 2); _quad.orientation = PlaneMesh.FACE_Y
 	_pool.append(_make_mi())                   # (made at boot: its material's first use isn't mid-pour)
 
 func _make_mi() -> Array:
 	var mi := MeshInstance3D.new(); mi.mesh = _quad; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = FAR_M; mi.visibility_range_end_margin = FAR_M * 0.1   # (7A perf, Zeke "far puddles never drawn")
 	var m := ShaderMaterial.new(); m.shader = _shader; mi.material_override = m
+	if _nor_tex != null: m.set_shader_parameter("nor", _nor_tex); m.set_shader_parameter("has_nor", 1.0)
 	add_child(mi); Solid.decor(mi)
 	mi.visible = false
 	return [mi, m]
@@ -114,6 +123,22 @@ func _free(p: Dictionary) -> void:
 		if _pool.size() < MAX: (p.mi as Node3D).visible = false; _pool.append([p.mi, p.mat])
 		else: (p.mi as Node).queue_free()
 	p.mi = null; p.mat = null
+
+## (7A, Zeke 22:29: "ANY ordinary water is a source … spilled-glass puddles, a knocked-over cup") the spill nearest `at`
+## within `near` m that still holds water: the dict | {}
+func nearest(at: Vector3, near: float) -> Dictionary:
+	var best := {}; var bd := near
+	for p in list:
+		if float(p.vol) <= 2e-7: continue
+		var d := (p.at as Vector3).distance_to(at)
+		if d <= bd: bd = d; best = p
+	return best
+
+## take up to v m³ out of spill p (a water-power draw): → what was taken; an emptied spill is freed on the next tick
+func take(p: Dictionary, v: float) -> float:
+	var g := clampf(v, 0.0, float(p.vol))
+	p.vol = float(p.vol) - g; p.idle = 0.0; p.fading = false
+	return g
 
 func disturb(p: Dictionary) -> void:
 	p.idle = 0.0; p.fading = false

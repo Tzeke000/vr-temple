@@ -1,0 +1,251 @@
+[
+ {
+  "name": "sports",
+  "src_tris": 762098,
+  "tris": 60000,
+  "merged_flat": 20,
+  "dims_LWH": [
+   4.63,
+   1.982,
+   1.173
+  ],
+  "materials": [
+   "Iron",
+   "number",
+   "sports_paint",
+   "sports_flat_dr",
+   "sports_flat_mg",
+   "sports_flat_dg"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "police_suv",
+  "src_tris": 952016,
+  "tris": 59998,
+  "merged_flat": 5,
+  "dims_LWH": [
+   5.051,
+   2.265,
+   1.982
+  ],
+  "materials": [
+   "Car_white",
+   "Body",
+   "police_suv_glass_3",
+   "police_suv_paint",
+   "police_suv_glass_8",
+   "blue_light.002",
+   "police_suv_glass_10",
+   "police_suv_glass_11",
+   "police_suv_flat_mr",
+   "police_suv_flat_mg",
+   "police_suv_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "charger",
+  "src_tris": 31382,
+  "tris": 31382,
+  "merged_flat": 23,
+  "dims_LWH": [
+   5.1,
+   2.05,
+   1.687
+  ],
+  "materials": [
+   "Body_Ar",
+   "Body_Av",
+   "Body_coffre",
+   "Body_cot__D",
+   "Body_cot__G",
+   "charger_paint",
+   "charger_glass_17",
+   "Grille",
+   "charger_glass_27",
+   "Plaque_ar",
+   "Plaque_av",
+   "charger_glass_33",
+   "charger_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "taxi",
+  "src_tris": 7282,
+  "interior": {
+   "slab_faces": 38,
+   "slab_m2": 4.029,
+   "cut_faces": 111,
+   "sill_z": 0.999,
+   "floor_z": 0.216,
+   "cabin_y": [
+    -1.612,
+    1.102
+   ],
+   "rear_seat": true
+  },
+  "tris": 7651,
+  "merged_flat": 2,
+  "dims_LWH": [
+   5.084,
+   2.085,
+   1.504
+  ],
+  "materials": [
+   "taxi_paint",
+   "taxi_glass_1",
+   "taxi_decal",
+   "taxi_optics",
+   "taxi_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "sedan",
+  "src_tris": 7122,
+  "interior": {
+   "slab_faces": 31,
+   "slab_m2": 3.22,
+   "cut_faces": 95,
+   "sill_z": 0.911,
+   "floor_z": 0.411,
+   "cabin_y": [
+    -1.427,
+    1.006
+   ],
+   "rear_seat": true
+  },
+  "tris": 7507,
+  "merged_flat": 2,
+  "dims_LWH": [
+   4.359,
+   1.942,
+   1.342
+  ],
+  "materials": [
+   "sedan_paint",
+   "sedan_glass_1",
+   "Optics_5",
+   "Wheel_4",
+   "sedan_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "hatchback",
+  "src_tris": 6808,
+  "interior": {
+   "slab_faces": 39,
+   "slab_m2": 2.833,
+   "cut_faces": 95,
+   "sill_z": 0.947,
+   "floor_z": 0.647,
+   "cabin_y": [
+    -1.822,
+    1.041
+   ],
+   "rear_seat": true
+  },
+  "tris": 7193,
+  "merged_flat": 2,
+  "dims_LWH": [
+   3.956,
+   1.742,
+   1.352
+  ],
+  "materials": [
+   "hatchback_paint",
+   "hatchback_glass_1",
+   "Optics_1",
+   "Wheek",
+   "hatchback_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "suv",
+  "src_tris": 7950,
+  "interior": {
+   "slab_faces": 62,
+   "slab_m2": 4.671,
+   "cut_faces": 126,
+   "sill_z": 1.185,
+   "floor_z": 0.282,
+   "cabin_y": [
+    -2.24,
+    1.077
+   ],
+   "rear_seat": true
+  },
+  "tris": 8304,
+  "merged_flat": 2,
+  "dims_LWH": [
+   4.611,
+   2.068,
+   1.733
+  ],
+  "materials": [
+   "suv_paint",
+   "Wheel_6",
+   "suv_glass_2",
+   "Optics_7",
+   "suv_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "pickup",
+  "src_tris": 6917,
+  "interior": {
+   "slab_faces": 44,
+   "slab_m2": 2.556,
+   "cut_faces": 96,
+   "sill_z": 1.209,
+   "floor_z": 0.909,
+   "cabin_y": [
+    -0.652,
+    1.361
+   ],
+   "rear_seat": true
+  },
+  "tris": 7289,
+  "merged_flat": 2,
+  "dims_LWH": [
+   5.18,
+   2.068,
+   1.698
+  ],
+  "materials": [
+   "pickup_paint",
+   "Wheel_3",
+   "pickup_glass_2",
+   "Optics_4",
+   "pickup_flat_dr"
+  ],
+  "col_tris": 2400
+ },
+ {
+  "name": "boxtruck",
+  "src_tris": 15846,
+  "tris": 15846,
+  "merged_flat": 0,
+  "dims_LWH": [
+   5.857,
+   2.433,
+   2.838
+  ],
+  "materials": [
+   "boxtruck_paint",
+   "boxtruck_glass_1",
+   "UCB_Interiors_2",
+   "LCT13_07_Bodymat",
+   "UCB_Lights_and_Glass",
+   "RB1c_Tire_1k",
+   "Numberplates_Misk_U",
+   "Carbadges_misc_U"
+  ],
+  "col_tris": 2400
+ }
+]

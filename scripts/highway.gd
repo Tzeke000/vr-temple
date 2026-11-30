@@ -69,7 +69,7 @@ func build(id: String) -> bool:
 	data = d
 	if not data.has("buildings"): data["buildings"] = []
 	name = "Highway"
-	body = StaticBody3D.new(); body.name = "HighwaySolid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
+	body = StaticBody3D.new(); body.name = "HighwaySolid"; body.set_meta("surface", "asphalt"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
 	_ground()
 	var bridges := {}
 	for w in data.ways:
@@ -361,7 +361,7 @@ func _gantry(g: Dictionary) -> void:
 		_box_mesh("deck", cell, Transform3D(bb.scaled_local(Vector3(pn.wd, ht, 0.12)), pc), SIGN_GREEN)
 		counts.signs += 1
 		if _headless: continue
-		var lb := Label3D.new(); lb.text = pn.txt; lb.font_size = 64; lb.pixel_size = 0.0085; lb.modulate = Color(0.98, 0.98, 0.98)
+		var lb := Label3D.new(); lb.text = pn.txt; lb.font_size = 64; lb.pixel_size = 0.0085; lb.modulate = Color(0.98, 0.98, 0.98); TextBoard.board(lb)
 		lb.outline_size = 0; lb.double_sided = false; lb.shaded = false; lb.line_spacing = 4.0
 		lb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lb.transform = Transform3D(Basis(Vector3.UP.cross(-t).normalized(), Vector3.UP, -t), pc - t * 0.07)   # (faces the oncoming traffic)

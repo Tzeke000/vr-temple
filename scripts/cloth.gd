@@ -51,6 +51,7 @@ var trim := Color(0.95, 0.78, 0.3)
 var emblem := true
 var wind := Vector3(1.0, 0, 0.3)         ## ambient breeze (m/s, world)
 var gust := 0.5                          ## 0..1 how gusty
+const _WindSources := preload("res://scripts/wind_sources.gd")
 var extra_wind: Callable                 ## optional: func(pos: Vector3) -> Vector3 (a blower)
 var air := true                          ## (lab experiments) false = no script air at all — Jolt's backstop damping only
 
@@ -99,7 +100,7 @@ func _notification(what: int) -> void:
 	damping_coefficient = backstop
 	pressure_coefficient = 0.0                                   # (an open sheet — pressure is for closed volumes)
 	collision_layer = Layers.CLOTH
-	collision_mask = Layers.WORLD | Layers.PROPS | Layers.HELD | Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.SELF_BODY | Layers.PLAYER_BODY | Layers.OWN_ARMS
+	collision_mask = Layers.WORLD | Layers.PROPS | Layers.HELD | Layers.MY_HANDS | Layers.REMOTE_HAND | Layers.SELF_BODY | Layers.SELF_LEGS | Layers.PLAYER_BODY | Layers.OWN_ARMS
 	mesh = pm
 
 func _ready() -> void:
@@ -195,6 +196,7 @@ func _physics_process(delta: float) -> void:
 	_air(delta)
 	var t1 := Time.get_ticks_usec()
 	_hands_push(delta)
+	_hold_edge_pins()
 	var us := Time.get_ticks_usec() - t0
 	_PERF.add("cloth_hands", Time.get_ticks_usec() - t1)
 	var f := Engine.get_physics_frames()                        # (tests, T8) ALL sheets' cost per physics tick: a true mean
@@ -218,6 +220,19 @@ func _move_attached() -> void:
 		if not is_instance_valid(hn): continue
 		var xf := hn.global_transform; var idx: PackedInt32Array = a[1]; var off: PackedVector3Array = a[2]
 		for k in idx.size(): PhysicsServer3D.soft_body_move_point(rid, idx[k], xf * off[k])
+
+## (fix9d2-1128) the EDGE pins are held at their spot too: Jolt solves the points in WORLD coordinates, and 800 m from the
+## origin (tmove9d) float32 noise gives a pinned point a creep nothing clears — the banners slid 25 mm in one cloth suite
+## (< 1 mm at the origin). Only CREEP (0.1 mm – 5 cm) is put back: before the first sync the points still read in the mesh's
+## frame (metres off — see _ready), and that must not be "corrected". (f9dm-1128) ONLY on a tick that already read the points
+## (the air / the hands): reading every point of every pinned cloth EVERY tick made textile overrun its 300 s and cost every
+## banner in the world (harness unit/cloth_pin_cost_unit P1); creep of µm per tick doesn't need every tick.
+func _hold_edge_pins() -> void:
+	if _edge_pins.is_empty() or pin_edge == "corners" or _pos_frame != Engine.get_physics_frames(): return
+	var rid := get_physics_rid()
+	for k in _edge_pins.size():
+		var d2 := _pos[_edge_pins[k]].distance_squared_to(_edge_at[k])
+		if d2 > 1e-8 and d2 < 0.0025: PhysicsServer3D.soft_body_move_point(rid, _edge_pins[k], _edge_at[k])
 
 var _perf_key := ""
 ## every point's world position, read ONCE per tick (shared by the air and the hands — each read is a server call)
@@ -435,6 +450,7 @@ func _air(delta: float) -> void:
 	if not _quiet and _last_frame >= 0 and (f0 + _stagger) % _every != 0 and f0 - _last_frame < _every: return
 	var wb := wind * (1.0 - gust * 0.5 + gust * 0.5 * sin(_t * 0.7) * sin(_t * 1.9 + 1.0))
 	var we: Vector3 = extra_wind.call(_anchor) if extra_wind.is_valid() else Vector3.ZERO
+	if not _WindSources.sources.is_empty(): we += _WindSources.wind_at(_anchor)   # (fire5a) flame jets' wash: ONE wind system
 	var still := wb.length() < 0.05 and we.length() < 0.05
 	var f := Engine.get_physics_frames()
 	if still and _quiet and f % 4 != 0: return                  # resting in still air: just look every 4th tick for motion
@@ -534,7 +550,7 @@ func _air(delta: float) -> void:
 			de_applied += v.dot(dv) + 0.5 * dv.length_squared()
 		_dvlast[i] = dv
 		if dv.length_squared() < 1e-14: continue
-		apply_impulse(i, dv * mp); impulses += 1
+		PhysSafe.point_impulse(self, i, dv * mp, "cloth.gd:_air"); impulses += 1
 	if pole_guard:                                               # what the spin SHOULD be next tick: now + what we (and the hands)
 		var c4: float = pow(maxf(0.0, 1.0 - damping_coefficient * delta / float(simulation_precision)), float(simulation_precision))
 		_lz_expect = (lz + dl_applied) * c4                    # applied, decayed by Jolt's damping; _hands_push adds its share
@@ -597,7 +613,7 @@ var _e_valid := false
 ## an impulse on one point that the pole guard knows about (hands, tests)
 func push(i: int, j: Vector3) -> void:
 	if _pinned[i]: return
-	apply_impulse(i, j)
+	PhysSafe.point_impulse(self, i, j, "cloth.gd:push")
 	if pole_guard and _n > 0:
 		var r: Vector3 = get_point_transform(i) - _pole_c; var dv: Vector3 = j / (total_mass / float(_n))
 		_lz_expect += r.z * dv.x - r.x * dv.z

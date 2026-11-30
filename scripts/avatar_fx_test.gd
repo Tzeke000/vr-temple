@@ -75,7 +75,10 @@ func _offline() -> void:
 	var lay := {}
 	for mi in me.model.find_children("*", "MeshInstance3D", true, false): lay[str(mi.name)] = mi.layers
 	info.append("own-body layers %s" % [lay])
-	T["B4 wearing it: I see my bee body (layer 8), my head + antennae only in mirrors (2)"] = mok and lay.get("BeeBody", 0) & 8 != 0 and lay.get("BeeBody", 0) & 2 != 0 and lay.get("BeeHead", 0) == 2
+	# (regfix-1105) since avatarfix-1104 my EYES get "BeeBody (Headless)" (the body minus the triangles skinned to neck/head — no
+	# fur collar / inside of the head when looking down) and the whole BeeBody is mirror-only (2); before, BeeBody was 8|2
+	var eyes_body: bool = (lay.get("BeeBody (Headless)", 0) & 8 != 0 and lay.get("BeeBody", 0) == 2) or (lay.get("BeeBody", 0) & 8 != 0 and lay.get("BeeBody", 0) & 2 != 0)
+	T["B4 wearing it: I see my bee body (layer 8), my head + antennae only in mirrors (2)"] = mok and eyes_body and lay.get("BeeBody", 0) & 2 != 0 and lay.get("BeeHead", 0) == 2
 	me.queue_free()
 	# ---- springs: still → settled; a jerk → they bob; then settle again
 	var H := Transform3D(Basis(), Vector3(3.0, 1.627, 5.0))
@@ -324,7 +327,12 @@ func _wear() -> void:
 	var t0 := Time.get_ticks_msec() / 1000.0
 	var jumped := false; var def_after := 9.0; var max_air_open := 0.0
 	var max_def_t := 0.0; var max_def_where := ""
-	while Time.get_ticks_msec() / 1000.0 - t0 < 14.0:
+	# (rest7a2-1117, beemp W3/G4 intermittent on 7A) "sprang back" + the jump are timed from the RELEASE I see, not my clock: Grab's
+	# release landed 2.5-6.1 s into this loop (measured, 7A and 7fb1526 alike; it waits for my avatar, walks round, retries E), so a
+	# late one was sampled at a fixed 8 s still settling (W3) and my fixed 9 s jump flapped the antenna inside Grab's 1.6 s G4 check.
+	# Never pulled ⇒ the old 8 s / 9 s marks (W2 fails anyway).
+	var rel_t := -1.0; var t_end := 14.0
+	while Time.get_ticks_msec() / 1000.0 - t0 < t_end:
 		await get_tree().process_frame
 		var t := Time.get_ticks_msec() / 1000.0 - t0
 		var dnow := 0.0
@@ -332,13 +340,16 @@ func _wear() -> void:
 		if dnow > max_def: max_def = dnow; max_def_t = t; max_def_where = "%s pos %s" % ["PULLED" if not net.pulls_for(net.self_id()).is_empty() else "free", pl.global_position]
 		var pulled_now: bool = not net.pulls_for(net.self_id()).is_empty()
 		if pulled_now and not pulled_seen: p0 = pl.global_position          # drift is measured WHILE I'm held
-		if pulled_now: pulled_seen = true; drift = max(drift, Vector2(pl.global_position.x - p0.x, pl.global_position.z - p0.z).length())
-		if t > 8.0 and t < 8.5 and def_after > 8.0:
+		if pulled_now: pulled_seen = true; drift = max(drift, Vector2(pl.global_position.x - p0.x, pl.global_position.z - p0.z).length()); rel_t = -1.0
+		elif pulled_seen and rel_t < 0.0: rel_t = t; t_end = maxf(t_end, t + 9.0)
+		var t_settle := (rel_t + 1.5) if rel_t >= 0.0 else (8.0 if not pulled_seen else INF)
+		if t > t_settle and t < t_settle + 0.5 and def_after > 8.0:
 			def_after = 0.0
 			for ci in sp.chains.size(): def_after = max(def_after, sp.deflection(ci))
-		if t > 9.0 and not jumped: jumped = true; pl._jump_queued = 0.15
+		var t_jump := (rel_t + 3.0) if rel_t >= 0.0 else (9.0 if not pulled_seen else INF)
+		if t > t_jump and not jumped: jumped = true; pl._jump_queued = 0.15
 		if jumped: max_air_open = max(max_air_open, sp.open)
-	info.append("wearer: saw myself pulled %s, max deflection %.3f m (at %.1f s, %s), at 8 s %.4f m, drift while held %.4f m, wings opened to %.2f" % [pulled_seen, max_def, max_def_t, max_def_where, def_after, drift, max_air_open])
+	info.append("wearer: saw myself pulled %s, max deflection %.3f m (at %.1f s, %s), released at %.1f s, 1.5 s after it %.4f m, drift while held %.4f m, wings opened to %.2f" % [pulled_seen, max_def, max_def_t, max_def_where, rel_t, def_after, drift, max_air_open])
 	T["W2 Grab's pull shows on MY OWN antenna (> 6 cm)"] = pulled_seen and max_def > 0.06
 	T["W3 after the release it sprang back (< 1 cm)"] = def_after < 0.01
 	T["W4 the grab never moved me (< 2 cm while held)"] = pulled_seen and drift < 0.02
@@ -392,7 +403,7 @@ func _grab() -> void:
 	await _wait(1.6)
 	info.append("grabber: after release %.4f m, my tug %s" % [sp.deflection(ai), net.my_tug(1)])
 	T["G4 let go: it springs back for me too (< 1 cm) and the server dropped the grab"] = sp.deflection(ai) < 0.01 and net.my_tug(1) == null
-	# Bee jumps at ~9 s on his clock: watch his wings
+	# Bee jumps ~3 s after he sees my release (rest7a2-1117: was a fixed 9 s on his clock): watch his wings
 	var t0 := Time.get_ticks_msec() / 1000.0; var mx := 0.0
 	while Time.get_ticks_msec() / 1000.0 - t0 < 9.0:
 		await get_tree().process_frame

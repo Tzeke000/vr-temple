@@ -6,6 +6,15 @@ extends Node3D
 ## from synced positions — no new network messages. A decoder per talker is warmed up when the mic comes within
 ## WARM_M of them (it joins mid-sentence with a synthesized mid-speech header) and dropped when it's been far a while.
 const Acoustics = preload("res://scripts/acoustics.gd")
+## (weights_1109, Zeke 11-09 "yes" — make it realistic) the Bluetooth speaker's REAL weight. It was a SOLID 0.2 × 0.3 × 0.16 m
+## plastic block = 10.18 kg; a real speaker that size is a hollow cabinet with drivers + a battery. Manufacturer specs, same kind:
+##   Marshall Acton III   260 × 170 × 150 mm (6.6 L)  2.85 kg  https://www.marshall.com/ad/en/product/acton-iii
+##   Sony SRS-XG300       318 × 138 × 136 mm (6.0 L)  3.0 kg   https://www.sony.ca/en/electronics/wireless-speakers/srs-xg300/specifications
+##   JBL Xtreme 4         297 × 149 × 141 mm (6.2 L)  2.1 kg   (JBL spec sheet, https://support.jbl.com/in/en/speakers/speakers-bluetooth-wireless/XTREME-4.html)
+##   Marshall Stanmore III 350 × 203 × 188 mm (13.4 L) 4.25 kg (Marshall's figures as listed by DXOMARK, https://www.dxomark.com/marshall-stanmore-iii-speaker-test/)
+## Ours is 9.6 L, between the Acton (6.6 L, 2.85 kg) and the Stanmore (13.4 L, 4.25 kg): by volume 2.85 + (3.0/6.8) × 1.4 = 3.47
+## → 3.5 kg. A person lifts it one-handed easily (32 kg); a ×0.25 mantis (8 kg) now CAN — the ladder's can't-lift level is ×0.1 (3.2 kg).
+const SPEAKER_KG := 3.5
 const WARM_M := 1.5
 const LIVE_M := 0.3
 const OFF_M := 0.5
@@ -22,7 +31,10 @@ var stand: RigidBody3D
 var mic_seat: Node3D
 var phones: RigidBody3D
 const MIC_GLB := "res://props/mic_stand/mic_stand.glb"
-const STAND_AT := Vector3(-0.75, 0, 0.15)
+const STAND_AT := Vector3(-0.75, 0.0026, 0.15)   ## (propguard-1112) y +2.6 mm = flush: the stand's collider reaches 2.48 mm below its origin
+                                                 ## (at y 0 it sat 2.5 mm INTO the floor: propsettle PS1). Not more: the mic docks frozen in
+                                                 ## the clip at boot, so a stand that then drops opens the plug gap (+6 mm ⇒ a 3.5 mm drop ⇒ a
+                                                 ## 3.6 mm gap, stations MC1/MC2 limit 3 mm)
 const MIC_CENTRE := Vector3(-0.0586, 1.2714, 0)    ## the mic's middle on the stand (build meta; = its origin)
 const MIC_HEAD := Vector3(-0.135, 0.046, 0)        ## the grille, in the mic's frame
 const MIC_TAIL := Vector3(0.135, -0.046, 0)
@@ -41,7 +53,7 @@ func _ready() -> void:
 	# round 3: Zeke's Meshy MIC STAND — a heavy cast-iron-base stand (a prop: drag it, knock it over) with the mic in its
 	# clip. The mic is THE PA mic (same id, same routing): lift it off the stand, put it back and it re-docks (socket.gd).
 	stand = RigidBody3D.new(); stand.set_script(load("res://scripts/prop.gd")); stand.prop_id = "pa_mic_stand"
-	stand.model_path = MIC_GLB; stand.model_part = "mic_stand"; stand.material_name = "metal"; stand.mass_kg = 7.0
+	stand.model_path = MIC_GLB; stand.model_part = "mic_stand"; stand.material_name = "metal"; stand.mass_kg = 7.0; stand.set("mass_why", "a real tube mic stand + cast base (hollow tubes)")
 	stand.com_local = Vector3(0, 0.06, 0)                         # nearly all of it is the base
 	stand.position = STAND_AT; add_child(stand); Props.register(stand)
 	mic_seat = Node3D.new(); mic_seat.set_script(load("res://scripts/socket.gd")); mic_seat.name = "MicClip"
@@ -50,18 +62,21 @@ func _ready() -> void:
 	mic_seat.transform = Transform3D(Basis(xx, hy, xx.cross(hy)), MIC_CENTRE)
 	stand.add_child(mic_seat)
 	mic = RigidBody3D.new(); mic.set_script(load("res://scripts/prop.gd")); mic.prop_id = "pa_mic"
-	mic.model_path = MIC_GLB; mic.model_part = "mic"; mic.material_name = "plastic"; mic.mass_kg = 0.33
+	mic.model_path = MIC_GLB; mic.model_part = "mic"; mic.material_name = "plastic"; mic.mass_kg = 0.33; mic.set("mass_why", "a real dynamic mic (hollow body)")
 	mic.grips = [{"at": MIC_TAIL * 0.4, "curl": Vector2(0.9, 0.8), "reach": 0.12}]
 	mic.set_meta("plug_tag", "mic"); mic.set_meta("plugs", [{"at": Vector3.ZERO, "dir": MIC_TAIL.normalized()}])
+	mic.set_meta("no_fire", true)                                 # (props-1105) plastic burns now — not the PA gear (it routes audio)
 	mic.position = STAND_AT + MIC_CENTRE; add_child(mic); Props.register(mic)
 	mic.add_collision_exception_with(stand)                       # it sits IN the clip: a docked (kinematic) mic shoved the stand over
 	# round 3: Zeke's Meshy DJ HEADPHONES on the table — wearable (headphones.gd: let go of them at your head)
 	phones = RigidBody3D.new(); phones.set_script(load("res://scripts/headphones.gd")); phones.prop_id = "pa_headphones"
-	phones.model_path = "res://props/headphones/headphones.glb"; phones.material_name = "plastic"; phones.mass_kg = 0.32
+	phones.model_path = "res://props/headphones/headphones.glb"; phones.material_name = "plastic"; phones.mass_kg = 0.32; phones.set("mass_why", "real headphones (hollow cups + band)")
 	phones.grips = [{"at": Vector3(0, 0.08, 0), "curl": Vector2(0.85, 0.75), "reach": 0.12}]       # the headband
-	phones.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(-0.2, 0.975 + 0.185, 0.08)); add_child(phones); Props.register(phones)   # (10-26 real-shape collider: the cups reach 0.179 below the origin — spawn clear of the table)
+	phones.set_meta("no_fire", true)
+	phones.transform = Transform3D(Basis.from_euler(Vector3(-82.1, 123.3, -179.2) * (PI / 180.0)), Vector3(-0.2, 1.013 + 0.002, 0.08)); add_child(phones); Props.register(phones)   # (propguard-1112) LYING on its side — its measured rest: stood on its cups it toppled 98° and slid 27 cm at every boot (PS2)   # (10-26 real-shape collider: the cups reach 0.179 below the origin — spawn clear of the table)
 	speaker = RigidBody3D.new(); speaker.set_script(load("res://scripts/prop.gd")); speaker.prop_id = "pa_speaker"
 	speaker.parts = [{"k": "box", "s": Vector3(0.2, 0.3, 0.16), "c": Color(0.1, 0.1, 0.12), "m": "plastic", "o": Transform3D()}]
+	speaker.set("mass_why", "a real PA speaker's weight (a hollow cabinet)"); speaker.mass_kg = SPEAKER_KG                                   # (weights_1109) the real weight, not a solid block (10.18 kg)
 	speaker.position = Vector3(0.22, 1.13, 0.0); add_child(speaker); Props.register(speaker)
 	speaker.set_meta("spl_1m", Acoustics.CLASSES.bt_table)       # a 20×30 cm Bluetooth speaker (acoustics.gd: carries ~200 m in a quiet temple)
 	for k in 2:                                                    # two drivers on the front (+Z)
@@ -74,7 +89,7 @@ func _ready() -> void:
 	led.material_override = _led_mat; led.position = Vector3(0.07, 0.13, 0.081); speaker.add_child(led); Solid.decor(led)
 	_led = OmniLight3D.new(); _led.light_color = Color(0.2, 0.5, 1.0); _led.light_energy = 0.0; _led.omni_range = 0.6
 	_led.position = Vector3(0, 0, 0.15); speaker.add_child(_led)
-	var sign_ := Label3D.new(); sign_.text = "MIC + SPEAKER — take the mic off its stand, hold it to your mouth"; sign_.pixel_size = 0.0018; sign_.font_size = 36
+	var sign_ := Label3D.new(); sign_.text = "MIC + SPEAKER — take the mic off its stand, hold it to your mouth"; sign_.pixel_size = 0.0018; sign_.font_size = 36; TextBoard.board(sign_)
 	sign_.outline_size = 8; sign_.position = Vector3(0, 1.6, -0.2); sign_.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(sign_)
 
 func _mic_head() -> Vector3:

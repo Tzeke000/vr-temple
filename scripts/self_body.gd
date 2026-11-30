@@ -13,9 +13,11 @@ func _ready() -> void:
 	collision_mask = 0
 	_torso = CollisionShape3D.new(); var tc := CapsuleShape3D.new(); tc.radius = 0.13; tc.height = 0.62
 	_torso.shape = tc; add_child(_torso)
+	var legs := AnimatableBody3D.new(); legs.name = "Legs"; legs.sync_to_physics = false   # (9HF-26) legs on SELF_LEGS: props don't scan them
+	legs.collision_layer = Layers.SELF_LEGS; legs.collision_mask = 0; add_child(legs)
 	for side in [-1, 1]:
 		var l := CollisionShape3D.new(); var lc := CapsuleShape3D.new(); lc.radius = 0.075; lc.height = 0.8
-		l.shape = lc; add_child(l); _legs.append(l)
+		l.shape = lc; legs.add_child(l); _legs.append(l)
 		l.set_meta("side", side)
 
 func _physics_process(_d: float) -> void:

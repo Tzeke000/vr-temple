@@ -27,7 +27,7 @@ var lamp_on := false
 func _ready() -> void:
 	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.77, 0.74))
 	var wood := PBR.mat("wood", 1.0, Color(0.62, 0.56, 0.5))
-	var sign := Label3D.new(); sign.text = "HINGES & LEVERS"; sign.font_size = 80; sign.pixel_size = 0.005
+	var sign := Label3D.new(); sign.text = "HINGES & LEVERS"; sign.font_size = 80; sign.pixel_size = 0.005; TextBoard.board(sign)
 	sign.outline_size = 14; sign.modulate = Color(0.75, 0.9, 1.0); sign.position = Vector3(1.2, 3.4, -0.6)
 	add_child(sign)
 	_door(wood)
@@ -97,7 +97,7 @@ func _door(wood: Material) -> void:
 		Transform3D(Basis(), DOOR_AT + Vector3(-w * 0.5, h * 0.5 + 0.02, 0)))
 	door.grips = [{"at": Vector3(w - 0.09, -0.05, 0.075), "curl": Vector2(0.8, 0.7)},     # the handle, from either side
 		{"at": Vector3(w - 0.09, -0.05, -0.075), "curl": Vector2(0.8, 0.7)}]
-	door.mass = 15.0                                        # a hollow-core door (the solid slab would be ~47 kg)
+	door.set("mass_why", "a hollow-core door (the solid slab would be ~47 kg)"); door.mass = 15.0                                        # a hollow-core door (the solid slab would be ~47 kg)
 	# (10-27, Zeke+Vale spec §6 "the door swings freely but a slam decelerates unnaturally, like slow motion"): it had
 	# angular_damp 1.2/s (+ the project's 0.1) — VISCOUS damping, ω falls 27 %/s in proportion to speed, so a slam bled
 	# its speed away and drifted shut. A real door has almost no viscous loss: its hinges give a small CONSTANT friction
@@ -118,7 +118,7 @@ func _lever(stone: Material) -> void:
 		Transform3D(Basis(), LEVER_AT + Vector3(0, 0.52, 0)))
 	lever.grips = [{"at": Vector3(0, 0.47, 0), "curl": Vector2(0.95, 0.9)}]   # the bar under the knob, fist round it
 	lever.angular_damp = 2.0
-	lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
+	lever.set("mass_why", "a hollow lever"); lever.mass = 1.5                                         # a hollow lever (a solid steel bar would be 6.5 kg)
 	_hinge(base, lever, LEVER_AT + Vector3(0, 0.52, 0), Vector3.RIGHT, -35.0, 35.0)
 	# the lamp it switches
 	_block(Vector3(0.08, 2.2, 0.08), LAMP_AT + Vector3(0, 1.1, 0), stone)
@@ -136,7 +136,7 @@ func _seesaw(stone: Material) -> void:
 		_box(Vector3(0.3, 0.2, 0.04), Vector3(0, 0.12, 1.25), Color(0.5, 0.3, 0.2)),          # end stops (something to push against)
 		_box(Vector3(0.3, 0.2, 0.04), Vector3(0, 0.12, -1.25), Color(0.5, 0.3, 0.2))],
 		Transform3D(Basis(), piv))
-	plank.mass = 22.0                                       # a real seesaw plank
+	plank.set("mass_why", "a real seesaw plank"); plank.mass = 22.0                                       # a real seesaw plank
 	_hinge(fulcrum, plank, piv, Vector3.RIGHT, -16.0, 16.0)
 
 func _swing(wood: Material) -> void:
@@ -169,7 +169,7 @@ func _punching_bag(wood: Material) -> void:
 		{"k": "cylinder", "s": Vector3(0.17, 0.75, 0), "c": Color(0.45, 0.12, 0.1), "m": "rubber", "o": Transform3D(), "tex": "leather"},
 		{"k": "cylinder", "s": Vector3(0.12, 0.05, 0), "c": Color(0.15, 0.15, 0.15), "m": "rubber", "o": Transform3D(Basis(), Vector3(0, 0.4, 0))}],
 		Transform3D(Basis(), top + Vector3(0, -1.2 - 0.425, 0)))
-	bag.mass = 25.0
+	bag.set("mass_why", "a heavy bag is filled with cloth/sand, not solid rubber"); bag.mass = 25.0
 	bag.angular_damp = 0.6
 	var rope := Node3D.new(); rope.set_script(load("res://scripts/rope_chain.gd"))
 	rope.top = to_global(top); rope.length = 1.2; rope.segments = 8
@@ -221,9 +221,9 @@ func _door_step(delta: float) -> void:
 	var tau := 0.0
 	var held: bool = _door_rb.is_picked_up() or _door_rb.get("desktop_held") == true
 	if absf(w) > 0.02 or held: tau -= signf(w) * DOOR_HINGE_TAU * (1.0 if absf(w) > 0.02 else absf(w) / 0.02)
-	elif absf(w) > 1e-4: _door_rb.angular_velocity -= axis * w         # static friction holds a loose door that's (almost) still
+	elif absf(w) > 1e-4: _door_rb.angular_velocity -= PhysSafe.vel(axis * w, "joint_garden.gd:_door_step")         # static friction holds a loose door that's (almost) still
 	tau -= signf(w) * 0.125 * 1.225 * DOOR_CD * _door_h * pow(_door_w, 4.0) * w * w
-	if absf(tau) > 1e-6: _door_rb.apply_torque(axis * tau)            # (no writes at rest: any write keeps a body awake — it must sleep)
+	if absf(tau) > 1e-6: PhysSafe.torque(_door_rb, axis * tau, "joint_garden.gd:_door_step")            # (no writes at rest: any write keeps a body awake — it must sleep)
 # ---------- the lamp follows the lever (every peer reads the same synced lever) ----------
 func lever_deg() -> float:
 	if lever == null: return 0.0

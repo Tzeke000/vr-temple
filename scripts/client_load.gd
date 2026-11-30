@@ -29,11 +29,30 @@ extends Node3D
 ##     net) — the same lines the client debug panel (client_debug.gd, F9) shows. A frozen main loop can't redraw it: the runtime
 ##     re-projects the last frame; the watchdog writes the report.
 const FADE_S := 0.35
+const Brand := preload("res://scripts/brand.gd")   ## (lumen-rename-1107) the game's name — one place
 const QUIET_FRAMES := 20
 const HITCH_MS := 50.0                   ## a frame under this is always calm…
 const HITCH_X := 1.6                     ## …and so is one under 1.6× the median of the last 30
 const MIN_HOLD_S := 0.5
 const MAX_HOLD_S := 20.0
+## (hitch-1111, VR-226) …but while LoadGate still has deferred loads (flycar models, cars, tree species: one at a time, a
+## second of compile-quiet between them) the cover holds up to this long after the build — they used to land in the first
+## ~25 s of PLAY (3060: 130–510 ms frames); a slow box that can't finish in time still gets in, the rest load in play
+const MAX_LOAD_HOLD_S := 45.0
+## (bp-world-1116) the cap is STICKY: once loads were pending under the cover it stays MAX_LOAD_HOLD_S. Before, loads that
+## finished past MAX_HOLD_S (say at 30 s) snapped the cap back to 20 s on that very frame ⇒ the cover faded at once, without
+## the quiet-frame settle of the models that had just landed (their first compiles in PLAY — the hitch the hold is for).
+var _cap_s := MAX_HOLD_S
+static func hold_cap(prev_cap: float, loads_ok: bool) -> float:
+	return MAX_LOAD_HOLD_S if not loads_ok else prev_cap
+var _lp := OS.get_environment("IRIS_LOADPROF") == "1"     ## (loadfast-1113, DK-121) the launch->world profile's lines
+var _lp_last := -10.0
+var loads_under_cover := 0          ## gated jobs started while the cover was up (report)
+var warm_m := 0                     ## (hitch2-1111) last boot's deferred loads under the cover (Settings boot/last_warm_jobs; 0 = unknown)
+var warm_expected_s := 0.0          ## …and its warming length (boot/last_warm_s; 0 = first launch on this install)
+var warm_frac := 0.0                ## the warming phase's own bar (0..1, never goes back)
+const FIRST_WARM_S := 30.0          ## a first launch's warm-up, roughly (3060 11-11: 31 s; the sim 22 s)
+var _loads0 := -1
 const JOIN_WAIT_S := 10.0
 var join_note := ""                                 ## (friends2-1103) "waiting for Zeke to approve your key — …" under the cover
 const SHOW_WAIT_S := 6.0                 ## VR: longest wait for the session to become visible before building anyway
@@ -101,13 +120,15 @@ func _ready() -> void:
 	top_level = true
 	var st := get_node_or_null("/root/Settings")
 	expected_s = float(st.get_value("boot", "last_load_s")) if st else 0.0
+	warm_m = int(st.get_value("boot", "last_warm_jobs")) if st else 0
+	warm_expected_s = float(st.get_value("boot", "last_warm_s")) if st else 0.0
 	_mat = ShaderMaterial.new(); var sh := Shader.new(); sh.code = SKY_SHADER; _mat.shader = sh
 	_mat.render_priority = Material.RENDER_PRIORITY_MAX - 3     # sky < track < bar/spinner < text
 	_sky = MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 3.0; sm.height = 6.0; sm.radial_segments = 32; sm.rings = 16
 	_sky.mesh = sm; _sky.material_override = _mat; _sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sky.extra_cull_margin = 16384.0; add_child(_sky)
 	_panel = Node3D.new(); add_child(_panel)
-	_label = Label3D.new(); _label.font_size = 48; _label.pixel_size = 0.0022; _label.outline_size = 10
+	_label = Label3D.new(); _label.font_size = 48; _label.pixel_size = 0.0022; _label.outline_size = 10; TextBoard.exempt(_label, "loading")
 	_label.no_depth_test = true; _label.render_priority = Material.RENDER_PRIORITY_MAX; _label.outline_render_priority = Material.RENDER_PRIORITY_MAX - 1
 	_label.fixed_size = false; _label.position = Vector3(0, 0.17, 0); _panel.add_child(_label)
 	_bar = _quad(Vector2(0.9, 0.035), Color(0.95, 0.6, 0.85)); _bar.position = Vector3(0, -0.06, 0)
@@ -117,7 +138,7 @@ func _ready() -> void:
 	_spin = MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.045; tm.outer_radius = 0.06; tm.rings = 24; tm.ring_segments = 6
 	_spin.mesh = tm; _spin.material_override = _flat(Color(0.95, 0.75, 0.95)); _spin.position = Vector3(0, -0.2, 0)
 	_spin.rotation.x = PI * 0.5; _panel.add_child(_spin)
-	_sub = Label3D.new(); _sub.font_size = 34; _sub.pixel_size = 0.0022; _sub.outline_size = 8; _sub.no_depth_test = true
+	_sub = Label3D.new(); _sub.font_size = 34; _sub.pixel_size = 0.0022; _sub.outline_size = 8; _sub.no_depth_test = true; TextBoard.exempt(_sub, "loading")
 	_sub.render_priority = Material.RENDER_PRIORITY_MAX; _sub.outline_render_priority = Material.RENDER_PRIORITY_MAX - 1
 	_sub.modulate = Color(0.85, 0.8, 0.95); _sub.vertical_alignment = VERTICAL_ALIGNMENT_TOP; _sub.position = Vector3(0, -0.29, 0)
 	_sub.width = 760.0; _sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; _panel.add_child(_sub)
@@ -149,8 +170,19 @@ func wait_shown() -> void:
 	while Time.get_ticks_msec() - t0 < int(SHOW_WAIT_S * 1000.0):
 		if shown and (_origin == null or _xr_visible()): break
 		await get_tree().process_frame
+	if _origin and _xr_visible() and Net.arg("intro") != "" and IntroWindow.available(): await _intro()
 	await get_tree().process_frame                       # one more frame with the text as it stands
 	if _origin and not _xr_visible(): print("[load] the headset session isn't visible after %.0f s — building anyway" % SHOW_WAIT_S)
+
+## (hubvr-1128) the #191 Client's cold-start intro, in a window, BEFORE the build (the build's long frames would stutter it)
+const IntroWindow := preload("res://scripts/hub/intro_window.gd")
+func _intro() -> void:
+	var w := IntroWindow.new(); w.head = _origin.get_child(0); w.layers = COVER_LAYER
+	_panel.visible = false                               # my dusk stays: the intro draws over it and fades into it
+	add_child(w); Watchdog.mark("intro")
+	await w.done
+	print("[load] intro window done after %.1f s" % w.t())
+	_panel.visible = true
 
 func _xr_visible() -> bool:
 	var xr := XRServer.find_interface("OpenXR") as OpenXRInterface
@@ -180,8 +212,9 @@ func progress(f: float, what := "") -> void:
 
 func _update_text() -> void:
 	var up := Time.get_ticks_msec() / 1000.0
-	if _label: _label.text = "VR Iris\n%s\n%s" % [text, ("%d s" % int(up)) if built else "%d %%  ·  %d s" % [int(round(frac * 100.0)), int(up)]]
-	if _bar: _bar.scale.x = maxf(frac, 0.001); _bar.position.x = -0.45 * (1.0 - frac)
+	var bf := warm_frac if built else frac                   # (hitch2-1111) the bar: build steps, then the warming phase's own
+	if _label: _label.text = "%s\n%s\n%s" % [Brand.NAME, text, ("warming up %d %%  ·  %d s" % [int(round(bf * 100.0)), int(up)]) if built else "%d %%  ·  %d s" % [int(round(frac * 100.0)), int(up)]]
+	if _bar: _bar.scale.x = maxf(bf, 0.001); _bar.position.x = -0.45 * (1.0 - bf)
 	if _sub:
 		var slow := up > maxf(SLOW_S, expected_s * 2.0)
 		if slow and not details: details = true; Watchdog.mark("loading slow (%.0f s)" % up)
@@ -200,10 +233,27 @@ func step(done_what: String, done_ms: int, next_what: String, f: float) -> void:
 ## world.gd: build done + player rig spawned (VR: the loading origin hands the view over to the rig's camera this frame)
 func world_built() -> void:
 	built = true; t_built = _t; state = "warming"
+	hint = warm_view({"held": 0.0, "loads_ok": false, "warm_expected_s": warm_expected_s}).hint
 	progress(1.0, "Warming up…")
 
 func _now_cam() -> Camera3D:
 	return get_viewport().get_camera_3d()
+
+## (smokefix-1113) THE COVER'S STAND-IN CAMERA DRAWS ONLY THE COVER. 11-13: far_layer.gd OR-ed the city's layers into the
+## current camera and this camera drew the whole world behind the cover — deploy #3's client smoke hung 3/3 on win101.
+## Whatever adds a layer to it, it's taken back off here (I run after every other _process: priority 1000) and named once.
+var cover_mask_fixes := 0
+func _keep_cover_only() -> void:
+	var cams: Array = []
+	if _flatcam: cams.append(_flatcam)
+	if _origin:
+		for c in _origin.get_children(): if c is Camera3D: cams.append(c)
+	for c in cams:
+		var m := (c as Camera3D).cull_mask
+		if m != COVER_LAYER:
+			if cover_mask_fixes == 0: print("[load] ⚠ something put layers %x on the loading cover's camera — taken off (only the cover is drawn under it)" % (m & ~COVER_LAYER))
+			cover_mask_fixes += 1
+			(c as Camera3D).cull_mask = COVER_LAYER
 
 func _process(delta: float) -> void:
 	_t += delta
@@ -213,6 +263,7 @@ func _process(delta: float) -> void:
 	if state != "done" and state != "fading":
 		frames_seen += 1
 		if frames_seen > 2: max_frame_ms = maxf(max_frame_ms, ms)
+	_keep_cover_only()
 	var cam := _now_cam()
 	if cam:
 		var cp := cam.global_position
@@ -238,10 +289,11 @@ func _process(delta: float) -> void:
 			if _fade >= 1.0:
 				state = "done"; t_done = _t; Watchdog.mark("cover off")
 				var up := Time.get_ticks_msec() / 1000.0
-				print("[load] cover off after %.1f s (%s; worst frame under it %.0f ms, %d compiles under it) — %.1f s since start, screen up at %.1f s" % [_t, why_done, max_frame_ms, compiles_under_cover, up, t_shown_s])
+				print("[load] cover off after %.1f s (%s; worst frame under it %.0f ms, %d compiles under it, %d deferred loads under it) — %.1f s since start, screen up at %.1f s" % [_t, why_done, max_frame_ms, compiles_under_cover, loads_under_cover, up, t_shown_s])
 				var st := get_node_or_null("/root/Settings")
 				if st:
 					st.record_load(up)
+					if st.has_method("record_warm") and t_built >= 0.0: st.record_warm(t_done - t_built, loads_under_cover)
 					for n in [st.renderer_note]: if str(n) != "": Net._notice(str(n))
 				visible = false; set_process(false)
 				queue_free.call_deferred()
@@ -263,21 +315,61 @@ func _warm(ms: float) -> void:
 	var city = world.get_node_or_null("City") if world else null
 	var big_ok: bool = city == null or city.get("big") == null or bool(city.big.get("built"))
 	var joining: bool = Net._want_online and not Net.online() and Net.arg("server") == ""
+	if _loads0 < 0: _loads0 = LoadGate.loads_started
+	loads_under_cover = LoadGate.loads_started - _loads0
+	var loads_ok := not LoadGate.pending()
 	join_note = ""
 	if joining and held < JOIN_WAIT_S and Net.status.begins_with("waiting for Zeke"):
 		# (friends2-1103) the private-network key isn't approved yet: short on the big line, the how-to underneath
 		text = "Waiting for Zeke to approve your key…"; var u: String = Net._unreachable(); join_note = u.left(1).to_upper() + u.substr(1) + ". The game keeps trying on its own."
 	elif joining and held < JOIN_WAIT_S: text = "Joining the temple… (%s)" % Net.status
+	var wv := warm_view({"loads": loads_under_cover, "m": warm_m, "what": LoadGate.doing(), "loads_ok": loads_ok or held >= MAX_LOAD_HOLD_S,
+		"compiles": compiles_under_cover, "quiet": _quiet, "quiet_need": QUIET_FRAMES, "held": held, "warm_expected_s": warm_expected_s})
+	warm_frac = maxf(warm_frac, float(wv.frac))
+	if join_note == "": hint = wv.hint
+	if joining and held < JOIN_WAIT_S: pass
 	elif not big_ok: text = "Building the city…"
-	elif _quiet < QUIET_FRAMES: text = "Compiling shaders… (%d so far)" % compiles_under_cover
-	else: text = "Warming up…"
+	else: text = wv.text
 	_update_text()
-	var ready := held >= MIN_HOLD_S and _quiet >= QUIET_FRAMES and _calm >= QUIET_FRAMES and big_ok and (not joining or held >= JOIN_WAIT_S)
-	if ready or held >= MAX_HOLD_S:
-		why_done = "warm" if ready else "max hold %.0f s (quiet %d, calm %d, city %s, joining %s)" % [MAX_HOLD_S, _quiet, _calm, big_ok, joining]
+	if _lp and _t - _lp_last >= 1.0:              # (loadfast-1113) IRIS_LOADPROF=1: what holds the cover, once a second
+		_lp_last = _t
+		print("[loadprof] cover held %.1f s: quiet %d calm %d big %s joining %s loads_ok %s doing '%s' compiles %d loads %d frame %.0f ms (t %.2f s)" % [held, _quiet, _calm,
+			big_ok, joining, loads_ok, LoadGate.doing(), compiles_under_cover, loads_under_cover, ms, Time.get_ticks_msec() / 1000.0])
+	var ready := held >= MIN_HOLD_S and _quiet >= QUIET_FRAMES and _calm >= QUIET_FRAMES and big_ok and (not joining or held >= JOIN_WAIT_S) and loads_ok
+	_cap_s = hold_cap(_cap_s, loads_ok)
+	var cap := _cap_s
+	if ready or held >= cap:
+		why_done = "warm" if ready else "max hold %.0f s (quiet %d, calm %d, city %s, joining %s, loads done %s)" % [cap, _quiet, _calm, big_ok, joining, loads_ok]
 		if joining and ready: why_done = "join wait over"
 		state = "fading"; Watchdog.mark("cover fading (%s)" % why_done)
 
+## (hitch2-1111, Zeke 11-11: "make sure the loading screen shows what it's doing so people aren't wondering and think it
+## froze") THE WARMING PHASE IN WORDS — pure, so unit/cover_text_unit tests every state. d: loads (deferred loads started
+## under the cover), m (last boot's count, 0 = unknown), what (LoadGate.doing(): "flying cars", "street cars", "trees",
+## "city districts", …), loads_ok (none pending), compiles, quiet / quiet_need (frames without a compile), held (s since
+## the build), warm_expected_s (last boot's warming length, 0 = first launch). → {text, frac (0..1), hint}
+##   * the loads: 0 → 0.85 of the bar by N of M (first launch: by time against FIRST_WARM_S, never past 0.85)
+##   * the shader settle after them: 0.85 → 1.0 by quiet frames
+static func warm_view(d: Dictionary) -> Dictionary:
+	var n := int(d.get("loads", 0)); var m := int(d.get("m", 0))
+	var what := str(d.get("what", ""))
+	var held := float(d.get("held", 0.0)); var exp_s := float(d.get("warm_expected_s", 0.0))
+	var text := ""; var f := 0.0
+	if not bool(d.get("loads_ok", true)):
+		var count := ("%d of %d" % [n, m]) if m > 0 and n <= m else ("%d so far" % n)
+		text = ("Loading %s… (%s)" % [what, count]) if what != "" else ("Loading the city's cars and trees… (%s)" % count)
+		f = 0.85 * (clampf(float(n) / m, 0.0, 1.0) if m > 0 else clampf(held / (exp_s if exp_s > 0.0 else FIRST_WARM_S), 0.0, 1.0))
+	else:
+		var q := int(d.get("quiet", 0)); var need := maxi(int(d.get("quiet_need", 1)), 1)
+		text = ("Compiling shaders… (%d so far)" % int(d.get("compiles", 0))) if q < need else "Almost ready…"
+		f = 0.85 + 0.15 * clampf(float(q) / need, 0.0, 1.0)
+	var hint := ""
+	if exp_s <= 0.0: hint = "First launch on this PC takes longer: shaders are compiled once (usually ~%d s)" % int(FIRST_WARM_S)
+	elif exp_s - held > 2.0: hint = "Usually about %d s more (last time %d s)" % [int(ceil(exp_s - held)), int(round(exp_s))]
+	else: hint = "Nearly there (last time this part took %d s)" % int(round(exp_s))
+	return {"text": text, "frac": f, "hint": hint}
+
 func report() -> Dictionary:
 	return {"state": state, "t_shown_s": snappedf(t_shown_s, 0.01), "t_built": snappedf(t_built, 0.01), "t_done": snappedf(t_done, 0.01), "why": why_done,
-		"max_frame_ms": snappedf(max_frame_ms, 0.1), "compiles_under_cover": compiles_under_cover, "frames": frames_seen}
+		"max_frame_ms": snappedf(max_frame_ms, 0.1), "compiles_under_cover": compiles_under_cover, "frames": frames_seen,
+		"loads_under_cover": loads_under_cover, "loads_pending": LoadGate.pending(), "warm_frac": snappedf(warm_frac, 0.01), "text": text, "hint": hint}

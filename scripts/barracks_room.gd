@@ -87,7 +87,7 @@ func _shell() -> void:
 	_box(Vector3(0.04, 0.04, 0.9), Vector3(bath.x, 2.0, -hz + 0.05), _m.black)
 	for sx in [-0.42, 0.42]: _box(Vector3(0.25, 0.12, 0.04), Vector3(bath.x + sx, 2.0, -hz + 0.1), _m.black, false)
 	# outside: a plain barracks block with a sign over the door
-	var sign := Label3D.new(); sign.text = "TZEKE000'S ROOM"; sign.font_size = 72; sign.pixel_size = 0.004
+	var sign := Label3D.new(); sign.text = "TZEKE000'S ROOM"; sign.font_size = 72; sign.pixel_size = 0.004; TextBoard.board(sign)
 	sign.outline_size = 12; sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(door_c.x, 2.35, hz + T + 0.02)
 	add_child(sign)
 
@@ -134,9 +134,9 @@ func _furniture() -> void:
 		var helm := RigidBody3D.new(); helm.set_script(load("res://scripts/prop.gd"))
 		helm.prop_id = "barracks_helmet"; helm.model_path = "res://props/spartan_helmet/helmet.glb"; helm.model_scale = 0.95
 		helm.material_name = "metal"; helm.hollow = 0.05; helm.open_shell = true   # a thin bronze shell — it floods + sinks in water
-		helm.transform = Transform3D(Basis(Vector3.UP, -0.6), Vector3(dc.x - 0.22, 0.76 + 0.245, dc.z + 0.02))   # faces into the room
+		helm.transform = Transform3D(Basis(Vector3.UP, -0.6), Vector3(dc.x - 0.22, 0.76 + 0.10, dc.z + 0.02))   # faces into the room — (propguard-1112) 10 cm, not 24.5: it spawned 17 cm above the dresser and dropped (PS2); at 8 cm it was 2 cm INTO it
 		add_child(helm); Props.register(helm)
-		helm.mass = 2.2                                                       # a real bronze Corinthian helmet: ~1.5–2.5 kg
+		helm.set("mass_why", "a real bronze Corinthian helmet (~1.5–2.5 kg): a thin open shell"); helm.mass = 2.2                                                       # a real bronze Corinthian helmet: ~1.5–2.5 kg
 	# BOOKS DRESSER + SHELF on the north wall; lamp beside it
 	var kc := _p(1.03, 0.23)
 	_box(Vector3(0.45, 0.62, 0.86), Vector3(kc.x, 0.31, kc.z), _m.dresser)

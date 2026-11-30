@@ -1,0 +1,35 @@
+{
+ "id": "shadow",
+ "name": "Shadow",
+ "desc": "Desktop: PREVIEW (framework only, 11-10) \u2014 no desktop cast yet; it's a VR placeholder.\nVR: PREVIEW (framework only, 11-10) \u2014 on an EMPTY hand hold the trigger ~1.5 s; let go once it's ready = a small shadow puff at your palm (no damage, no push). Let go early = it fizzles.",
+ "category": "element",
+ "element": "shadow",
+ "status": "stub",
+ "proposal": true,
+ "slot": "main",
+ "tags": [
+  "power.element.shadow",
+  "element.shadow"
+ ],
+ "color": [
+  0.35,
+  0.2,
+  0.5
+ ],
+ "charge_s": 1.5,
+ "tiers": {
+  "1": {
+   "charge_s": 1.5
+  }
+ },
+ "coop_merge": false,
+ "casts": [
+  {
+   "gesture": "trigger_hold_release",
+   "effect": "placeholder_puff"
+  }
+ ],
+ "immunities": [],
+ "conflicts": [],
+ "notes": "PROPOSAL kept (Zeke 11-10: \"seems pretty cool\" \u2014 he will write a spec for it). PROPOSAL (not in Zeke's spec)."
+}

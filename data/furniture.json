@@ -1,0 +1,221 @@
+{
+ "_doc": "FURNITURE (kitdrip-1109, Zeke 11-09 'a singular chair you could copy-paste over a couch / other furniture'): one ROW per piece — a couch or a table is a new row here, not new code (scripts/furniture.gd builds it as a grabbable prop.gd body). model = the drawn GLB (origin bottom centre, +Y up, front +Z); mass_kg = real mass; collider = simple boxes in the model's frame {s: size m, c: centre m, m: material id from materials.json}; grips = optional hand points; credit = the licence row (props/furniture/ASSETS.md).",
+ "chair_office": {
+  "model": "res://props/furniture/chair_office/chair_office.glb",
+  "size": [0.768, 1.03, 0.81],
+  "seat_h": 0.44,
+  "mass_kg": 10.0,
+  "material": "plastic",
+  "collider": [
+   {"s": [0.70, 0.10, 0.70], "c": [0.0, 0.05, 0.0], "m": "aluminium"},
+   {"s": [0.08, 0.28, 0.08], "c": [0.0, 0.24, 0.0], "m": "steel"},
+   {"s": [0.54, 0.09, 0.52], "c": [0.03, 0.395, 0.02], "m": "plastic"},
+   {"s": [0.50, 0.56, 0.08], "c": [0.03, 0.76, -0.27], "m": "plastic"},
+   {"s": [0.06, 0.06, 0.42], "c": [-0.28, 0.66, 0.02], "m": "aluminium"},
+   {"s": [0.06, 0.06, 0.42], "c": [0.34, 0.66, 0.02], "m": "aluminium"}
+  ],
+  "grips": [{"at": [0.03, 1.0, -0.29], "curl": [0.9, 0.8], "reach": 0.25}],
+  "credit": "Office Chair Modern by thethieme (Sketchfab), CC BY 4.0"
+ },
+ "couch_grey_midcentury": {
+  "model": "res://props/furniture/couch_grey_midcentury/couch_grey_midcentury.glb",
+  "size": [1.936, 0.827, 0.895],
+  "seat_h": 0.43,
+  "mass_kg": 47.0,
+  "material": "cotton_fabric",
+  "note": "mass: (weights_1109, Zeke 11-09 'look at real weights') real 3-seat mid-century sofas of this width (1.94 m = 76\"), retailer product weights: Pemberly Row Modern 76\" sofa 103 lb = 46.7 kg (https://www.cymax.com/Pemberly-Row-Modern-76-W-Sofa-in-Mist-Gray-Woven-Blend-Fabric-PR-4753-2749876.htm) · Baxton Studio Virginia 68\" 3-seater, wood legs, 103.62 lb = 47.0 kg (https://www.lampsplus.com/products/16T50) · Jentay/Kardiel 76\" sofa 115 lb = 52.2 kg (https://www.houzz.com/products/contemporary/sofas-and-sectionals/manufacturer--jentayhome--kardiel). Range 47–52 kg → 47 kg: the two same-type wood-leg listings agree on it (the Sketchfab page names no product). Values read from the listings via web search; the pages themselves refused a direct fetch. Two hands at Strength 1 (78 kg) lift it, one hand (32 kg) can't",
+  "collider": [
+   {"s": [1.84, 0.28, 0.74], "c": [0.0, 0.29, 0.04], "m": "cotton_fabric"},
+   {"s": [1.84, 0.4, 0.2], "c": [0.0, 0.63, -0.35], "m": "cotton_fabric"},
+   {"s": [0.12, 0.22, 0.8], "c": [-0.91, 0.54, 0.0], "m": "cotton_fabric"},
+   {"s": [0.12, 0.22, 0.8], "c": [0.91, 0.54, 0.0], "m": "cotton_fabric"},
+   {"s": [0.06, 0.15, 0.06], "c": [-0.89, 0.075, -0.28], "m": "wood_oak"},
+   {"s": [0.06, 0.15, 0.06], "c": [0.89, 0.075, -0.28], "m": "wood_oak"},
+   {"s": [0.06, 0.15, 0.06], "c": [-0.89, 0.075, 0.31], "m": "wood_oak"},
+   {"s": [0.06, 0.15, 0.06], "c": [0.89, 0.075, 0.31], "m": "wood_oak"}
+  ],
+  "grips": [
+   {"at": [-0.91, 0.65, 0.05], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.91, 0.65, 0.05], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [-0.6, 0.83, -0.35], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.6, 0.83, -0.35], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Mid Century Modern Sofa by bloodmeat08 (Sketchfab), CC BY 4.0"
+ },
+ "couch_teal_lowpoly": {
+  "model": "res://props/furniture/couch_teal_lowpoly/couch_teal_lowpoly.glb",
+  "size": [2.379, 0.859, 0.804],
+  "seat_h": 0.44,
+  "mass_kg": 62.0,
+  "material": "cotton_fabric",
+  "note": "mass: (weights_1109, real weights) a 2.38 m (94\") mid-century 3-seater — real listings: a 95.7\" × 38.5\" mid-century sofa on splayed wood legs 136.3 lb = 61.8 kg (a Houzz mid-century sofa listing found by web search — the exact product page was not pinned) · Article Sven 88\" tufted sofa 126 lb = 57.2 kg; the 'grounded' (solid base) Sven 88\" 167.5 lb = 76.0 kg (https://www.article.com/product/24754/sven-88-tufted-velvet-sofa-plush-cascadia-blue, https://www.article.com/product/27576/sven-88-grounded-tufted-velvet-sofa-plush-pacific-ginger). Range 57–76 kg → 62 kg: the closest size (95.7\") on legs like this model's; the 76 kg Sven has a solid base this one doesn't. Values via web search of the listings (Article returned 403 to a direct fetch). Two-hand lift at Strength 1 (78 kg), not one",
+  "collider": [
+   {"s": [2.38, 0.29, 0.8], "c": [0.0, 0.295, 0.0], "m": "cotton_fabric"},
+   {"s": [2.14, 0.42, 0.19], "c": [0.0, 0.65, -0.305], "m": "cotton_fabric"},
+   {"s": [0.12, 0.16, 0.8], "c": [-1.13, 0.52, 0.0], "m": "cotton_fabric"},
+   {"s": [0.12, 0.16, 0.8], "c": [1.13, 0.52, 0.0], "m": "cotton_fabric"},
+   {"s": [0.05, 0.15, 0.05], "c": [-0.98, 0.075, -0.3], "m": "wood_oak"},
+   {"s": [0.05, 0.15, 0.05], "c": [0.98, 0.075, -0.3], "m": "wood_oak"},
+   {"s": [0.05, 0.15, 0.05], "c": [-0.98, 0.075, 0.3], "m": "wood_oak"},
+   {"s": [0.05, 0.15, 0.05], "c": [0.98, 0.075, 0.3], "m": "wood_oak"}
+  ],
+  "grips": [
+   {"at": [-1.13, 0.6, 0.05], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [1.13, 0.6, 0.05], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [-0.8, 0.86, -0.31], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.8, 0.86, -0.31], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Couch - midcentury modern by mozillareality (Sketchfab), CC BY 4.0"
+ },
+ "couch_white_sectional": {
+  "model": "res://props/furniture/couch_white_sectional/couch_white_sectional.glb",
+  "size": [4.362, 1.048, 3.1],
+  "seat_h": 0.44,
+  "mass_kg": 136.0,
+  "material": "cotton_fabric",
+  "note": "mass: (weights_1109, real weights) a one-piece L sectional 4.36 × 3.10 m (172\" × 122\") — real L-sectional product weights: 151\" × 99\" modular L 173 lb = 78.5 kg (a Houzz listing found by web search, page not pinned) · Komfott L-shaped sectional 186.5 lb = 84.6 kg (https://komfott.com/products/komfott-convertible-sectional-sofa-couch-3-seat-l-shaped-couch-with-reversible-ottoman-built-in-socket-usb-ports, smaller) · Furniture of America Heliv L-sectional 300 lb = 136 kg (https://www.overstock.com/Home-Garden/Furniture-of-America-Heliv-Modern-Fabric-Sectional-with-Accent-Pillows/44156040/product.html) · Greenwhich L-shape king sectional 159\" × 159\" 415 lb = 188 kg (https://www.lampsplus.com/products/greenwhich-brown-right-and-left-arm-l-shape-king-sectional__41p01.html) · Houlte's guide: sectionals 200–500 lb (https://houlte.com/blogs/news/how-much-does-a-sofa-weigh-comprehensive-guide-for-2026). Range 78–188 kg; this one's footprint sits between the 151×99\" (78 kg) and 159×159\" (188 kg) pieces → 136 kg (300 lb, the mid listing; sizes of that one not confirmed). Values via web search (Lamps Plus pages errored on direct fetch). Past ONE player's two-hand lift (78 kg at Strength 1) by far: a CO-OP lift (two players lift 156 kg), one player can only drag it",
+  "collider": [
+   {"s": [4.34, 0.44, 1.55], "c": [-0.01, 0.22, -0.775], "m": "cotton_fabric"},
+   {"s": [1.56, 0.44, 1.55], "c": [1.38, 0.22, 0.775], "m": "cotton_fabric"},
+   {"s": [3.96, 0.56, 0.35], "c": [0.18, 0.72, -1.375], "m": "cotton_fabric"},
+   {"s": [0.56, 0.51, 2.4], "c": [1.88, 0.695, 0.0], "m": "cotton_fabric"},
+   {"s": [0.38, 0.18, 1.2], "c": [-1.99, 0.53, -0.6], "m": "cotton_fabric"}
+  ],
+  "grips": [
+   {"at": [-1.99, 0.62, -0.4], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [1.88, 0.95, 1.1], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [-1.2, 1.0, -1.4], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [1.0, 1.0, -1.4], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Modern Couch by lumoize (Sketchfab), CC BY 4.0"
+ },
+ "chair_leather_armchair": {
+  "model": "res://props/furniture/chair_leather_armchair/chair_leather_armchair.glb",
+  "size": [0.996, 1.05, 1.215],
+  "seat_h": 0.42,
+  "mass_kg": 57.0,
+  "material": "leather",
+  "note": "mass: (weights_1109, real weights) a 1.0 m-wide (39\") deep leather club armchair on a hardwood frame — real listings: Hello Sofa Home Raffa top-grain leather club armchair 39\"W × 40\"D, 125 lb = 56.7 kg (https://www.cymax.com/Hello-Sofa-Home-Raffa-Contemporary-Top-Grain-Leather-Club-Armchair-in-Brown-GTRX14-10-2510565.htm) · Robert Allen Chester club chair 39\"W × 44\"D, solid wood frame, 132 lb = 59.9 kg (https://www.perigold.com/furniture/pdp/robert-allen-chester-upholstered-club-chair-p110108047.html) · France & Son Larkin leather club chair 110 lb = 49.9 kg (https://www.franceandson.com/products/larkin-club-chair). Range 50–60 kg → 57 kg: the same-width Raffa, between the other two. Values via web search (cymax returned 403 to a direct fetch). ⚠ was 30 kg (estimate): at 57 kg ONE hand at Strength 1 (32 kg) can no longer lift it — two hands (78 kg) can",
+  "collider": [
+   {"s": [0.84, 0.24, 0.74], "c": [0.0, 0.3, 0.24], "m": "leather"},
+   {"s": [0.84, 0.62, 0.3], "c": [0.0, 0.72, -0.36], "m": "leather"},
+   {"s": [0.12, 0.4, 0.86], "c": [-0.44, 0.6, 0.17], "m": "leather"},
+   {"s": [0.12, 0.4, 0.86], "c": [0.44, 0.6, 0.17], "m": "leather"},
+   {"s": [0.06, 0.18, 0.06], "c": [-0.38, 0.09, -0.12], "m": "wood_oak"},
+   {"s": [0.06, 0.18, 0.06], "c": [0.38, 0.09, -0.12], "m": "wood_oak"},
+   {"s": [0.06, 0.18, 0.06], "c": [-0.38, 0.09, 0.55], "m": "wood_oak"},
+   {"s": [0.06, 0.18, 0.06], "c": [0.38, 0.09, 0.55], "m": "wood_oak"}
+  ],
+  "grips": [
+   {"at": [-0.44, 0.8, 0.2], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.44, 0.8, 0.2], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.0, 1.03, -0.45], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "old_leather_armchair by radiosoldat.g (Sketchfab), CC BY 4.0"
+ },
+ "chair_victorian_armchair": {
+  "model": "res://props/furniture/chair_victorian_armchair/chair_victorian_armchair.glb",
+  "size": [0.698, 1.068, 0.538],
+  "seat_h": 0.44,
+  "mass_kg": 20.0,
+  "material": "leather",
+  "note": "mass: (weights_1109, real weights) a 0.70 m-wide carved-wood upholstered Victorian armchair — real antique listings: late-1800s English walnut armchair, hand-carved show frame, 74 × 98 × 99 cm, 20 kg (https://www.chairish.com/product/31365189/antique-victorian-english-walnut-armchair-1880s) · Victorian nursing chair, traditionally upholstered, 59.5 × 78.5 × 102 cm, 17.5 kg (https://vinterior.co/furniture/seating/armchairs/victorian-nursing-chair-house-of-hackney-traditionally-upholstered-sku73339897). Only 2 listings with a weight found (most antique listings give none): 17.5–20 kg → 20 kg, the closer width (74 cm vs this 70 cm) with a carved frame like this model. Values via web search. One hand at Strength 1 lifts it",
+  "collider": [
+   {"s": [0.68, 0.24, 0.52], "c": [0.0, 0.32, 0.0], "m": "leather"},
+   {"s": [0.5, 0.62, 0.12], "c": [0.0, 0.75, -0.21], "m": "leather"},
+   {"s": [0.05, 0.2, 0.05], "c": [-0.31, 0.1, -0.24], "m": "wood_oak"},
+   {"s": [0.05, 0.2, 0.05], "c": [0.31, 0.1, -0.24], "m": "wood_oak"},
+   {"s": [0.05, 0.2, 0.05], "c": [-0.31, 0.1, 0.24], "m": "wood_oak"},
+   {"s": [0.05, 0.2, 0.05], "c": [0.31, 0.1, 0.24], "m": "wood_oak"},
+   {"s": [0.08, 0.22, 0.44], "c": [-0.31, 0.55, 0.02], "m": "wood_oak"},
+   {"s": [0.08, 0.22, 0.44], "c": [0.31, 0.55, 0.02], "m": "wood_oak"}
+  ],
+  "grips": [
+   {"at": [-0.31, 0.66, 0.1], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.31, 0.66, 0.1], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.0, 1.04, -0.22], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Victorian Armchair by Graham.Jolliffe (Sketchfab), CC BY 4.0"
+ },
+ "chair_dining": {
+  "model": "res://props/furniture/chair_dining/chair_dining.glb",
+  "size": [0.549, 1.022, 0.611],
+  "seat_h": 0.46,
+  "mass_kg": 9.0,
+  "material": "wood_oak",
+  "note": "mass: (weights_1109, real weights) a solid-wood dining side chair with an upholstered seat — real product weights per chair: 13.2 lb = 6.0 kg (a Wayfair listing found by web search, page not pinned) · Pier 1 round-back upholstered, solid-wood frame 14.3 lb = 6.5 kg (https://www.pier1.com/collections/furniture/products/upholstered-dining-chair-with-round-back-and-solid-wood-frame-set-of-2) · Ashley Wyndahl 19.5 lb = 8.8 kg (https://ashleyhome.ge/en/product/wyndahl_dining_chair_%28set_of_2%29/d813-01) · Taran Designs Harper upholstered wood chair 19.85 lb = 9.0 kg (https://www.cymax.com/Taran-Designs-Harper-Upholstered-Single-Slat-Wood-Chairs-Set-of-2-CY321713HR.htm) · Pottery Barn Hayes 21 lb = 9.5 kg (https://potterybarn.com/products/hayes-side-chair/pip-print.html) · Living Spaces Elsa 31.6 lb = 14.3 kg (https://www.livingspaces.com/pdp-elsa-natural-wood-upholstered-dining-chair-397015). Range 6–14 kg → 9 kg: the median of the 7 listings found. Values via web search. One hand lifts and throws it",
+  "collider": [
+   {"s": [0.05, 0.3, 0.05], "c": [-0.22, 0.15, -0.19], "m": "wood_oak"},
+   {"s": [0.05, 0.3, 0.05], "c": [0.22, 0.15, -0.19], "m": "wood_oak"},
+   {"s": [0.05, 0.3, 0.05], "c": [-0.24, 0.15, 0.25], "m": "wood_oak"},
+   {"s": [0.05, 0.3, 0.05], "c": [0.24, 0.15, 0.25], "m": "wood_oak"},
+   {"s": [0.5, 0.56, 0.08], "c": [0.0, 0.74, -0.25], "m": "wood_oak"},
+   {"s": [0.48, 0.16, 0.48], "c": [0.0, 0.38, 0.03], "m": "cotton_fabric"}
+  ],
+  "grips": [
+   {"at": [0.0, 1.0, -0.27], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Dining Chair by soidev (Sketchfab), CC BY 4.0"
+ },
+ "chair_old_wooden": {
+  "model": "res://props/furniture/chair_old_wooden/chair_old_wooden.glb",
+  "size": [0.392, 0.945, 0.466],
+  "seat_h": 0.46,
+  "mass_kg": 3.3,
+  "material": "wood_maple",
+  "note": "mass: (weights_1109, real weights) a Thonet No. 14-style bentwood café chair (steam-bent beech; wood_maple stands in for beech) — real weights: TON (the Czech maker of the No. 14 reissue) Chair 14, natural beech, 3.3 kg (https://www.finnishdesignshop.com/en-us/product/chair-14-natural-beech) · vintage Thonet No. 14 (1920s) 2.4 kg (https://www.pamono.de/no-14-stuhl-aus-bugholz-von-thonet-1920er-3) · vintage post-1881 Vienna No. 14 3.5 kg (https://www.design-market.us/276248-vintage-bentwood-chair-no-14-by-thonet.html). Range 2.4–3.5 kg → 3.3 kg, the current maker's spec (was 3.5). Values via web search",
+  "collider": [
+   {"s": [0.04, 0.42, 0.04], "c": [-0.16, 0.21, -0.17], "m": "wood_maple"},
+   {"s": [0.04, 0.42, 0.04], "c": [0.16, 0.21, -0.17], "m": "wood_maple"},
+   {"s": [0.04, 0.42, 0.04], "c": [-0.16, 0.21, 0.17], "m": "wood_maple"},
+   {"s": [0.04, 0.42, 0.04], "c": [0.16, 0.21, 0.17], "m": "wood_maple"},
+   {"s": [0.4, 0.05, 0.38], "c": [0.0, 0.445, 0.04], "m": "wood_maple"},
+   {"s": [0.28, 0.47, 0.06], "c": [0.0, 0.705, -0.19], "m": "wood_maple"}
+  ],
+  "grips": [
+   {"at": [0.0, 0.92, -0.21], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Old Wooden Chair by MaX3Dd (Sketchfab), CC BY 4.0"
+ },
+ "stool_bar": {
+  "model": "res://props/furniture/stool_bar/stool_bar.glb",
+  "size": [0.484, 0.759, 0.484],
+  "seat_h": 0.75,
+  "mass_kg": 6.8,
+  "material": "wood_oak",
+  "note": "mass: (weights_1109, real weights) a BACKLESS 30\" (0.76 m) solid-wood bar stool — real listings: Pemberly Row 30\" solid-wood backless barstool 15 lb = 6.8 kg (https://www.cymax.com/Pemberly-Row-Transitional-30-Solid-Wood-Backless-Barstool-in-Brown-PR-4753-2165934.htm) · 30\" saddle-seat bar stool 16.5\" × 15\" 11 lb = 5.0 kg (https://www.overstock.com/Home-Garden/30-Inch-Height-Bar-Chair-with-Saddle-Shaped-Seat-and-Sturdy-Footrest-Multi/38944404/product.html); 30\" stools WITH a back run 21–29 lb = 9.5–13 kg (Plank and Beam, Pemberly Row), so not used. Range 5.0–6.8 kg → 6.8 kg: the solid-wood one; this model's thick 0.42 m seat is bigger than the 16.5\" saddle stool's. Values via web search (cymax returned 403 to a direct fetch)",
+  "collider": [
+   {"s": [0.04, 0.6, 0.04], "c": [-0.17, 0.3, -0.17], "m": "wood_oak"},
+   {"s": [0.04, 0.6, 0.04], "c": [0.17, 0.3, -0.17], "m": "wood_oak"},
+   {"s": [0.04, 0.6, 0.04], "c": [-0.17, 0.3, 0.17], "m": "wood_oak"},
+   {"s": [0.04, 0.6, 0.04], "c": [0.17, 0.3, 0.17], "m": "wood_oak"},
+   {"s": [0.42, 0.15, 0.42], "c": [0.0, 0.685, 0.0], "m": "wood_oak"}
+  ],
+  "grips": [
+   {"at": [0.0, 0.7, 0.22], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.0, 0.7, -0.22], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Bar Stool by commonspence (Sketchfab), CC BY 4.0"
+ },
+ "bench_public": {
+  "model": "res://props/furniture/bench_public/bench_public.glb",
+  "size": [1.4, 0.986, 0.51],
+  "seat_h": 0.45,
+  "mass_kg": 30.0,
+  "material": "wood_pine",
+  "note": "mass: (weights_1109, real weights) a 1.40 m chunky all-timber bench with a back — real listings: Forest Garden Sleeper bench 1.2 m, pressure-treated, 26.47 kg (https://www.wickes.co.uk/Forest-Garden-Sleeper-Garden-Bench---1-2m/p/114227) · Forest Garden Kuba bench 1.5 m 28 kg (https://www.wickes.co.uk/Forest-Garden-Kuba-Bench---1-5m/p/317264) · Harvington 4 ft timber bench, pressure-treated, 34.45 kg (https://www.diy.com/departments/harvington-wooden-natural-timber-bench/5013053154854_BQ.prd) · Anchor Fast 3-seater pine bench 38 kg (https://costco.co.uk/Garden-Sheds-Patio/Garden-Furniture/Garden-Benches-Tables/Anchor-Fast-3-Seater-Pine-Wood-Bench/p/216915); slim-slat hardwood benches are lighter (Jack Post 4 ft 31 lb = 14 kg, https://www.doitbest.com/product/841152/jack-post-4-ft-l-hardwood-bench-with-decorative-back-in-oil-finish-841152/). Chunky-timber range 26–38 kg → 30 kg (unchanged): between the 1.2 and 1.5 m benches, this model's planks are thick like theirs, not slim slats. Values via web search",
+  "collider": [
+   {"s": [0.08, 0.36, 0.46], "c": [-0.56, 0.18, 0.02], "m": "wood_pine"},
+   {"s": [0.08, 0.36, 0.46], "c": [0.56, 0.18, 0.02], "m": "wood_pine"},
+   {"s": [1.4, 0.1, 0.43], "c": [0.0, 0.41, 0.015], "m": "wood_pine"},
+   {"s": [1.38, 0.5, 0.1], "c": [0.0, 0.72, -0.17], "m": "wood_pine"}
+  ],
+  "grips": [
+   {"at": [-0.6, 0.96, -0.2], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.6, 0.96, -0.2], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [-0.69, 0.44, 0.1], "curl": [0.9, 0.8], "reach": 0.25},
+   {"at": [0.69, 0.44, 0.1], "curl": [0.9, 0.8], "reach": 0.25}
+  ],
+  "credit": "Public Bench - Low Poly Medieval by Avramania (Sketchfab), CC0 1.0 (public domain — credit kept as a courtesy)"
+ }
+}

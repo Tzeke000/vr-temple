@@ -31,6 +31,11 @@ var rate_override := 0.0            ## tests: pretend the device runs at this ra
 var gate_mode := "speech"           ## "speech" (above) | "legacy" (the addon's peak gate, 0.7 s, no pre-roll — A/B)
 var mic_gain := 1.0
 var last_input_ms := 0              ## wall clock of the last chunk read (voice.gd's dead-input watchdog)
+## (ears8c-1121) wall clock of the last chunk whose RAW input (before denoise) was above SILENT_PEAK. A device that
+## delivers chunks of DIGITAL SILENCE (a sleeping headset's virtual mic, a VoiceMeeter bus nothing feeds, a muted
+## Windows device) keeps last_input_ms fresh — so the dead-input watchdog never fired on 11-21 — but never moves this.
+var last_sound_ms := 0
+const SILENT_PEAK := 0.0001         ## −80 dBFS raw: a real mic's noise floor sits well above this (−70…−50)
 var stats := {}
 
 var _opus_args := []
@@ -92,6 +97,7 @@ func pause_capture(on: bool) -> void:
 	else:
 		_flush_pending = true
 		last_input_ms = Time.get_ticks_msec()
+		last_sound_ms = last_input_ms                   # a resume starts the silent-mic clock afresh
 		set_process(true)
 
 func is_paused() -> bool:
@@ -142,6 +148,7 @@ func _process(delta: float) -> void:
 func consume_chunk(chunk: PackedVector2Array) -> void:
 	if opusencoder.process_chunk(chunk) < 0: return
 	last_input_ms = Time.get_ticks_msec()
+	if raw_peak(chunk) > SILENT_PEAK: last_sound_ms = last_input_ms
 	var peak: float = opusencoder.get_peak()
 	var prob: float = opusencoder.get_speech_probability() if denoiser_mode != TwovoipOpusEncoder.DENOISER_DISABLED else 0.0
 	last_chunkmax = peak; speechnoiseprobability = prob
@@ -208,6 +215,15 @@ func _send(p: PackedByteArray) -> void:
 func _emit_json(d: Dictionary) -> void:
 	if json_packets_as_binary: transmit_audio_packet.emit(JSON.stringify(d).to_ascii_buffer())
 	else: transmit_audio_json_packet.emit(d)
+
+## the loudest RAW sample of a chunk (every 4th frame — plenty to tell sound from digital silence, ¼ the GDScript cost)
+static func raw_peak(chunk: PackedVector2Array) -> float:
+	var p := 0.0
+	var i := 0
+	var n := chunk.size()
+	while i < n:
+		p = maxf(p, maxf(absf(chunk[i].x), absf(chunk[i].y))); i += 4
+	return p
 
 func _new_stats() -> Dictionary:
 	return {"t0_us": Time.get_ticks_usec(), "frames_in": 0, "chunks": 0, "chunks_open": 0, "lines": 0, "opened_by_speech": 0,

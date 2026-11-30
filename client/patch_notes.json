@@ -1,0 +1,974 @@
+[
+ {
+  "game": "LUMEN",
+  "patch": "9E",
+  "version": "26.11.29.1",
+  "date": "Nov 29",
+  "title": "The #191 Client.",
+  "summary": "LUMEN now has a home: the #191 Client. Your library, patch notes and friends online in one place, with updates in the background.",
+  "items": [
+   [
+    "NEW",
+    "The #191 Client: library, patch notes and friends online."
+   ],
+   [
+    "NEW",
+    "Updates download in the background; relaunch when you like."
+   ],
+   [
+    "NEW",
+    "A cinema-style intro in VR."
+   ],
+   [
+    "FIX",
+    "Only one client runs at a time."
+   ]
+  ],
+  "commits": {
+   "project": "c15ab31960a110c9e83ebc64313c821a898fdd4b",
+   "harness": "5fd9fffa90a8d1696a91b05f3125e003a17b8e2d"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "9D",
+  "version": "26.11.28.1",
+  "date": "Nov 28",
+  "title": "The Avatar Room.",
+  "summary": "Eight new wearable avatars in a gallery hall, smarter NPCs, and a long list of fixes after the temple moved.",
+  "items": [
+   [
+    "NEW",
+    "Avatar Room: a gallery of wearable avatars, including the Fire Guard and police."
+   ],
+   [
+    "NEW",
+    "NPCs chase round obstacles."
+   ],
+   [
+    "FIX",
+    "Cloth, lanterns and props behave after the temple move."
+   ],
+   [
+    "FIX",
+    "Energy-gun reloads put the battery back at your hip."
+   ]
+  ],
+  "commits": {
+   "project": "1db25f3ec84d759a26b8bc3cf7aabf89d0799564",
+   "harness": "882bd6814bce916a1be5dbdbdc091506726835bd"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "9C",
+  "version": "26.11.27.1",
+  "date": "Nov 27",
+  "title": "Flying bikes.",
+  "summary": "Hover bikes take to the air, three more wheeled bikes arrive, and the teaching statues all fit in their courts.",
+  "items": [
+   [
+    "NEW",
+    "Flying bikes: hover like a helicopter, climb and descend by hand."
+   ],
+   [
+    "NEW",
+    "Three more wheeled bikes: CheetaX, Gorilla and Chopper."
+   ],
+   [
+    "FIX",
+    "Getting on and off bikes is reliable; walls no longer count as ground."
+   ],
+   [
+    "FIX",
+    "Teaching statues stand clear of every station."
+   ]
+  ],
+  "commits": {
+   "project": "cba0a86ce45460d045ca4e2ce852317e9644abd8",
+   "harness": "7f79348f7e84a61d5ac12acbec8bafd83b345ea0"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "9B",
+  "version": "26.11.26.1",
+  "date": "Nov 26",
+  "title": "More bikes, more attachments.",
+  "summary": "Two new bikes join the line-up, bikes are drawn at full quality, and a second wave of sights, lasers and lights fits your guns.",
+  "items": [
+   [
+    "NEW",
+    "Two new bikes: Project MX and Moto Cyberpunk."
+   ],
+   [
+    "NEW",
+    "Holo and reflex sights, lasers, lights and an angled grip."
+   ],
+   [
+    "FEEL",
+    "Full-quality bike models."
+   ],
+   [
+    "FIX",
+    "Hip draws no longer grab a nearby prop by mistake."
+   ]
+  ],
+  "commits": {
+   "project": "50b3cf7424d4e35ad9c385e5558e60bf3645a276",
+   "harness": "dc713b44d1b974238c4c210a14c9916db4be7ee0"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "9A",
+  "version": "26.11.25.2",
+  "date": "Nov 25",
+  "title": "Motorbikes.",
+  "summary": "Ride motorbikes with a real riding pose, engine haptics through the bars and a crash fling. Desktop players get full gun controls.",
+  "items": [
+   [
+    "NEW",
+    "Rideable motorbikes: riding pose, dash, engine haptics."
+   ],
+   [
+    "NEW",
+    "Get on a bike with E."
+   ],
+   [
+    "NEW",
+    "Desktop: rack bolts and handle guns with the keyboard and mouse."
+   ],
+   [
+    "FEEL",
+    "Crashes fling you without turning your view."
+   ]
+  ],
+  "commits": {
+   "project": "fe4c3120b1519258f1c1e06c48b1a104d68bc105",
+   "harness": "6c5930eb1034664ee6b513204d654c0e59ce00f6"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "8E",
+  "version": "26.11.23.1",
+  "date": "Nov 23",
+  "title": "Guns 2.0.",
+  "summary": "Every gun part has a real collider, support hands roll freely round the barrel, and a new grenade launcher arrives.",
+  "items": [
+   [
+    "NEW",
+    "A new grenade launcher: the M79."
+   ],
+   [
+    "FEEL",
+    "Grab a gun anywhere; your support hand rolls round the barrel."
+   ],
+   [
+    "FIX",
+    "Every visible gun part has a collider."
+   ],
+   [
+    "FEEL",
+    "The shoulder pull fades out instead of stopping dead."
+   ]
+  ],
+  "commits": {
+   "project": "fd68134fc420a70cd8746959b3adf73727fd9913",
+   "harness": "1011ec903b76e2e91dd1ccf209789d42df4821ce"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "8D.1",
+  "version": "26.11.22.2",
+  "date": "Nov 22",
+  "title": "Temple polish.",
+  "summary": "The power temples draw far fewer pieces, and the statues' hands look right.",
+  "items": [
+   [
+    "PERF",
+    "Power temples batched: far fewer draws per court."
+   ],
+   [
+    "FIX",
+    "Teaching statues' ghost hands have the right colour."
+   ]
+  ],
+  "commits": {
+   "project": "582e2b998c16d820bd17bcbc861d477cd9a4bc42",
+   "harness": "002c288418153707fb15d09f34162ec490e63511"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "8D",
+  "version": "26.11.22.1",
+  "date": "Nov 22",
+  "title": "Teaching statues and fingertip grabs.",
+  "summary": "The power temples get teaching statues, every gun can be grabbed with your fingertips, and an empty pouch tells you why.",
+  "items": [
+   [
+    "NEW",
+    "Teaching statues in the power temples."
+   ],
+   [
+    "NEW",
+    "Fingertip grabs on every gun."
+   ],
+   [
+    "NEW",
+    "An empty-pouch cue when a hip draw has nothing."
+   ],
+   [
+    "FIX",
+    "Falling rocks never draw through the ground."
+   ]
+  ],
+  "commits": {
+   "project": "d55213161ba8872cf385f4740c3c499830ccdbba",
+   "harness": "8333b46491e9889e194ca8952698d2b012511da4"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "8C",
+  "version": "26.11.21.2",
+  "date": "Nov 21",
+  "title": "Gun kick and quiet water.",
+  "summary": "Every gun kicks your wrist like the real one, energy guns draw cells from your hip, and the fountain is soft and quiet.",
+  "items": [
+   [
+    "FEEL",
+    "A realistic wrist kick on every gun; the Desert Eagle kicks hard."
+   ],
+   [
+    "NEW",
+    "Energy guns draw a cell from your hip."
+   ],
+   [
+    "FEEL",
+    "Water sounds are soft and quiet."
+   ],
+   [
+    "FIX",
+    "The headset mic stays on after a sleep."
+   ]
+  ],
+  "commits": {
+   "project": "53d5d45375479a900eb28140c118c458c2ee882f",
+   "harness": "b8032008d7647ba8ea4558ee05d3fedd8ca64826"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "8B",
+  "version": "26.11.21.1",
+  "date": "Nov 21",
+  "title": "Water and a true floor.",
+  "summary": "Water damages by how much hits you, the floor sits exactly where your hand touches it, and earth boulders can be parried.",
+  "items": [
+   [
+    "NEW",
+    "Water hits deal damage by volume."
+   ],
+   [
+    "FIX",
+    "The floor is exactly where your drawn hand touches it; set your own floor in Calibration."
+   ],
+   [
+    "NEW",
+    "Round earth boulders you can parry and hold."
+   ]
+  ],
+  "commits": {
+   "project": "59d781d80356f5d92a8cbedf9973c94dfb34e166",
+   "harness": "2ed8f3e3c412f25aa7478ffc0706a0bfb32f6a59"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "8A",
+  "version": "26.11.20.1",
+  "date": "Nov 20",
+  "title": "Fire that burns.",
+  "summary": "Fire deals real damage and sets players alight, water puts them out, and Iris can spar with fireballs.",
+  "items": [
+   [
+    "NEW",
+    "Fire damage and burning; water puts a burning player out."
+   ],
+   [
+    "NEW",
+    "You can see a fireball forming while someone charges it."
+   ],
+   [
+    "NEW",
+    "Iris spars with fireballs."
+   ],
+   [
+    "FEEL",
+    "Super mega parry range 1.5 m."
+   ]
+  ],
+  "commits": {
+   "project": "39e7ec3a37f0dd2cf1aececdd61a288ebe373572",
+   "harness": "79cf577ec5ed1e4e33bfaeb44448f873cfeb0433"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "7D",
+  "version": "26.11.19.3",
+  "date": "Nov 19",
+  "title": "City Hall and the Police HQ.",
+  "summary": "City Hall gets its penthouse express and info desk, the Police HQ opens with its parking deck, and a second donut tower rises.",
+  "items": [
+   [
+    "NEW",
+    "City Hall: penthouse express lift and a curved info desk."
+   ],
+   [
+    "NEW",
+    "Police HQ with a rooftop parking deck and police emblems."
+   ],
+   [
+    "NEW",
+    "A second donut tower."
+   ],
+   [
+    "PERF",
+    "City props batched into fewer draws."
+   ]
+  ],
+  "commits": {
+   "project": "18d6a51beffe16dce0cf8055185b495fdba888c4",
+   "harness": "2a9320b30ea7fdddfeb387620ae38e5e4251a3dc"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "7C",
+  "version": "26.11.19.1",
+  "date": "Nov 19",
+  "title": "Ammo from your hip.",
+  "summary": "Draw magazines from your hip, and a big sound pass: slides, charging handles, shells and fire thaw.",
+  "items": [
+   [
+    "NEW",
+    "Draw ammo from your hip; a world reset refills every pouch."
+   ],
+   [
+    "NEW",
+    "Real slide-lock, charging-handle and shell sounds."
+   ],
+   [
+    "NEW",
+    "Ice thaws with a sizzle and cracks."
+   ]
+  ],
+  "commits": {
+   "project": "924330968e2123208d245c310999dcf4d075097e",
+   "harness": "d2a777103c591637e80f649208efefc7a8218867"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "7B",
+  "version": "26.11.18.2",
+  "date": "Nov 18",
+  "title": "Sights and world reset.",
+  "summary": "Rail sights clamp onto your guns, admins can reset the world, and Settings got easier to use.",
+  "items": [
+   [
+    "NEW",
+    "Four rail sights that clamp onto a gun's top rail."
+   ],
+   [
+    "NEW",
+    "Admin world reset."
+   ],
+   [
+    "FIX",
+    "Settings dropdowns scroll with the stick."
+   ],
+   [
+    "NEW",
+    "Magazine clatter and launcher sounds."
+   ]
+  ],
+  "commits": {
+   "project": "3dbb9585a90e16819ddd542db36322fdb538232b",
+   "harness": "88135a488aff4a28e8cf490e783a238435eeea4f"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "7A",
+  "version": "26.11.17.2",
+  "date": "Nov 17",
+  "title": "New guns and co-op carry.",
+  "summary": "A wave of new weapons with real recorded sounds, potions you can drink, and heavy things you can carry together with a friend.",
+  "items": [
+   [
+    "NEW",
+    "New guns: Desert Eagle, AK-47, SMG, revolver, laser rifle, rail gun and energy cannon."
+   ],
+   [
+    "NEW",
+    "Real recorded gun sounds."
+   ],
+   [
+    "NEW",
+    "Potions: pop the cork and drink (desktop too)."
+   ],
+   [
+    "NEW",
+    "Carry heavy things together with a friend."
+   ],
+   [
+    "FIX",
+    "Standing on things presses with your real weight."
+   ]
+  ],
+  "commits": {
+   "project": "7735d2bcc65a933dc585da7f03bbea050b39c0b5",
+   "harness": "9249c228ab495869bdfc6e79b615f69c033f541b"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "6C",
+  "version": "26.11.15.4",
+  "date": "Nov 15",
+  "title": "Powers that hurt.",
+  "summary": "Powers deal damage, frozen players can't climb, and two-handed holds lever like real arms.",
+  "items": [
+   [
+    "NEW",
+    "Power hits deal damage; frozen players can't climb."
+   ],
+   [
+    "NEW",
+    "An invulnerability cheat in the menu."
+   ],
+   [
+    "FEEL",
+    "Two-handed holds lever like real arms."
+   ],
+   [
+    "FIX",
+    "Arrows come to rest after a ricochet."
+   ],
+   [
+    "NEW",
+    "More holds on the climbing wall."
+   ]
+  ],
+  "commits": {
+   "project": "7fb1526ace7ba002dff20a6c269be6fbf8b4004f",
+   "harness": "14b6ae40cd012b92be8d77a600939c44243cce37"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "6B",
+  "version": "26.11.15.3",
+  "date": "Nov 15",
+  "title": "Guns and the bow.",
+  "summary": "Guns sit in real pistol and rifle grips with two-handed support. The bow nocks anywhere on the string and stuck arrows can be picked up.",
+  "items": [
+   [
+    "NEW",
+    "Guns hold in real pistol and rifle grips, with a two-handed support grip."
+   ],
+   [
+    "NEW",
+    "Bow: nock anywhere on the string, a soft wall at full draw, pick up stuck arrows."
+   ],
+   [
+    "FEEL",
+    "SONIC-1 holds like a pistol."
+   ],
+   [
+    "NEW",
+    "Bullets lose energy through different materials."
+   ]
+  ],
+  "commits": {
+   "project": "4935f71d9b05e4cb1fd54e1572e89f05b5fb422c",
+   "harness": "f35b57906b2165e6313a54f313ee34afdfac8ccc"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "6A",
+  "version": "26.11.15.1",
+  "date": "Nov 15",
+  "title": "Climbing and damage.",
+  "summary": "Climbing is real physics now: your arms carry your body and your grip can tire. Players have health, with hit haptics.",
+  "items": [
+   [
+    "NEW",
+    "Physics climbing: arm strength and grip endurance matter."
+   ],
+   [
+    "NEW",
+    "Health: 20 HP for everyone, with hit haptics."
+   ],
+   [
+    "FEEL",
+    "Ragdolls move like real bodies."
+   ]
+  ],
+  "commits": {
+   "project": "a812e31c1dcf422becf2621b5f5520ecbc36ab44",
+   "harness": "fb35b476e462e746c388148c0135a4e13ca55a8b"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "5B",
+  "version": "26.11.14.3",
+  "date": "Nov 14",
+  "title": "Aurelion's grand hall.",
+  "summary": "Aurelion's base gets a warmer grand hall with a reception desk, Town Hall signs, and skywalks you can walk through.",
+  "items": [
+   [
+    "NEW",
+    "Aurelion's grand hall: wood, stone and gold, with a reception desk."
+   ],
+   [
+    "NEW",
+    "Town Hall information boards."
+   ],
+   [
+    "NEW",
+    "Skywalks you can walk on and through."
+   ],
+   [
+    "PERF",
+    "The tower's base is only drawn up close."
+   ]
+  ],
+  "commits": {
+   "project": "144b7260116ab487e8fcfb255a494a7dd508c8b1",
+   "harness": "7e430d69bdcbac7936a6db66a18908aa5bc16d7a"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "5A",
+  "version": "26.11.14.2",
+  "date": "Nov 14",
+  "title": "Fire you can hear.",
+  "summary": "Fire powers get their sounds, and effects warm up during loading so the first cast doesn't stutter.",
+  "items": [
+   [
+    "NEW",
+    "Fire sounds: whooshes, crackles and impacts."
+   ],
+   [
+    "PERF",
+    "Fire effects pre-warm, so the first cast doesn't hitch."
+   ],
+   [
+    "FEEL",
+    "Merged hands charge straight to a mega fireball."
+   ]
+  ],
+  "commits": {
+   "project": "db52b513fede28c86b5b48cef6e2723be133d97a",
+   "harness": "b63c399fd89877f726b60c8826ec62998f74e232"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "4C",
+  "version": "26.11.14.1",
+  "date": "Nov 14",
+  "title": "Faster loading.",
+  "summary": "The world loads faster behind the loading screen, and props never spawn inside you or balanced on an edge.",
+  "items": [
+   [
+    "PERF",
+    "Faster world loading."
+   ],
+   [
+    "FIX",
+    "Fixed a hang while loading."
+   ],
+   [
+    "FIX",
+    "Props never spawn inside players or on a knife edge."
+   ]
+  ],
+  "commits": {
+   "project": "981115908b885676ae47aa9837167e08d60b6c86",
+   "harness": "183cfb1f5063401c8a6da768a9c41e047d789c67"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.13.4",
+  "version": "26.11.13.4",
+  "date": "Nov 13",
+  "title": "Materials that behave.",
+  "summary": "Every surface has a real material now: stone bounces like measured rock and an axe chops wood.",
+  "items": [
+   [
+    "NEW",
+    "One material system for everything: bounce, weight and sound."
+   ],
+   [
+    "FEEL",
+    "Stone bounces like real rock; an axe bites wood with a chop."
+   ],
+   [
+    "FIX",
+    "Feet no longer pigeon-toe when you crouch."
+   ]
+  ],
+  "commits": {
+   "project": "c6b04b3c0b585fb82ca6a2ad90e7ae1c4c1d8297",
+   "harness": "f10a8341bd924e8a33c7a13d3c5c860c478b8399"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.13.3",
+  "version": "26.11.13.3",
+  "date": "Nov 13",
+  "title": "Less flicker.",
+  "summary": "A photosensitivity pass on overlays and the express lift.",
+  "items": [
+   [
+    "FIX",
+    "Text overlays no longer flicker against their backing."
+   ],
+   [
+    "FIX",
+    "The express lift's floor no longer flickers."
+   ]
+  ],
+  "commits": {
+   "project": "d75ecab211764979d7bc53cf37280ce021538c44",
+   "harness": "ffb37b7c5a0e4c58e400d6675f1912839c762591"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.13.2",
+  "version": "26.11.13.2",
+  "date": "Nov 13",
+  "title": "Firebending.",
+  "summary": "The fire power arrives: palm fireballs, two-handed mega balls and co-op charging with a friend. The river moves south to make room for the city.",
+  "items": [
+   [
+    "NEW",
+    "Fire power: palm fireballs, two-handed mega balls, co-op charging."
+   ],
+   [
+    "FEEL",
+    "A ready fireball you don't throw rests in your palm."
+   ],
+   [
+    "NEW",
+    "The river and interstate moved south."
+   ],
+   [
+    "PERF",
+    "Fire effects draw far less overdraw."
+   ],
+   [
+    "FIX",
+    "Nothing above ground draws through the ground."
+   ]
+  ],
+  "commits": {
+   "project": "27d8b1336beea83c7f096608e56b00cc9fdf55a5",
+   "harness": "6f5c56514ed3ab213330b911b13ffe1ff3e1d77c"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.12.1",
+  "version": "26.11.12.1",
+  "date": "Nov 12",
+  "title": "The city grows.",
+  "summary": "Construction sites fill the unbuilt parts of the city, flying cars follow 3D sky lanes, and the windows stop flickering.",
+  "items": [
+   [
+    "NEW",
+    "Construction sites on every unbuilt city section."
+   ],
+   [
+    "NEW",
+    "Flying cars follow 3D sky traffic lanes."
+   ],
+   [
+    "NEW",
+    "Sky entrances and skywalks."
+   ],
+   [
+    "FIX",
+    "City windows no longer flicker as you move."
+   ],
+   [
+    "FEEL",
+    "Desktop: air strafe on by default."
+   ]
+  ],
+  "commits": {
+   "project": "de116ab017cdd771b4b1a046da7ee09d1287bc8f",
+   "harness": "9144c97c2eaac4c8d608594dfd8d8ec4107c3ffa"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.11.1",
+  "version": "26.11.11.1",
+  "date": "Nov 11",
+  "title": "Flight joins every power.",
+  "summary": "Flight becomes an add-on you can stack with any main power. The power list is trimmed and the game runs smoother.",
+  "items": [
+   [
+    "NEW",
+    "Flight stacks with your main power."
+   ],
+   [
+    "FEEL",
+    "Powers trimmed: ice is part of water; nature and shield are out for now."
+   ],
+   [
+    "FEEL",
+    "Arm-swing running needs the left stick pushed all the way."
+   ],
+   [
+    "FEEL",
+    "Heavy things you set down rest on the surface."
+   ],
+   [
+    "PERF",
+    "Desktop frame cap of 120 by default, and fewer hitches on your first swing."
+   ],
+   [
+    "FIX",
+    "World signs are crisp holo boards."
+   ]
+  ],
+  "commits": {
+   "project": "7b20031581cbfa6d8f1841c21032676733eb9116",
+   "harness": "06786426bad57b428e662b06bf7c423bf1f816ae"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.10.2",
+  "version": "26.11.10.2",
+  "date": "Nov 10",
+  "title": "Shadows setting, safer strobe.",
+  "summary": "Pick your shadow quality, the gentle strobe can never flash too fast, and the wrist menu works mid-fall.",
+  "items": [
+   [
+    "NEW",
+    "Settings ▸ Graphics ▸ Shadows: off, low, medium or high, applied live."
+   ],
+   [
+    "FIX",
+    "Gentle strobe mode never flashes 3 or more times a second."
+   ],
+   [
+    "FIX",
+    "The wrist menu works while you fall or move fast."
+   ]
+  ],
+  "commits": {
+   "project": "a5ddeabc14576a2fafe052175624772c0462c2d8",
+   "harness": "18dbaefb41cc6ac064c2a2b3c9f0908a0f711c88"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.10.1",
+  "version": "26.11.10.1",
+  "date": "Nov 10",
+  "title": "Real weights.",
+  "summary": "Props weigh what the real things weigh, held props stay with your hand, and a batch of small fixes.",
+  "items": [
+   [
+    "FEEL",
+    "Props use real-world weights."
+   ],
+   [
+    "FIX",
+    "A held prop no longer flings ahead of your hand on a hitch."
+   ],
+   [
+    "FIX",
+    "The spleef shovel's blade points along the stick."
+   ],
+   [
+    "FIX",
+    "Lift buttons and floor numbers no longer overlap."
+   ],
+   [
+    "FIX",
+    "The lobby display glass is solid."
+   ]
+  ],
+  "commits": {
+   "project": "1df0ab45b86e3c30df3317c2669743a570e5dd39",
+   "harness": "62a417c062c495c66edfab10544a0292765cbb0c"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.9.2",
+  "version": "26.11.9.2",
+  "date": "Nov 9",
+  "title": "SONIC-1 moves to the Armory.",
+  "summary": "SONIC-1, its cell bench and a holster test spot now live in the Armory. Big meshes get detail levels.",
+  "items": [
+   [
+    "NEW",
+    "SONIC-1 station, cell bench and holster spot in the Armory."
+   ],
+   [
+    "FIX",
+    "The robot arm can't press its own claw button any more."
+   ],
+   [
+    "PERF",
+    "Large meshes switch to lighter detail levels at a distance; the floating motes are far cheaper."
+   ]
+  ],
+  "commits": {
+   "project": "3c7fa2db7c0ab8195586a11fc83cedf3f37c2c6a",
+   "harness": "9609d2b5a8d2e4da2cd5fe7b397d48314dc45d99"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.9.1",
+  "version": "26.11.9.1",
+  "date": "Nov 9",
+  "title": "The web-shooter.",
+  "summary": "Web strands and web balls fire from your wrist. Grip no longer twists your hand, and the lobby gets its display case back.",
+  "items": [
+   [
+    "NEW",
+    "Web-shooter: strands and balls fire from the underside of your wrist."
+   ],
+   [
+    "FIX",
+    "Your hand no longer rotates when you squeeze grip."
+   ],
+   [
+    "NEW",
+    "The lobby's glass display case is back, with SONIC-1 inside."
+   ],
+   [
+    "NEW",
+    "A soccer pitch."
+   ],
+   [
+    "PERF",
+    "Fewer draw calls in the lobby."
+   ]
+  ],
+  "commits": {
+   "project": "2b81d1f06a2f118d0cc31dbe57105da719be8c9e",
+   "harness": "e2f5c107dd6f19fa1af09c1c93697f492011b68f"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.8.8",
+  "version": "26.11.8.8",
+  "date": "Nov 8",
+  "title": "SONIC-1 fires.",
+  "summary": "A working sonic cannon arrives in the physics playground. Hold to charge, and it fires by itself at full charge.",
+  "items": [
+   [
+    "NEW",
+    "SONIC-1: hold to charge, fires at full charge, let go early to power down."
+   ],
+   [
+    "NEW",
+    "Swappable 10-charge power cells."
+   ],
+   [
+    "FEEL",
+    "Real recoil and knockback, modelled on a .50 pistol."
+   ],
+   [
+    "NEW",
+    "Sonic blasts hit other players in multiplayer."
+   ]
+  ],
+  "commits": {
+   "project": "54efef0480fc5f8ebbf18c8e62ccf5d6064b2601",
+   "harness": "32e1654b2b93f0ef685523828a167f85d61a5b4f"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.8.7",
+  "version": "26.11.8.7",
+  "date": "Nov 8",
+  "title": "SONIC-1 on display.",
+  "summary": "The lobby's display case gets the real SONIC-1 model, plus fixes from the first VR playtest.",
+  "items": [
+   [
+    "NEW",
+    "The lobby display case holds the real SONIC-1 model."
+   ],
+   [
+    "FIX",
+    "VR fixes from the first headset playtest."
+   ]
+  ],
+  "commits": {
+   "project": "c42adc3357905eabd9320c0668efd1655d29a825",
+   "harness": "e56aff3e7bd17b8a5a3467051f0706ad99f22bbb"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.8.5",
+  "version": "26.11.8.5",
+  "date": "Nov 8",
+  "title": "Updater fixes.",
+  "summary": "A small follow-up to the first self-updating release.",
+  "items": [
+   [
+    "FIX",
+    "Installer and updater fixes."
+   ]
+  ],
+  "commits": {
+   "project": "b046e2817fcd80611c4e18f2916068cd38d35c81",
+   "harness": "bd9f65c60543cc643d958da2f19af9b957e3952b"
+  }
+ },
+ {
+  "game": "LUMEN",
+  "patch": "11.8.2",
+  "version": "26.11.8.2",
+  "date": "Nov 8",
+  "title": "LUMEN updates itself.",
+  "summary": "The first release with the built-in updater. New versions now download in the background and install when you next start.",
+  "items": [
+   [
+    "NEW",
+    "LUMEN updates itself — no new installer for each release."
+   ]
+  ],
+  "commits": {
+   "project": "b046e2817fcd80611c4e18f2916068cd38d35c81",
+   "harness": "bd9f65c60543cc643d958da2f19af9b957e3952b"
+  }
+ }
+]

@@ -73,7 +73,7 @@ func _make_deck(i: int) -> Dictionary:
 	return d
 
 func _label(at: Vector3, size: int) -> Label3D:
-	var l := Label3D.new(); l.pixel_size = 0.0012; l.font_size = size; l.outline_size = 8
+	var l := Label3D.new(); l.pixel_size = 0.0012; l.font_size = size; l.outline_size = 8; TextBoard.board(l)
 	l.position = at; l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
 	return l
 
@@ -83,7 +83,7 @@ func _btn(text: String, at: Vector3, col: Color, cb: Callable, r := 0.014) -> vo
 	b.cap_r = r; b.bare = true; b.color = col; b.position = at - Vector3(0, 0.055, 0)    # cap top ≈ 1 cm proud of the face
 	b.set_meta("label", text)
 	add_child(b); b.pressed.connect(func(): _press(cb))
-	var l := Label3D.new(); l.text = text; l.pixel_size = 0.0005; l.font_size = 24; l.outline_size = 6
+	var l := Label3D.new(); l.text = text; l.pixel_size = 0.0005; l.font_size = 24; l.outline_size = 6; TextBoard.board(l)
 	l.position = at + Vector3(0, 0.035, 0); l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
 
 func _press(cb: Callable) -> void:

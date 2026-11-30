@@ -48,6 +48,7 @@ func is_xr_class(xr_name:  String) -> bool:
 var hand_velocity := Vector3.INF          ## set by the owner each tick (collision_hand: its controller's velocity)
 var _pushed_tick := {}
 var _pushed_frame := -1
+var last_block := []                      ## (test-only) [physics frame, collider name, collider layer, move length] of the last block
 func move_and_slide(move : Vector3) -> ForceBodyCollision:
 	# Make sure this is off or weird shit happens...
 	sync_to_physics = false
@@ -74,6 +75,8 @@ func move_and_slide(move : Vector3) -> ForceBodyCollision:
 		# Save the collision information
 		if not ret:
 			ret = ForceBodyCollision.new()
+		# (wristmenu3-1109, test-only read by xr_probe: what last held this body back — physics frame, collider, its layer, the move)
+		last_block = [Engine.get_physics_frames(), str(collider.name) if collider else "", (collider as CollisionObject3D).collision_layer if collider is CollisionObject3D else -1, snappedf(move.length(), 0.001)]
 
 		ret.collider = collider
 		ret.position = postion
@@ -91,6 +94,8 @@ func move_and_slide(move : Vector3) -> ForceBodyCollision:
 		# 5 m/s slap, the boulder barely notices.
 		if push_bodies:
 			var body := collider as RigidBody3D
+			# (proxy8e-1123) a gun's HAND SKIN (hand_skin.gd: the fine colliders on a kinematic follower) — the push lands on its gun
+			if body == null and collider is Object and (collider as Object).has_meta("skin_of"): body = (collider as Object).get_meta("skin_of") as RigidBody3D
 			if body and not body.freeze and not _pushed_tick.has(body.get_instance_id()):
 				_pushed_tick[body.get_instance_id()] = true           # ONE push per body per tick (the slides of one move
 				                                                      # don't see its velocity change — 3× impulses, measured)

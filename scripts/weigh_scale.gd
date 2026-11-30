@@ -30,13 +30,13 @@ func _ready() -> void:
 	var dark := StandardMaterial3D.new(); dark.albedo_color = Color(0.05, 0.06, 0.07)
 	face.mesh = fm; face.material_override = dark; face.position = Vector3(0, 1.4, -SIZE.y * 0.5 - 0.06)
 	add_child(face); Solid.box(face)
-	_label = Label3D.new(); _label.font_size = 96; _label.pixel_size = 0.0022; _label.outline_size = 0
+	_label = Label3D.new(); _label.font_size = 80; _label.pixel_size = 0.0022; _label.outline_size = 0; TextBoard.mounted(_label, face)
 	_label.modulate = Color(0.45, 1.0, 0.6); _label.position = face.position + Vector3(0, 0.02, 0.03)
 	add_child(_label)
-	_sub = Label3D.new(); _sub.font_size = 40; _sub.pixel_size = 0.0022; _sub.outline_size = 0
+	_sub = Label3D.new(); _sub.font_size = 40; _sub.pixel_size = 0.0022; _sub.outline_size = 0; TextBoard.mounted(_sub, face)
 	_sub.modulate = Color(0.45, 1.0, 0.6, 0.75); _sub.position = face.position + Vector3(0, -0.1, 0.03)
 	add_child(_sub)
-	var cap := Label3D.new(); cap.text = "STAND ON ME"; cap.font_size = 36; cap.pixel_size = 0.0022; cap.outline_size = 8
+	var cap := Label3D.new(); cap.text = "STAND ON ME"; cap.font_size = 36; cap.pixel_size = 0.0022; cap.outline_size = 8; TextBoard.board(cap)
 	cap.position = face.position + Vector3(0, 0.24, 0.03); add_child(cap)
 	_show(0.0)
 

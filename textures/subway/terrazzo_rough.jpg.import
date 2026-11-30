@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bjy1sx1rla11"
-path="res://.godot/imported/terrazzo_rough.jpg-74223d0427560e7f3c70b3dc2f17bcc9.ctex"
+path.s3tc="res://.godot/imported/terrazzo_rough.jpg-74223d0427560e7f3c70b3dc2f17bcc9.s3tc.ctex"
+path.etc2="res://.godot/imported/terrazzo_rough.jpg-74223d0427560e7f3c70b3dc2f17bcc9.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/terrazzo_rough.jpg"
-dest_files=["res://.godot/imported/terrazzo_rough.jpg-74223d0427560e7f3c70b3dc2f17bcc9.ctex"]
+dest_files=["res://.godot/imported/terrazzo_rough.jpg-74223d0427560e7f3c70b3dc2f17bcc9.s3tc.ctex", "res://.godot/imported/terrazzo_rough.jpg-74223d0427560e7f3c70b3dc2f17bcc9.etc2.ctex"]
 
 [params]
 

@@ -22,7 +22,7 @@ func build(window_mat: Material) -> void:
 	var rng := RandomNumberGenerator.new(); rng.seed = SEED
 	var asphalt := StandardMaterial3D.new(); asphalt.albedo_color = Color(0.16, 0.16, 0.17); asphalt.roughness = 0.95
 	var g := _box(self, Vector3(34, 0.2, 86), Vector3(105, -0.14, 29), asphalt)       # ground east of the main grid (from x 88: the main ground ends there)
-	g.set_meta("surface", "stone")
+	g.set_meta("surface", "asphalt")                                                    # (DK-96) an asphalt ground
 	for x in COLS:
 		for z in ROWS:
 			var core: bool = abs(x - 97.0) < 1.0 and z < 40.0 and z > 0.0
@@ -32,7 +32,7 @@ func build(window_mat: Material) -> void:
 			towers.append({"c": Vector3(x, 0, z), "s": Vector3(FOOT, h, FOOT), "col": col})
 	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
 	mm.mesh = BoxMesh.new(); mm.instance_count = towers.size()
-	var sb := StaticBody3D.new(); sb.name = "DowntownTowers"; sb.set_meta("surface", "stone"); sb.set_meta("city", true); add_child(sb)
+	var sb := StaticBody3D.new(); sb.name = "DowntownTowers"; sb.set_meta("surface", "concrete"); sb.set_meta("city", true); add_child(sb)
 	for i in towers.size():
 		var t: Dictionary = towers[i]
 		var c: Vector3 = t.c + Vector3(0, t.s.y * 0.5, 0)

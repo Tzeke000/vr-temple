@@ -3,7 +3,8 @@ extends RefCounted
 ##   STRAND  = three thin fibres TWISTED round each other (a braided line, like real multi-fibre silk / Insomniac's web
 ##             lines), drawn along a SAGGING curve: slack rope hangs in a parabola (the catenary's small-sag form — sag
 ##             depth d from the slack s: arc ≈ L + 8d²/3L ⇒ d = √(3·L·s/8)), a loaded rope runs almost straight. One
-##             ImmediateMesh per strand, 3 × ≤18 rings × 4 sides (≈ 430 tris), rebuilt only while it's visible.
+##             indexed ArrayMesh per strand (DK-60; was an ImmediateMesh), 3 × ≤18 rings × 4 sides (≈ 430 tris), rebuilt only
+##             while it's visible (and, for hanging strands, only when it moved — web_strands.gd _same_draw).
 ##             Shader: translucent milky white, a soft sheen that moves with the view (silk's glint), faint banding along the
 ##             fibres; the tube WIDENS with distance to ≥ ~1 px (a 4 mm line is sub-pixel past ~5 m and would shimmer in VR).
 ##   BLOB    = a flattened lumpy splat + radial threads (a web-ball impact), one shared mesh, per-instance fade.
@@ -100,7 +101,7 @@ static func blob_material() -> ShaderMaterial:
 ## a strand node (top-level, world space). update_strand() draws it.
 static func make_strand(parent: Node) -> MeshInstance3D:
 	var mi := MeshInstance3D.new(); mi.top_level = true
-	mi.mesh = ImmediateMesh.new()
+	mi.mesh = ArrayMesh.new()                 # (DK-60) indexed, rebuilt from packed arrays — was an ImmediateMesh (4 calls/vertex)
 	mi.material_override = strand_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.extra_cull_margin = 2.0
@@ -126,8 +127,13 @@ static func lowest_y(from: Vector3, to: Vector3, slack := 0.0, floor_y := -INF) 
 	return lo
 
 static func update_strand(mi: MeshInstance3D, from: Vector3, to: Vector3, slack := 0.0, alpha := 1.0, twist0 := 0.0, floor_y := -INF) -> void:
-	var im: ImmediateMesh = mi.mesh
-	im.clear_surfaces()
+	# (DK-60, Zeke VR 11-08 "lag after many webs") the SAME strand as before — FIBRES × (n_seg+1) rings × SIDES, each ring
+	# vertex on the fibre's centre line with its outward normal (the shader pushes it out by uv2.x = FIBRE_R) — but INDEXED:
+	# each ring vertex is computed once (was 6× per quad, through 4 ImmediateMesh calls each), the triangle list is cached per
+	# n_seg. Measured ~400 µs → see --nettest=webmany "one strand redraw".
+	var am := mi.mesh as ArrayMesh
+	if am == null: am = ArrayMesh.new(); mi.mesh = am
+	am.clear_surfaces()
 	var span := from.distance_to(to)
 	if span < 0.02 or alpha <= 0.01:
 		mi.visible = false; return
@@ -141,28 +147,44 @@ static func update_strand(mi: MeshInstance3D, from: Vector3, to: Vector3, slack 
 	var n_seg: int = clampi(int(span * 1.2) + 4, 4, 18)
 	var side := dir.cross(Vector3.UP); if side.length() < 0.1: side = dir.cross(Vector3.RIGHT)
 	side = side.normalized(); var up := side.cross(dir).normalized()
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nv: int = FIBRES * (n_seg + 1) * SIDES
+	var verts := PackedVector3Array(); verts.resize(nv)
+	var norms := PackedVector3Array(); norms.resize(nv)
+	var uvs := PackedVector2Array(); uvs.resize(nv)
+	var uv2s := PackedVector2Array(); uv2s.resize(nv); uv2s.fill(Vector2(FIBRE_R, 0.0))
+	var w := 0
 	for f in FIBRES:
 		var ph0: float = TAU * f / FIBRES + twist0
-		var prev_ring := []
 		for k in n_seg + 1:
 			var t := float(k) / n_seg
 			var c: Vector3 = from.lerp(to, t) + down * (4.0 * sag * t * (1.0 - t))
 			if c.y < floor_y: c.y = floor_y
 			var ph: float = ph0 + TAU * TWIST_PER_M * span * t
-			var off: Vector3 = (side * cos(ph) + up * sin(ph)) * BUNDLE_R * (0.35 + 0.65 * sin(PI * clamp(t * 6.0, 0.0, 1.0)))   # fibres meet at the ends
-			var ring := []
+			var p: Vector3 = c + (side * cos(ph) + up * sin(ph)) * BUNDLE_R * (0.35 + 0.65 * sin(PI * clamp(t * 6.0, 0.0, 1.0)))   # fibres meet at the ends
+			var uv := Vector2(0.0, t * span)
 			for s in SIDES:
 				var a: float = TAU * s / SIDES + ph
-				ring.append([c + off, (side * cos(a) + up * sin(a)), t * span])
-			if k > 0:
-				for s in SIDES:
-					var s2 := (s + 1) % SIDES
-					for v in [prev_ring[s], ring[s], ring[s2], prev_ring[s], ring[s2], prev_ring[s2]]:
-						im.surface_set_normal(v[1]); im.surface_set_uv(Vector2(0.0, v[2])); im.surface_set_uv2(Vector2(FIBRE_R, 0.0))
-						im.surface_add_vertex(v[0])
-			prev_ring = ring
-	im.surface_end()
+				verts[w] = p; norms[w] = side * cos(a) + up * sin(a); uvs[w] = uv
+				w += 1
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts; arr[Mesh.ARRAY_NORMAL] = norms; arr[Mesh.ARRAY_TEX_UV] = uvs; arr[Mesh.ARRAY_TEX_UV2] = uv2s
+	arr[Mesh.ARRAY_INDEX] = _strand_indices(n_seg)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+
+static var _strand_idx := {}
+## the triangle list of a strand with n_seg segments (the order the old ImmediateMesh emitted: per fibre, per segment, per side)
+static func _strand_indices(n_seg: int) -> PackedInt32Array:
+	if _strand_idx.has(n_seg): return _strand_idx[n_seg]
+	var idx := PackedInt32Array()
+	for f in FIBRES:
+		var base: int = f * (n_seg + 1) * SIDES
+		for k in range(1, n_seg + 1):
+			var pr: int = base + (k - 1) * SIDES; var rr: int = base + k * SIDES
+			for s in SIDES:
+				var s2: int = (s + 1) % SIDES
+				idx.append_array(PackedInt32Array([pr + s, rr + s, rr + s2, pr + s, rr + s2, pr + s2]))
+	_strand_idx[n_seg] = idx
+	return idx
 
 ## the web-ball splat: a lumpy flattened dome (r ≈ 7 cm) + 7 radial threads; +Z = out of the surface. One shared mesh.
 static func blob_mesh() -> ArrayMesh:

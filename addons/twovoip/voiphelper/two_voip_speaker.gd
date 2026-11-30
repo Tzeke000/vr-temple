@@ -29,7 +29,7 @@ var playbackpausedonmark = false
 var lastemittedaudiobufferpitchscale = 1.0
 var runninglagtimeminimum = -1.0
 
-## CATCH-UP WITHOUT A PITCH SHIFT (VR Iris 10-31, open list 10-29: "your voice pitches UP when my game catches up after a
+## CATCH-UP WITHOUT A PITCH SHIFT (LUMEN 10-31, open list 10-29: "your voice pitches UP when my game catches up after a
 ## stall"). Stock TwoVoIP drained a backlog by playing at pitch_scale 1.4 (a fifth higher, ~2 s after a 1 s hitch) and
 ## stretched a short buffer at 0.7. Now the decoder is only fed up to the lag target; packets past that wait here, and when
 ## the whole lag (decoded + held + output latency) goes past target + tolerance the OLDEST held packets are dropped back to

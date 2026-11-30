@@ -48,7 +48,7 @@ func _process(delta: float) -> void:
 	_ensure()
 	if not is_instance_valid(_label) or _label.get_parent() != cam:
 		if is_instance_valid(_label): _label.queue_free()
-		_label = Label3D.new(); _label.pixel_size = 0.0006; _label.font_size = 28; _label.outline_size = 6
+		_label = Label3D.new(); _label.pixel_size = 0.0006; _label.font_size = 28; _label.outline_size = 6; TextBoard.exempt(_label, "debug")
 		_label.no_depth_test = true; _label.fixed_size = false; _label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP; _label.modulate = Color(0.85, 1.0, 0.9)
 		_label.position = Vector3(-0.32, 0.17, -0.6)

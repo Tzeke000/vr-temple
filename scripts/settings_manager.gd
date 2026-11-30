@@ -1,4 +1,6 @@
 extends Node
+const XrRender := preload("res://scripts/xr_render.gd")
+const ShadowQ := preload("res://scripts/shadow_quality.gd")   ## (shadows-1110) Settings ▸ Graphics ▸ Shadows   ## (xrfix-1104) render scale + foveation in VR
 ## Settings — one autoload ("Settings"), persisted to user://settings.cfg.
 ## Rigs/world read values with Settings.get_value(section, key) and listen to `changed`.
 ## Everything applies LIVE (no restart).
@@ -16,27 +18,37 @@ const BUSES := ["Music", "SFX", "Voice"]
 
 ## section -> key -> default
 const DEFAULTS := {
-	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle", "avatar_public": "base_male", "strength": 1.0, "owned_offered": false, "units": "lb", "arm_scale": 1.0, "wingspan_m": 0.0, "weight_kg": 0.0},   ## weight_kg (10-31): YOUR real weight; 0 = the avatar physique's   ## units: lb | kg (10-27 spec: the scale defaults to pounds)
+	"profile": {"name": "Zeke", "height_m": 1.74, "avatar": "kyle", "avatar_public": "base_male", "strength": 1.0, "owned_offered": false, "units": "lb", "arm_scale": 1.0, "wingspan_m": 0.0, "weight_kg": 0.0, "body_size": "AUTO", "match_height": false,
+		"stand_eye_m": 0.0, "crouch_eye_m": 0.0, "kneel_eye_m": 0.0, "sit_floor_eye_m": 0.0, "shoulder_w_m": 0.0, "shoulder_drop_m": 0.0, "shoulder_fwd_m": 0.0, "arm_len_m": 0.0},   ## match_height (avatarscale-1105): false = the avatar's OWN height (tracking scale), true = resized to me   ## weight_kg (10-31): YOUR real weight; 0 = the avatar physique's   ## units: lb | kg (10-27 spec: the scale defaults to pounds)
 	"audio": {"master": 0.8, "music": 0.8, "sfx": 0.8, "voice": 1.0,
-		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05, "mic_device": "Default", "mic_gain": 1.0, "dj_device": "Default", "artnet_in": false,
-		"iris_comm": true, "iris_comm_db": -14.0},   ## (10-30) Iris's in-ear comm when she's out of earshot (remote_avatar.gd) — on + quiet
-	"graphics": {"render_scale": 1.0, "auto_quality": true, "msaa": 2, "vsync": true, "max_fps": 0, "window_mode": "windowed", "ui_scale": 1.0, "mirror_quality": "medium", "vr_hz": 90.0, "fov": 90.0,
-		"preset": "auto", "renderer": "auto", "gpu_seen": "", "auto_pick": ""},   ## (11-02) GPU auto-detect: gpu_profile.gd + auto_graphics() below
-	"boot": {"last_load_s": 0.0, "loads_ok": 0},  ## (11-02) the loading screen's "last time this took ~N s" (client_load.gd)
+		"mic_on": true, "voice_mode": "open", "vox_threshold": 0.05, "mic_device": "auto", "mic_gain": 1.0, "dj_device": "Default", "artnet_in": false,
+		"iris_comm": true, "iris_comm_db": -14.0, "iris_comm_radio": true},   ## (irisbody-1105) …as a radio (radio_fx.gd) · (10-30) Iris's in-ear comm when she's out of earshot (remote_avatar.gd) — on + quiet
+	"graphics": {"render_scale": 1.0, "auto_quality": true, "msaa": 2, "vsync": true, "max_fps": 120, "window_mode": "windowed", "ui_scale": 1.0, "mirror_quality": "medium", "foveation": "smooth", "vr_hz": 90.0, "fov": 90.0,
+		"preset": "auto", "renderer": "auto", "gpu_seen": "", "auto_pick": "", "sky_lane_lights": false,
+		"shadows": "medium", "vehicle_mirrors": "low"},   ## vehicle_mirrors (mirrors9b-1124): off | low | medium — the rider's own bike mirrors (vehicle_mirrors.gd)   ## shadows (shadows-1110): off | low | medium | high — shadow_quality.gd   ## (11-02) GPU auto-detect: gpu_profile.gd + auto_graphics() below
+	"boot": {"last_load_s": 0.0, "loads_ok": 0, "last_warm_s": 0.0, "last_warm_jobs": 0},   ## (hitch2-1111) + the cover's WARMING phase: its length + deferred loads (the "N of M" / bar)  ## (11-02) the loading screen's "last time this took ~N s" (client_load.gd)
 	"comfort": {"haptics": 1.0, "locomotion": "smooth", "turn_mode": "snap", "snap_angle": 30.0, "smooth_turn_speed": 2.0,
-		"move_speed": 3.0, "vignette": true, "reduce_flashing": true, "fire_flicker": true, "physics_hold": true,
+		"speed_mult": 1.0, "vignette": true, "reduce_flashing": true, "strobe": "full", "fire_flicker": true, "physics_hold": true,
 		"web_mode": "swing",
-		"run_mode": "both", "run_dir": "blend", "run_needs_stick": true, "sprint_speed": 6.0, "floor_offset_m": 0.0},   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
-	"input": {"mouse_sens": 1.0, "invert_y": false, "key_turn": "smooth", "key_turn_speed": 120.0, "key_snap_angle": 45.0},   ## key_turn* (desktop-1103): the arrow keys turn you (player_flat.gd)
+		"run_mode": "both", "run_dir": "blend", "run_needs_stick": true, "floor_offset_m": 0.0, "floor_trim_m": 0.0, "floor_auto": true,
+		"dominant_eye": "right", "desk_scope": "toggle", "stick_crouch": true},   ## (7A) dominant_eye: the eye that looks through a SCOPE (VR) — left | right · desk_scope: right-click scope on desktop — toggle | hold · stick_crouch: right stick DOWN   ## (floor8b-1120) floor_trim_m: MY manual floor (wrist Calib ▸ Floor −1/+1 cm), ADDED to the session floor_offset_m — the auto prompt never touches it · floor_auto: the once-per-session floor prompt on/off crouches (BONELAB)   ## RUNNING (Zeke 10-26): both | armswing | joystick                     ## web slinging: "swing" (pendulum) or "pull" (the web reels you in — easier on the stomach)
+	"input": {"mouse_sens": 1.0, "invert_y": false, "key_turn": "smooth", "key_turn_speed": 120.0, "key_snap_angle": 45.0,
+		"air_strafe": true, "controls_notice": false,
+		"desk_swap_hands": false, "desk_chord_ms": 120.0, "desk_charge": "hold", "desk_grip": "hold",
+		"desk_control": "hold", "desk_flick": "hold", "desk_dash": "tap", "desk_earth_hold_range": false},   ## desk_* (deskcore8f-1122, 8F desktop powers — desk_bend.gd; Settings ▸ Controls ▸ Powers): swap hands (LMB = right) · the both-hands chord window ms (80–250) · charge hold | click · grip / control / flick hold | toggle · Shift-tap earth Dash tap | off · earth Q/E prefer the Hold power over the hand grab   ## air_strafe + controls_notice (deskctl-1111): see player_flat _air_control / Keybinds
+	"keys": Keybinds.DEFAULTS,   ## (deskctl-1111) desktop keybinds: action → "E" / "Ctrl,C" / "Mouse1" (keybinds.gd; Settings ▸ Controls)   ## key_turn* (desktop-1103): the arrow keys turn you (player_flat.gd)
 	"social": {"speech_bubbles": false, "share_avatar": true, "personal_space": false},
 	"net": {"address": "", "port": 7777, "join_code": "", "admin_code": "", "tunnel_ok": ""},   ## tunnel_ok (friends2-1103): the private-network key the temple once let in (net.gd tunnel_hint)
 	"archery": {"rest_side": "draw_hand"},       ## arrow side: draw_hand (Zeke 10-26, thumb-draw) | bow_hand (Western 3-finger)
-	"powers": {"power": ""},                     ## my chosen superpower (powers.gd LIST) — the server still decides
+	"powers": {"power": "", "flight": false, "earth_jump": "launch"},   ## earth_jump (Zeke 11-16 12:5x): launch = a set launch speed | shove = the rising pillar pushes you
+	"water": {"skate_loops": true, "skate_view_roll": true},   ## (6C ice W8, Zeke Q4) real upside-down skating LOOPS + the VIEW rotating with the trail — default ON; either off = the comfort fallback (pitch ±60°, upright view, no inversion) for the headset A/B
+	"fire": {"linked_power": true},              ## (5A, Zeke 11-13) the jets' power: linked = both sticks move both hands' throttle; off = per hand    ## my chosen MAIN superpower (powers.gd LIST) + the flight ADD-ON (flystack-1110) — the server still decides
 	"setup": {"done": false, "version": 0, "skipped": false},   ## (friends-1103) the first-launch wizard (setup_wizard.gd)
 	"privacy": {"perf_reports": false, "perf_reports_asked": false},          ## (perf-1104) share an anonymous performance report (perf_report.gd) — OFF unless the player says yes
 }
 
 var _cfg := ConfigFile.new()
+var _started := false                  ## (xrfix-1104) _ready's first _apply_all is done (is_node_ready() is already true inside _ready)
 
 func _ready() -> void:
 	print("[version] %s" % BuildInfo.label())   # (bugpass-1104) which release this is, first line of every log
@@ -45,18 +57,58 @@ func _ready() -> void:
 		print("[settings] no saved settings yet — using defaults")
 		fresh_install = true
 	else:
-		if not _cfg.has_section_key("graphics", "preset"):
-			_cfg.set_value("graphics", "preset", "custom")   # (11-02) an install from before auto-detect: the player's own values stay
-		migrate_window_mode(_cfg)
-		if not _cfg.has_section_key("setup", "done"):
-			# (friends-1103) a player from before the wizard (Zeke, the tower): already set up — never shown it
-			_cfg.set_value("setup", "done", true); _cfg.set_value("setup", "version", SetupFlow.VERSION)
+		migrate_schema(_cfg)   # (updater-1107) [meta] schema=N, one step per change — unknown keys are always kept
+	if not fresh_install:   # (deskcore8f-1122) NEW key rows never steal a key the player already uses (CLASSIC T = left hand)
+		var have := {}
+		for a in Keybinds.DEFAULTS: if _cfg.has_section_key("keys", a): have[a] = str(_cfg.get_value("keys", a))
+		var add := Keybinds.fill_missing(have)
+		for a in add: _cfg.set_value("keys", a, add[a])
 	for section in DEFAULTS:
 		for key in DEFAULTS[section]:
 			if not _cfg.has_section_key(section, key):
 				_cfg.set_value(section, key, DEFAULTS[section][key])
+	if fresh_install: _cfg.set_value("meta", "schema", SCHEMA)   # a fresh file is already at the newest layout
 	if DisplayServer.get_name() != "headless": auto_graphics(GpuProfile.adapter())   # players (the server/bots draw nothing)
 	_apply_all()
+	_started = true
+
+## (updater-1107) SETTINGS SCHEMA — settings.cfg carries [meta] schema=N. Every change to the file's layout bumps SCHEMA and
+## appends ONE step to migrate_step (N-1 → N). Steps run once, in order, from the file's schema (none = 0 = before this
+## existed) up to SCHEMA. Keys this build doesn't know are NEVER erased (a rolled-back older build keeps a newer file's
+## keys, and a newer schema than ours is left as-is — only steps we know run). Returns the schema the file ends at.
+const SCHEMA := 4
+static func migrate_schema(cfg: ConfigFile) -> int:
+	var at := int(cfg.get_value("meta", "schema", 0))
+	while at < SCHEMA:
+		migrate_step(cfg, at + 1)
+		at += 1
+		cfg.set_value("meta", "schema", at)
+	return at
+
+static func migrate_step(cfg: ConfigFile, to: int) -> void:
+	match to:
+		1:   # every migration from before the schema existed (each was already idempotent, they ran on every load)
+			if not cfg.has_section_key("graphics", "preset"):
+				cfg.set_value("graphics", "preset", "custom")   # (11-02) an install from before auto-detect: the player's own values stay
+			migrate_window_mode(cfg)
+			migrate_foveation(cfg)
+			if not cfg.has_section_key("setup", "done"):
+				# (friends-1103) a player from before the wizard (Zeke, the tower): already set up — never shown it
+				cfg.set_value("setup", "done", true); cfg.set_value("setup", "version", SetupFlow.VERSION)
+		2:   # (fpscap-1111, Zeke 11-11 "it should be at like 120") desktop frame cap: 0 (= unlimited) was the old DEFAULT and
+			# no menu could choose it, so every saved 0 is the default, not a choice ⇒ the new default 120
+			if int(cfg.get_value("graphics", "max_fps", 0)) == 0: cfg.set_value("graphics", "max_fps", 120)
+		3:   # (deskctl-1111, DK-72) desktop keybinds. A player from before them learned T = left hand, Q = sit, X = delete: they
+			# keep that CLASSIC layout (nothing moves under their fingers) + a one-time notice about Settings ▸ Controls
+			for a in Keybinds.CLASSIC:
+				if not cfg.has_section_key("keys", a): cfg.set_value("keys", a, Keybinds.CLASSIC[a])
+			cfg.set_value("input", "controls_notice", true)
+		4:   # (mmb8f-1122, Zeke 11-22 21:2x: "middle mouse button becomes the power key") every saved file holds web_ball = Mouse3 (the
+			# defaults are written on first load) — the web ball is now the POWER KEY + Left click, and Mouse3 is the power key. A
+			# player who moved the web ball elsewhere keeps their key (it becomes power key + that key). Without this, fill_missing
+			# would see Mouse3 taken and leave the power key UNBOUND for every existing player. Guard: settings_schema_unit.
+			if cfg.has_section_key("keys", "web_ball") and str(cfg.get_value("keys", "web_ball")).strip_edges() == "Mouse3":
+				cfg.set_value("keys", "web_ball", Keybinds.DEFAULTS.web_ball)
 
 ## (desktop-1103) the old "Fullscreen (desktop)" checkbox → the window-mode choice (kept: fullscreen = borderless)
 static func migrate_window_mode(cfg: ConfigFile) -> void:
@@ -64,6 +116,15 @@ static func migrate_window_mode(cfg: ConfigFile) -> void:
 	if not cfg.has_section_key("graphics", "window_mode"):
 		cfg.set_value("graphics", "window_mode", "borderless" if bool(cfg.get_value("graphics", "fullscreen")) else "windowed")
 	cfg.erase_section_key("graphics", "fullscreen")
+
+## (foveation-1105) Zeke 11-05: foveation ON (smooth) by default. Every saved "off" dates from xrfix-1104's off-by-default
+## (11-04 → 11-05) and low/medium/high are the old names: once, they become the new choices; after that it's the player's.
+static func migrate_foveation(cfg: ConfigFile) -> void:
+	if cfg.has_section_key("graphics", "foveation_v"): return
+	if cfg.has_section_key("graphics", "foveation"):
+		var v := str(cfg.get_value("graphics", "foveation"))
+		cfg.set_value("graphics", "foveation", "max" if v == "high" or v == "max" else "smooth")
+	cfg.set_value("graphics", "foveation_v", 2)
 
 static func window_mode_of(v: Variant) -> int:
 	match str(v):
@@ -197,6 +258,12 @@ func _sync_renderer(api_now: String) -> void:
 	elif ov.driver != r or ov.auto: GpuProfile.write_override(renderer_override_path, r)
 
 ## the loading screen's timing memory (client_load.gd, when the cover comes off)
+## (hitch2-1111) the cover's warming phase this boot: seconds + deferred loads under it (next boot's "N of M" and bar)
+func record_warm(secs: float, jobs: int) -> void:
+	_cfg.set_value("boot", "last_warm_s", snappedf(secs, 0.1))
+	_cfg.set_value("boot", "last_warm_jobs", jobs)
+	_save()
+
 func record_load(secs: float) -> void:
 	_cfg.set_value("boot", "last_load_s", snappedf(secs, 0.1))
 	_cfg.set_value("boot", "loads_ok", int(get_value("boot", "loads_ok")) + 1)
@@ -227,8 +294,16 @@ func _save() -> void:
 ## user://calibration.cfg under the player's invite name (offline: their profile name) and restored on the next start /
 ## join, so a player calibrates the first time only. The wrist menu's Calib re-does it (and re-saves).
 const CALIB_PATH := "user://calibration.cfg"
-const CALIB_KEYS := [["profile", "height_m"], ["profile", "arm_scale"], ["profile", "wingspan_m"], ["comfort", "floor_offset_m"]]
+## (d7a-calib-1115) v2 adds the pose + shoulder keys (0 = never measured ⇒ the bodies fall back to today's crouch); the FLOOR left
+## the store — it is SESSION state now (rig_xr floor_session_start / user://floor_session.cfg): yesterday's floor on today's runtime
+## floor was the 2–6 in error. Old files still load (an old file's floor_offset_m is simply not restored; missing keys stay as they are).
+const CALIB_KEYS := [["profile", "height_m"], ["profile", "arm_scale"], ["profile", "wingspan_m"],
+	["profile", "stand_eye_m"], ["profile", "crouch_eye_m"], ["profile", "kneel_eye_m"], ["profile", "sit_floor_eye_m"],
+	["profile", "shoulder_w_m"], ["profile", "shoulder_drop_m"], ["profile", "shoulder_fwd_m"], ["profile", "arm_len_m"]]
 var calib_path := CALIB_PATH                        ## (unit tests point this elsewhere)
+## (floor8c-1120) the extra-tracker calibration (TrackerRoles): {"manual": {id: role}, "offsets": {role: [12 floats]}} — saved per
+## player in calibration.cfg as "trackers" (not a settings.cfg key: it belongs to the person, like the body numbers)
+var tracker_cal := {"manual": {}, "offsets": {}}
 
 ## "Zeke (remote)" / "Bee (412)" / " bee " → "bee": the same person, wherever they joined from
 static func calib_key(who: String) -> String:
@@ -254,6 +329,7 @@ func _calib_store() -> ConfigFile:
 func save_calibration(who: String) -> void:
 	var c := _calib_store(); var k := calib_key(who)
 	for sk in CALIB_KEYS: c.set_value(k, sk[1], get_value(sk[0], sk[1]))
+	c.set_value(k, "trackers", tracker_cal)
 	c.set_value(k, "saved", Time.get_datetime_string_from_system())
 	c.set_value("_live", "who", k)
 	c.save(calib_path)
@@ -267,10 +343,25 @@ func load_calibration(who: String) -> String:
 		"restore":
 			for sk in CALIB_KEYS:
 				if c.has_section_key(k, sk[1]): set_value(sk[0], sk[1], c.get_value(k, sk[1]))
+			var tv = c.get_value(k, "trackers", null)
+			if tv is Dictionary: tracker_cal = tv
 			c.set_value("_live", "who", k); c.save(calib_path)
 		"adopt": save_calibration(who)
 	print("[calib] %s: %s" % [k, d])
 	return d
+
+## (deskctl-1111) DESKTOP KEYBINDS — the writes (keybinds.gd keeps the reads; see Keybinds.bound_value for why they're here).
+## bind_key: `tok` becomes the action's key (add = an extra one); returns the other actions now sharing it, or ["reserved"]
+func bind_key(action: String, tok: String, add := false) -> Array:
+	var v := Keybinds.bound_value(action, tok, add)
+	if v == "": return ["reserved"]
+	set_value("keys", action, v)
+	return Keybinds.sharing(action, tok)
+
+## set_keys: a whole layout ("standard" = reset to defaults, "classic" = before 11-11)
+func set_keys(which: String) -> void:
+	var d := Keybinds.layout(which)
+	for a in d: set_value("keys", a, d[a])
 
 func reset_section(section: String) -> void:
 	for key in DEFAULTS.get(section, {}):
@@ -283,6 +374,7 @@ func _ensure_buses() -> void:
 			var idx := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(idx, b)
 			AudioServer.set_bus_send(idx, "Master")
+	load("res://scripts/sfx_duck.gd").ensure()   # (d7b-rest-1115) the Loud bus + sidechain ducks: speech > SFX/Music, guns/fire > Music
 
 ## Windowed / Borderless fullscreen / Exclusive fullscreen, live. (Back to windowed, the engine restores the window it had
 ## before fullscreen — on a start that was already fullscreen, the project's default window, centred.)
@@ -303,6 +395,8 @@ func _apply_all() -> void:
 
 func _apply(section: String, key: String, v: Variant) -> void:
 	match section:
+		"keys":
+			if _started: Keybinds.reload()            # (deskctl-1111) a rebind lands at once (start: the first read loads them)
 		"audio":
 			if not key in ["master", "music", "sfx", "voice"]: return
 			var bus := "Master" if key == "master" else key.capitalize()
@@ -313,9 +407,23 @@ func _apply(section: String, key: String, v: Variant) -> void:
 		"graphics":
 			var vp := get_viewport()
 			match key:
-				"render_scale": vp.scaling_3d_scale = clamp(float(v), 0.5, 2.0)
+				"render_scale":
+					# (xrfix-1104) in VR the 3D buffer is never scaled (a scaled one broke the headset view): the scale is the
+					# OpenXR swapchain size, set once at start — a change in VR is saved and applies next start (xr_session.gd)
+					if XrRender.headset(vp):
+						vp.scaling_3d_scale = 1.0
+						if not _started: XrRender.set_vr_resolution(float(v))
+						else: print("[settings] render scale %.2f saved — in VR it applies at the next start" % float(v))
+					else: vp.scaling_3d_scale = clamp(float(v), 0.5, 2.0)
+				"foveation":
+					if XrRender.headset(vp): XrRender.apply_foveation(vp, str(v))
 				"msaa": vp.msaa_3d = int(v) as Viewport.MSAA   # 0 off, 1 2x, 2 4x, 3 8x
-				"max_fps": Engine.max_fps = int(v)
+				"shadows": ShadowQ.set_level(str(v))           # (shadows-1110) live: sun/moon on/off, distance, atlas, mid-caster cull
+				# (fpscap-1111) a DESKTOP cap (vsync is the first limit; this is the backstop when vsync is off or ignored, so
+				# the GPU isn't burned on frames nobody sees). In VR OpenXR paces every frame ⇒ no engine cap there.
+				"max_fps":
+					if DisplayServer.get_name() != "headless":   # the dedicated server / bots keep world.gd's own tick cap
+						Engine.max_fps = 0 if XrRender.headset(vp) else int(v)
 				"vsync":
 					if DisplayServer.get_name() != "headless" and not vp.use_xr:      # in VR OpenXR paces frames
 						DisplayServer.window_set_vsync_mode(
@@ -327,5 +435,5 @@ func _apply(section: String, key: String, v: Variant) -> void:
 		"profile":
 			if key == "height_m" and has_node("/root/XRToolsUserSettings"):
 				get_node("/root/XRToolsUserSettings").player_height = float(v)
-			if key in ["avatar", "height_m", "avatar_public", "arm_scale"] and has_node("/root/Net"):
+			if key in ["avatar", "height_m", "avatar_public", "arm_scale", "match_height"] and has_node("/root/Net"):
 				get_node("/root/Net").send_look()

@@ -17,7 +17,7 @@ func _ready() -> void:
 	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(size.x, size.y, 0.025)
 	mi.mesh = bm; _mat = StandardMaterial3D.new(); _mat.roughness = 0.4
 	mi.material_override = _mat; add_child(mi); Solid.decor(mi)
-	var l := Label3D.new(); l.text = label_text; l.font_size = 40; l.pixel_size = 0.0016; l.outline_size = 6
+	var l := Label3D.new(); l.text = label_text; l.font_size = 40; l.pixel_size = 0.0016; l.outline_size = 6; TextBoard.mounted(l, self)
 	l.position = Vector3(0, 0, 0.016); add_child(l); _label = l
 	_refresh()
 

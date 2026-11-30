@@ -1,0 +1,1 @@
+../../scripts/brand.gd

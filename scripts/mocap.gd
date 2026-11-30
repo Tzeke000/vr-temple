@@ -3,7 +3,7 @@ extends Node
 ## research gestures_menus_mocap_2026-10-26 §3.3). Records, every physics tick (= the headset's refresh: 72/90/120 Hz):
 ## head, both palms, finger curl, and every LIVE full-body tracker (fbt.gd roles), origin-local, plus the XR origin itself
 ## (so walking/flying is root motion Blender can keep or drop). One JSON line per frame → user://mocap/take_<time>.jsonl
-## (Windows: %APPDATA%\Godot\app_userdata\VR Iris\mocap). Every take begins with a 2 s T-POSE prompt (calibration for the
+## (Windows: %APPDATA%\Godot\app_userdata\LUMEN\mocap). Every take begins with a 2 s T-POSE prompt (calibration for the
 ## retarget: tracker → bone offsets). Start/stop: the wrist panel's "Rec" button. A red ● REC shows in view while recording.
 
 var rig: Node3D
@@ -31,7 +31,7 @@ func start() -> void:
 		"calibration": "first 2 s = T-pose (arms out, feet together, facing forward)", "avatar": Settings.get_value("profile", "avatar")}))
 	rig.show_notice("REC — hold a T-pose for 2 s")
 	if _icon == null:
-		_icon = Label3D.new(); _icon.text = "● REC"; _icon.font_size = 40; _icon.pixel_size = 0.001; _icon.outline_size = 8
+		_icon = Label3D.new(); _icon.text = "● REC"; _icon.font_size = 40; _icon.pixel_size = 0.001; _icon.outline_size = 8; TextBoard.exempt(_icon, "hud")
 		_icon.modulate = Color(1, 0.2, 0.2); _icon.no_depth_test = true; _icon.position = Vector3(0.18, 0.16, -0.8)
 		rig.camera.add_child(_icon)
 	_icon.visible = true

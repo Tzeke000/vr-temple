@@ -370,7 +370,7 @@ func _ready() -> void:
 	var bi := AudioServer.get_bus_index("Music")
 	if bi == -1: return
 	var a := AudioEffectSpectrumAnalyzer.new(); a.fft_size = AudioEffectSpectrumAnalyzer.FFT_SIZE_1024; a.buffer_length = 0.1
-	AudioServer.add_bus_effect(bi, a); _an_idx = AudioServer.get_bus_effect_count(bi) - 1
+	_an_idx = load("res://scripts/sfx_duck.gd").add_pre_duck("Music", a)   # (d7b-rest-1115) BEFORE the speech/gunshot ducks: the wall follows the music
 
 ## 16 log-spaced bands 40 Hz … 16 kHz (the LED wall's spectrum bars)
 var _bands := []
@@ -415,6 +415,8 @@ func _show_down(c: Dictionary) -> void:
 
 func music_playing() -> bool:
 	if _decks_playing() or _own_fresh(): return true
+	var sm = get_tree().get_first_node_in_group("stage_mixer")          # (stage-1105) the song mixer plays on the Music bus
+	if sm and sm.playing(): return true
 	return Time.get_ticks_msec() / 1000.0 - _last_pkt < 1.5           # the TwoVoIP player never stops "playing" after a set ends
 
 func _decks_playing() -> bool:
@@ -432,6 +434,7 @@ func band(lo: float, hi: float) -> float:
 	return (m.x + m.y) * 0.5
 
 func _physics_process(delta: float) -> void:
+	_mixer_tick(delta)
 	if _own_fresh():                                     # I'm the DJ: read my own outgoing audio
 		_kick_mean = lerpf(_kick_mean, _own_low, clamp(delta * 1.5, 0.0, 1.0))
 		var hit0: float = clamp((_own_low - _kick_mean * 1.25) / max(_kick_mean, 1e-4), 0.0, 1.0)
@@ -451,3 +454,89 @@ func status() -> Dictionary:
 	var listening := []
 	for k in _decks: for o in _decks[k]: listening.append({"from": k, "playing": o.player.playing})
 	return {"reastream_seen": rs_seen, "reastream_live": Time.get_ticks_msec() / 1000.0 - rs_last < 1.0, "on_air": on_air, "source": source, "input_device": AudioServer.get_input_device(), "devices": AudioServer.get_input_device_list(), "listening": listening}
+
+## ---------- STAGE MIXER (stage-1105 S3/S4): the server holds the two-deck mix STATE; every peer plays the shipped songs from it ----------
+const StageMixer := preload("res://scripts/stage_mix.gd")
+var mixer: Dictionary = StageMixer.new_state()
+var mixer_lengths := {}          ## song id -> s (filled by the stage's mixer node; the server's headless copy loads them too)
+var mixer_clock_off := 0.0       ## server clock − my clock (from every state the server sends)
+var _mix_beat := 0.0
+
+## the SERVER's clock (s): its own on the server/offline, mine + the offset it last told me everywhere else
+func mixer_now() -> float:
+	var me := Time.get_ticks_usec() / 1e6
+	return me if (not Net.online() or Net.is_server) else me + mixer_clock_off
+
+## a control was used here. Offline: apply. Client: ask the server. Returns "" or why it can't (shown to the player).
+func mixer_cmd(c: Dictionary) -> String:
+	if not Net.online():
+		var why := _mixer_try(Props.my_id(), c)
+		return why
+	if Net.is_server: return _mixer_try(1, c)
+	_mix_up.rpc_id(1, c)
+	return ""
+
+func _mixer_try(who: int, c: Dictionary) -> String:
+	var dj := int(mixer.dj)
+	if dj != 0 and dj != who and (not Net.online() or Net.names.has(dj)) and not (Net.online() and Net.admins.has(who)):
+		return "%s is DJing right now" % str(Net.names.get(dj, "someone"))
+	if dj_peer != 0 and dj_peer != who and Net.names.has(dj_peer):
+		return "%s is on air with their own set" % str(Net.names.get(dj_peer, "someone"))
+	if mixer_lengths.is_empty(): _mixer_load_lengths()
+	var why := StageMixer.apply(mixer, c, mixer_now(), mixer_lengths)
+	if why != "": return why
+	mixer.dj = who; mixer.idle_since = 0.0
+	_mixer_broadcast()
+	return ""
+
+func _mixer_load_lengths() -> void:
+	for s in StageMixer.songs():
+		var st: AudioStream = load(s.path) if (s.path as String).begins_with("res://") else AudioStreamOggVorbis.load_from_file(s.path)
+		if st: mixer_lengths[s.id] = st.get_length()
+
+func _mixer_broadcast(to := 0) -> void:
+	if not Net.online() or not Net.is_server: return
+	if to != 0: _mix_down.rpc_id(to, mixer, mixer_now()); return
+	for p in Net.names.keys(): if p != 1: _mix_down.rpc_id(p, mixer, mixer_now())
+
+@rpc("any_peer", "reliable", "call_remote", 1)
+func _mix_up(c: Dictionary) -> void:
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if not Net.names.has(who) or not Net._rate_ok(who, "ctrl"): return
+	var why := _mixer_try(who, c)
+	if why != "": Net.tell.rpc_id(who, why); _mixer_broadcast(who)     # refused: tell them + put their controls back
+
+@rpc("any_peer", "reliable", "call_remote", 1)
+func _mix_hello() -> void:                 # a peer's stage just appeared: send it the mix
+	if not Net.is_server: return
+	var who := multiplayer.get_remote_sender_id()
+	if Net.names.has(who) and Net._rate_ok(who, "action"): _mixer_broadcast(who)
+
+@rpc("authority", "reliable", "call_remote", 1)
+func _mix_down(st: Dictionary, server_now: float) -> void:
+	if not (st.get("decks") is Array) or st.decks.size() != 2: return
+	mixer_clock_off = server_now - Time.get_ticks_usec() / 1e6        # (reliable channel: ~½ RTT late — tens of ms at most)
+	mixer = st
+
+func mixer_hello() -> void:
+	if Net.online() and not Net.is_server: _mix_hello.rpc_id(1)
+
+## the server: decks that ran out stop, an idle mixer frees the decks, a heartbeat keeps everyone's clock offset fresh
+func _mixer_tick(delta: float) -> void:
+	if Net.online() and not Net.is_server: return
+	var now := mixer_now()
+	if StageMixer.settle(mixer, now, mixer_lengths): _mixer_broadcast()
+	if int(mixer.dj) != 0 and not StageMixer.any_playing(mixer):
+		if float(mixer.idle_since) == 0.0: mixer.idle_since = now
+		elif now - float(mixer.idle_since) > StageMixer.IDLE_RELEASE_S or (Net.online() and not Net.names.has(int(mixer.dj))):
+			mixer.dj = 0; mixer.idle_since = 0.0; mixer.rev = int(mixer.rev) + 1; _mixer_broadcast()
+	_mix_beat += delta
+	if _mix_beat > 10.0: _mix_beat = 0.0; _mixer_broadcast()
+
+## who's on the decks now (the "who's DJing" board): the mixer's DJ, else whoever's streaming
+func dj_name() -> String:
+	var id := int(mixer.dj) if int(mixer.dj) != 0 else current_dj
+	if id == 0: return ""
+	if not Net.online(): return "you"
+	return str(Net.names.get(id, ""))

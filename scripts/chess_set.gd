@@ -10,6 +10,7 @@ extends Node3D
 ## · Iris plays via rig_iris {"cmd":"chess","op":"board"|"move","from":"e7","to":"e5"}
 ## White sits on local +Z (rank 1), files a→h along +X. Square = SQ metres.
 
+const RIM_TEXT_UP := 0.003          ## (flicker3-1113, DK-116) the rim letters float 3 mm over the board (1 mm z-fought: zfight Z1)
 const SQ := 0.065
 const TABLE_H := 0.72
 const BOARD_T := 0.03
@@ -51,10 +52,10 @@ func _ready() -> void:
 	var ped := Node3D.new(); ped.set_script(load("res://scripts/pedestal.gd"))
 	ped.label = "RESET\nCHESS"; ped.action = "chess_reset"; ped.position = Vector3(0.75, 0, 0.55)
 	add_child(ped)
-	_log = Label3D.new(); _log.pixel_size = 0.0016; _log.font_size = 40; _log.outline_size = 8
+	_log = Label3D.new(); _log.pixel_size = 0.0016; _log.font_size = 40; _log.outline_size = 8; TextBoard.board(_log)
 	_log.position = Vector3(0, top_y() + 0.75, -0.55); _log.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	_log.modulate = Color(1, 0.96, 0.85); add_child(_log)
-	_turn = Label3D.new(); _turn.pixel_size = 0.002; _turn.font_size = 48; _turn.outline_size = 10
+	_turn = Label3D.new(); _turn.pixel_size = 0.002; _turn.font_size = 48; _turn.outline_size = 10; TextBoard.board(_turn)
 	_turn.position = Vector3(0, top_y() + 0.95, -0.55); _turn.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(_turn)
 	_occ = _read_board(); _refresh_labels()
 
@@ -84,12 +85,12 @@ func _build_table() -> void:
 	# coordinates along the white edge + left edge
 	for i in 8:
 		for side in [1.0, -1.0]:
-			var fl := Label3D.new(); fl.text = char("a".unicode_at(0) + i); fl.pixel_size = 0.0008; fl.font_size = 32
+			var fl := Label3D.new(); fl.text = char("a".unicode_at(0) + i); fl.pixel_size = 0.0008; fl.font_size = 32; TextBoard.mounted(fl, self)
 			fl.rotation_degrees = Vector3(-90, 0 if side > 0 else 180, 0); fl.modulate = Color(0.9, 0.85, 0.7)
-			fl.position = Vector3((i - 3.5) * SQ, top_y() + 0.001, side * (SQ * 4 + 0.017)); add_child(fl)
-			var rl := Label3D.new(); rl.text = str(i + 1); rl.pixel_size = 0.0008; rl.font_size = 32
+			fl.position = Vector3((i - 3.5) * SQ, top_y() + RIM_TEXT_UP, side * (SQ * 4 + 0.017)); add_child(fl)
+			var rl := Label3D.new(); rl.text = str(i + 1); rl.pixel_size = 0.0008; rl.font_size = 32; TextBoard.mounted(rl, self)
 			rl.rotation_degrees = Vector3(-90, 0 if side > 0 else 180, 0); rl.modulate = Color(0.9, 0.85, 0.7)
-			rl.position = Vector3(-side * (SQ * 4 + 0.017), top_y() + 0.001, (3.5 - i) * SQ); add_child(rl)
+			rl.position = Vector3(-side * (SQ * 4 + 0.017), top_y() + RIM_TEXT_UP, (3.5 - i) * SQ); add_child(rl)
 
 ## piece shapes as compound parts (k = cylinder | ball | box, s = size, o = offset). Origin at the base.
 func _shape(kind: String) -> Array:
@@ -256,7 +257,7 @@ func _refresh_labels() -> void:
 ## closest-grab choice over the pieces in its 12 cm grab sphere (prop.gd can_pick_up decides who's eligible)
 func pick_probe(atv) -> String:
 	var at := Vector3(float(atv[0]), float(atv[1]), float(atv[2])) if not (atv is Vector3) else atv as Vector3
-	var pk = load("res://addons/godot-xr-tools/functions/function_pickup.tscn").instantiate()
+	var pk = preload("res://scripts/prop.gd").stand_in_pickup()   # (fix9a-1124) a real-sized hand, not XR Tools' 0.3 m default
 	pk.ranged_enable = false; add_child(pk); pk.global_position = at
 	pk._object_in_grab_area.clear()
 	for id in _by_id:

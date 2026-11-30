@@ -1,0 +1,73 @@
+{
+ "id": "water",
+ "name": "Water",
+ "desc": "Desktop: HOLD middle click (the power key). Hold a click = make water (aim at water = draw it); tap a click = a punch shot; both = the whole pool. +F + click = scoop; +2 = ice (hold a click = icicle, F = blizzard, B = skating); +3 = tentacles; wheel = water / ice. +Q = pull a shot back, +E = send it back; +X = parry.\nVR: palm UP + hold the trigger = make water into your floating pool; palm DOWN at water + hold the trigger = draw it in. Grip in the pool = scoop + throw; GRIP then TRIGGER = fist mode, punch a shot through the pool; TRIGGER then GRIP = water jets (palms down to rise). Double-tap + hold the trigger = ICE: icicle, ice ball (both hands), blizzard (icicle ready + grip), ice pillar, and ice skating (ice + grip on both hands, then B + Y). Every move is shown at the Water Temple. TENTACLES: base stance + hold GRIP, raise one or both hands, let go of the grip = a whip of water on each raised hand (free); trigger = the tip grabs (things: carry + fling; walls: swing); hold grip ~1 s = back into the pool.",
+ "category": "element",
+ "element": "water",
+ "status": "live",
+ "proposal": false,
+ "slot": "main",
+ "tags": [
+  "power.element.water",
+  "element.water"
+ ],
+ "color": [
+  0.2,
+  0.55,
+  1.0
+ ],
+ "charge_s": 1.5,
+ "tiers": {
+  "1": {
+   "charge_s": 1.5
+  },
+  "2": {
+   "charge_s": 3.0
+  },
+  "4": {
+   "charge_s": 5.5
+  }
+ },
+ "coop_merge": false,
+ "casts": [
+  {
+   "gesture": "trigger_hold_release",
+   "effect": "placeholder_puff"
+  },
+  {
+   "gesture": "tentacle_wall_grip",
+   "effect": "water_tentacle",
+   "how": "Per hand (one or both): earth BASE stance + HOLD GRIP, lift that hand up like the earth Wall, LET GO of the grip = a water tentacle on that hand (free - no pool water). Swing your arm = it whips; a fast slap hurts. Hold TRIGGER = the tip grabs the first thing it touches (a mug: carried; a wall/ceiling: you swing from it); let go = fling it / let go. Hold GRIP ~1 s = buzz, it flows back into your pool."
+  }
+ ],
+ "immunities": [],
+ "conflicts": [],
+ "notes": "Zeke 11-10: ICE is water at a different temperature — water will cover ice; no separate ice power. In Zeke's spec list; design parked. 6C W1 (11-14): server WATER LEDGER (water_casts.gd + water_ledger.gd) — pool cap 10 u (Zeke Q5), unclaimed puddles dry (Q9, [tune] 90 s + 20 s). face_chord = the arbiter holds single B/Y for the B+Y chord. status stays 'stub' (wrist-menu preview rule). 6C ice W5 (11-14): tiers 1/2/4 = icicle 1.5 s / ice ball 3 s / co-op mega ice ball 5.5 s [spec] (Powers.cast_refusal checks the tier; ice_casts.gd).",
+ "face_chord": true,
+ "tentacle": {
+  "_about": "7A NEW (t7a-tentacles-1115, Zeke VR 11-15 22:25-22:28). The numbers live in scripts/tentacle_power.gd (unit/water_tentacle_unit checks this block matches them).",
+  "cost_u": 0.0,
+  "poses": {
+   "file": "res://data/poses/earth.json",
+   "base": "base",
+   "raised": "wall",
+   "per_hand": true,
+   "window_s": 1.25
+  },
+  "dismiss_hold_s": 1.0,
+  "length_m": 2.2,
+  "nodes": 12,
+  "slap_min_mps": 6.0,
+  "tip_kg": 1.0,
+  "whip_max_dmg": 6.0,
+  "tip_grab_r_m": 0.12,
+  "leash_m": 1.0,
+  "drive_w": 35.0,
+  "lift_kg": 30.0,
+  "refs": [
+   "research/demigod_ref/values/TentaclePowerSet__Tentacle_Power_Set_-_Right__73766.json",
+   "scripts/damage.gd (BONELAB A.1 blunt)"
+  ],
+  "cost_note": "FREE (Zeke 11-15 23:4x: no pool water). The dismiss still LOOKS like it flows back into the pool (22:28)."
+ }
+}

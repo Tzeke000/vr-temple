@@ -7,7 +7,7 @@ extends VBoxContainer
 ## Back is greyed out on the first page (never moves), Skip this step only shows where a step can be skipped (height),
 ## the last page's Next says "Finish". A choice applies the moment it's pressed (the mirror shows your avatar; turning
 ## changes right away) — Back never undoes, Skip setup keeps what's chosen so far.
-## Tests: IRIS_SETUP_AUTO="name=Tess;avatar=anna;turn=smooth;finish" drives the real buttons (win101 end-to-end, flat
+## Tests: IRIS_SETUP_AUTO="name=Tess;avatar=anna;turn=smooth;sens=1.35;finish" drives the real buttons (win101 end-to-end, flat
 ## runs); IRIS_SETUP_SHOTS=DIR saves a still of every page (desktop).
 
 signal ended(skipped: bool)
@@ -15,6 +15,7 @@ signal ended(skipped: bool)
 const ACCENT := Color(0.72, 0.55, 1.0)
 const BAD := Color(1.0, 0.55, 0.5)
 const OK_C := Color(0.6, 1.0, 0.7)
+const Brand := preload("res://scripts/brand.gd")   ## (lumen-rename-1107) the game's name — one place
 
 var host: Control                     ## the settings menu (text_focus → the VR keyboard)
 var flow: SetupFlow
@@ -48,7 +49,21 @@ func _ready() -> void:
 	_title.add_theme_color_override("font_color", ACCENT); _title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(_title)
 	_progress = Label.new(); _progress.name = "wiz_progress"; _progress.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+	_progress.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(_progress)
+	# (wizscale-1111, Bee's first login: "small and hard to read") TEXT SIZE right here, the first thing a friend sees — the
+	# same setting as Settings ▸ Graphics ▸ Menu + text size (player_flat scales the whole panel live). Desktop only: in VR
+	# the panel's world size is the rig's.
+	if not vr:
+		head.add_theme_constant_override("separation", 6)
+		var smaller := _button(head, "wiz_text_smaller", "A−", func(): text_size_step(-1))
+		var bigger := _button(head, "wiz_text_bigger", "A+", func(): text_size_step(1))
+		smaller.tooltip_text = "Smaller text"; bigger.tooltip_text = "Bigger text"
+		for b in [smaller, bigger]:
+			b.custom_minimum_size = Vector2(44, 34); b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			for k in ["normal", "hover", "pressed", "disabled"]:
+				var sb := b.get_theme_stylebox(k) as StyleBoxFlat
+				if sb: sb.content_margin_left = 8; sb.content_margin_right = 8; sb.content_margin_top = 2; sb.content_margin_bottom = 2
 	# (desktop-1103) Zeke's first run: the join waits for this wizard and nothing said so — he thought he was "half in".
 	# One line under the title on EVERY page (flat + VR) while a join is waiting on it.
 	join_hint = Label.new(); join_hint.name = "wiz_join_hint"; join_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -114,6 +129,18 @@ func _style(b: Button, kind: String) -> void:
 			b.add_theme_stylebox_override("disabled", mk.call(base.darkened(0.3), Color(1, 1, 1, 0.08), 1))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())     # (no dotted focus ring after a laser click)
 
+## ---------- text size (desktop) ----------
+const TEXT_MIN := 0.75
+const TEXT_MAX := 2.0
+const TEXT_STEP := 0.15
+static func next_text_size(cur: float, dir: int) -> float:
+	return clampf(snappedf(cur + TEXT_STEP * dir, 0.05), TEXT_MIN, TEXT_MAX)
+
+func text_size_step(dir: int) -> void:
+	var v := next_text_size(float(Settings.get_value("graphics", "ui_scale")), dir)
+	Settings.set_value("graphics", "ui_scale", v)
+	print("[setup] text size ×%.2f" % v)
+
 ## ---------- navigation ----------
 const JOIN_HINT := "You're not in the temple yet — Finish setup (or Skip setup) to join it."
 var join_hint: Label
@@ -146,7 +173,7 @@ func _go(_s: String) -> void:
 func _show() -> void:
 	if host and host.has_method("end_text"): host.end_text()           # leaving a text field ⇒ the VR keyboard goes
 	for c in _page.get_children(): _page.remove_child(c); c.queue_free()
-	_name_edit = null; _height_lbl = null
+	_name_edit = null; _height_lbl = null; _sens_slider = null
 	_title.text = ("Set up — " if flow.step() != "welcome" else "") + flow.title()
 	_progress.text = flow.progress()
 	call("_page_" + flow.step())
@@ -188,7 +215,7 @@ func _choices(label: String, id: String, items: Array, current: Variant, apply: 
 
 ## ---------- pages ----------
 func _page_welcome() -> void:
-	_para("Welcome to VR Iris!", 22, ACCENT)
+	_para("Welcome to %s!" % Brand.NAME, 22, ACCENT)
 	_para("Six quick steps: your name, your avatar, your height, comfort, which buttons do what, and whether to share performance info. About a minute — and you can change all of it later in Settings.")
 	if vr:
 		_para("Point at a button with your RIGHT controller and pull the TRIGGER to press it.", 17, OK_C)
@@ -251,9 +278,9 @@ func _page_body() -> void:
 		var row := HFlowContainer.new(); _page.add_child(row)
 		_button(row, "wiz_measure", "Measure my height", func(): _player_call("calibrate", "measure"); _update_height.call_deferred())
 		_button(row, "wiz_seated", "I play seated", func(): _player_call("calibrate", "seated"))
-		_button(row, "wiz_fullcal", "Full calibration (30 s)", func():
+		_button(row, "wiz_fullcal", "Full calibration (70 s)", func():     # (d7a-calib-1115) v2: 7 steps
 			_player_call("body_calibrate", null)
-			_para("Follow the notices in front of you: stand tall · T-pose · touch the floor (3 × 10 s, beeps = measuring).", 14, OK_C))
+			_para("Follow the big number in front of you: stand tall · T-pose · arms forward · deep crouch · kneel · sit on the floor · touch the floor (7 × 10 s; beeps on 3-2-1, hold the pose through them).", 14, OK_C))
 	else:
 		_para("How tall are you? Your avatar is scaled to it (others see it too).")
 	_height_lbl = _para("", 20, OK_C); _update_height()
@@ -291,16 +318,66 @@ func _page_comfort() -> void:
 			bool(Settings.get_value("comfort", "vignette")), func(v): Settings.set_value("comfort", "vignette", v))
 	else:
 		_para("How the mouse feels:", 15)
-		var row := _choices("Mouse sensitivity", "sens", [[0.5, "Slow"], [1.0, "Normal"], [1.6, "Fast"]],
-			snappedf(float(Settings.get_value("input", "mouse_sens")), 0.1), func(v): Settings.set_value("input", "mouse_sens", v))
-		row.tooltip_text = "Fine-tune in Settings ▸ You"
+		_sens_row()
 		_choices("Mouse up/down", "inv", [[false, "Normal"], [true, "Inverted"]],
 			bool(Settings.get_value("input", "invert_y")), func(v): Settings.set_value("input", "invert_y", v))
 		# (desktop-1103) a laptop touchpad is ignored while keys are held (Windows palm rejection): the arrow keys turn you too
 		_choices("Arrow keys ← → turn you too (handy on a touchpad)", "keyturn", [["smooth", "Smooth"], ["snap", "Snap"]],
 			str(Settings.get_value("input", "key_turn")), func(v): Settings.set_value("input", "key_turn", v))
-	_choices("Flashing lights at the stage", "flash", [[true, "Reduced"], [false, "Full show"]],
-		bool(Settings.get_value("comfort", "reduce_flashing")), func(v): Settings.set_value("comfort", "reduce_flashing", v))
+	_choices("Strobe lights at the stage", "flash", [["off", "Off"], ["gentle", "Gentle (≤ 3/s)"], ["full", "Full show"]],   # default = Full show (Zeke 11-05)
+		StrobeComfort.mode(), func(v): Settings.set_value("comfort", "strobe", v))     # (stage-1105 S1)
+
+## MOUSE SENSITIVITY (wizscale-1111, Bee 11-11: only Slow / Normal / Fast) — the same 0.2–3.0 slider as Settings ▸ You, the
+## number shown (1.00×), applied the moment it moves; the presets stay as quick buttons; and a TRY-IT pad: hold the left
+## button on it and move — the view behind the panel turns exactly like in game (player_flat.look_by).
+const SENS_MIN := 0.2
+const SENS_MAX := 3.0
+const SENS_PRESETS := [[0.5, "Slow"], [1.0, "Normal"], [1.6, "Fast"]]
+var _sens_slider: HSlider
+func _sens_row() -> void:
+	_para("Mouse sensitivity", 16, Color(1, 1, 1, 0.75))
+	var h := HBoxContainer.new(); h.name = "wiz_sens"; h.add_theme_constant_override("separation", 10); _page.add_child(h)
+	var sl := HSlider.new(); sl.name = "wiz_sens_slider"; sl.min_value = SENS_MIN; sl.max_value = SENS_MAX; sl.step = 0.05
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL; sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sl.custom_minimum_size = Vector2(240, 32); sl.focus_mode = Control.FOCUS_NONE
+	var val := Label.new(); val.name = "wiz_sens_value"; val.custom_minimum_size = Vector2(64, 0)
+	val.add_theme_font_size_override("font_size", 18); val.add_theme_color_override("font_color", ACCENT)
+	sl.value = clampf(float(Settings.get_value("input", "mouse_sens")), SENS_MIN, SENS_MAX)
+	val.text = sens_text(sl.value)
+	sl.value_changed.connect(func(x: float):
+		val.text = sens_text(x)
+		Settings.set_value("input", "mouse_sens", x))
+	h.add_child(sl); h.add_child(val)
+	_sens_slider = sl
+	var row := HFlowContainer.new(); row.name = "wiz_sens_presets"; _page.add_child(row)
+	for it in SENS_PRESETS:
+		var b := Button.new(); b.name = "wiz_sens_%s" % str(it[0]).replace(".", "_"); b.text = "%s (%s)" % [it[1], sens_text(it[0])]
+		b.custom_minimum_size = Vector2(96, 36); _style(b, "plain")
+		var v: float = it[0]
+		b.pressed.connect(func(): sl.value = v)
+		row.add_child(b)
+	var pad := PanelContainer.new(); pad.name = "wiz_sens_try"; pad.custom_minimum_size = Vector2(0, 54)
+	pad.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	var sb := StyleBoxFlat.new(); sb.bg_color = Color(1, 1, 1, 0.05); sb.border_color = Color(1, 1, 1, 0.3)
+	sb.set_border_width_all(1); sb.set_corner_radius_all(8); sb.content_margin_left = 12; sb.content_margin_right = 12
+	pad.add_theme_stylebox_override("panel", sb)
+	var tl := _para("Try it: hold the left mouse button here and move — the view behind turns like in game", 15, Color(1, 1, 1, 0.8))
+	_page.remove_child(tl); tl.mouse_filter = Control.MOUSE_FILTER_IGNORE; tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	pad.add_child(tl); _page.add_child(pad)
+	pad.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseMotion and (e.button_mask & MOUSE_BUTTON_MASK_LEFT):
+			try_look((e as InputEventMouseMotion).screen_relative))
+
+static func sens_text(v: float) -> String:
+	return "%.2f×" % v
+
+## the flat player this wizard's menu belongs to (desktop) — it turns the view for the try-it pad
+func try_look(screen_rel: Vector2) -> bool:
+	var n: Node = self
+	while n:
+		if n.has_method("look_by"): n.look_by(screen_rel); return true
+		n = n.get_parent()
+	return false
 
 func _page_controls() -> void:
 	var sheet: Array = SetupControls.sheet(SetupControls.kind_now() if vr else "desktop")
@@ -375,6 +452,8 @@ func _autodrive(spec: String) -> void:
 					if sl and absf(sl.value - float(want.height)) > 0.001: sl.value = float(want.height); continue
 				elif want.has("skipbody"): _press(_skip_step); continue
 			"comfort":
+				if want.has("sens") and _sens_slider and is_instance_valid(_sens_slider) and absf(_sens_slider.value - float(want.sens)) > 0.001:
+					_sens_slider.value = float(want.sens); continue      # sens=1.35 (desktop, wizscale-1111)
 				var b2 := _page.find_child("wiz_turn_" + str(want.get("turn", "")), true, false) as Button
 				if b2 and not b2.button_pressed: _press(b2); continue
 			"share":                                # share=yes|no (perf-1104)

@@ -13,6 +13,31 @@ extends Node
 ## DJ line-in, and comes back on its own; a mic that failed to start / went silent is retried (off→on — Godot keeps
 ## a failed start flagged "active", so a plain "on again" returns OK and records nothing); Settings ▸ Audio picks
 ## the input device + a mic boost; every 10 s a FLUSHED "[voice-diag]" line says what the mic is doing.
+## (ears8c-1121, Zeke's voice stopped reaching Iris after a headset break, 11-21) THREE holes closed:
+##  1 THE MIC FOLLOWED WINDOWS' "Default" EVEN IN VR. When the Quest sleeps over Link its virtual audio device drops out
+##    and Windows moves the default recording device (to a VoiceMeeter bus, a webcam…), and the game kept capturing
+##    whatever that was — chunks of silence, so the dead-input watchdog (no CHUNKS for 3 s) never fired. Now the mic
+##    setting "auto" (the default; the old default "Default" means the same) picks the HEADSET mic by name while an XR
+##    session is up (choose_input), and re-picks after a headset wake and whenever the input-device list changes.
+##    "system" = always Windows' default; a named device = pinned.
+##  2 A STALE "NOBODY WEARING IT" LATCH. user_presence_changed(false) paused the mic until a later (true) — a runtime
+##    that doesn't re-send it after a sleep/wake left the mic paused in FOCUSED for good. The session coming back up to
+##    VISIBLE/FOCUSED now resets presence to true (the runtime says false again if it's still on the desk): xr_step.
+##  3 A SILENT MIC IS SAID OUT LOUD. In VR, mic on, not paused, chunks arriving but no raw sound above −80 dBFS for
+##    SILENT_WARN_S ⇒ "[voice] ⚠ mic silent …" in the log, an in-game notice ("mic silent — check Settings ▸ Audio"),
+##    one re-pick of the headset mic + an input restart. Cleared (and re-armed) when sound comes back.
+const XR_MIC_PATTERNS := ["oculus virtual audio", "headset microphone (oculus", "quest", "steamvr", "valve index", "index hmd",
+	"vive", "rift", "virtual desktop", "alvr", "pico", "varjo", "reverb g2", "windows mixed reality"]     ## best first
+const NOT_A_MIC := ["voicemeeter", "vb-audio", "cable output", "stereo mix", "what u hear", "loopback"]
+const SILENT_WARN_S := 30.0
+const DEV_POLL_S := 5.0                ## the device-list poll (WASAPI enumerates endpoints on the main thread: keep it rare)
+var _devs_test := PackedStringArray()   ## --mic-devs=A|B|C (tests): a pretend input-device list; set_input_device is recorded, not called
+var _dev_test := "Default"
+var _devs_seen := ""
+var _dev_poll_at := 0.0
+var _reselect := ""                    ## why the next tick re-picks the input ("" = no need)
+var _silent_warn_s := SILENT_WARN_S
+var _silent_warned := false
 
 const MAX_HEAR_M := 32.0
 var mic: Node                    # TwoVoipMic
@@ -33,6 +58,7 @@ var _xr: Object = null             ## OpenXRInterface (xr_session.gd) — the mi
 var _xr_state := -1
 var _xr_present := true
 var _xr_sim := []                  ## --mictest-xr=SECS:STATE,… (tests): simulated session states
+var _xr_sim_done := 0              ## …how many of them have fired their presence event
 var _t_start := 0.0
 var _tick := 0.0
 var _diag_every := 10.0
@@ -57,7 +83,9 @@ func start(feed_only := false) -> void:
 	for b in [_mic_on, _ptt, _vox]: b.toggle_mode = true
 	_mic_on.button_pressed = bool(Settings.get_value("audio", "mic_on")) and not _test_tone and _mictest == ""
 	_vox.button_pressed = Settings.get_value("audio", "voice_mode") != "push"
-	if not (_feed_only or _test_tone or _mictest != ""): _apply_device(str(Settings.get_value("audio", "mic_device")))
+	if Net.arg("mic-devs") != "": _devs_test = Net.arg("mic-devs").split("|", false)       # tests (ears8c-1121)
+	if Net.arg("mic-silent-s") != "": _silent_warn_s = max(float(Net.arg("mic-silent-s")), 1.0)
+	if not (_feed_only or _test_tone or (_mictest != "" and _devs_test.is_empty())): _apply_device(str(Settings.get_value("audio", "mic_device")), "start")
 	mic = load("res://scripts/voice_mic.gd").new()
 	mic.name = "TwoVoipMic"
 	if Net.arg("vad") != "": mic.gate_mode = Net.arg("vad")          # tests: --vad=legacy reproduces the old gate
@@ -75,8 +103,11 @@ func start(feed_only := false) -> void:
 		mic.set_process(false)          # we feed the encoder ourselves (headless test / my TTS, no mic)
 	if _feed_only:
 		_mic_on.button_pressed = true; _vox.button_pressed = false   # push-to-talk, pressed while a line plays
-	if _mictest != "": _start_mictest()
+	if _mictest != "":   # (fix9cmain) a JOINING test client speaks once online: a line opened offline loses its header ⇒ every receiver drops it whole
+		if Net.arg("join") != "": Net.welcomed.connect(func(_n): _start_mictest(), CONNECT_ONE_SHOT)
+		else: _start_mictest()
 	mic.last_input_ms = Time.get_ticks_msec()
+	mic.last_sound_ms = mic.last_input_ms
 	if paused() and not (_test_tone or _feed_only): mic.pause_capture(true)     # xr_session may have paused us before the mic existed
 	Watchdog.mark("voice ready")
 	print("[voice] ready (mic %s, %s)" % ["on" if _mic_on.button_pressed else "off", "open mic" if _vox.button_pressed else "push-to-talk"])
@@ -103,17 +134,58 @@ func _on_setting(s: String, k: String, v: Variant) -> void:
 			_vox.button_pressed = v != "push"
 		"vox_threshold": if mic: mic.set_vox_threshhold(float(v))
 		"mic_gain": if mic: mic.set_mic_gain(float(v))
-		"mic_device": _apply_device(str(v))
+		"mic_device": _apply_device(str(v), "setting")
 
-## Settings ▸ Audio ▸ Microphone: "Default" follows Windows' default recording device.
-func _apply_device(dev: String) -> void:
-	var devs := AudioServer.get_input_device_list()
-	if dev == "" or not dev in devs:
-		if dev != "" and dev != "Default": print("[voice] mic device \"%s\" not present (inputs: %s) — using Default" % [dev, ", ".join(devs)])
-		dev = "Default"
-	if AudioServer.get_input_device() != dev:
-		AudioServer.set_input_device(dev)
-		print("[voice] mic device → \"%s\"" % dev)
+## Settings ▸ Audio ▸ Microphone (ears8c-1121): "auto" (default; the old default "Default" = the same) = the HEADSET mic
+## while an XR session is up, else Windows' default · "system" = always Windows' default · a device name = pinned (falls
+## back to auto while it's absent).
+func _apply_device(pref: String, why := "setting") -> void:
+	var devs := input_devices()
+	var dev := choose_input(devs, pref, in_xr())
+	if not is_auto_pref(pref) and pref != "system" and not pref in devs:
+		print("[voice] mic device \"%s\" not present (inputs: %s) — using \"%s\"" % [pref, ", ".join(devs), dev])
+	if current_input() != dev:
+		_set_input(dev)
+		print("[voice] mic device → \"%s\" (%s; setting \"%s\", %s)" % [dev, why, pref, "in VR" if in_xr() else "desktop"])
+		if mic:
+			mic.last_input_ms = Time.get_ticks_msec(); mic.last_sound_ms = mic.last_input_ms
+
+func input_devices() -> PackedStringArray:
+	return _devs_test if not _devs_test.is_empty() else AudioServer.get_input_device_list()
+
+func current_input() -> String:
+	return _dev_test if not _devs_test.is_empty() else AudioServer.get_input_device()
+
+func _set_input(dev: String) -> void:
+	if not _devs_test.is_empty(): _dev_test = dev
+	else: AudioServer.set_input_device(dev)
+
+## an XR session drives this client (the real interface, or the tests' simulated one)
+func in_xr() -> bool:
+	return _xr != null or not _xr_sim.is_empty()
+
+static func is_auto_pref(pref: String) -> bool:
+	return pref == "" or pref == "auto" or pref == "Default"
+
+## the headset's own microphone in a device list, by name (XR_MIC_PATTERNS, best first; never a loopback / mixer bus)
+static func headset_mic(devs: PackedStringArray) -> String:
+	for pat in XR_MIC_PATTERNS:
+		for d in devs:
+			var l := d.to_lower()
+			if not pat in l: continue
+			var bad := false
+			for x in NOT_A_MIC: if x in l: bad = true
+			if not bad: return d
+	return ""
+
+## which input to capture from (pure — unit/voice_micpick_unit.gd)
+static func choose_input(devs: PackedStringArray, pref: String, xr: bool) -> String:
+	if pref == "system": return "Default"
+	if not is_auto_pref(pref) and pref in devs: return pref
+	if xr:
+		var h := headset_mic(devs)
+		if h != "": return h
+	return "Default"
 
 ## Someone joined while I'm mid-sentence: send them the mid-stream header so they can decode.
 func _on_player_arrived(id: int) -> void:
@@ -201,6 +273,7 @@ func paused() -> bool:
 ## function of the CURRENT state, never of the last edge event that happened to arrive.
 func watch_xr(xr: Object) -> void:
 	_xr = xr
+	_reselect = "headset session up"            # start() picked a desktop mic before XR existed
 	xr_update()
 
 func xr_presence(present: bool) -> void:
@@ -219,18 +292,41 @@ const _XR_NAMES := ["UNKNOWN", "IDLE", "READY", "SYNCHRONIZED", "VISIBLE", "FOCU
 func xr_state_name(s: int) -> String:
 	return _XR_NAMES[s] if s >= 0 and s < _XR_NAMES.size() else str(s)
 
+## One step of the mic's headset state machine (pure — unit/voice_micpick_unit.gd): from the previous + current session
+## state and the presence I believe, → {present, pause, woke}. WOKE = the session came back up to VISIBLE/FOCUSED from
+## below (headset back on / out of sleep): presence resets to true (a runtime that never re-sends "present" after a
+## sleep would otherwise keep the mic paused in FOCUSED forever — 11-21 hypothesis b) and the input is re-picked.
+static func xr_step(prev: int, s: int, present: bool) -> Dictionary:
+	var up := s == OpenXRInterface.SESSION_STATE_VISIBLE or s == OpenXRInterface.SESSION_STATE_FOCUSED
+	var was_up := prev == OpenXRInterface.SESSION_STATE_VISIBLE or prev == OpenXRInterface.SESSION_STATE_FOCUSED
+	var woke := up and not was_up and prev >= 0
+	if woke: present = true
+	return {"present": present, "pause": xr_should_pause(s, present), "woke": woke}
+
 func xr_update() -> void:
 	var s := -1
 	if not _xr_sim.is_empty():
 		var t := Time.get_ticks_msec() / 1000.0 - _t_start
 		s = OpenXRInterface.SESSION_STATE_FOCUSED
-		for e in _xr_sim: if t >= e[0]: s = e[1]
+		for i in _xr_sim.size():
+			var e: Array = _xr_sim[i]
+			if t >= e[0]:
+				s = e[1]
+				if e.size() > 2 and i >= _xr_sim_done:       # tests: SECS:STATE:p0 = the runtime SAID "nobody wearing it" (once)
+					_xr_sim_done = i + 1
+					_xr_present = e[2]
+					print("[voice] headset user presence: %s (test)" % e[2])
 	elif _xr != null: s = _xr.get_session_state()
 	else: return
+	var st := xr_step(_xr_state, s, _xr_present)
 	if s != _xr_state:
 		print("[voice] headset session %s → %s" % [xr_state_name(_xr_state) if _xr_state >= 0 else "-", xr_state_name(s)])
-		_xr_state = s
-	pause_mic("xr", xr_should_pause(s, _xr_present))
+	if st.woke:
+		if not _xr_present: print("[voice] headset back up: presence reset to 'worn' (the runtime says so again if it isn't)")
+		_reselect = "headset back up"
+	_xr_state = s
+	_xr_present = st.present
+	pause_mic("xr", st.pause)
 
 ## The mic is wanted but isn't capturing (start failed, device vanished, the DJ's mic node stopped the input):
 ## turn the input OFF then ON (a failed start leaves AudioServer's flag "active", so on-again alone is a silent no-op).
@@ -258,6 +354,46 @@ func _watchdog(t: float) -> void:
 		_retry_at = t + 10.0
 		_restart_input("no audio for 3 s")
 
+## (ears8c-1121) re-pick the input when the device LIST changes (a headset's virtual mic leaving / coming back) or after a
+## headset wake — polled every DEV_POLL_S (the list is cheap; there's no device-changed signal in Godot).
+func _device_watch(t: float) -> void:
+	if _feed_only or _test_tone or (_mictest != "" and _devs_test.is_empty()): return
+	if t < _dev_poll_at and _reselect == "": return
+	_dev_poll_at = t + DEV_POLL_S
+	var key := "|".join(input_devices())
+	if _devs_seen != "" and key != _devs_seen and _reselect == "": _reselect = "input devices changed"
+	_devs_seen = key
+	if _reselect != "":
+		var why := _reselect
+		_reselect = ""
+		_apply_device(str(Settings.get_value("audio", "mic_device")), why)
+
+## (ears8c-1121) the silent-mic verdict (pure — unit/voice_micpick_unit.gd): "warn" once a live VR mic has delivered chunks
+## but no raw sound for warn_s, "clear" when sound is back after a warning, "" otherwise.
+static func silence_verdict(live_vr: bool, flowing: bool, silent_s: float, warn_s: float, warned: bool) -> String:
+	if warned and silent_s < 1.0: return "clear"
+	if warned or not (live_vr and flowing): return ""
+	return "warn" if silent_s >= warn_s else ""
+
+func _silence_watch() -> void:
+	if _feed_only or _test_tone or not mic or not mic.opusencoder: return
+	var now := Time.get_ticks_msec()
+	var mic_on := _mic_on.button_pressed or _mictest != ""
+	var live_vr := in_xr() and mic_on and not paused() and not DJ.on_air \
+		and (_xr_state == OpenXRInterface.SESSION_STATE_VISIBLE or _xr_state == OpenXRInterface.SESSION_STATE_FOCUSED)
+	var silent_s: float = (now - mic.last_sound_ms) / 1000.0
+	match silence_verdict(live_vr, now - mic.last_input_ms < 3000, silent_s, _silent_warn_s, _silent_warned):
+		"warn":
+			_silent_warned = true
+			print("[voice] ⚠ mic silent for %.0f s in VR: device \"%s\" delivers audio but no sound (inputs: %s) — re-picking the headset mic + restarting the input" % [
+				silent_s, current_input(), ", ".join(input_devices())])
+			Net._notice("mic silent — check Settings ▸ Audio")
+			_apply_device(str(Settings.get_value("audio", "mic_device")), "mic silent")
+			_restart_input("mic silent")
+		"clear":
+			_silent_warned = false
+			print("[voice] mic hears sound again (device \"%s\")" % current_input())
+
 ## One line every ~10 s, FLUSHED (project setting application/run/flush_stdout_on_print) so a live session's log
 ## says what the mic is doing: device, rates, frames captured/s vs expected, packets/s, gate open %, levels, pauses.
 func diag_line() -> String:
@@ -270,28 +406,30 @@ func diag_line() -> String:
 		if sorted.is_empty(): return "-"
 		return "%.0f" % linear_to_db(max(sorted[clampi(int(q * (sorted.size() - 1)), 0, sorted.size() - 1)], 1e-5))
 	var xr := ("%s present=%s" % [xr_state_name(_xr_state), "yes" if _xr_present else "NO"]) if _xr_state >= 0 else "off"
-	return "[voice-diag] t=%ds mic=%s drv=%s dev=\"%s\" in=%dHz mix=%dHz enc=%dHz cap=%.0f/s(%.0f%%) chunks=%.1f/s pkts=%.1f/s%s open=%.0f%% lines=%d(speech-opened %d) peak50=%s peak90=%s peakmax=%s thr=%.0fdBFS speech=%.2f LR=%.0f/%.0fdBFS backlog=%.2fs max=%.2fs ring=%.1fs overflow=%d hitch=%d stale=%.2fs paused=%s xr=%s gate=%s boost=%.2f restarts=%d" % [
+	return "[voice-diag] t=%ds mic=%s drv=%s dev=\"%s\" in=%dHz mix=%dHz enc=%dHz cap=%.0f/s(%.0f%%) chunks=%.1f/s pkts=%.1f/s%s open=%.0f%% lines=%d(speech-opened %d) peak50=%s peak90=%s peakmax=%s thr=%.0fdBFS speech=%.2f LR=%.0f/%.0fdBFS backlog=%.2fs max=%.2fs ring=%.1fs overflow=%d hitch=%d stale=%.2fs paused=%s xr=%s gate=%s boost=%.2f restarts=%d silent=%.0fs" % [
 		int(Time.get_ticks_msec() / 1000.0 - _t_start), ("on" if _mic_on.button_pressed else "OFF") if _mictest == "" else "test",
-		AudioServer.get_driver_name(), AudioServer.get_input_device(), int(rate), int(AudioServer.get_mix_rate()), int(mic.input_mix_rate),
+		AudioServer.get_driver_name(), current_input(), int(rate), int(AudioServer.get_mix_rate()), int(mic.input_mix_rate),
 		st.frames_in / secs, 100.0 * st.frames_in / secs / max(rate, 1.0), st.chunks / secs, _pkts / secs,
 		(" unsent=%d" % _unsent) if _unsent > 0 else "", 100.0 * st.chunks_open / max(st.chunks, 1), st.lines, st.opened_by_speech,
 		pct.call(0.5), pct.call(0.9), pct.call(1.0), linear_to_db(max(mic.vox_threshhold, 1e-5)), st.prob_sum / max(st.chunks, 1),
 		linear_to_db(max(st.l_peak, 1e-5)), linear_to_db(max(st.r_peak, 1e-5)), st.backlog / max(rate, 1.0), st.max_backlog / max(rate, 1.0),
 		st.buflen / max(rate, 1.0), st.overflows, st.hitches, st.stale_dropped / max(rate, 1.0),
-		",".join(_pause.keys()) if paused() else "-", xr, mic.gate_mode, mic.mic_gain, _restarts]
+		",".join(_pause.keys()) if paused() else "-", xr, mic.gate_mode, mic.mic_gain, _restarts, (Time.get_ticks_msec() - mic.last_sound_ms) / 1000.0]
 
 func _start_mictest() -> void:
 	var rate: float = mic.device_rate()
 	var s := wav_mono(_mictest, rate)
 	if s.is_empty(): push_error("[voice] --mictest: can't read %s" % _mictest); return
+	_t_start = Time.get_ticks_msec() / 1000.0          # --mictest-xr times count from the speech clock's zero
 	var src = mic.TestSource.new(rate, s, float(Net.arg("mictest-at")) if Net.arg("mictest-at") != "" else 3.0, true)
 	if Net.arg("mictest-gain-db") != "": src.gain = db_to_linear(float(Net.arg("mictest-gain-db")))
 	mic.source = src
 	mic.set_process(true)
 	for e in Net.arg("mictest-xr").split(",", false):                # e.g. 6.0:3,9.0:5 (SYNCHRONIZED at 6 s, FOCUSED at 9 s)
-		var kv := e.split(":")
+		var kv := e.split(":")                                           # (ears8c-1121) 6.0:3:p0 = …and the runtime says nobody wears it
 		if kv.size() == 2: _xr_sim.append([float(kv[0]), int(kv[1])])
-	if not _xr_sim.is_empty(): _xr_state = -1
+		elif kv.size() == 3: _xr_sim.append([float(kv[0]), int(kv[1]), kv[2] != "p0"])
+	if not _xr_sim.is_empty(): _xr_state = -1; _reselect = "headset session up (test)"
 	print("[voice] --mictest: %s (%.2f s at %d Hz, gain %.1f dB, starts at %.1f s, xr %s)" % [_mictest, s.size() / rate, int(rate), linear_to_db(src.gain), src.start / rate, _xr_sim])
 
 ## hush. fade_ms > 0 (2026-10-31, Zeke: "fade out, don't hard-cut"): instead of dropping the feed at once, keep only
@@ -323,7 +461,9 @@ func _process(delta: float) -> void:
 		if t >= _tick:
 			_tick = t + 1.0
 			xr_update()
+			_device_watch(t)
 			_watchdog(t)
+			_silence_watch()
 		if t >= _diag_next and mic.opusencoder:
 			_diag_next = t + _diag_every
 			if _mic_on.button_pressed or _mictest != "" or bool(Settings.get_value("audio", "mic_on")):

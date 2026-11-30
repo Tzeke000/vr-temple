@@ -1,0 +1,35 @@
+{
+ "id": "electricity",
+ "name": "Electricity",
+ "desc": "Desktop: PREVIEW (framework only, 11-10) — no desktop cast yet; it's a VR placeholder.\nVR: PREVIEW (framework only, 11-10) — on an EMPTY hand hold the trigger ~1.5 s; let go once it's ready = a small electricity puff at your palm (no damage, no push). Let go early = it fizzles.",
+ "category": "element",
+ "element": "lightning",
+ "status": "stub",
+ "proposal": false,
+ "slot": "main",
+ "tags": [
+  "power.element.electricity",
+  "element.lightning"
+ ],
+ "color": [
+  0.65,
+  0.7,
+  1.0
+ ],
+ "charge_s": 1.5,
+ "tiers": {
+  "1": {
+   "charge_s": 1.5
+  }
+ },
+ "coop_merge": false,
+ "casts": [
+  {
+   "gesture": "trigger_hold_release",
+   "effect": "placeholder_puff"
+  }
+ ],
+ "immunities": [],
+ "conflicts": [],
+ "notes": "In Zeke's spec list; design parked. Any real visual must obey strobe_comfort.gd (no flicker > 3 Hz)."
+}

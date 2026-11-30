@@ -1,0 +1,37 @@
+{
+  "_about": "AURELION's DIVISIONS on display in the Lumen Tower lobby (lobby-1107, Zeke 11-06 22:31). Edit freely - no code: one entry per exhibit, in order along the lobby's back wall (west -> east, max 4). name = the hologram title, sub = its second line, color = [r, g, b] 0..1 (the hologram tint + the plinth's glow), lore = one line on the plinth, showpiece = a built-in model (sonic_cannon | mini_stage | holo_prism | speaker_stack | none) OR a res:// path to a .tscn/.glb/.gltf scene to stand on the plinth instead (scaled to fit 1.4 x 1.6 x 0.8 m). DEFENSE is canon (Zeke 11-06 22:13: sonic cannons); the other three are Iris's proposals for Zeke to approve.",
+  "divisions": [
+    {
+      "id": "stage",
+      "name": "STAGE & SHOWS",
+      "sub": "THE AURELION ENTERTAINMENT DIVISION",
+      "color": [1.0, 0.35, 0.8],
+      "lore": "Where it all began: every theater, arena and roof show in Lumen runs on an Aurelion stage.",
+      "showpiece": "mini_stage"
+    },
+    {
+      "id": "vision",
+      "name": "LIGHT & HOLOGRAPHY",
+      "sub": "AURELION VISION",
+      "color": [0.62, 0.5, 1.0],
+      "lore": "Every hologram in the city is ours - see everything, from the street signs to the sky.",
+      "showpiece": "holo_prism"
+    },
+    {
+      "id": "sound",
+      "name": "SOUND & ACOUSTICS",
+      "sub": "AURELION SOUND",
+      "color": [0.45, 1.0, 0.65],
+      "lore": "From a whisper to a stadium: the speakers, the mixers, the noise-cancelling fields.",
+      "showpiece": "speaker_stack"
+    },
+    {
+      "id": "defense",
+      "name": "DEFENSE DIVISION",
+      "sub": "SONIC SYSTEMS",
+      "color": [0.35, 0.78, 1.0],
+      "lore": "SONIC-1 \"QUIET THUNDER\" - the sound of security. Born from our stage speakers.",
+      "showpiece": "sonic_cannon"
+    }
+  ]
+}

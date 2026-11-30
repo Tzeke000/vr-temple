@@ -14,12 +14,34 @@ extends Node
 ##  · sound: procedural (no licence to check): a crackle loop per fire (the 4 nearest audible), a whoosh on ignite, a hiss
 ##    on a douse.
 const TF = preload("res://scripts/torch_fire.gd")
+const Acoustics = preload("res://scripts/acoustics.gd")
 const FIRE = preload("res://scripts/fire.gd")
 const N_LIGHTS := 4
 const MERGE_M := 1.5
 const FLICKER_HZ := 1.7
 const FLICKER_A := 0.25
 const LIGHT_E := 1.6
+## (props-1105, Zeke 11-04: "different types of fires depending on what's burning") ONE LOOK PER FIRE FAMILY, built at boot
+## like the rest (process-material copies of the SAME shader: no pipeline at ignite; counts stay inside the old caps).
+## What real ones look like (soot yields: Tewarson, SFPE Handbook ch. 36 — wood ≈ 0.015 g/g, PE ≈ 0.06, PS ≈ 0.16):
+##  · wood: orange, steady, knee-high on a crate, grey-brown smoke
+##  · paper / cardboard: bright yellow, quick and TALL for their size, lots of floating sparks, thin light-grey smoke
+##  · cloth (cotton): low CREEPING yellow-orange flame, whitish smoke
+##  · plastic: tall bright-yellow flame with dark sooty tips, THICK BLACK smoke, few sparks
+## fc = flame colour ramp (0 / 0.3 / 1), fv = flame speed min/max (m/s: height ≈ fv × 0.6 s), fs = flame quad scale,
+## sc = smoke ramp, sx = smoke count ×, kx = sparks ×, lc = light colour
+const LOOK := {
+	"wood": {"fc": [Color(1.0, 0.75, 0.35, 0.55), Color(1.0, 0.42, 0.08, 0.5), Color(0.7, 0.1, 0.02, 0.0)], "fv": Vector2(0.35, 0.8), "fs": Vector2(0.7, 1.25),
+		"sc": [Color(0.16, 0.15, 0.14, 0.0), Color(0.14, 0.13, 0.12, 0.33), Color(0.2, 0.2, 0.2, 0.0)], "sx": 1.0, "kx": 1.0, "lc": Color(1.0, 0.58, 0.28)},
+	"paper": {"fc": [Color(1.0, 0.92, 0.6, 0.6), Color(1.0, 0.7, 0.2, 0.5), Color(0.9, 0.3, 0.05, 0.0)], "fv": Vector2(0.6, 1.3), "fs": Vector2(0.5, 0.95),
+		"sc": [Color(0.5, 0.49, 0.47, 0.0), Color(0.45, 0.44, 0.42, 0.18), Color(0.55, 0.55, 0.55, 0.0)], "sx": 0.6, "kx": 1.8, "lc": Color(1.0, 0.72, 0.38)},
+	"cardboard": {"fc": [Color(1.0, 0.85, 0.48, 0.58), Color(1.0, 0.58, 0.14, 0.5), Color(0.8, 0.2, 0.03, 0.0)], "fv": Vector2(0.5, 1.1), "fs": Vector2(0.6, 1.1),
+		"sc": [Color(0.32, 0.28, 0.24, 0.0), Color(0.3, 0.26, 0.22, 0.25), Color(0.4, 0.38, 0.36, 0.0)], "sx": 0.8, "kx": 1.5, "lc": Color(1.0, 0.66, 0.32)},
+	"cloth": {"fc": [Color(1.0, 0.8, 0.45, 0.55), Color(1.0, 0.5, 0.1, 0.45), Color(0.75, 0.15, 0.03, 0.0)], "fv": Vector2(0.18, 0.45), "fs": Vector2(0.55, 0.95),
+		"sc": [Color(0.7, 0.7, 0.68, 0.0), Color(0.62, 0.62, 0.6, 0.24), Color(0.72, 0.72, 0.72, 0.0)], "sx": 0.8, "kx": 0.5, "lc": Color(1.0, 0.62, 0.3)},
+	"plastic": {"fc": [Color(1.0, 0.9, 0.5, 0.65), Color(1.0, 0.6, 0.12, 0.55), Color(0.25, 0.05, 0.0, 0.0)], "fv": Vector2(0.7, 1.5), "fs": Vector2(0.8, 1.4),
+		"sc": [Color(0.03, 0.03, 0.03, 0.0), Color(0.02, 0.02, 0.02, 0.6), Color(0.06, 0.06, 0.06, 0.0)], "sx": 1.3, "kx": 0.3, "lc": Color(1.0, 0.7, 0.35)},
+}
 static var char_mat: ShaderMaterial
 static var smoke_mat: StandardMaterial3D
 static var _pm := {}               ## name → the boot-built ParticleProcessMaterial
@@ -33,17 +55,23 @@ var _lt := 0.0
 var _ct := 0.0
 var energy_log := PackedFloat32Array()   ## (gate F8) pool light 0's energy ÷ its base at 90 Hz (last 1500)
 var _ns := 0.0
-var _prewarm: Node3D
+const PREWARM_S := 1.0
+var _prewarm: Node3D = null         ## (prewarmfix-1125) hidden until a camera exists; then ~1 px ahead of it; then freed
+var _prewarm_look: Node3D = null
 var prewarm_done := false
 var _pw_t := -1.0
 var ignites := 0
 var _streams := {}
+var _snd_task := -1                       ## the boot sound-making WorkerThreadPool task (claimed in _exit_tree)
 
 func _ready() -> void:
 	_noise.seed = 1104; _noise.frequency = FLICKER_HZ
 	_build()
 	# the procedural sounds take ~57k GDScript samples — made on a worker at boot, never on the first ignite (a 35 ms frame)
-	WorkerThreadPool.add_task(func():
+	# (exitcrash-1106) the task is CLAIMED (wait_for_task_completion) in _exit_tree: a never-waited task outlives this node and
+	# WorkerThreadPool::finish() frees it — and the Callable capturing me — after the script instance is gone: the heap
+	# corruption on EVERY exit ("corrupted size vs. prev_size" / "double free" on Linux, VRIris.exe ntdll 0xc0000005 on Windows)
+	_snd_task = WorkerThreadPool.add_task(func():
 		var made := {}
 		for k in ["crackle", "whoosh", "hiss"]: made[k] = _make_stream(k)
 		(func(): _streams.merge(made)).call_deferred())
@@ -52,6 +80,10 @@ func _ready() -> void:
 		l.light_color = Color(1.0, 0.58, 0.28); l.omni_range = 5.5; l.omni_attenuation = 1.4; l.shadow_enabled = false
 		l.distance_fade_enabled = true; l.distance_fade_begin = 25.0; l.distance_fade_length = 8.0
 		add_child(l); lights.append(l); light_base.append(0.0)
+
+func _exit_tree() -> void:
+	if _snd_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_snd_task); _snd_task = -1
 
 # ----------------------------------------------------------------------------------------------------- boot-built looks
 func _build() -> void:
@@ -77,16 +109,36 @@ func _build() -> void:
 			[Color(0.16, 0.15, 0.14, 0.0), Color(0.14, 0.13, 0.12, 0.33), Color(0.2, 0.2, 0.2, 0.0)], [0.0, 0.18, 1.0], [Vector2(0, 0.4), Vector2(1, 1.6)])
 		_pm.steam = _proc(Vector3.UP, 20.0, Vector2(0.6, 1.0), Vector3(0, 0.3, 0), Vector2(0.6, 1.0),
 			[Color(0.85, 0.85, 0.85, 0.0), Color(0.8, 0.8, 0.8, 0.3), Color(0.8, 0.8, 0.8, 0.0)], [0.0, 0.15, 1.0], [Vector2(0, 0.5), Vector2(1, 1.5)])
+		for fam in LOOK:                                          # one flame + smoke + sparks per family (same shader as above)
+			var L: Dictionary = LOOK[fam]
+			_pm["flame_" + fam] = _proc(Vector3.UP, 12.0, L.fv, Vector3(0, 1.4, 0), L.fs, L.fc, [0.0, 0.3, 1.0], [Vector2(0, 0.6), Vector2(0.25, 1.0), Vector2(1, 0.1)])
+			_pm["smoke_" + fam] = _proc(Vector3.UP, 14.0, Vector2(0.45, 0.75), Vector3(0.12, 0.12, 0.15), Vector2(0.7, 1.1), L.sc, [0.0, 0.18, 1.0], [Vector2(0, 0.4), Vector2(1, 1.6)])
 		_pm.ash = _proc(Vector3.UP, 70.0, Vector2(0.2, 0.9), Vector3(0, -3.0, 0), Vector2(0.4, 0.9),
 			[Color(0.06, 0.05, 0.05, 1.0), Color(0.1, 0.09, 0.08, 0.9), Color(0.15, 0.15, 0.15, 0.0)], [0.0, 0.6, 1.0], [])
-	_prewarm = Node3D.new(); _prewarm.name = "FirePrewarm"; _prewarm.top_level = true
+	# (prewarmfix-1125) NEVER SEEN: the prewarm used to be built HERE at the world origin, emitting full-size world-space flames/
+	# sparks/smoke there until a camera existed (then 0.6 m ahead of it, trailing) — "a low-poly flame spurting out" of a bike
+	# parked at the origin. Now it stays hidden until there is a camera, then rides it 0.6 m ahead at FxWarm.TINY scale with
+	# FxWarm's pin (local-coords particles, shrunken quads, first-person layer only) for PREWARM_S, and is freed.
+	# (Kept on its OWN first-camera timing, not FxWarm's single warm draw: A/B on fire_client C1 — the same look drawn by FxWarm
+	# left 2 surface pipelines to the first ignite; drawn here, none.)
+	_prewarm = Node3D.new(); _prewarm.name = "FirePrewarm"; _prewarm.top_level = true; _prewarm.visible = false
+	_prewarm_look = _warm_node(); _prewarm_look.scale = Vector3.ONE * FxWarm.TINY      # (pinned once, on the first camera)
+	_prewarm.add_child(_prewarm_look)
 	add_child(_prewarm)
+
+## the warm look: the char overlay box + every particle kind × family + a pool-style light (the pipelines a first ignite needs)
+func _warm_node() -> Node3D:
+	var pw := Node3D.new(); pw.name = "FirePrewarm"
 	var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3.ONE * 0.01; box.mesh = bm
 	box.material_overlay = char_mat; box.set_instance_shader_parameter("char_amt", 0.5); box.set_instance_shader_parameter("ember_amt", 0.5)
-	_prewarm.add_child(box)
+	pw.add_child(box)
 	for k in ["flame", "sparks", "smoke", "steam", "ash"]:
-		var gp := _particles(k, Vector3.ONE * 0.01, 4, 0.02, false); gp.emitting = true; _prewarm.add_child(gp)
-	var pl := OmniLight3D.new(); pl.omni_range = 0.5; pl.light_energy = 0.01; pl.shadow_enabled = false; _prewarm.add_child(pl)
+		var gp := _particles(k, Vector3.ONE * 0.01, 4, 0.02, false); gp.emitting = true; pw.add_child(gp)
+	for fam in LOOK:
+		for k in ["flame", "smoke"]:
+			var gf := _particles(k, Vector3.ONE * 0.01, 2, 0.02, false, fam); gf.emitting = true; pw.add_child(gf)
+	var pl := OmniLight3D.new(); pl.omni_range = 0.5; pl.light_energy = 0.002; pl.shadow_enabled = false; pw.add_child(pl)
+	return pw
 
 ## a boot-built process material (BOX emission; each fire uses a COPY with its own extents — the same shader)
 static func _proc(dir: Vector3, spread: float, vel: Vector2, grav: Vector3, scl: Vector2, cols: Array, offs: Array, curve: Array) -> ParticleProcessMaterial:
@@ -102,9 +154,9 @@ static func _proc(dir: Vector3, spread: float, vel: Vector2, grav: Vector3, scl:
 		var ct := CurveTexture.new(); ct.curve = c; pm.scale_curve = ct
 	return pm
 
-func _particles(kind: String, ext: Vector3, amount: int, quad: float, one_shot: bool) -> GPUParticles3D:
+func _particles(kind: String, ext: Vector3, amount: int, quad: float, one_shot: bool, fam := "") -> GPUParticles3D:
 	var p := GPUParticles3D.new(); p.name = kind; p.amount = amount; p.local_coords = false; p.one_shot = one_shot
-	var pm: ParticleProcessMaterial = _pm[kind].duplicate()
+	var pm: ParticleProcessMaterial = _pm.get(kind + "_" + fam, _pm[kind]).duplicate()
 	pm.emission_box_extents = ext
 	p.process_material = pm
 	var q := QuadMesh.new(); q.size = Vector2(quad, quad * (1.4 if kind == "flame" else 1.0))
@@ -153,8 +205,22 @@ func forget(id: String) -> void:                         # its prop was freed (f
 	var f: Dictionary = fx.get(id, {})
 	if not f.is_empty(): f.node.queue_free(); fx.erase(id)
 
-func on_torch(_tid: String, lit: bool) -> void:
-	pass                                                         # (fire.gd hides/shows the torch's own Fire node)
+## (fire.gd hides/shows the torch's own Fire node.) (props-1105, Zeke 11-04: "dunked the torch — it went out, but no SIZZLE")
+## a lit flame going out = quenched (the only way a torch goes out is water): the pitcher douse's hiss + a steam puff at
+## the flame, on every peer (clients get the torch row from the server and land here too)
+var quenches := 0                  ## (tests) torch quenches heard + seen
+func on_torch(tid: String, lit: bool, was := true) -> void:
+	if lit or not was: return
+	var tr = get_parent().torches.get(tid) if get_parent() else null
+	if tr == null or not is_instance_valid(tr.fire): return
+	var at: Vector3 = tr.fire.global_position
+	var ws := Water.surface_at(at)                               # dunked: the steam comes off the water's surface
+	if not is_nan(ws) and at.y < ws: at.y = ws
+	quenches += 1
+	_sfx(at, "hiss", 0.0)
+	var b := _particles("steam", Vector3(0.05, 0.03, 0.05), 12, 0.3, true)
+	b.top_level = true; add_child(b); b.global_position = at + Vector3(0, 0.05, 0); b.emitting = true
+	get_tree().create_timer(b.lifetime + 0.5).timeout.connect(b.queue_free)
 
 func _ensure(id: String, p, burning: bool) -> void:
 	var f: Dictionary = fx.get(id, {})
@@ -165,15 +231,19 @@ func _ensure(id: String, p, burning: bool) -> void:
 		fx[id] = f
 	var ab := _wbox(p); var ext: Vector3 = ab.size * 0.5
 	var area: float = maxf(ab.size.x * ab.size.z, 0.01)
+	var e = get_parent().E.get(id)
+	var fam: String = str(e.fam) if e and LOOK.has(str(e.fam)) else "wood"
+	var L: Dictionary = LOOK[fam]
+	f.fam = fam
 	if f.smoke == null:
-		f.smoke = _particles("smoke", Vector3(ext.x * 0.6, 0.05, ext.z * 0.6), 6 if not burning else clampi(int(area * 50.0), 6, 12), clampf(0.35 + sqrt(area), 0.4, 0.9), false)
+		f.smoke = _particles("smoke", Vector3(ext.x * 0.6, 0.05, ext.z * 0.6), 6 if not burning else clampi(int(area * 50.0 * L.sx), 6, 12), clampf(0.35 + sqrt(area), 0.4, 0.9), false, fam)
 		f.smoke.position = Vector3(0, ext.y, 0); f.node.add_child(f.smoke)
 	if burning and f.flame == null:
-		f.flame = _particles("flame", ext * Vector3(0.85, 0.7, 0.85), clampi(int(area * 220.0), 16, 48), clampf(0.1 + sqrt(area) * 0.35, 0.12, 0.3), false)
+		f.flame = _particles("flame", ext * Vector3(0.85, 0.7, 0.85), clampi(int(area * 220.0), 16, 48), clampf(0.1 + sqrt(area) * 0.35, 0.12, 0.3), false, fam)
 		f.flame.position = Vector3(0, ext.y * 0.3, 0); f.node.add_child(f.flame)
-		f.sparks = _particles("sparks", ext * 0.8, clampi(int(area * 40.0), 4, 10), 0.03, false)
+		f.sparks = _particles("sparks", ext * 0.8, clampi(int(area * 40.0 * L.kx), 2, 10), 0.03, false)
 		f.node.add_child(f.sparks)
-		f.smoke.amount = clampi(int(area * 50.0), 6, 12)
+		f.smoke.amount = clampi(int(area * 50.0 * L.sx), 6, 12)
 		var cr := AudioStreamPlayer3D.new(); cr.stream = _stream("crackle"); cr.volume_db = -10.0; cr.max_distance = 14.0; cr.unit_size = 2.0
 		cr.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
 		f.node.add_child(cr); cr.play(); f.crackle = cr
@@ -202,12 +272,32 @@ func _overlay(id: String, p, on: bool) -> void:
 		overlaid.erase(id); return
 	if overlaid.has(id): return
 	var list := []
+	var e = get_parent().E.get(id) if get_parent() and "E" in get_parent() else null
+	var ab: AABB = e.ab if e else AABB(-Vector3.ONE * 0.2, Vector3.ONE * 0.4)
 	for mi in p.find_children("*", "MeshInstance3D", true, false):
 		if mi.mesh == null or not mi.visible: continue
 		mi.material_overlay = char_mat
 		mi.set_instance_shader_parameter("char_amt", 0.0); mi.set_instance_shader_parameter("ember_amt", 0.0)
+		set_prop_frame(mi, p, ab, id)
 		list.append(mi)
 	overlaid[id] = list
+
+## (props-1105, "squares that don't line up") every mesh of a prop draws the char in the PROP's frame: mesh-local → prop
+## (3 rows of the affine) + the prop's box bottom/height + a per-prop noise offset (crates side by side don't match)
+static func set_prop_frame(mi: MeshInstance3D, p: Node3D, ab: AABB, id: String) -> void:
+	var rel: Transform3D = p.global_transform.affine_inverse() * mi.global_transform if mi.is_inside_tree() and p.is_inside_tree() else _rel_xf(p, mi)
+	var b := rel.basis; var o := rel.origin
+	mi.set_instance_shader_parameter("to_prop_x", Vector4(b.x.x, b.y.x, b.z.x, o.x))
+	mi.set_instance_shader_parameter("to_prop_y", Vector4(b.x.y, b.y.y, b.z.y, o.y))
+	mi.set_instance_shader_parameter("to_prop_z", Vector4(b.x.z, b.y.z, b.z.z, o.z))
+	mi.set_instance_shader_parameter("box_y", Vector4(ab.position.y, ab.size.y, float(absi(hash(id)) % 997) * 0.731, 0.0))
+
+static func _rel_xf(p: Node3D, n: Node3D) -> Transform3D:
+	var xf := Transform3D(); var c: Node = n
+	while c != null and c != p:
+		if c is Node3D: xf = (c as Node3D).transform * xf
+		c = c.get_parent()
+	return xf
 
 # ---------------------------------------------------------------------------------------------------------- per frame
 func _fuel_now(e: Dictionary) -> float:
@@ -220,12 +310,13 @@ func _process(delta: float) -> void:
 	_t += delta
 	_frame_stats(delta)
 	if not _queue.is_empty(): _build_next()
-	if not prewarm_done:
+	if not prewarm_done and _prewarm != null:
 		var cam := get_viewport().get_camera_3d()
-		if cam:                                                  # drawn 0.6 m ahead of whatever camera there is, for 1 s
-			_prewarm.global_position = cam.global_position - cam.global_basis.z * 0.6
+		if cam:                                                  # ~1 px, 0.6 m ahead of whatever camera there is, for PREWARM_S
+			_prewarm.global_transform = FxWarm.warm_xform(cam)
+			if not _prewarm.visible: FxWarm.pin(_prewarm_look, FxWarm.warm_layer(cam)); _prewarm.visible = true
 			if _pw_t < 0.0: _pw_t = _t
-			if _t - _pw_t > 1.0: _prewarm.queue_free(); prewarm_done = true
+			if _t - _pw_t > PREWARM_S: _prewarm.queue_free(); _prewarm = null; _prewarm_look = null; prewarm_done = true
 	var F = get_parent()
 	for id in fx.keys():
 		var f: Dictionary = fx[id]
@@ -261,23 +352,25 @@ func _process(delta: float) -> void:
 
 ## the 4 lights → the most important fires (size ÷ distance to my head); fires within MERGE_M share one
 func _assign_lights(F) -> void:
-	var cam := get_viewport().get_camera_3d()
-	var eye: Vector3 = cam.global_position if cam else Vector3.ZERO
+	var eye: Vector3 = Acoustics.listener(self)                  # (fix9d2) the camera, else my head — never the world origin
 	var cl: Array = []                                           # [pos·w sum, w sum, score]
 	for id in F.E:
 		var e: Dictionary = F.E[id]
 		if int(e.state) != FIRE.BURNING or not is_instance_valid(e.p) or not e.p.visible: continue
 		var c: Vector3 = F._centre(e); var w: float = maxf(e.ab.size.x * e.ab.size.z, 0.02) * F._grow(e)
 		var hit := false
+		var lc: Color = LOOK.get(str(e.fam), LOOK.wood).lc
 		for k in cl:
-			if (k[0] / k[1]).distance_to(c) < MERGE_M: k[0] += c * w; k[1] += w; hit = true; break
-		if not hit: cl.append([c * w, w, 0.0])
+			if (k[0] / k[1]).distance_to(c) < MERGE_M:
+				if w > k[4]: k[3] = lc; k[4] = w                    # the cluster's light = its biggest fire's colour
+				k[0] += c * w; k[1] += w; hit = true; break
+		if not hit: cl.append([c * w, w, 0.0, lc, w])
 	for k in cl: k[2] = k[1] / maxf((k[0] / k[1]).distance_to(eye), 0.5)
 	cl.sort_custom(func(a, b): return a[2] > b[2])
 	for i in N_LIGHTS:
 		var l: OmniLight3D = lights[i]
 		if i < cl.size():
-			l.visible = true; l.global_position = cl[i][0] / cl[i][1] + Vector3(0, 0.35, 0)
+			l.visible = true; l.global_position = cl[i][0] / cl[i][1] + Vector3(0, 0.35, 0); l.light_color = cl[i][3]
 			light_base[i] = LIGHT_E * clampf(sqrt(cl[i][1] / 0.176), 0.4, 2.0)
 		else:
 			l.visible = false; light_base[i] = 0.0
@@ -346,7 +439,15 @@ func set_smoke_visible(on: bool) -> void:
 func state() -> Dictionary:
 	var ls := []
 	for i in N_LIGHTS: ls.append({"on": lights[i].visible, "base": snappedf(light_base[i], 0.001), "energy": snappedf(lights[i].light_energy, 0.001), "shadow": lights[i].shadow_enabled})
-	return {"fx": fx.size(), "overlaid": overlaid.size(), "lights": ls, "ignites": ignites, "prewarm_done": prewarm_done,
+	var looks := {}
+	for id in fx:
+		var f: Dictionary = fx[id]
+		if f.get("flame") == null: continue
+		var fpm: ParticleProcessMaterial = f.flame.process_material; var spm: ParticleProcessMaterial = f.smoke.process_material
+		var fg: Gradient = (fpm.color_ramp as GradientTexture1D).gradient; var sg: Gradient = (spm.color_ramp as GradientTexture1D).gradient
+		looks[id] = {"fam": f.get("fam", ""), "flame_v": [fpm.initial_velocity_min, fpm.initial_velocity_max], "flame_c": [fg.colors[0].r, fg.colors[0].g, fg.colors[0].b],
+			"smoke_c": [sg.colors[1].r, sg.colors[1].g, sg.colors[1].b, sg.colors[1].a], "smoke_n": f.smoke.amount, "flame_n": f.flame.amount, "sparks_n": f.sparks.amount}
+	return {"fx": fx.size(), "overlaid": overlaid.size(), "lights": ls, "ignites": ignites, "prewarm_done": prewarm_done, "looks": looks, "quenches": quenches,
 		"compiles": compiles(), "compiles_by": _PIPE.map(func(k): return RenderingServer.get_rendering_info(k)), "worst_ms": snappedf(worst_ms, 0.01), "frames": frames, "gpu_ms": snappedf(gpu_sum / maxi(frames, 1), 0.001),
 		"cpu_ms": snappedf(cpu_sum / maxi(frames, 1), 0.001), "fps": Engine.get_frames_per_second(),
 		"smoke_fade": [smoke_mat.distance_fade_min_distance, smoke_mat.distance_fade_max_distance, int(smoke_mat.distance_fade_mode)],

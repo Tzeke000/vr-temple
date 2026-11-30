@@ -305,7 +305,7 @@ class Layout:
 			mi.visibility_range_end = RK.RANGE; mi.visibility_range_end_margin = 30.0
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; mi.name = "%s_%d" % [gr.type, root.get_child_count()]
 			root.add_child(mi); Solid.decor(mi)
-		var body := StaticBody3D.new(); body.name = "RoadsSolid"; body.set_meta("surface", "stone"); body.set_meta("city", true)
+		var body := StaticBody3D.new(); body.name = "RoadsSolid"; body.set_meta("surface", "asphalt"); body.set_meta("city", true)
 		for p in parts:
 			var cs := CollisionShape3D.new(); cs.shape = RK.piece(p.type).shape; cs.transform = p.xf; body.add_child(cs)
 		root.add_child(body)

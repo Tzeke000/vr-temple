@@ -42,6 +42,20 @@ const BLOB_LEVER := 0.06          ## m — its twist strength = S × this (a 6 c
 const TWIST_AT_T := 0.05          ## rad — …and twists this much at its full twist strength
 const GLUE_ZETA := 0.8
 const MAX_BLOBS := 240
+## (DK-60, Zeke VR 11-08: "lag after shooting MANY webs") — every web ball that sticks is a PATCH (1 / 3 / 9 blobs for
+## normal / large / XL); one player keeps at most this many patches: the next one dissolves their OLDEST patch whole (no
+## half-patches). 48 ≫ the ~12 webs that hold a car to a building, so building is never cut short by it.
+const MAX_PATCHES_PER_PLAYER := 48
+## (DK-60) a blob on a wall/the ground that hasn't found anything to glue looks for one (a sphere query) every tick while
+## FRESH, then every BOND_RETRY_TICKS ticks (staggered by id). Only props can bond to a static blob (wall ↔ wall holds
+## nothing), so its query asks for props only. Measured: --nettest=webmany W3.
+const BOND_FRESH_S := 0.5
+const BOND_RETRY_TICKS := 3          ## (a mug bouncing off the wall stays within a blob's 8 cm reach ~4 ticks: 3 still catches it)
+var _tick := 0
+var _busy := {}                       ## ids visited EVERY tick
+var _idle_b := [{}, {}, {}]           ## IDLE ids (see _physics_process), bucket id % BOND_RETRY_TICKS — one bucket a tick
+func _forget(id: int) -> void:
+	blobs.erase(id); _busy.erase(id); _idle_b[id % BOND_RETRY_TICKS].erase(id)
 const ORIGIN_SLACK := 3.0         ## server: a ball may start this far from where it last saw the thrower's hand
 
 var blobs := {}                   ## id -> {id, a, a_local, n_local, b, b_local, rel0 (Basis), t, life, mi}
@@ -122,13 +136,18 @@ func _step_balls(dt: float) -> void:
 		var p1: Vector3 = p0 + (b.v as Vector3) * dt
 		var q := PhysicsRayQueryParameters3D.create(p0, p1, Layers.WORLD | Layers.PROPS | Layers.HELD)
 		q.exclude = b.ex
+		# (9HF-19) FROM INSIDE: an NPC running AT the ball swallows the next segment's start (Spar at 3.6 m/s: the ray ended 7 mm
+		# short of his capsule, the next one began inside it ⇒ no hit, the ball flew through — web_npc_unit G1). Only an NPC may take
+		# a start-inside hit; anything else the ball starts inside is skipped as before (webglue S5: a far shot starts inside city geometry).
+		q.hit_from_inside = true
 		var hit := {}
 		for _k in 4:
 			hit = space.intersect_ray(q)
-			if hit.is_empty() or not _is_person(hit.collider): break
+			if hit.is_empty() or not (_is_person(hit.collider) or (hit.normal == Vector3.ZERO and _npc(hit.collider) == null)): break
 			var ex: Array[RID] = q.exclude.duplicate(); ex.append(hit.collider.get_rid()); q.exclude = ex; hit = {}   # (fly past people)
 		if not hit.is_empty():
-			if b.real: _splat(hit.collider, hit.position, hit.normal, b.v, int(b.size), str(b.mat))
+			var hn: Vector3 = hit.normal if hit.normal != Vector3.ZERO else -(b.v as Vector3).normalized()
+			if b.real: _splat(hit.collider, hit.position, hn, b.v, int(b.size), str(b.mat), int(b.shooter))
 			_free_ball(i); continue
 		b.p = p1
 		if b.mi: b.mi.global_position = p1
@@ -142,20 +161,22 @@ func _free_ball(i: int) -> void:
 # ---------------------------------------------------------------- blobs
 ## the authority: a ball landed on `col` at `at` (surface normal `n`): it spreads into a PATCH — `links` adhesive contact
 ## points over its footprint (a larger ball = more links over a bigger area), each a sticky blob of its share of the material
-func _splat(col: Object, at: Vector3, n: Vector3, v: Vector3, size := 0, mat := "sticky") -> void:
+func _splat(col: Object, at: Vector3, n: Vector3, v: Vector3, size := 0, mat := "sticky", owner := -1) -> void:
 	if col == null or _is_person(col) or not _glueable(col): return
-	var a: Node3D = col
+	if owner >= 0: _cap_owner(owner, MAX_PATCHES_PER_PLAYER - 1)
+	var a: Node3D = _npc(col) if _npc(col) else col                    # (9HF-19) a hit on an NPC's hand sticks to the NPC
 	var material: float = float(T.size_material[size])
 	if a is RigidBody3D and "prop_id" in a:
-		if Net.online() and a.owner_peer != 1: Props.take_back(a)          # (thrown / held by a client: the server takes it)
+		if Net.online() and a.owner_peer != 1: Props.glue_take(a)          # (thrown / held by a client: the server takes it — co-op on:
+		                                                                   #  held, every hand stays on it, Props step 6 R4)
 		var imp: Vector3 = (v * float(T.ball_kg) * material).limit_length(float(T.impact_cap_ns) * min(material, 3.0))   # capped: a far shot can't hit like a truck
-		if not a.freeze: a.apply_impulse(imp, at - a.global_position)
+		if not a.freeze: PhysSafe.impulse_at(a, imp, at - a.global_position, "web_glue.gd:_splat")
 		stats.last_impact = imp.length()
 	var links: int = int(T.size_links[size])
 	var r: float = float(T.size_radius_m[size])
 	var patch := _next
 	var each: float = float(T.blob_strength_n) * material / links * (float(T.elastic_strength) if mat == "elastic" else 1.0)
-	add_blob(a, at, n, -1.0, mat, size, true, each, patch)
+	add_blob(a, at, n, -1.0, mat, size, true, each, patch, owner)
 	if links > 1 and is_inside_tree():
 		var x := n.cross(Vector3.UP); if x.length() < 0.1: x = n.cross(Vector3.RIGHT)
 		x = x.normalized(); var y := n.cross(x)
@@ -167,10 +188,10 @@ func _splat(col: Object, at: Vector3, n: Vector3, v: Vector3, size := 0, mat := 
 			var q := PhysicsRayQueryParameters3D.create(p + n * 0.1, p - n * 0.15, Layers.WORLD | Layers.PROPS)   # the patch lies ON what's there
 			var h := space.intersect_ray(q)
 			if h.is_empty() or _is_person(h.collider) or not _glueable(h.collider): continue
-			add_blob(h.collider, h.position, h.normal, -1.0, mat, size, false, each, patch)
+			add_blob(h.collider, h.position, h.normal, -1.0, mat, size, false, each, patch, owner)
 
 ## a blob on `a` at world point `at` (normal n) — tests call this directly. → the blob id
-func add_blob(a: Node3D, at: Vector3, n: Vector3, life := -1.0, mat := "sticky", size := 0, show := true, strength := -1.0, patch := -1) -> int:
+func add_blob(a: Node3D, at: Vector3, n: Vector3, life := -1.0, mat := "sticky", size := 0, show := true, strength := -1.0, patch := -1, owner := -1) -> int:
 	if life < 0.0: life = GLUE_LIFE
 	if blobs.size() >= MAX_BLOBS:                                         # the oldest one dissolves
 		var oldest := -1; var ot := -1.0
@@ -182,23 +203,49 @@ func add_blob(a: Node3D, at: Vector3, n: Vector3, life := -1.0, mat := "sticky",
 	var bl := {"id": id, "a": a, "a_local": inv * at, "n_local": (inv.basis * n).normalized(), "b": null, "b_local": Vector3.ZERO,
 		"rel0": Basis(), "t": GLUE_LIFE - life, "life": GLUE_LIFE, "mi": null, "joint": null, "mat": mat, "size": size, "show": show,
 		"strength": strength, "stretch": float(T.elastic_stretch_m) if mat == "elastic" else float(T.sticky_stretch_m),
-		"r": float(T.size_radius_m[size]) if show else float(T.size_radius_m[0]), "patch": patch if patch >= 0 else id, "residue": false}
-	blobs[id] = bl
+		"r": float(T.size_radius_m[size]) if show else float(T.size_radius_m[0]), "patch": patch if patch >= 0 else id, "residue": false, "owner": owner, "born": Engine.get_physics_frames()}
+	blobs[id] = bl; _busy[id] = true
 	stats.blobs += 1
 	_show(bl)
 	if Net.online() and Net.is_server: _blob_add.rpc(id, _ref(a), bl.a_local, bl.n_local, life, mat, size, show)
 	_try_bond(bl)
 	return id
 
+## (DK-60) keep `owner`'s web-ball patches to `keep`: dissolve their OLDEST patches whole (residue blobs of theirs go too)
+func _cap_owner(owner: int, keep: int) -> void:
+	var age := {}                                                         # patch -> its oldest blob's age
+	for id in blobs:
+		var bl = blobs[id]
+		if int(bl.get("owner", -1)) != owner: continue
+		var pt: int = int(bl.patch)
+		age[pt] = maxf(float(age.get(pt, -INF)), float(bl.t))
+	if age.size() <= keep: return
+	var order := age.keys()
+	order.sort_custom(func(x, y): return float(age[x]) > float(age[y]) or (float(age[x]) == float(age[y]) and int(x) < int(y)))
+	var drop := {}
+	for k in age.size() - keep: drop[order[k]] = true
+	for id in blobs.keys():
+		var bl = blobs.get(id)
+		if bl != null and int(bl.get("owner", -1)) == owner and drop.has(int(bl.patch)): _remove(id, "max")
+	stats.capped = int(stats.get("capped", 0)) + drop.size()
+
+var _queries := {}                ## (DK-60) radius -> a reused sphere query (was a new shape + params per blob per tick)
+func _bond_query(r: float) -> PhysicsShapeQueryParameters3D:
+	var q: PhysicsShapeQueryParameters3D = _queries.get(r)
+	if q == null:
+		q = PhysicsShapeQueryParameters3D.new(); var sp := SphereShape3D.new(); sp.radius = r; q.shape = sp
+		_queries[r] = q
+	return q
+
 func _try_bond(bl: Dictionary) -> bool:
 	if bl.b != null or not is_inside_tree(): return false
 	var a: Node3D = bl.a
 	if not is_instance_valid(a): return false
 	var at: Vector3 = a.global_transform * (bl.a_local as Vector3)
-	if bl.residue: return false
-	var q := PhysicsShapeQueryParameters3D.new(); var sp := SphereShape3D.new(); sp.radius = float(bl.r)
-	q.shape = sp; q.transform = Transform3D(Basis(), at); q.collision_mask = Layers.WORLD | Layers.PROPS
-	if a is CollisionObject3D: q.exclude = [(a as CollisionObject3D).get_rid()]
+	if bl.residue or _npc(a): return false                              # (9HF-19) a web ON an NPC holds it by itself (holds())
+	var q := _bond_query(float(bl.r)); q.transform = Transform3D(Basis(), at)
+	q.collision_mask = Layers.PROPS if _static_like(a) else (Layers.WORLD | Layers.PROPS)   # (DK-60) static ↔ static is skipped below anyway
+	q.exclude = [(a as CollisionObject3D).get_rid()] if a is CollisionObject3D else []   # (the query is reused: always reset)
 	var best: Node3D = null; var best_d := INF
 	for r in get_viewport().world_3d.direct_space_state.intersect_shape(q, 8):
 		var c = r.collider
@@ -221,8 +268,9 @@ func _bond(bl: Dictionary, b: Node3D) -> void:
 	for body in [a, b]:
 		if body is RigidBody3D and "prop_id" in body:
 			body.sleeping = false
-			if Net.online() and Net.is_server and body.owner_peer != 1: Props.take_back(body)
-	bl.joint = _make_joint(a, b, at, float(bl.strength) / float(bl.stretch), float(bl.strength) * BLOB_LEVER / TWIST_AT_T)
+			if Net.online() and Net.is_server and body.owner_peer != 1: Props.glue_take(body)
+	if not (_npc(a) or _npc(b)):                                        # (9HF-19) an NPC is a kinematic capsule: holds() stops it, no joint
+		bl.joint = _make_joint(a, b, at, float(bl.strength) / float(bl.stretch), float(bl.strength) * BLOB_LEVER / TWIST_AT_T)
 	stats.events.append({"ev": "bond", "id": bl.id, "a": _ref(a), "b": _ref(b)})
 	if Net.online() and Net.is_server: _blob_bond.rpc(bl.id, _ref(b), bl.b_local)
 
@@ -253,7 +301,7 @@ func _make_joint(a: Node3D, b: Node3D, at: Vector3, K_LIN: float, K_ANG: float) 
 func _remove(id: int, why: String) -> void:
 	var bl = blobs.get(id)
 	if bl == null: return
-	blobs.erase(id)
+	_forget(id)
 	if why == "break": _residue(bl)
 	if bl.mi and is_instance_valid(bl.mi): bl.mi.queue_free()
 	if bl.get("joint") != null and is_instance_valid(bl.joint): bl.joint.queue_free()
@@ -278,8 +326,9 @@ func _residue(bl: Dictionary) -> void:
 		var inv := body.global_transform.affine_inverse()
 		var rb := {"id": rid, "a": body, "a_local": inv * (side[1] as Vector3), "n_local": (inv.basis * (side[2] as Vector3)).normalized(), "b": null,
 			"b_local": Vector3.ZERO, "rel0": Basis(), "t": GLUE_LIFE - float(T.residue_s), "life": GLUE_LIFE, "mi": null, "joint": null,
-			"mat": bl.mat, "size": 0, "show": bool(bl.show), "strength": 0.0, "stretch": 1.0, "r": 0.0, "patch": bl.patch, "residue": true}
-		blobs[rid] = rb
+			"mat": bl.mat, "size": 0, "show": bool(bl.show), "strength": 0.0, "stretch": 1.0, "r": 0.0, "patch": bl.patch, "residue": true,
+			"owner": int(bl.get("owner", -1)), "born": Engine.get_physics_frames()}
+		blobs[rid] = rb; _busy[rid] = true
 		_show(rb)
 		if rb.mi: rb.mi.scale = Vector3(0.7, 0.7, 0.4)
 		stats.residues = int(stats.get("residues", 0)) + 1
@@ -316,7 +365,24 @@ static func _is_person(c) -> bool:
 	return false
 
 static func _glueable(c) -> bool:
-	return c is StaticBody3D or (c is RigidBody3D and "prop_id" in c) or c is CSGShape3D
+	return c is StaticBody3D or (c is RigidBody3D and "prop_id" in c) or c is CSGShape3D or _npc(c) != null
+
+## (9HF-19, Zeke 11-28 "web glue vs NPCs — check it holds them") the NPC a body belongs to (its capsule or a hand), else null
+static func _npc(c) -> Node:
+	if not (c is Node) or not (c as Node).is_inside_tree(): return null
+	if (c as Node).is_in_group("npc"): return c
+	if not (c as Node).has_meta("npc"): return null                       # its hands + ragdoll parts carry its key (damage.target_key)
+	for n in (c as Node).get_tree().get_nodes_in_group("npc"): if n.get_meta("npc", "") == c.get_meta("npc"): return n
+	return null
+
+const NPC_PULL_N := 900.0          ## [inf] what a person straining against the glue pulls (~1.2× body weight): one sticky ball (1550 N) holds an NPC
+## server: is NPC n held — the live sticky strength ON it or bonded TO it (a floor/wall patch it walked into) ≥ NPC_PULL_N
+func holds(n: Node) -> bool:
+	var s := 0.0
+	for id in blobs:
+		var bl = blobs[id]
+		if not bl.residue and (bl.a == n or bl.b == n): s += float(bl.strength) * _strength_k(bl)
+	return s >= NPC_PULL_N
 
 static func _static_like(c) -> bool:
 	if c is StaticBody3D or c is CSGShape3D: return true
@@ -325,13 +391,21 @@ static func _static_like(c) -> bool:
 # ---------------------------------------------------------------- the glue's physics (authority only)
 func _physics_process(delta: float) -> void:
 	_step_balls(delta)
+	_tick += 1
 	if blobs.is_empty(): return
 	var auth := _auth()
 	var by_pair := {}
-	for id in blobs.keys():
+	var now_f: int = Engine.get_physics_frames()
+	# (DK-60) an IDLE blob — on a wall/the ground, glued to nothing, past its first BOND_FRESH_S, not yet fading — is visited
+	# every BOND_RETRY_TICKS ticks (its bucket) with the time it missed; the rest every tick. Walking every blob every tick
+	# was the webs' biggest line once the strands were cheap (~11 µs a blob a tick; --nettest=webmany W3)
+	var bucket: Dictionary = _idle_b[_tick % BOND_RETRY_TICKS]
+	for id in _busy.keys() + bucket.keys():
 		var bl = blobs.get(id)
-		if bl == null: continue
-		bl.t = float(bl.t) + delta * time_scale_test
+		if bl == null: _forget(id); continue
+		var step: float = delta * float(clampi(now_f - int(bl.get("seen", now_f - 1)), 1, BOND_RETRY_TICKS))
+		bl["seen"] = now_f
+		bl.t = float(bl.t) + step * time_scale_test
 		if not is_instance_valid(bl.a) or (bl.b != null and not is_instance_valid(bl.b)) or bl.a.get_meta("broken", false) or (bl.b != null and bl.b.get_meta("broken", false)):
 			if auth: _remove(id, "gone")
 			else: _drop_visual(id)
@@ -339,12 +413,24 @@ func _physics_process(delta: float) -> void:
 		if auth and float(bl.t) >= GLUE_LIFE: _remove(id, "life"); continue
 		_place(bl)
 		if not auth: continue
-		if bl.b == null: _try_bond(bl); continue
+		if bl.b == null:
+			if bl.residue: continue
+			var age_s: float = float(now_f - int(bl.get("born", 0))) / float(Engine.physics_ticks_per_second)
+			if _try_bond(bl): _set_idle(id, false); continue
+			_set_idle(id, age_s > BOND_FRESH_S and _static_like(bl.a) and float(bl.t) < FADE_AT)
+			continue
+		_set_idle(id, false)
 		var key := "%d|%d" % [bl.a.get_instance_id(), bl.b.get_instance_id()]
 		if not by_pair.has(key): by_pair[key] = []
 		by_pair[key].append(bl)
 	if not auth: return
 	for key in by_pair: _pair_check(by_pair[key])
+
+func _set_idle(id: int, on: bool) -> void:
+	var bk: Dictionary = _idle_b[id % BOND_RETRY_TICKS]
+	if on == bk.has(id): return
+	if on: bk[id] = true; _busy.erase(id)
+	else: bk.erase(id); _busy[id] = true
 
 func _strength_k(bl) -> float:
 	var t: float = bl.t
@@ -388,17 +474,21 @@ func _show(bl: Dictionary) -> void:
 
 func _place(bl: Dictionary) -> void:
 	if bl.mi == null or not is_instance_valid(bl.a): return
+	var left: float = float(bl.life) - float(bl.t)
+	# (DK-60) a blob on a wall/the ground doesn't move and its fade is flat until the last GLUE_LIFE − FADE_AT s: place it once
+	var still: bool = _static_like(bl.a) and not bl.residue and left > GLUE_LIFE - FADE_AT
+	if still and bl.get("placed", false): return
+	bl["placed"] = still
 	var xf: Transform3D = bl.a.global_transform
 	var sc: Vector3 = bl.mi.scale
 	bl.mi.global_transform = Transform3D(WebLook.basis_z(xf.basis * (bl.n_local as Vector3)).scaled(sc), xf * (bl.a_local as Vector3))
-	var left: float = float(bl.life) - float(bl.t)
 	bl.mi.set_instance_shader_parameter("fade", clamp(left / (float(T.residue_s) if bl.residue else (GLUE_LIFE - FADE_AT)), 0.0, 1.0) * (0.6 if bl.residue else 1.0))
 
 func _drop_visual(id: int) -> void:
 	var bl = blobs.get(id)
 	if bl == null: return
 	if bl.mi and is_instance_valid(bl.mi): bl.mi.queue_free()
-	blobs.erase(id)
+	_forget(id)
 
 # ---------------------------------------------------------------- network (server → everyone)
 func _ref(n: Node) -> String:
@@ -419,7 +509,7 @@ func _blob_add(id: int, a_ref: String, a_local: Vector3, n_local: Vector3, life_
 	var bl := {"id": id, "a": a, "a_local": a_local, "n_local": n_local, "b": null, "b_local": Vector3.ZERO, "rel0": Basis(),
 		"t": GLUE_LIFE - life_left, "life": GLUE_LIFE, "mi": null, "joint": null, "mat": mat, "size": size, "show": show, "strength": 0.0,
 		"stretch": 1.0, "r": 0.0, "patch": id, "residue": false}
-	blobs[id] = bl
+	blobs[id] = bl; _busy[id] = true
 	_show(bl)
 
 @rpc("authority", "reliable")

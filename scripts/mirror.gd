@@ -1,4 +1,5 @@
 extends Node3D
+const FarLayer := preload("res://scripts/far_layer.gd")
 ## VRChat-style mirror. A second camera sits at the viewer's reflection behind the glass, looking back
 ## through the mirror rectangle with an OFF-AXIS frustum whose near plane is exactly the glass (so
 ## nothing behind the mirror leaks in), renders into a SubViewport, and the glass shows it flipped.
@@ -18,6 +19,15 @@ const VIS_WORLD := 1
 const VIS_SELF := 2           ## my own avatar (mirror-only)
 const VIS_AVATARS := 4        ## other people's avatars
 const VIS_FIRST_PERSON := 8   ## my head-less first-person body (my eyes only, never mirrors)
+const VIS_FAR := FarLayer.VIS_FAR   ## (xrfix-1104) render layer 11: the cities' scenery (far_layer.gd) — eyes yes, mirrors no
+## ── MIRROR DIET (xrfix-1104, research vr_render_lod_streaming §2.8: +8 ms Low / +12 ms High on the tower = two extra FULL
+## scene passes, not pixels). What the mirror draws now: ≤ FAR_M behind the glass (cull + its sun-shadow splits shrink with
+## it), never the far/city layer, no omni/spot shadows (positional atlas 0), MSAA off on Low; and it renders only while the
+## viewer is within NEAR_M and some glass is in an eye's real view. Godot has no per-viewport switch for the SUN's shadow:
+## the short far plane is what shrinks that pass. Nearby avatars look the same (same layers, same lights, ≤ FAR_M).
+const FAR_M := 15.0
+const NEAR_M := 10.0
+const MSAA := {"low": Viewport.MSAA_DISABLED, "medium": Viewport.MSAA_2X, "high": Viewport.MSAA_2X}
 const W := 1.6
 const H := 2.1
 var mode := Mode.OFF
@@ -61,10 +71,11 @@ func _ready() -> void:
 	for nm in ["MirrorView", "MirrorViewR"]:
 		var vp := SubViewport.new(); vp.name = nm
 		vp.handle_input_locally = false; vp.msaa_3d = Viewport.MSAA_2X
+		vp.positional_shadow_atlas_size = 0          # (xrfix-1104) no omni/spot shadow maps in the reflection
 		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		add_child(vp)
 		var cam := Camera3D.new(); cam.current = true; cam.projection = Camera3D.PROJECTION_FRUSTUM
-		cam.keep_aspect = Camera3D.KEEP_HEIGHT
+		cam.keep_aspect = Camera3D.KEEP_HEIGHT; cam.far = FAR_M
 		vp.add_child(cam)
 		pair.append([vp, cam])
 	_vp = pair[0][0]; _cam = pair[0][1]; _vp_r = pair[1][0]; _cam_r = pair[1][1]
@@ -84,7 +95,7 @@ func _ready() -> void:
 	panel.position = Vector3(W * 0.5 + 0.36, 1.25, 0.05); add_child(panel)
 	var board := MeshInstance3D.new(); var bb := BoxMesh.new(); bb.size = Vector3(0.36, 0.62, 0.03)
 	board.mesh = bb; board.material_override = wood; board.position.z = -0.02; panel.add_child(board); Solid.box(board)
-	var title := Label3D.new(); title.text = "MIRROR"; title.font_size = 34; title.pixel_size = 0.0016
+	var title := Label3D.new(); title.text = "MIRROR"; title.font_size = 34; title.pixel_size = 0.0016; TextBoard.mounted(title, panel)
 	title.position = Vector3(0, 0.26, 0.0); panel.add_child(title)
 	var names := ["OFF", "LOW", "MEDIUM", "HIGH"]
 	for i in names.size():
@@ -117,13 +128,14 @@ func set_mode(m: int) -> void:
 		b.active = (b.label_text == "OFF" and mode == Mode.OFF) or (mode != Mode.OFF and b.label_text.to_lower() == _quality)
 	_glass.material_override = _dark if mode == Mode.OFF else _mat
 	for cam in [_cam, _cam_r]:
-		cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else (0xFFFFF & ~VIS_FIRST_PERSON)
+		cam.cull_mask = (VIS_SELF | VIS_AVATARS) if mode == Mode.AVATARS else (0xFFFFF & ~VIS_FIRST_PERSON & ~VIS_FAR & ~FarLayer.VIS_UNDER)
 		cam.environment = _bg_env if mode == Mode.AVATARS else null
 
 func _apply_quality() -> void:
 	var h: int = {"low": 512, "medium": 1024, "high": 1600}.get(_quality, 1024)
 	_vp.size = Vector2i(int(h * W / H), h)
 	_vp_r.size = _vp.size                     # per EYE (like VRChat): quality is resolution only, never perspective
+	_vp.msaa_3d = MSAA.get(_quality, Viewport.MSAA_2X); _vp_r.msaa_3d = _vp.msaa_3d   # (xrfix-1104) Low: no MSAA
 
 ## where the eyes are this frame: [left, right] world positions. VR: the runtime's eye poses (sanity-checked against
 ## a 5–8 cm IPD, else head ± 3.2 cm). Flat screen: the one camera for both.
@@ -158,7 +170,7 @@ func _process(_d: float) -> void:
 	var p0 := _glass.global_position
 	var c := viewer.global_position if viewer else Vector3.ZERO
 	var d := (c - p0).dot(n) if viewer else -1.0
-	if active and (d < 0.05 or c.distance_to(p0) > 14.0): active = false   # behind it or far away: don't render
+	if active and (d < 0.05 or c.distance_to(p0) > NEAR_M): active = false   # behind it or far away: don't render
 	if active: active = glass_in_view(viewer)                 # looking away from it: don't render either
 	var stereo := active and viewer is XRCamera3D
 	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
@@ -227,4 +239,5 @@ func _pose_cameras() -> void:
 		var r := reflect_camera(eyes[i]); i += 1
 		if float(r.near) < 0.02: continue
 		cam.global_transform = r.xf
-		cam.set_frustum(H, r.offset, r.near, 60.0)
+		cam.set_frustum(H, r.offset, r.near, FAR_M)
+

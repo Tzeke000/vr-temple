@@ -1,0 +1,693 @@
+{
+  "_doc": "FIREARMS AS DATA (guns6b-1114; BONELAB's split, research/bonelab_bas_deep_2026-11-13.md §3.1): one Gun class (scripts/firearm.gd) + three records. cartridges: bullet_kg, v0 (m/s), pellets, cone_deg, damage (HP at the muzzle speed; × v/v0 on the way), drop. magazines: platform (must match the gun's magwell), rounds. guns: rpm, mode (manual|semi|auto), slide_m (rack travel), lock_on_empty, cartridge, magazine, kg (loaded, real), sight_assist (handgun: 0.6 within 15 deg). (shotgun6b-1114) PUMP guns: mode 'pump' (no self-cycling; the fore-end = the slide value, slide_m = its stroke), tube (shells, loaded one at a time — no magazine record), shell (the shell prop's platform tag). A cartridge with pellets > 1 fires a cone (cone_deg = the half-angle the pellets land inside). (rifle6b-1114) RIFLES: modes (the fire selector's positions, e.g. [semi, auto]); mode 'bolt' = a manual bolt action feeding from a detachable magazine (slide_m = the bolt's throw); two_hand (a support grip: the gun follows the line between your hands, BONELAB VirtualController — the support hand drops past hard_arm × arm length or hard_deg); shoulder_m (the stock is pulled toward your shoulder when within this — BONELAB RifleVirtualController maxDistance); optic: red_dot | scope; zoom (a magnified scope: its camera fov = eye fov / zoom). (d7c-ammo-1115) cartridges.*.pool = the player's ammo pool it draws from at the hip (s light / m medium / l heavy — BONELAB's three pools; scripts/ammo_pools.gd). (kick8c-1121, Zeke 11-21 'energy guns draw cells from the hip — yes from hip') ENERGY guns: cell_size = the AURELION cell (data/sonic/cells.json) the hip hands you for this gun, from its energy pool (ammo_pools.gd CELL_POOL: small → E-S, medium → E-M, large → E-L; gfenergy-1124 GUN cells sized to the gun: pistol → E-S, rifle → E-M); cell_cost = charges one shot costs. (guns8e2-1121, Zeke 11-21 'cells seat INTO the gun like mags') the gun fires ONLY from its SEATED cell: cell = the shots a FULL cell of its size gives (charges / cell_cost, so laser pistol + pulse pistol 10 = a pistol cell (a small's energy), laser rifle 20 = a rifle cell (a medium's)); (fix9cguns-1126, Zeke VR 11-26 14:13) the seated cell is BUILT IN (never ejected): the hip hands out the ORIGINAL battery (pistol piece -> small, rifle piece -> medium, ammo_pools BATTERY) and holding it at the well CHARGES the gun. No self-recharge. guns.*.wrist = the gun's wrist kick (research/gun_recoil_table_2026-11-21.md).",
+  "cartridges": {
+    "9x19": {
+      "bullet_kg": 0.008,
+      "v0": 360.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 2.5,
+      "drop": true,
+      "pen_k": 1.0,
+      "pool": "s",
+      "_src": "9x19 Parabellum 124 gr FMJ: 8.0 g at ~360 m/s (SAAMI/CIP typical); ⇒ BONELAB recoil J = 4 × 0.008 × 360 = 11.52 N·s (doc §3.3 worked example)"
+    },
+    "12ga_00buck": {
+      "bullet_kg": 0.0035,
+      "v0": 400.0,
+      "pellets": 9,
+      "cone_deg": 2.0,
+      "damage": 1.2,
+      "drop": true,
+      "pen_k": 1.0,
+      "pool": "l",
+      "_src": "12-gauge 2¾\" 00 buckshot: 9 pellets of 53.8 gr (3.5 g) at ~1325 fps (400 m/s) (Federal/Winchester typical) ⇒ BONELAB recoil J = 4 × 9 × 0.0035 × 400 = 50.4 N·s (doc §3.3). cone 2° half-angle ≈ a 1 m pattern at 14 m — a game-open cylinder bore (real ≈ 1 in per yard ≈ 0.8°). damage 1.2 per pellet ⇒ all 9 at the muzzle = 10.8 > 10 HP: one close shot drops the dummy, a far one doesn't."
+    },
+    "556x45": {
+      "bullet_kg": 0.004,
+      "v0": 940.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 3.5,
+      "drop": true,
+      "pen_k": 1.0,
+      "pool": "m",
+      "_src": "5.56×45 NATO M193: 55 gr (3.56 g) at ~990 m/s; M855 62 gr (4.0 g) at ~940 m/s from a 20 in barrel (US Army TM 43-0001-27) — we take M855: 4.0 g at 940 m/s ⇒ BONELAB recoil J = 4 × 0.004 × 940 = 15.04 N·s. damage 3.5 ⇒ 3 hits drop a 10-HP player (pistol 4, buckshot 1 close)."
+    },
+    "762x54R": {
+      "bullet_kg": 0.0096,
+      "v0": 830.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 10.0,
+      "drop": true,
+      "pen_k": 1.0,
+      "pool": "l",
+      "_src": "7.62×54mmR 148 gr (9.6 g) light ball at ~830 m/s from a Mosin-Nagant 91/30 (CIP / Soviet manuals) ⇒ J = 4 × 0.0096 × 830 = 31.87 N·s. damage 10 = one hit at the muzzle drops a 10-HP player; × v/v0 (no drag ⇒ only penetration slows it)."
+    },
+    "38spl": {
+      "bullet_kg": 0.0102,
+      "v0": 230.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 3.0,
+      "drop": true,
+      "pen_k": 1.0,
+      "pool": "s",
+      "_pool_src": "(guns8c-1121) S like BONELAB's light group (its handgun cartridges); the revolver AND the Henry draw single .38 rounds from it",
+      "_src": "(x7a-1115) .38 Special 158 gr (10.2 g) lead round nose at ~755 fps (230 m/s) (SAAMI typical) ⇒ BONELAB recoil J = 4 × 0.0102 × 230 = 9.4 N·s. The armory revolver is a Colt Navy model; ours is chambered for a CARTRIDGE (a game choice: a cap-and-ball gun can't be loaded in VR) — a swing-out cylinder like a S&W/Colt double action."
+    },
+    "laser_bolt": {
+      "bullet_kg": 0.0001,
+      "v0": 2500.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 2.5,
+      "drop": false,
+      "pen_k": 1.0,
+      "tracer": [
+        0.35,
+        0.85,
+        1.0
+      ],
+      "tracer_w": 0.008,
+      "_src": "(x7a-1115) game numbers (no real weapon): a visible bolt of light at 2500 m/s (fast enough to be hit-scan at range, slow enough that a tracer is seen), no drop. 'bullet_kg' only sizes the push/recoil: J = 4 × 0.0001 × 2500 = 1.0 N·s — a light, clean kick (Aurelion light division). damage 2.5 ⇒ 4 hits drop a 10-HP player (pistol 4, rifle 3)."
+    },
+    "rail_slug": {
+      "bullet_kg": 0.012,
+      "v0": 1500.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 12.0,
+      "drop": true,
+      "pen_k": 3.0,
+      "tracer": [
+        0.75,
+        0.9,
+        1.0
+      ],
+      "tracer_w": 0.012,
+      "_src": "(x7a-1115) game numbers: a 12 g tungsten-class slug at 1500 m/s (the US Navy's EM railgun ran ~2500 m/s with a 10 kg round — far beyond hand-held; we take a hand-held fantasy at sniper-plus speed). J = 4 × 0.012 × 1500 = 72 N·s (the 12 ga is 50.4): a heavy two-handed shove. damage 12 ⇒ one hit drops a 10-HP player; pen_k 3 ⇒ it punches through what stops a rifle bullet (firearms.gd _resistance ÷ pen_k)."
+    },
+    "plasma_bolt": {
+      "bullet_kg": 0.05,
+      "v0": 220.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 15.0,
+      "drop": false,
+      "pen_k": 0.5,
+      "tracer": [
+        1.0,
+        0.45,
+        0.15
+      ],
+      "tracer_w": 0.05,
+      "explode": {
+        "r": 2.5,
+        "dmg": 6.0,
+        "j": 25.0,
+        "arm_m": 0.0,
+        "style": "energy",
+        "_src": "(guns8e-1121, Zeke VR 19:58: the energy cannon's impact = a MINI explosion, 'almost like the grenade launcher', smaller): the 40 mm's burst at half the radius (2.5 m vs 5), less push and centre damage; the target it struck takes the bolt's own 15 first. arm_m 0: plasma needs no arming."
+      },
+      "_src": "(x7a-1115) game numbers: a slow, fat, glowing bolt you can SEE fly (220 m/s, a 5 cm tracer), no drop; J = 4 × 0.05 × 220 = 44 N·s (just under the 12 ga). damage 15 (one hit drops anyone); pen_k 0.5 ⇒ it stops in the first thing it hits."
+    },
+    "762x39": {
+      "bullet_kg": 0.0079,
+      "v0": 715.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 4.0,
+      "drop": true,
+      "pen_k": 1.1,
+      "pool": "m",
+      "_src": "(gn7a-1116) 7.62×39 M43 ball: 123 gr (7.9 g) at ~715 m/s from the AKM's 16.3 in barrel (the commonly published figure; not re-measured here) ⇒ BONELAB recoil J = 4 × 0.0079 × 715 = 22.6 N·s. damage 4 (a heavier bullet than the 5.56: 3 hits drop a 10-HP player)."
+    },
+    "44mag": {
+      "bullet_kg": 0.0156,
+      "v0": 440.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 5.0,
+      "drop": true,
+      "pen_k": 1.1,
+      "pool": "l",
+      "_pool_src": "(guns8c-1121, Zeke 11-21) L like BONELAB: a magnum is a heavy round (was S as a handgun, vrbugs-1121)",
+      "_src": "(gn7a-1116) .44 Remington Magnum 240 gr (15.6 g) JHP at ~1450 fps (440 m/s) from a 6 in barrel (SAAMI typical) ⇒ BONELAB recoil J = 4 × 0.0156 × 440 = 27.5 N·s — about 2.4× the 9 mm. damage 5 (two hits drop a 10-HP player)."
+    },
+    "pulse_bolt": {
+      "bullet_kg": 0.0001,
+      "v0": 2500.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 3.0,
+      "drop": false,
+      "pen_k": 1.0,
+      "tracer": [
+        0.4,
+        1.0,
+        0.5
+      ],
+      "tracer_w": 0.008,
+      "_src": "(gn7a-1116) game numbers (no real weapon): the laser rifle's bolt (2500 m/s, no drop, J = 1.0 N·s) in green, a little harder (3.0) because the pistol is semi-only."
+    },
+    "40x46_he": {
+      "bullet_kg": 0.23,
+      "v0": 76.0,
+      "pellets": 1,
+      "cone_deg": 0.0,
+      "damage": 4.0,
+      "drop": true,
+      "pen_k": 0.2,
+      "pool": "l",
+      "_pool_src": "(guns8c-1121) L (BONELAB's heavy group = shells + the heavy launchers): the grenade launcher draws one 40 mm grenade at a time",
+      "tracer": [
+        1.0,
+        0.75,
+        0.35
+      ],
+      "tracer_w": 0.03,
+      "life_s": 14.0,
+      "explode": {
+        "r": 5.0,
+        "dmg": 12.0,
+        "j": 60.0,
+        "arm_m": 0.0,
+        "_arm_src": "(gfmisc-1123, DK-GF-10, Zeke VR 11-23 22:30) arm_m 0: it blows ANYWHERE it lands, on the shooter too (Zeke's call; the real fuze arms at 14-27 m). An explosive round never penetrates (firearms._hit) and bursts on water entry (firearms.water_entry)."
+      },
+      "drag_k": 0.0011,
+      "_drag_src": "(gfmisc-1123, DK-GF-10 'shoots too far') quadratic drag k = rho*Cd*A/(2m): 40 mm (A 1.26e-3 m2), 0.23 kg, Cd 0.33 => 0.0011 /m. Measured (FirearmMech.range_at): drag-free the best range was 590 m at 45 deg; with k 0.0011, ~400 m, the published M406/M203 maximum range. 10 deg: 203 -> ~178 m.",
+      "_src": "(gn7a-1116) 40×46 mm low-velocity HE grenade (M406 class): ~230 g at ~76 m/s (the commonly published figures), so it ARCS — life_s 14 lets a lobbed shot land (a 45° shot flies ~11 s); recoil J = 4 × 0.23 × 76 = 70 N·s (two hands + a stock). explode: r 5 m (the published casualty radius), dmg 12 at the centre × (1 − d/r) (the server caps one hit at BULLET_MAX_SERVER), j 60 N·s push at the centre, arm_m 10 — closer than 10 m it's a DUD (the real fuze arms at ~14–27 m; ours is shorter so the range lanes work): a 4 HP thump. A visible orange tracer so you can watch it fly."
+    }
+  },
+  "magazines": {
+    "service_8": {
+      "platform": "service_9mm",
+      "rounds": 8,
+      "kg": 0.1,
+      "_src": "single-stack 8-round 9 mm service magazine (Walther P38 class: 8 rds); loaded ≈ 100 g"
+    },
+    "ar_30": {
+      "platform": "stanag_556",
+      "rounds": 30,
+      "kg": 0.48,
+      "_src": "STANAG 30-round 5.56 magazine: 0.11 kg empty (aluminium) + 30 × 12.3 g rounds ≈ 0.48 kg loaded"
+    },
+    "m16_30": {"platform": "stanag_556", "rounds": 30, "kg": 0.48, "_src": "(m16model-1124) the M16A4's own STANAG (D_U model): same as ar_30 — 0.11 kg empty + 30 × 12.3 g rounds ≈ 0.48 kg"},
+    "bolt_5": {
+      "platform": "m91_762",
+      "rounds": 5,
+      "kg": 0.15,
+      "_src": "5-round 7.62×54R box (Mosin-Nagant magazine capacity 5); a detachable box here (game choice — the real 91/30 is charger-fed): ~0.05 kg + 5 × 22 g"
+    },
+    "smg_32": {
+      "platform": "smg_9mm",
+      "rounds": 32,
+      "kg": 0.55,
+      "_src": "(x7a-1115) 32-round 9 mm SMG magazine (MP40/Sten/Uzi class 30–32 rds): ~0.15 kg empty + 32 × 12 g ≈ 0.55 kg loaded"
+    },
+    "deagle_8": {
+      "platform": "de_44",
+      "rounds": 8,
+      "kg": 0.37,
+      "_src": "(gn7a-1116) Desert Eagle .44 Magnum magazine: 8 rounds (Magnum Research Mark XIX .44: 8+1); ~0.12 kg empty + 8 × 31 g loaded rounds ≈ 0.37 kg"
+    },
+    "ak_30": {
+      "platform": "ak_762",
+      "rounds": 30,
+      "kg": 0.82,
+      "_src": "(gn7a-1116) AK 30-round 7.62×39 steel magazine: ~0.33 kg empty + 30 × 16.3 g rounds ≈ 0.82 kg loaded"
+    },
+    "mp5_30": {
+      "platform": "mp5_9mm",
+      "rounds": 30,
+      "kg": 0.53,
+      "_src": "(gn7a-1116) HK MP5 30-round curved 9 mm magazine: ~0.17 kg empty + 30 × 12 g ≈ 0.53 kg loaded"
+    }
+  },
+  "guns": {
+    "service_pistol": {
+      "rpm": 450,
+      "mode": "semi",
+      "slide_m": 0.08,
+      "lock_on_empty": true,
+      "eject_on_empty": false,
+      "cartridge": "9x19",
+      "magazine": "service_8",
+      "platform": "service_9mm",
+      "wrist": {
+        "rise_deg": 13.0,
+        "kick_m": 0.03,
+        "peak_s": 0.08,
+        "two_hand_scale": 0.5,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 9x19 in a 0.95 kg polymer pistol: free-recoil momentum ≈ 3.4 N·s (8 g × 360 m/s + powder gas) on a LOW bore axis (~3 cm over the web of the hand). Estimate: ~15° one-handed in total, ~7–8° with two hands — scaled from the Deagle anchor by p·h (3.4×0.03 vs 8.7×0.045 ⇒ ~1/3.8) over the lighter gun's smaller inertia (×~1.4). MEASURED (xr/xr_kick K3, simulated Touch hold): the physics kick adds only ~1.7° on this hold (11° yield ⇒ 12.7° total), so the yield is 13 ⇒ ~15°. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 0.95,
+      "sight_assist": 0.6,
+      "assist_deg": 15.0,
+      "_src": "Walther P38 class service pistol: 800 g empty + loaded mag ≈ 0.95 kg; slide travel ~30 mm; a fast semi-auto double tap ≈ 450 rpm (cycle cap, BONELAB roundsPerMinute)"
+    },
+    "pump_shotgun": {
+      "rpm": 300,
+      "mode": "pump",
+      "slide_m": 0.09,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "tube": 4,
+      "shell": "shell_12ga",
+      "cartridge": "12ga_00buck",
+      "magazine": "",
+      "platform": "12ga",
+      "wrist": {
+        "rise_deg": 28.0,
+        "kick_m": 0.05,
+        "peak_s": 0.12,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 12 ga 00 buck in a 3.2 kg pump: ≈ 20–22 ft·lbf free recoil (Wikipedia 'Free recoil' Benelli row 22 ft·lbf; Outdoor Life 16.8–20.3 for 8 lb guns) ⇒ p ≈ 14 N·s, ~4.4 m/s in this gun — the biggest kick of the cartridge guns. One-handed it flips nearly as far as the Deagle. Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.2,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "shoulder_m": 0.2,
+      "_src": "Remington Model 31 class pump shotgun (the armory's model): ~3.2 kg, 4-shell tube (Model 31: 4+1), fore-end stroke ~9 cm (Remington 870: 3.5 in). rpm 300 = only a cap; the pump (your hand) is the real rate."
+    },
+    "assault_rifle": {
+      "rpm": 750,
+      "mode": "semi",
+      "modes": [
+        "semi",
+        "auto"
+      ],
+      "slide_m": 0.1,
+      "lock_on_empty": true,
+      "eject_on_empty": false,
+      "cartridge": "556x45",
+      "magazine": "ar_30",
+      "platform": "stanag_556",
+      "wrist": {
+        "rise_deg": 12.0,
+        "kick_m": 0.03,
+        "peak_s": 0.11,
+        "two_hand_scale": 0.35,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 5.56×45 M855 in a 3.4 kg rifle: free recoil ≈ 7.2 N·s / 4.75 ft·lbf (Wikipedia 'Free recoil', M16A2 row) ⇒ ~2.1 m/s. Fired one-handed off the shoulder the muzzle climbs well past a pistol's by mass but less per N·s; two hands ×0.35 (a rifle's long support lever). Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.4,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "optic": "red_dot",
+      "_src": "AR-15 / M4 class carbine (the armory's AR-181 model, suppressed): M4A1 ≈ 3.4 kg loaded (armory row 3.4); full auto 700–950 rpm (M4A1 ~800; we take 750); charging-handle stroke ~7 cm; bolt catch locks back on an empty mag. Starts on SEMI; the selector (B/Y while holding; bot/desktop: op selector) switches to AUTO."
+    },
+    "m16a4": {
+      "rpm": 800,
+      "mode": "semi",
+      "modes": [
+        "semi",
+        "burst"
+      ],
+      "slide_m": 0.1,
+      "lock_on_empty": true,
+      "eject_on_empty": false,
+      "cartridge": "556x45",
+      "magazine": "m16_30",
+      "platform": "stanag_556",
+      "wrist": {
+        "rise_deg": 10.0,
+        "kick_m": 0.028,
+        "peak_s": 0.11,
+        "two_hand_scale": 0.35,
+        "_src": "(b9rails-1123) M855 5.56 from a 4.0 kg rifle (heavier than the 3.4 kg carbine row: ~15 % less rise for the same impulse); the 20 in barrel's longer gas system feels softer. Estimate, same table as assault_rifle."
+      },
+      "kg": 3.99,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(b9rails-1123, DK-9-3) M16A4 service rifle: 3.99 kg loaded with a 30-round magazine (3.26 kg empty), 1006 mm, 20 in barrel, 1:7 twist, 948 m/s M855; SAFE / SEMI / 3-ROUND BURST (no full auto), cyclic 700-950 (800 taken). Flat-top M1913 receiver rail + M5 RAS. Sources: research/b9rails_attachments_2026-11-24.md §2."
+    },
+    "bolt_sniper": {
+      "rpm": 60,
+      "mode": "bolt",
+      "slide_m": 0.09,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "cartridge": "762x54R",
+      "magazine": "bolt_5",
+      "platform": "m91_762",
+      "wrist": {
+        "rise_deg": 20.0,
+        "kick_m": 0.04,
+        "peak_s": 0.12,
+        "two_hand_scale": 0.35,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 7.62×54R 174 gr in a ~4.5 kg bolt rifle: ≈ 13–15 ft·lbf free recoil (Sportsman's / Chuck Hawks rifle recoil tables, 9 lb rifle) ⇒ p ≈ 13 N·s: almost twice an assault rifle. Off the shoulder it bucks hard. Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 4.5,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "optic": "scope",
+      "zoom": 3.5,
+      "_src": "Mosin-Nagant 91/30 PU sniper class (the Poly Haven 'Bolt Action Rifle 7.62' model): ~4.0 kg + the PU scope (0.27 kg) + loaded mag ≈ 4.5 kg; bolt throw ~9 cm; PU scope = 3.5× magnification (Soviet PU spec). rpm 60 = only a cap: your hand on the bolt is the real rate."
+    },
+    "smg": {
+      "rpm": 850,
+      "mode": "auto",
+      "modes": [
+        "auto",
+        "semi"
+      ],
+      "slide_m": 0.1,
+      "lock_on_empty": true,
+      "eject_on_empty": false,
+      "cartridge": "9x19",
+      "magazine": "smg_32",
+      "platform": "smg_9mm",
+      "wrist": {
+        "rise_deg": 7.0,
+        "kick_m": 0.02,
+        "peak_s": 0.1,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 9x19 in a 3.0 kg SMG: the same 3.4 N·s in 3× the mass, the bore in line with the arm ⇒ a small rise even one-handed; two hands (support on the fore-end) take ~60 %. Shouldered, the stock takes the kick (no yield). Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.0,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(x7a-1115) the armory's SMG-M32 (Frostoise, CC BY 4.0) as a 9 mm submachine gun: MP5 class 2.5–3.0 kg loaded, 800–900 rpm (MP5 800; we take 850), closed bolt, side charging knob stroke ~6 cm, NO bolt hold-open on empty (an MP5 doesn't lock back: rack it after a fresh mag — BONELAB's MP5 the same). Starts on AUTO; B/Y tap = the selector.", "slap_release": true},
+    "revolver": {
+      "rpm": 180,
+      "mode": "revolver",
+      "cylinder": 6,
+      "slide_m": 0.03,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "shell": "round_38",
+      "cartridge": "38spl",
+      "magazine": "",
+      "platform": "38spl",
+      "wrist": {
+        "rise_deg": 10.0,
+        "kick_m": 0.03,
+        "peak_s": 0.08,
+        "two_hand_scale": 0.5,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') .38 Special 158 gr in a 1.2 kg revolver: p ≈ 3.1 N·s, but the revolver's bore sits HIGH over the grip (~4 cm) ⇒ about the 9 mm's flip, a touch less (heavier gun). Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 1.2,
+      "sight_assist": 0.6,
+      "assist_deg": 15.0,
+      "_src": "(gn7a-1116) the revolver's body is now a COLT PYTHON (6 in, .357 Magnum, which also fires .38 Special — we load .38 Special, so the loose .38 rounds on the lip still fit): 1.16–1.22 kg ⇒ 1.2. Six-shot double action (x7a-1115's mechanics): DA pull ≈ 3 shots/s at most (180 rpm cap); the cylinder swings out to the left on its REAL crane, the ejector rod clears all six, rounds go in one at a time. slide_m 0.03 = how far a hand on the cylinder pulls it left to swing it out (a game throw; a real Python's latch is pushed forward)."
+    },
+    "laser_pistol": {
+      "rpm": 300,
+      "mode": "energy",
+      "cell": 10,
+      "cell_size": "pistol",
+      "cell_cost": 1,
+      "regen_delay": 1.5,
+      "regen_s": 0.3,
+      "charge_s": 0.0,
+      "slide_m": 0.0,
+      "lock_on_empty": false,
+      "cartridge": "laser_bolt",
+      "magazine": "",
+      "platform": "aurelion_cell",
+      "wrist": {
+        "rise_deg": 4.0,
+        "kick_m": 0.01,
+        "peak_s": 0.07,
+        "two_hand_scale": 0.5,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') FICTION: a light laser pistol — light carries ~no momentum (photon recoil ≈ 0); the kick is the emitter's thermal vent/heat-sink snap. Smallest of all: a third of a 9 mm. Estimate from size/power. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 1.0,
+      "sight_assist": 0.6,
+      "assist_deg": 15.0,
+      "two_hand": false,
+      "_src": "(w12-1116, list 7A, Zeke 11-15 20:29/20:39 'can't shoot it => not on the rack; bring the working laser pistol over') AURELION light-division LP-1 (game): the laser rifle's bolt from a one-hand pistol - a built-in 12-shot cell, SEMI-auto (one bolt a pull, 300 rpm cap), one shot back every 0.3 s after 1.5 s off the trigger (empty -> full in ~5 s). 1.0 kg (the rack's mass). Handgun sight assist like the service pistol."
+    },
+    "laser_rifle": {
+      "rpm": 480,
+      "mode": "energy",
+      "cell": 20,
+      "cell_size": "rifle",
+      "cell_cost": 1,
+      "regen_delay": 1.5,
+      "regen_s": 0.2,
+      "charge_s": 0.0,
+      "slide_m": 0.0,
+      "lock_on_empty": false,
+      "cartridge": "laser_bolt",
+      "magazine": "",
+      "platform": "aurelion_cell",
+      "wrist": {
+        "rise_deg": 6.0,
+        "kick_m": 0.015,
+        "peak_s": 0.1,
+        "two_hand_scale": 0.35,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') FICTION: a 3.2 kg laser rifle — near-zero momentum, a vent thump; softer than the 9 mm SMG. Estimate from size/power. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.2,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "auto": true,
+      "_src": "(x7a-1115) AURELION light-division laser rifle (game): a built-in 30-shot cell, full auto 480 rpm while held, refills 5 shots/s after 1.5 s off the trigger (empty → full in ~7.5 s). 3.2 kg (an assault-rifle class long gun)."
+    },
+    "railgun": {
+      "rpm": 40,
+      "mode": "energy",
+      "cell": 4,
+      "cell_size": "large",
+      "cell_cost": 10,
+      "regen_delay": 2.0,
+      "regen_s": 2.5,
+      "charge_s": 0.6,
+      "slide_m": 0.0,
+      "lock_on_empty": false,
+      "cartridge": "rail_slug",
+      "magazine": "",
+      "platform": "heavy_cell",
+      "wrist": {
+        "rise_deg": 24.0,
+        "kick_m": 0.05,
+        "peak_s": 0.12,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') FICTION but physics-real: a 12 g slug at 1500 m/s is 18 N·s of momentum the gun MUST take (a railgun cannot cheat Newton) — more than a 12 ga — in a 6.5 kg gun ⇒ ~2.8 m/s free recoil. Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 6.5,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(x7a-1115) HEAVY ARMS rail gun (game): hold the trigger 0.6 s to charge the rails, then it fires; 4 shots per cell, one back every 2.5 s after 2 s idle; 40 rpm cap. 6.5 kg (an M249/Barrett-light class two-handed weight)."
+    },
+    "heavy_cannon": {
+      "rpm": 30,
+      "mode": "energy",
+      "cell": 3,
+      "cell_size": "large",
+      "cell_cost": 13,
+      "regen_delay": 2.5,
+      "regen_s": 3.0,
+      "charge_s": 1.0,
+      "slide_m": 0.0,
+      "lock_on_empty": false,
+      "cartridge": "plasma_bolt",
+      "magazine": "",
+      "platform": "heavy_cell",
+      "wrist": {
+        "rise_deg": 22.0,
+        "kick_m": 0.05,
+        "peak_s": 0.12,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') FICTION: a 9 kg plasma cannon: a 50 g bolt at 220 m/s (11 N·s) + the expanding plasma's blast ⇒ a big slow shove. Estimate from size/power. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 9.0,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(x7a-1115) HEAVY ARMS energy cannon (game): a 1.0 s charge, 3 plasma bolts per cell, one back every 3 s after 2.5 s idle. (gn7a-1116) its body is now 'Plasma Rifle' by Manny Ruiz (CC BY 4.0) (a pistol grip, a vertical foregrip and a stock): 9 kg, two hands, SHOULDERED now (shoulder_m 0.3 — it has a stock; x7a's pedestal turret was carried at the hip)."
+    },
+    "desert_eagle": {
+      "rpm": 300,
+      "mode": "semi",
+      "slide_m": 0.08,
+      "lock_on_empty": true,
+      "eject_on_empty": false,
+      "cartridge": "44mag",
+      "magazine": "deagle_8",
+      "platform": "de_44",
+      "wrist": {
+        "rise_deg": 38.0,
+        "kick_m": 0.04,
+        "peak_s": 0.09,
+        "two_hand_scale": 0.5,
+        "_src": "(guns8c-1121, Zeke 11-21 VR: 'a real Deagle almost hits 45 degrees') the WRIST YIELD (firearm.gd _wrist): the hold target flips muzzle-up 38 deg about the grip at 0.09 s and recovers; + the physics kick's own few degrees = the ~45 deg one-handed peak Zeke describes (xr/xr_deagle D3 measures it, band 35-55). Two hands x0.5 (recoil_profile's default; two-hand grips roughly halve the flip). A real .44 Mag Mark XIX: 240 gr at ~1450 fps, a ~0.6 kg slide on a high bore axis; no published flip angle was found (web search 11-21), so the eyewitness is the target."
+      },
+      "kg": 2.0,
+      "sight_assist": 0.6,
+      "assist_deg": 15.0,
+      "_src": "(gn7a-1116) Desert Eagle Mark XIX .44 Magnum (the model is stamped '.44 MAG'): 1.8 kg empty with the 6 in barrel + a loaded mag ≈ 2.0 kg; gas-operated rotating bolt, slide travel ~5 cm; locks back on empty. rpm 300 = a cap (a big magnum isn't fired fast)."
+    },
+    "ak47": {
+      "rpm": 600,
+      "mode": "semi",
+      "modes": [
+        "semi",
+        "auto"
+      ],
+      "slide_m": 0.12,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "cartridge": "762x39",
+      "magazine": "ak_30",
+      "platform": "ak_762",
+      "wrist": {
+        "rise_deg": 14.0,
+        "kick_m": 0.03,
+        "peak_s": 0.11,
+        "two_hand_scale": 0.35,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 7.62×39 in a 3.9 kg AK: free recoil ≈ 7.3 N·s / 5.3 ft·lbf (Wikipedia 'Free recoil', AKM row) + a stock that drops below the bore ⇒ a bit more climb than the 5.56. Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.9,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(gn7a-1116) AKM class rifle: 3.1 kg empty + a loaded 30-round mag 0.82 ≈ 3.9 kg; ~600 rpm cyclic; NO bolt hold-open on an empty mag (an AK doesn't lock back — rack it after a fresh mag); the right-side charging handle on the bolt carrier (stroke ~9 cm here). Starts on SEMI; B/Y tap = the selector."
+    },
+    "mp5": {
+      "rpm": 800,
+      "mode": "semi",
+      "modes": [
+        "semi",
+        "auto"
+      ],
+      "slide_m": 0.07,
+      "lock_on_empty": true,
+      "eject_on_empty": false,
+      "cartridge": "9x19",
+      "magazine": "mp5_30",
+      "platform": "mp5_9mm",
+      "wrist": {
+        "rise_deg": 7.0,
+        "kick_m": 0.02,
+        "peak_s": 0.1,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 9x19 in a 3.1 kg roller-delayed MP5 (famously soft): as the SMG. Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.1,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(gn7a-1116) HK MP5A3 class: 2.88 kg empty + a loaded 30-round mag ≈ 3.1 kg (we take 3.1); 800 rpm cyclic; roller-delayed closed bolt, NO hold-open on empty (the 'HK slap': lock the handle, mag in, slap it home — ours: pull the cocking handle back + let go); cocking handle on the LEFT front of the tube. Starts on SEMI; B/Y tap = the selector.", "slap_release": true},
+    "pulse_pistol": {
+      "rpm": 300,
+      "mode": "energy",
+      "auto": false,
+      "cell": 10,
+      "cell_size": "pistol",
+      "cell_cost": 1,
+      "regen_delay": 1.2,
+      "regen_s": 0.25,
+      "charge_s": 0.0,
+      "slide_m": 0.0,
+      "lock_on_empty": false,
+      "cartridge": "pulse_bolt",
+      "magazine": "",
+      "platform": "aurelion_cell",
+      "wrist": {
+        "rise_deg": 8.0,
+        "kick_m": 0.02,
+        "peak_s": 0.08,
+        "two_hand_scale": 0.5,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') FICTION: a big-frame 1.4 kg pulse pistol (a pressure pulse, not light) — a 9 mm-ish slap, a little softer. Estimate from size/power. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 1.4,
+      "sight_assist": 0.6,
+      "assist_deg": 15.0,
+      "_src": "(gn7a-1116) AURELION pulse pistol (game): a built-in 12-shot cell, SEMI only (a pull a shot, 300 rpm cap), refills 4 shots/s after 1.2 s off the trigger (empty → full in ~4.2 s). 1.4 kg (a big-frame pistol). Sight assist like the service pistol."
+    },
+    "henry_lever": {
+      "rpm": 120,
+      "mode": "lever",
+      "tube": 10,
+      "shell": "round_38",
+      "slide_m": 0.095,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "cartridge": "38spl",
+      "magazine": "",
+      "platform": "38spl",
+      "wrist": {
+        "rise_deg": 6.0,
+        "kick_m": 0.02,
+        "peak_s": 0.1,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') .38 Special (p ≈ 3.1 N·s) in a 3.6 kg lever carbine: a very soft gun (~0.9 m/s free recoil). Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.6,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(gn7a-1116) a Henry Big Boy class lever action in .357 Magnum, which also fires .38 Special (we load .38 Special — the armory's loose .38 rounds fit both it and the revolver): a 10-round tube (Big Boy .357: 10), 20 in barrel, ~3.2–4.0 kg by finish ⇒ 3.6. The LEVER is the slide value: thrown down (≈ 9.5 cm of hand travel along slide_dir) ejects the case in the chamber, back up feeds the next round from the tube. No self-cycling. rpm 120 = a cap (your hand is the real rate). (The .38 cartridge record is the revolver's: a carbine barrel would add some speed — not modelled.)"
+    },
+    "double_barrel": {
+      "rpm": 400,
+      "mode": "break",
+      "cylinder": 2,
+      "shell": "shell_12ga",
+      "slide_m": 0.04,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "cartridge": "12ga_00buck",
+      "magazine": "",
+      "platform": "12ga",
+      "wrist": {
+        "rise_deg": 27.0,
+        "kick_m": 0.05,
+        "peak_s": 0.12,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 12 ga in a 3.3 kg side-by-side: the pump's 14 N·s in a slightly heavier gun. Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 3.3,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(gn7a-1116) a side-by-side 12 gauge double: 3.0–3.6 kg ⇒ 3.3; TWO barrels, one shell each, fired in turn (a selective single trigger); BREAK it open (B/Y tap, or push the barrels down 4 cm) — the barrels tip 30° muzzle-down and EJECTORS throw the fired hulls out (live ones stay); shells go in nose-first at the open breech one at a time; close it (B/Y tap / lift the barrels). The trigger is dead while it's open. rpm 400 = how fast two pulls may come."
+    },
+    "grenade_launcher": {
+      "rpm": 30,
+      "mode": "break",
+      "cylinder": 1,
+      "shell": "grenade_40",
+      "slide_m": 0.03,
+      "lock_on_empty": false,
+      "eject_on_empty": false,
+      "cartridge": "40x46_he",
+      "magazine": "",
+      "platform": "40mm",
+      "wrist": {
+        "rise_deg": 30.0,
+        "kick_m": 0.05,
+        "peak_s": 0.13,
+        "two_hand_scale": 0.4,
+        "_src": "(kick8c-1121, Zeke 11-21: 'all guns should have realistic kick, futuristic weapons too') 40×46 mm: a 230 g grenade at 76 m/s ⇒ p ≈ 17.5 N·s + the high-low system's gas, in a 2.8 kg launcher (an M79 is 2.7 kg; recoil commonly likened to a 12-gauge slug) ⇒ the biggest push of the cartridge guns, but slow (low velocity ⇒ a longer, rolling push: peak 0.13 s). Estimate. Table + sources: research/gun_recoil_table_2026-11-21.md."
+      },
+      "kg": 2.8,
+      "sight_assist": 0.0,
+      "assist_deg": 0.0,
+      "two_hand": true,
+      "shoulder_m": 0.2,
+      "_src": "(gn7a-1116) a single-shot 40 mm grenade launcher (the model: a GL-06 class shoulder launcher, ~2.8 kg in this class — not verified for the GL-06). Loading is x7a's revolver crane with ONE chamber: the BARREL swings out to the LEFT (B/Y tap, or pull it left 3 cm), one grenade goes in nose-first at its rear face, swing it back; B/Y HOLD with it open = the spent case out. (How the real GL-06 opens was not checked — a game choice.) rpm 30 = a cap."
+    }
+  }
+}

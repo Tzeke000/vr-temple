@@ -46,7 +46,7 @@ static func _pump() -> void:
 	while not _queue.is_empty():
 		if not _in_flight() and LoadGate.open():
 			var p: String = _queue.pop_front()
-			ResourceLoader.load_threaded_request(p, "", false); _requested.append(p)
+			LoadGate.request(p, "", false, "trees"); _requested.append(p)
 		if tree == null or _queue.is_empty(): return
 		await tree.create_timer(0.1).timeout
 
@@ -63,7 +63,7 @@ static func _in_flight() -> bool:
 static func warm_species(tree: SceneTree) -> void:
 	while _warm_task == -1 and _species.is_empty():
 		var ready := _queue.is_empty() and not _in_flight() and LoadGate.open()   # (its meshes + new alpha-scissor materials: same gate)
-		if ready: _warm_task = WorkerThreadPool.add_task(_build_species, false, "tree species"); return
+		if ready: _warm_task = LoadGate.task(_build_species, "tree species", "trees"); return
 		await tree.create_timer(0.5).timeout
 
 ## the species table is built (or the worker building it has finished): species() won't block

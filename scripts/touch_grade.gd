@@ -54,19 +54,35 @@ static func feel(grade: String, v: float) -> Dictionary:
 ## changes once per RENDERED frame while physics ticks at 90 Hz, so a one-tick difference reads 0, 0, then 2–3× the real
 ## speed whenever the frame rate is below the tick rate (72 Hz Quest, a dropped frame). Measured in the sim: a 0.4 m/s tap
 ## read 1.2–2.9 m/s ⇒ graded light_slap/slap. The speed over a short window (≥ 60 ms of ticks) is the real one.
+## (xb8b-1120, DEPLOY 8B xr/body T1–T3) …and the window must be WALL time for a TRACKED pose. A slow frame does not get its
+## physics ticks back: measured on the merged 8B build in the sim, ~3 ticks × 13.9 ms = 42 ms of physics time per ~95 ms
+## rendered frame, so "metres per PHYSICS second" read a 0.4 m/s tap as 1.0–2.5 m/s and a 3 m/s slap as 4–5 m/s (a hit) —
+## worse the slower the frame (a PASSING run of the same build read the tap at 1.16 — just under the 1.2 line). The hand moves in real time; its
+## speed is the displacement between rendered frames ÷ the real time between them
+## (godot-engine-pitfalls: "sample controller poses per rendered frame", "time gates on physics time crawl under hitches").
+## add(delta, p) = physics-time window (scripted/deterministic callers); add(delta, p, wall_s, frame) = the wall-clock window,
+## ONE sample per rendered frame (Engine.get_process_frames(): every physics tick of one frame sees the same pose, so the
+## repeats carry no time), stamped with the wall time of that frame's first tick.
 class Speed:
 	var window := 0.06
 	var _t := PackedFloat64Array()
 	var _p := PackedVector3Array()
 	var _now := 0.0
+	var _v := Vector3.ZERO
+	var _frame := -1
 	## feed one physics tick (its delta + where the hand is now); returns the velocity over the last `window` seconds
-	func add(delta: float, p: Vector3) -> Vector3:
-		_now += delta
+	func add(delta: float, p: Vector3, wall_s := -1.0, frame := -1) -> Vector3:
+		if wall_s >= 0.0:
+			if frame >= 0 and frame == _frame: return _v
+			_frame = frame; _now = wall_s
+		else:
+			_now += delta
 		_t.append(_now); _p.append(p)
 		while _t.size() > 2 and _now - _t[1] >= window:
 			_t.remove_at(0); _p.remove_at(0)
 		var dt: float = _now - _t[0]
-		return (_p[_p.size() - 1] - _p[0]) / dt if dt > 1e-4 else Vector3.ZERO
+		_v = (_p[_p.size() - 1] - _p[0]) / dt if dt > 1e-4 else Vector3.ZERO
+		return _v
 
 static var _tap: AudioStreamWAV
 static var _brush: AudioStreamWAV

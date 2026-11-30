@@ -194,6 +194,14 @@ print("dropped %d contained parts" % len(drop))
 
 # ---- per footprint EDGE: how high a neighbour covers it (party wall → no windows below; blank above) + street-facing?
 #      e: [[nb_h, street], …] one per edge (edge i = p[i] → p[i+1])
+#      (holes-1105) A wall is only dropped where a neighbour really TOUCHES it (or overlaps it) along its WHOLE length:
+#      the samples sit 5 cm outside the edge (they used to sit 0.8 m out — buildings 0.15–0.8 m apart each "found" the
+#      other and BOTH facing walls went: a see-through slot into two hollow shells, 194 edges in Midtown, 292 in
+#      Shinjuku), and two of them 0.3 m in from the ends (3 samples at ¼ ½ ¾ left a partly-covered edge's ends open).
+EDGE_OUT = 0.05; END_IN = 0.3
+def edge_samples(L):
+    if L <= 2.0 * END_IN: return [0.5]
+    return [END_IN / L, 0.25, 0.5, 0.75, 1.0 - END_IN / L]
 ptree = shapely.STRtree([q[0] for q in polys])
 for d, (poly, h, mh) in zip(out_b, polys):
     cs = list(poly.exterior.coords); e = []
@@ -201,20 +209,24 @@ for d, (poly, h, mh) in zip(out_b, polys):
         L = math.hypot(x1 - x0, z1 - z0) or 1.0
         ox, oz = (z1 - z0) / L, -(x1 - x0) / L                     # outward normal of a CCW ring (x east, z south)
         if poly.contains(Point((x0 + x1) / 2 + ox * 0.5, (z0 + z1) / 2 + oz * 0.5)): ox, oz = -ox, -oz
-        nb = 0.0
-        for f in (0.25, 0.5, 0.75):
-            q = Point(x0 + (x1 - x0) * f + ox * 0.8, z0 + (z1 - z0) * f + oz * 0.8)
+        nb = None
+        for f in edge_samples(L):                                  # covered = EVERY sample inside a neighbour: the lowest one
+            q = Point(x0 + (x1 - x0) * f + ox * EDGE_OUT, z0 + (z1 - z0) * f + oz * EDGE_OUT)
             hs = [polys[i][1] for i in ptree.query(q) if polys[i][0] is not poly and polys[i][2] < 3.0 and polys[i][0].contains(q)]
-            nb = max(nb, min(hs) if hs else 0.0) if f == 0.25 else min(nb, max(hs) if hs else 0.0)
-        cop = 0.0
+            c = max(hs) if hs else 0.0
+            nb = c if nb is None else min(nb, c)
+        nb = nb or 0.0
+        cop = None
         # coplanar with / inside a taller footprint (a podium edge under its tower's wall): hidden up to that height
-        for f in (0.25, 0.5, 0.75):
-            q = Point(x0 + (x1 - x0) * f - ox * 0.3, z0 + (z1 - z0) * f - oz * 0.3)
+        for f in edge_samples(L):
+            q = Point(x0 + (x1 - x0) * f - ox * EDGE_OUT, z0 + (z1 - z0) * f - oz * EDGE_OUT)   # (was 0.3 in / ≤ 0.6 off its wall:
+            c = 0.0                                                                            #  a wall 0.15 m OUTSIDE a tower went)
             for i in ptree.query(q):
                 po, ho, mho = polys[i]
-                if po is poly or mho > mh + 0.5 or not po.contains(q) or po.exterior.distance(q) > 0.6: continue
-                if ho > h or (ho == h and out_b[i]["id"] > d["id"]): cop = max(cop, min(ho, h))
-        nb = max(nb, cop)
+                if po is poly or mho > mh + 0.5 or not po.contains(q) or po.exterior.distance(q) > 0.15: continue
+                if ho > h or (ho == h and out_b[i]["id"] > d["id"]): c = max(c, min(ho, h))
+            cop = c if cop is None else min(cop, c)
+        nb = max(nb, cop or 0.0)
         mid = Point((x0 + x1) / 2 + ox * 3.0, (z0 + z1) / 2 + oz * 3.0)
         street = 1 if road.distance(mid) < 9.0 and nb < 1.0 else 0
         e.append([round(nb * A.scale, 1), street])

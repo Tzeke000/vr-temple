@@ -1,0 +1,396 @@
+{
+ "audition": "/home/iris/IRIS/scratch/firesound_audition2_1113.ogg",
+ "duration_s": 54.5,
+ "integrated_lufs": -18.4,
+ "true_peak_dbfs": -1.3,
+ "max_abs": 0.8574,
+ "mega_vs_hit_db": 9.9,
+ "mega_vs_hit_dur_s": [
+  3.31,
+  2.2
+ ],
+ "best_hit": "hit_small_C",
+ "best_fizzle": "fizzle_B",
+ "mix_table": [
+  {
+   "sound": "palm_crackle_B",
+   "rel_to_mega_db": -21.5,
+   "file": "fire_palm_crackle_B.ogg",
+   "target_lufs": -32.3,
+   "file_lufs": -18.5,
+   "volume_db": -13.8,
+   "unit_size": 1.0,
+   "max_distance": 8,
+   "why": "palm fire LOOP — little: an intimate crackle in your hand, gone a few metres away"
+  },
+  {
+   "sound": "fist_aura",
+   "rel_to_mega_db": -20.5,
+   "file": "fire_fist_aura.ogg",
+   "target_lufs": -31.3,
+   "file_lufs": -17.7,
+   "volume_db": -13.6,
+   "unit_size": 1.0,
+   "max_distance": 8,
+   "why": "burning-fist aura LOOP — little, close"
+  },
+  {
+   "sound": "fizzle_B",
+   "rel_to_mega_db": -18.5,
+   "file": "fire_fizzle_B.ogg",
+   "target_lufs": -29.3,
+   "file_lufs": -14.7,
+   "volume_db": -14.6,
+   "unit_size": 1.5,
+   "max_distance": 12,
+   "why": "fizzle (early release) — small, close; the flame just dies"
+  },
+  {
+   "sound": "throw_A",
+   "rel_to_mega_db": -14.5,
+   "file": "fire_throw_A.ogg",
+   "target_lufs": -25.3,
+   "file_lufs": -14.5,
+   "volume_db": -10.8,
+   "unit_size": 2.5,
+   "max_distance": 25,
+   "why": "throw floosh (2A, recorded — Zeke's pick, corrected 11-13) — moderate"
+  },
+  {
+   "sound": "hit_small_C",
+   "rel_to_mega_db": -10.0,
+   "file": "fire_hit_small_C.ogg",
+   "target_lufs": -20.8,
+   "file_lufs": -13.8,
+   "volume_db": -7.0,
+   "unit_size": 4.0,
+   "max_distance": 40,
+   "why": "normal fireball hit — moderate, carries across a room"
+  },
+  {
+   "sound": "fist_punch",
+   "rel_to_mega_db": -9.5,
+   "file": "fire_fist_punch.ogg",
+   "target_lufs": -20.3,
+   "file_lufs": -11.5,
+   "volume_db": -8.8,
+   "unit_size": 3.0,
+   "max_distance": 30,
+   "why": "burning punch — moderate (a hit, but a close one)"
+  },
+  {
+   "sound": "flight_thrust",
+   "rel_to_mega_db": -13.5,
+   "file": "fire_flight_thrust.ogg",
+   "target_lufs": -24.3,
+   "file_lufs": -12.5,
+   "volume_db": -11.8,
+   "unit_size": 3.0,
+   "max_distance": 35,
+   "why": "flight thrust — moderate, sits UNDER the player (it plays the whole time you fly)"
+  },
+  {
+   "sound": "mega_charge",
+   "rel_to_mega_db": -7.5,
+   "file": "fire_mega_charge.ogg",
+   "target_lufs": -18.3,
+   "file_lufs": -10.8,
+   "volume_db": -7.5,
+   "unit_size": 3.0,
+   "max_distance": 30,
+   "why": "mega charge-up BUILD (0–3 s) — rises toward the big moment, still under the burst"
+  },
+  {
+   "sound": "mega_charged_crackle",
+   "rel_to_mega_db": -18.5,
+   "file": "fire_mega_charge.ogg (from 3.3 s)",
+   "target_lufs": -29.3,
+   "file_lufs": -17.4,
+   "volume_db": -11.9,
+   "unit_size": 1.5,
+   "max_distance": 12,
+   "why": "charged crackle LOOP (after the build) — palm crackle +3 dB, as asked"
+  },
+  {
+   "sound": "hit_mega",
+   "rel_to_mega_db": 0.0,
+   "file": "fire_hit_mega.ogg",
+   "target_lufs": -10.8,
+   "file_lufs": -10.8,
+   "volume_db": 0.0,
+   "unit_size": 10.0,
+   "max_distance": 100,
+   "why": "MEGA burst — the loudest thing in the set, heard across the map"
+  },
+  {
+   "sound": "jet_ramp",
+   "rel_to_mega_db": -2.0,
+   "file": "fire_jet_ramp.ogg",
+   "target_lufs": -12.8,
+   "file_lufs": -10.4,
+   "volume_db": -2.4,
+   "unit_size": 6.0,
+   "max_distance": 70,
+   "why": "flamethrower jet AT MAX output — the other big one (the file's own ramp makes low output quiet)"
+  }
+ ],
+ "alt_volume_db": {
+  "hit_small_D": -7.3,
+  "hit_small_E": -7.1,
+  "fizzle_C": -14.6
+ },
+ "layout": [
+  {
+   "what": "label three C",
+   "start_s": 0.0,
+   "dur_s": 0.57
+  },
+  {
+   "what": "gap",
+   "start_s": 0.57,
+   "dur_s": 0.35
+  },
+  {
+   "what": "hit_small_C @ -7.0 dB (in-game level)",
+   "start_s": 0.92,
+   "dur_s": 2.2
+  },
+  {
+   "what": "gap",
+   "start_s": 3.12,
+   "dur_s": 1.0
+  },
+  {
+   "what": "label three D",
+   "start_s": 4.12,
+   "dur_s": 0.48
+  },
+  {
+   "what": "gap",
+   "start_s": 4.6,
+   "dur_s": 0.35
+  },
+  {
+   "what": "hit_small_D @ -7.3 dB (in-game level)",
+   "start_s": 4.95,
+   "dur_s": 2.4
+  },
+  {
+   "what": "gap",
+   "start_s": 7.35,
+   "dur_s": 1.0
+  },
+  {
+   "what": "label three E",
+   "start_s": 8.35,
+   "dur_s": 0.44
+  },
+  {
+   "what": "gap",
+   "start_s": 8.79,
+   "dur_s": 0.35
+  },
+  {
+   "what": "hit_small_E @ -7.1 dB (in-game level)",
+   "start_s": 9.14,
+   "dur_s": 2.55
+  },
+  {
+   "what": "gap",
+   "start_s": 11.69,
+   "dur_s": 1.0
+  },
+  {
+   "what": "label ten B",
+   "start_s": 12.69,
+   "dur_s": 0.54
+  },
+  {
+   "what": "gap",
+   "start_s": 13.23,
+   "dur_s": 0.35
+  },
+  {
+   "what": "fizzle_B @ -14.6 dB (in-game level)",
+   "start_s": 13.58,
+   "dur_s": 1.9
+  },
+  {
+   "what": "gap",
+   "start_s": 15.48,
+   "dur_s": 1.0
+  },
+  {
+   "what": "label ten C",
+   "start_s": 16.48,
+   "dur_s": 0.55
+  },
+  {
+   "what": "gap",
+   "start_s": 17.03,
+   "dur_s": 0.35
+  },
+  {
+   "what": "fizzle_C @ -14.6 dB (in-game level)",
+   "start_s": 17.38,
+   "dur_s": 1.9
+  },
+  {
+   "what": "gap",
+   "start_s": 19.28,
+   "dur_s": 1.0
+  },
+  {
+   "what": "label balance",
+   "start_s": 20.28,
+   "dur_s": 0.46
+  },
+  {
+   "what": "gap",
+   "start_s": 20.74,
+   "dur_s": 0.6
+  },
+  {
+   "what": "seq: palm crackle 1B -> throw 2A @2.2 s -> hit hit_small_C @2.7 s",
+   "start_s": 21.34,
+   "dur_s": 4.9
+  },
+  {
+   "what": "gap",
+   "start_s": 26.24,
+   "dur_s": 1.0
+  },
+  {
+   "what": "seq: mega charge 4 (build, then charged crackle) -> MEGA burst 5 @3.9 s",
+   "start_s": 27.24,
+   "dur_s": 7.21
+  },
+  {
+   "what": "gap",
+   "start_s": 34.44,
+   "dur_s": 1.0
+  },
+  {
+   "what": "jet ramp 6, output 0 -> max",
+   "start_s": 35.44,
+   "dur_s": 6.81
+  },
+  {
+   "what": "gap",
+   "start_s": 42.25,
+   "dur_s": 1.0
+  },
+  {
+   "what": "flight thrust 7",
+   "start_s": 43.25,
+   "dur_s": 3.01
+  },
+  {
+   "what": "gap",
+   "start_s": 46.27,
+   "dur_s": 1.0
+  },
+  {
+   "what": "seq: fist aura 8 -> burning punch 9 @1.4 s",
+   "start_s": 47.27,
+   "dur_s": 2.52
+  },
+  {
+   "what": "gap",
+   "start_s": 49.78,
+   "dur_s": 1.0
+  },
+  {
+   "what": "seq (extra): palm crackle 1B -> fizzle fizzle_B @1.8 s",
+   "start_s": 50.78,
+   "dur_s": 3.7
+  }
+ ],
+ "heard_max_momentary": {
+  "hit_small_C @ -7.0 dB (in-game level)": -21.0,
+  "hit_small_D @ -7.3 dB (in-game level)": -20.8,
+  "hit_small_E @ -7.1 dB (in-game level)": -20.8,
+  "fizzle_B @ -14.6 dB (in-game level)": -29.4,
+  "fizzle_C @ -14.6 dB (in-game level)": -29.3,
+  "seq: palm crackle 1B -> throw 2A @2.2 s -> hit hit_small_C @2.7 s": -20.7,
+  "seq: mega charge 4 (build, then charged crackle) -> MEGA burst 5 @3.9 s": -11.4,
+  "jet ramp 6, output 0 -> max": -12.9,
+  "flight thrust 7": -24.3,
+  "seq: fist aura 8 -> burning punch 9 @1.4 s": -20.3,
+  "seq (extra): palm crackle 1B -> fizzle fizzle_B @1.8 s": -29.2
+ },
+ "new_sounds": [
+  {
+   "key": "hit_small_C",
+   "file": "fire_hit_small_C.ogg",
+   "title": "normal fireball hit C — FULLY SYNTHESISED: a fireball splashing into flame",
+   "how": "numpy: pink noise through a band that blooms open (to ~3.3 kHz at 130 ms) then closes dark, 75 ms raised-cosine attack, 22→7 Hz flame flutter; two flame tongues at +50/+120 ms; a soft-attack 95→48 Hz fwump (45 ms rise); crackle tail 55→5/s; transient guard + light open-air room",
+   "sources": [],
+   "dur_s": 2.2,
+   "max_momentary_lufs": -13.8,
+   "true_peak_dbfs": -1.0,
+   "attack_ms": 42.4,
+   "crack_db_per_10ms": 25.7,
+   "centroid_hz": 1303
+  },
+  {
+   "key": "hit_small_D",
+   "file": "fire_hit_small_D.ogg",
+   "title": "normal fireball hit D — recorded flame whoomp + synth flame tongues",
+   "how": "LookIMadeAThing 'Basic Fire Whoosh 2' (0.14–1.9 s, 40 ms fade-in) as the low swelling body, led by three synth flame tongues (band-passed pink, 50 ms attacks, at 0/40/90 ms) spreading outward; soft 85→45 Hz fwump; crackle tail; transient guard; room",
+   "sources": [
+    260555
+   ],
+   "dur_s": 2.4,
+   "max_momentary_lufs": -13.5,
+   "true_peak_dbfs": -1.36,
+   "attack_ms": 164.9,
+   "crack_db_per_10ms": 24.5,
+   "centroid_hz": 883
+  },
+  {
+   "key": "hit_small_E",
+   "file": "fire_hit_small_E.ogg",
+   "title": "normal fireball hit E — recorded 'Combust' (a flame catching and roaring out)",
+   "how": "GrimGrum 'Combust' (0.40–2.45 s, cut at the catch, 50 ms fade-in) + quiet low-mid pink roar 80–500 Hz with flutter + crackle tail; transient guard; light room",
+   "sources": [
+    412558
+   ],
+   "dur_s": 2.55,
+   "max_momentary_lufs": -13.7,
+   "true_peak_dbfs": -1.0,
+   "attack_ms": 169.7,
+   "crack_db_per_10ms": 26.9,
+   "centroid_hz": 1136
+  },
+  {
+   "key": "fizzle_B",
+   "file": "fire_fizzle_B.ogg",
+   "title": "FIZZLE B — FULLY SYNTHESISED: a small flame sputtering out",
+   "how": "numpy: flame-flutter puffs (band-passed pink, soft 12–22 ms attacks) slowing 14→4 Hz, fading and darkening (1.4→0.5 kHz), with more and more missed (sputter, skip 5→55 %); a soft-attack 70→38 Hz + low-pink 'fwump' at 1.08 s as the flame collapses; three dying crackles; all low-passed 3 kHz (no hiss/steam)",
+   "sources": [],
+   "dur_s": 1.9,
+   "max_momentary_lufs": -14.7,
+   "true_peak_dbfs": -1.0,
+   "attack_ms": 1123.8,
+   "crack_db_per_10ms": 28.4,
+   "centroid_hz": 807
+  },
+  {
+   "key": "fizzle_C",
+   "file": "fire_fizzle_C.ogg",
+   "title": "FIZZLE C — recorded flame sputtering out",
+   "how": "magnuswaker 'Flame Loop' with its low-pass closing 4→0.4 kHz, chopped by a slowing sputter gate (12→3.5 Hz puffs, fading, up to 50 % missed); soft 65→36 Hz fwump at 1.02 s; two dying crackles; low-passed 3.5 kHz (no hiss/steam)",
+   "sources": [
+    581078
+   ],
+   "dur_s": 1.9,
+   "max_momentary_lufs": -14.7,
+   "true_peak_dbfs": -1.0,
+   "attack_ms": 1056.0,
+   "crack_db_per_10ms": 34.2,
+   "centroid_hz": 631
+  }
+ ],
+ "ok": true
+}

@@ -19,6 +19,9 @@ const HARD_FLOOR_BOUNCE := 0.34
 static var _db := {}
 static var _phys := {}
 static var _vis := {}
+static var _beh := {}
+static var _rows := {}
+const BEHAVIOUR_PATH := "res://data/material_behaviour.json"
 
 static func _load() -> void:
 	if not _db.is_empty(): return
@@ -31,6 +34,15 @@ static func _load() -> void:
 		var x = JSON.parse_string(fx.get_as_text())
 		if x is Dictionary and x.get("materials") is Dictionary:
 			for k in x.materials: _db.materials[k] = x.materials[k]
+	# (DK-96) the GAME BEHAVIOUR layer: per-class blade/sound/surface/break rows + per-material overrides, its extra
+	# materials and aliases — same registry, one file per concern (material_behaviour.json)
+	var fb := FileAccess.open(BEHAVIOUR_PATH, FileAccess.READ)
+	var b = JSON.parse_string(fb.get_as_text()) if fb else null
+	_beh = b if b is Dictionary else {"classes": {}, "materials": {}}
+	if not _beh.has("classes"): push_error("material_behaviour.json missing/invalid")
+	for k in _beh.get("extra_materials", {}): _db.materials[k] = _beh.extra_materials[k]
+	if not _db.has("aliases"): _db["aliases"] = {}
+	for k in _beh.get("aliases", {}): _db.aliases[k] = _beh.aliases[k]
 
 ## the canonical id for a name (an id, or a legacy/alias name); "" when unknown
 static func resolve(id: String) -> String:
@@ -103,25 +115,102 @@ static func brittle(id: String) -> bool: return bool(data(id).get("brittle", fal
 static func ferromagnetic(id: String) -> bool: return str(data(id).get("magnetic", "")) == "ferromagnetic"
 static func category(id: String) -> String: return str(data(id).get("category", ""))
 
-## the coarse family the older systems (impact sounds, break thresholds, arrow 'hard' checks) still speak
-static func family(id: String) -> String:
-	var e := data(id)
-	if e.is_empty(): return id
+## ---------------------------------------------------------------- DK-96: THE MATERIAL CLASS + its behaviour
+## Zeke 11-12/13: "everything that happens to be wood automatically gets the properties of wood — you can stab through it,
+## cut it, throw it, and the SIZE decides the WEIGHT"; "every material: asphalt gets asphalt's, concrete gets concrete's".
+## Every material id belongs to ONE class (wood, metal, glass, ceramic, stone, brick, concrete, asphalt, plastic, composite,
+## rubber, foam, leather, cloth, paper, flesh, food, ice, snow, sand, soil, grass, bone, wax, liquid); the class carries the
+## game behaviour (data/material_behaviour.json), a material may override single fields (oak bites harder than pine).
+## Anything that needs a material's behaviour asks HERE — no per-system material tables (pierce/blade/impact/surface/break).
+
+## the class of an id / alias / class name ("" = unknown)
+static func cls(key: String) -> String:
+	_load()
+	var r := resolve(key)
+	if r == "":
+		return key if _beh.get("classes", {}).has(key) else ""
+	var mo = _beh.get("materials", {}).get(r)
+	if mo is Dictionary and mo.has("class"): return str(mo["class"])
+	var e: Dictionary = _db.materials[r]
 	var cat := str(e.get("category", ""))
-	match cat:
-		"metal_alloy": return "metal"
-		"glass": return "glass"
-		"ceramic": return "ceramic"
-		"stone": return "stone"
-		"wood": return "wood"
-		"polymer": return "plastic"
-		"elastomer": return "rubber"
-		"foam": return "foam"
-		"element":
-			var v: Dictionary = e.get("visual", {}) if e.get("visual") is Dictionary else {}
-			var mt = v.get("metallic")                    # (19 elements — gases etc. — carry metallic: null; int(null) threw, bug pass 3)
-			return "metal" if mt != null and int(mt) == 1 else "stone"
+	var m: Dictionary = _beh.get("class_of_category", {})
+	if m.has(cat): return str(m[cat])
+	if cat == "element":
+		var v: Dictionary = e.get("visual", {}) if e.get("visual") is Dictionary else {}
+		var mt = v.get("metallic")                    # (19 elements — gases etc. — carry metallic: null; int(null) threw, bug pass 3)
+		return "metal" if mt != null and int(mt) == 1 else "stone"
 	return "stone" if bool(e.get("brittle", false)) else "plastic"
+
+## a known material (id, alias) or a class name
+static func known(key: String) -> bool: return cls(key) != ""
+
+## the behaviour row of a material: its class's fields with the material's own overrides on top (cached)
+static func row(key: String) -> Dictionary:
+	_load()
+	if _rows.has(key): return _rows[key]
+	var c := cls(key)
+	var out: Dictionary = (_beh.get("classes", {}).get(c if c != "" else "stone", {}) as Dictionary).duplicate(true)
+	out["class"] = c if c != "" else "stone"
+	var r := resolve(key)
+	var mo = _beh.get("materials", {}).get(r) if r != "" else null
+	if mo is Dictionary:
+		for k in mo: if k != "class" and not str(k).begins_with("_"): out[k] = mo[k]
+	out["id"] = r if r != "" else key
+	_rows[key] = out
+	return out
+
+## the coarse family older systems speak = the CLASS (kept as the name every caller already uses)
+static func family(id: String) -> String:
+	var c := cls(id)
+	return c if c != "" else id
+
+static func pierce_row(key: String) -> Array: return row(key).get("pierce", [-1.0, 0.0, 0.0, 0.0])
+static func pierceable(key: String) -> bool: return float(pierce_row(key)[0]) >= 0.0
+## (melee6b-1114) ENTRY strength in MPa (N/mm²) — melee.gd pressure test (BONELAB surface megaPascal); −1 = never (not pierceable)
+static func entry_mpa(key: String) -> float: return float(row(key).get("mpa", 5.0)) if pierceable(key) else -1.0
+## (guns6b-1114, tri6b-1115) a BULLET's penetration resistance through it: 0 = nothing … 1 = stops it (absent / unknown = 1). Was
+## firearms.gd's own PEN table — materials M8 (one registry).
+static func bullet_r(key: String) -> float: return float(row(key).get("bullet_r", 1.0)) if known(key) else 1.0
+static func blade_sound(key: String) -> Array: return row(key).get("blade", ["stone", 1.0, 0.0])
+static func impact_sound(key: String) -> Array: return row(key).get("sound", ["impactGeneric_light", "impactMining", "impactMining"])
+static func quiet_db(key: String) -> float: return float(row(key).get("quiet_db", 0.0))
+static func hardness(key: String, dflt := 1.0) -> float: return float(row(key).get("hard", dflt)) if known(key) else dflt
+static func break_limit(key: String) -> float:
+	var b = row(key).get("break")
+	return float(b) if b != null else -1.0
+static func roll_mu(key: String) -> float: return float(row(key).get("roll", 0.006))
+static func surface(key: String) -> Dictionary: return row(key).get("surface", {"f": 0.75, "b": 0.34, "absorb": false, "roll": 1.0})
+static func deflect(key: String) -> Array: return row(key).get("deflect", [0.3, 0.45])
+static func roll_cyl(key: String) -> float: return float(row(key).get("roll_cyl", 0.03))
+static func quiet_roll(key: String) -> float: return float(row(key).get("quiet_roll", 0.0))
+static func roll_pitch(key: String) -> float: return float(row(key).get("roll_pitch", 0.9))
+static func footstep(key: String) -> String: return str(row(key).get("footstep", "footstep_concrete"))
+## (mech7a-1117) the real bullet-impact file a BULLET hit on it layers over the generic thud ("" = none) — was firearms.gd's own
+## BULLET_SFX table (materials M8: one registry). An unknown key has none (row() would fall back to stone).
+static func bullet_sfx(key: String) -> String: return str(row(key).get("bullet_sfx", "")) if known(key) else ""
+const IMPACT_FX_DEFAULT := {"sparks": false, "chips": false, "dust": true, "light": false, "dust_col": [0.55, 0.52, 0.48]}
+## (mech7a-1117) what a bullet impact on it SHOWS: {sparks, chips, dust, light, dust_col: Color} — was gun_fx.gd's own SPARKY / CHIPPY /
+## DUST_COL tables (materials M8). An unknown key = the defaults (no sparks/chips, grey dust).
+static func impact_fx(key: String) -> Dictionary:
+	var out := IMPACT_FX_DEFAULT.duplicate(true)
+	if known(key):
+		var x = row(key).get("impact_fx")
+		if x is Dictionary: for k in x: out[k] = x[k]
+	var dc: Array = out.dust_col
+	out.dust_col = Color(float(dc[0]), float(dc[1]), float(dc[2]))
+	for k in ["sparks", "chips", "dust", "light"]: out[k] = bool(out[k])
+	return out
+static func classes() -> Array: _load(); return _beh.get("classes", {}).keys()
+
+## WHICH SOUND a contact between two materials makes (DK-96, Zeke 11-12: the axe into the wooden board "gives the GLASS-
+## BREAKING sound almost"; the SONIC-1 on the floor too): the PAIR decides, not the moving thing alone — soft things deaden
+## (rank 100), glass rings (90), porcelain clinks (80), wood thunks even under a steel axe (70), metal clangs on stone (60) …
+## the higher sound_rank of the two plays; a tie, or an unknown other side, plays the mover's. Returns the CLASS whose sound plays.
+static func impact_pair(mover: String, other: String) -> String:
+	var a := row(mover); var ca := str(a["class"])
+	if other == "" or not known(other): return ca
+	var b := row(other)
+	return str(b["class"]) if int(b.get("sound_rank", 0)) > int(a.get("sound_rank", 0)) else ca
 
 ## a PBR material for it (cached): measured albedo, metallic, roughness by finish, glass/clear plastics transmissive
 static func visual(id: String, finish := "smooth", tint := Color.WHITE) -> StandardMaterial3D:

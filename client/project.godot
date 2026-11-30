@@ -1,0 +1,35 @@
+; THE #191 CLIENT — the launcher (hubapp-1128). Its own small project; scripts/updater, scripts/hub, ui/hub, scripts/brand.gd,
+; net/temple_server.crt and CREDITS.txt are SYMLINKS into the game project (one source). The game never scans this folder
+; (client/.gdignore). Export: harness `vr.sh client` → 191Client.exe + 191Client.pck beside LUMEN.exe.
+config_version=5
+
+[application]
+
+config/name="#191 Client"
+run/main_scene="res://client.tscn"
+run/flush_stdout_on_print=true
+config/icon="res://art/tray.png"
+run/max_fps=60
+run/low_processor_mode=true
+boot_splash/bg_color=Color(0.016, 0.024, 0.06, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+Settings="*res://scripts/game_link.gd"
+Net="*res://scripts/game_link.gd"
+Updater="*res://scripts/updater/updater.gd"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

@@ -1,0 +1,5 @@
+# props/sight_holo — the game's "HOLO-3" gun sight (s7b-1116, list 7B)
+
+- **Source model:** "EoTech EXPS3-0 Holographic Weapon Sight Lowpoly" by valterjherson1 (https://sketchfab.com/valterjherson1) — Sketchfab, https://sketchfab.com/3d-models/eotech-exps3-0-holographic-weapon-sight-lowpoly-45e4fcdfb1b34756ab9e866564a12f66 — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's API record).
+- **Changes (licence: changes must be indicated):** turned so the optical axis is −Z and scaled to a real length, the rail clamp's bottom moved to the origin under the optical axis; the glass removed (the game draws its own reticle glass); joined + decimated to ≤ 3000 faces; textures ≤ 1024 px JPEG; the maker's logo + name lettering on the left side and the logo on the front painted over (all its textures).
+- The in-game item has a GENERIC name ("HOLO-3"); no maker's trademark is used for it. Made by `tools/s7b_sights/run.sh holo_exps3` (headless Blender; config `tools/s7b_sights/sights.json`). No collision mesh — the game builds one box (scripts/gun_sight.gd).

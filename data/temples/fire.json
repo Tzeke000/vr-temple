@@ -1,0 +1,858 @@
+{
+ "_about": "THE FIRE MINI TEMPLE's ONE SOURCE (7A firetemple, f7a-firetemple-1116): one station per SHIPPED fire cast (fire_power.gd + power_web_vr.gd _fire_casts — never the desc text), in this order. Same shape as data/temples/water.json: keys = the figure's hands in the VISITOR's frame [x right, y up from the floor, z forward, palm] (the figure plays them as a mirror); 'hold'/'at'/'for' are EXPRESSIONS over the code's own numbers (CHARGE_1/2/4 = data/powers/fire.json tiers through PowerRegistry.charge_s, FirePower THROW_MIN_MPS / DISMISS_* / MERGE_DIST_M / JET_REACH_1 / FLY_MAX_SPEED / RANGE_M, PowerCast RELEASE_HOLD_S, MOVE_T) and Kn = the start of key n. '%NAME%' in desc/how = that number. 'expect' = the FirePower events the demo's own presses must produce (unit/fire_temple_unit drives the REAL FirePower state machine; 'both' = the two-hand mega). 'ev' = the rig fire_events a try-it pad counts ('name@tier' = only that tier). btn: trigger · grip · face (upper: B right / Y left) · low (lower: A right / X left) · stick. (fb8b-cross-1120, DK-D8-47/48) 'sections' = the teaching order (Zeke 11-18: basic spawns → how to MODIFY them → SPECIAL movements; the two-player moves get their OWN little area — power_temple puts section 'coop' along the front wall's inside, beside the gate); every station names its 'section'.",
+ "title": "FIRE TEMPLE",
+ "kinds": [
+  "fireball",
+  "flame",
+  "movement"
+ ],
+ "stations": [
+  {
+   "move": "fireball",
+   "kind": "fireball",
+   "name": "Fireball",
+   "desc": "A ball of fire just above your palm. Throw it: it flies straight up to %RANGE_M% m and bursts on what it hits (it carries your own speed too).",
+   "how": "EMPTY hand: hold the TRIGGER about %CHARGE_1% s until the ball is ready, then THROW it like a ball and let go mid-swing. Let go WITHOUT a throw and it stays in your palm.",
+   "desk": "Hold %bend_left% / %bend_right% about %CHARGE_1% s till its arc fills; let go = THROW where you look.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "CHARGE_1+0.3",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.1,
+      0.3,
+      "up"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.25,
+      1.45,
+      0.75,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2-MOVE_T*0.4-K1"
+    }
+   ],
+   "expect": {
+    "r": [
+     "ready",
+     "throw"
+    ]
+   },
+   "ev": [
+    "throw@1"
+   ],
+   "section": "basic"
+  },
+  {
+   "move": "rest",
+   "kind": "fireball",
+   "name": "Rest + snuff",
+   "desc": "A ready ball you don't throw STAYS in your open palm. Squeeze the trigger again to hold it, or put it out.",
+   "how": "Ball ready: let go of the TRIGGER with your hand still — it rests on your palm. To put it out, lower that hand to your side (palm %DISMISS_DROP_M% m below your head) for %DISMISS_HOLD_S% s.",
+   "desk": "Ball ready: hold %power_key% and scroll the wheel DOWN = it rests on your palm (%bend_left% / %bend_right% lifts it again). Scroll down again = put it out.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "CHARGE_1+0.2",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.1,
+      0.3,
+      "up"
+     ]
+    },
+    {
+     "hold": "1.0",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.1,
+      0.3,
+      "up"
+     ]
+    },
+    {
+     "hold": "DISMISS_HOLD_S+0.5",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.26,
+      0.74,
+      0.04,
+      "up"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+0.2-K1"
+    }
+   ],
+   "expect": {
+    "r": [
+     "ready",
+     "rest",
+     "snuff"
+    ]
+   },
+   "ev": [
+    "snuff"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "mega",
+   "kind": "fireball",
+   "name": "Mega fireball",
+   "desc": "Both hands together: one big slow fireball with a much bigger blast that throws people back.",
+   "how": "Hold BOTH triggers with your palms together (closer than %MERGE_CM% cm) for about %CHARGE_2% s, then push it forward and let BOTH triggers go.",
+   "desk": "Press %bend_left% and %bend_right% TOGETHER: your palms meet. Hold about %CHARGE_2% s, then let go = push the mega fireball.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "CHARGE_2+0.3",
+     "l": [
+      -0.1,
+      1.15,
+      0.32,
+      "in"
+     ],
+     "r": [
+      0.1,
+      1.15,
+      0.32,
+      "in"
+     ]
+    },
+    {
+     "hold": "0.5",
+     "l": [
+      -0.1,
+      1.4,
+      0.75,
+      "fwd"
+     ],
+     "r": [
+      0.1,
+      1.4,
+      0.75,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2-MOVE_T*0.4-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2-MOVE_T*0.4-K1"
+    }
+   ],
+   "expect": {
+    "both": [
+     "merge",
+     "ready@2",
+     "throw@2"
+    ]
+   },
+   "ev": [
+    "throw@2"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "coop_mega",
+   "kind": "fireball",
+   "name": "Co-op mega fireball",
+   "figures": 2,
+   "desc": "Two players, four hands together: the biggest fireball there is — a huge blast radius.",
+   "how": "Both players: all four palms together, hold every trigger about %CHARGE_4% s, then push it forward and let go TOGETHER.",
+   "desk": "Both players: both buttons while LOOKING at each other up close; about %CHARGE_4% s, then let go together.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "figs": [
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      },
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "CHARGE_4+0.3",
+     "figs": [
+      {
+       "l": [
+        0.24,
+        1.2,
+        0.3,
+        "in"
+       ],
+       "r": [
+        0.36,
+        1.2,
+        0.3,
+        "in"
+       ]
+      },
+      {
+       "l": [
+        -0.36,
+        1.2,
+        0.3,
+        "in"
+       ],
+       "r": [
+        -0.24,
+        1.2,
+        0.3,
+        "in"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "0.5",
+     "figs": [
+      {
+       "l": [
+        0.22,
+        1.45,
+        0.75,
+        "fwd"
+       ],
+       "r": [
+        0.38,
+        1.45,
+        0.75,
+        "fwd"
+       ]
+      },
+      {
+       "l": [
+        -0.38,
+        1.45,
+        0.75,
+        "fwd"
+       ],
+       "r": [
+        -0.22,
+        1.45,
+        0.75,
+        "fwd"
+       ]
+      }
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2-MOVE_T*0.4-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2-MOVE_T*0.4-K1"
+    }
+   ],
+   "expect": {},
+   "ev": [
+    "coop_release"
+   ],
+   "section": "coop"
+  },
+  {
+   "move": "coop_jet",
+   "kind": "flame",
+   "section": "coop",
+   "name": "Co-op mega flame jet",
+   "figures": 2,
+   "desc": "Two players, four hands: put your two-hand flame jets side by side and aim them the same way — they become ONE mega jet, about %JET_REACH_4% m of flame that shoves things away.",
+   "how": "Each player: a ball READY in each hand (charge them APART, or they become a mega fireball), then keep the TRIGGERS held, squeeze BOTH GRIPS and bring your palms together. Stand side by side and aim the same way.",
+   "desk": "Both players: a ball ready in EACH hand (press the two buttons apart, not together), hold %bend_grip% and aim at each other up close.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "figs": [
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      },
+      {
+       "l": [
+        -0.24,
+        0.76,
+        0.02,
+        "side"
+       ],
+       "r": [
+        0.24,
+        0.76,
+        0.02,
+        "side"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "CHARGE_1+0.2",
+     "figs": [
+      {
+       "l": [
+        -0.22,
+        1.1,
+        0.3,
+        "up"
+       ],
+       "r": [
+        0.22,
+        1.1,
+        0.3,
+        "up"
+       ]
+      },
+      {
+       "l": [
+        -0.22,
+        1.1,
+        0.3,
+        "up"
+       ],
+       "r": [
+        0.22,
+        1.1,
+        0.3,
+        "up"
+       ]
+      }
+     ]
+    },
+    {
+     "hold": "1.6",
+     "figs": [
+      {
+       "l": [
+        0.18,
+        1.25,
+        0.55,
+        "fwd"
+       ],
+       "r": [
+        0.3,
+        1.25,
+        0.55,
+        "fwd"
+       ]
+      },
+      {
+       "l": [
+        -0.3,
+        1.25,
+        0.55,
+        "fwd"
+       ],
+       "r": [
+        -0.18,
+        1.25,
+        0.55,
+        "fwd"
+       ]
+      }
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.4-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.4-K1"
+    },
+    {
+     "hand": "l",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.55"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.55"
+    }
+   ],
+   "expect": {},
+   "ev": [
+    "jet_on"
+   ]
+  },
+  {
+   "move": "jet",
+   "kind": "flame",
+   "name": "Flame jet",
+   "desc": "A flamethrower from your palm: about %JET_REACH_1% m of flame that lights what it touches and blows like a fan.",
+   "how": "Ball ready: keep the TRIGGER held and squeeze the GRIP. Let go of the grip = back to a palm ball; let go of the trigger = it ends.",
+   "desk": "Ball ready: keep its button held + hold %bend_grip% = a flame JET where you look. Let go of %bend_grip% = a ball again.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "CHARGE_1+0.2",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.1,
+      0.3,
+      "up"
+     ]
+    },
+    {
+     "hold": "1.4",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.25,
+      1.25,
+      0.55,
+      "fwd"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.2-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "1.35"
+    }
+   ],
+   "expect": {
+    "r": [
+     "ready",
+     "jet_on",
+     "jet_off",
+     "end"
+    ]
+   },
+   "ev": [
+    "jet_on"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "fist",
+   "kind": "flame",
+   "name": "Burning fist",
+   "desc": "Flame over your whole hand: punches light things and knock them harder. It STAYS ON until you turn it off.",
+   "how": "Ball ready + GRIP held: PRESS B (right hand) or Y (left hand). Press it again to put the fist out.",
+   "desk": "Ball ready + hold %bend_grip%, then %bend_power% = BURNING FIST; %bend_left% / %bend_right% = jab.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "CHARGE_1+0.2",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.1,
+      0.3,
+      "up"
+     ]
+    },
+    {
+     "hold": "0.7",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.15,
+      0.3,
+      "fist"
+     ]
+    },
+    {
+     "hold": "0.4",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.35,
+      0.75,
+      "fist"
+     ]
+    },
+    {
+     "hold": "0.7",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.22,
+      1.15,
+      0.3,
+      "fist"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+0.5-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2",
+     "for": "0.6"
+    },
+    {
+     "hand": "r",
+     "btn": "face",
+     "at": "K2+0.3",
+     "for": "0.12"
+    },
+    {
+     "hand": "r",
+     "btn": "face",
+     "at": "K4+0.3",
+     "for": "0.12"
+    }
+   ],
+   "expect": {
+    "r": [
+     "ready",
+     "fist_on",
+     "fist_off",
+     "end"
+    ]
+   },
+   "ev": [
+    "fist_on"
+   ],
+   "section": "modify"
+  },
+  {
+   "move": "flight",
+   "kind": "movement",
+   "name": "Jet flight",
+   "desc": "In the air your jets fly you: each jet adds up to %FLY_MAX_SPEED% m/s. On the ground you stay planted.",
+   "how": "A ball in each hand, JUMP (A), then GRIP both with palms pointing DOWN. Each stick up / down = that hand's power (linked by default: Settings > Fire).",
+   "desk": "In the air with a ball ready, hold %bend_grip% = jets lift you. %jump% / %crouch% = throttle, %run% = both jets; let go = drop.",
+   "keys": [
+    {
+     "hold": "0.6",
+     "l": [
+      -0.24,
+      0.76,
+      0.02,
+      "side"
+     ],
+     "r": [
+      0.24,
+      0.76,
+      0.02,
+      "side"
+     ]
+    },
+    {
+     "hold": "CHARGE_1+0.2",
+     "l": [
+      -0.3,
+      1.1,
+      0.3,
+      "up"
+     ],
+     "r": [
+      0.3,
+      1.1,
+      0.3,
+      "up"
+     ]
+    },
+    {
+     "hold": "2.0",
+     "l": [
+      -0.32,
+      0.8,
+      -0.04,
+      "down"
+     ],
+     "r": [
+      0.32,
+      0.8,
+      -0.04,
+      "down"
+     ]
+    }
+   ],
+   "presses": [
+    {
+     "hand": "l",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.9-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "trigger",
+     "at": "K1",
+     "for": "K2+1.9-K1"
+    },
+    {
+     "hand": "r",
+     "btn": "low",
+     "at": "K2",
+     "for": "0.15"
+    },
+    {
+     "hand": "l",
+     "btn": "grip",
+     "at": "K2+0.15",
+     "for": "1.65"
+    },
+    {
+     "hand": "r",
+     "btn": "grip",
+     "at": "K2+0.15",
+     "for": "1.65"
+    },
+    {
+     "hand": "l",
+     "btn": "stick",
+     "at": "K2+0.5",
+     "for": "1.0"
+    },
+    {
+     "hand": "r",
+     "btn": "stick",
+     "at": "K2+0.5",
+     "for": "1.0"
+    }
+   ],
+   "expect": {
+    "l": [
+     "ready",
+     "jet_on"
+    ],
+    "r": [
+     "ready",
+     "jet_on"
+    ]
+   },
+   "ev": [
+    "jet_flight"
+   ],
+   "section": "special"
+  }
+ ],
+ "sections": [
+  {
+   "id": "basic",
+   "name": "1 · BASICS — make fire"
+  },
+  {
+   "id": "modify",
+   "name": "2 · MODIFY it"
+  },
+  {
+   "id": "special",
+   "name": "3 · SPECIAL moves"
+  },
+  {
+   "id": "coop",
+   "name": "TEAM MOVES — bring a friend"
+  }
+ ]
+}

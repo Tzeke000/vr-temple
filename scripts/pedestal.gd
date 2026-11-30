@@ -35,10 +35,12 @@ func _ready() -> void:
 	button.position.y = height
 	add_child(button)
 	button.pressed.connect(func(): Net.do_action(action))
-	var tag := Label3D.new()
+	var tag := Label3D.new(); TextBoard.board(tag)
 	tag.text = label; tag.font_size = 48; tag.pixel_size = 0.0022; tag.outline_size = 10
 	tag.modulate = Color(1, 0.92, 0.85)
-	tag.position = Vector3(0, height - 0.22, 0.175)
+	# (flicker3-1113, DK-116) the column's face is z 0.17: the words at 0.175 put their card (TextBoard.DEPTH behind) 1 mm INSIDE
+	# the stone ⇒ z-fight. The card now floats 3 mm proud of the face (zfight Z1)
+	tag.position = Vector3(0, height - 0.22, 0.17 + 0.003 + TextBoard.DEPTH)
 	add_child(tag)
 
 ## a square slab (half-width `hw`, `h` thick, base at y 0) with a round hole of radius `r` through it: top face, hole wall,

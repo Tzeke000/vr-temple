@@ -24,6 +24,12 @@ static func xr_available() -> bool:
 
 ## Returns [mode, note]. note is a human-readable reason (shown on the HUD when it matters).
 static func pick() -> Array:
+	# (xrhost-1126) tests only: the headless XR host stands in for OpenXR (xr_fake_feed.gd). Loaded only here, so no player or
+	# server boot ever compiles it; an exported build never takes this branch.
+	if OS.get_environment("IRIS_XR_FAKE") == "1" and OS.get_environment("IRIS_XR_PROBE") != "" and not OS.has_feature("template"):
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree.root.get_node_or_null("XrFakeFeed") == null: tree.root.add_child.call_deferred(load("res://scripts/xr_fake_feed.gd").new())
+		return [VR, "VR mode (headless XR host)"]
 	var req := requested()
 	var xr := xr_available()
 	if req == "desktop":
@@ -38,4 +44,5 @@ static func pick() -> Array:
 
 ## (friends2-1103) the usual first-install miss: the headset's PC app isn't running, or isn't the active OpenXR runtime
 ## (Windows keeps ONE: HKLM\SOFTWARE\Khronos\OpenXR\1 ActiveRuntime). Godot can't say which, so say what fixes both.
-const NO_XR_HELP := "For VR: connect the headset, start its PC app first (Meta Quest Link, SteamVR or Virtual Desktop), make it the OpenXR runtime in that app's settings, then restart VR Iris."
+const Brand := preload("res://scripts/brand.gd")   ## (lumen-rename-1107) the game's name — one place
+const NO_XR_HELP := "For VR: connect the headset, start its PC app first (Meta Quest Link, SteamVR or Virtual Desktop), make it the OpenXR runtime in that app's settings, then restart " + Brand.NAME + "."

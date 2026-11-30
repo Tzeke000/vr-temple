@@ -19,7 +19,8 @@ static func parse(s: String) -> String:
 	var re := RegEx.create_from_string("^\\d{1,2}\\.\\d{1,2}\\.\\d{1,2}\\.\\d{1,4}$")
 	return t if re.search(t) else "dev"
 
-## what a player sees: "VR Iris v26.11.4.3" / "VR Iris (dev build)"
+## what a player sees: "LUMEN v26.11.4.3" / "LUMEN (dev build)" (the name = scripts/brand.gd NAME)
 static func label() -> String:
 	var v := version()
-	return "VR Iris (dev build)" if v == "dev" else "VR Iris v" + v
+	var n: String = preload("res://scripts/brand.gd").NAME
+	return n + " (dev build)" if v == "dev" else n + " v" + v

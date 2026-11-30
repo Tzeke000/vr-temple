@@ -1,0 +1,164 @@
+{
+  "_doc": [
+    "HAND POSES FOR HELD OBJECTS (holdposes-1114, 6A item 5, DK-48) - the ONE data file. Read by scripts/hold_poses.gd.",
+    "Learned from BONELAB's HandPoseData (research/bonelab_hands_blunt_2026-11-13.md B.3/B.4): per finger a held shape + a",
+    "per-finger limit, so a finger closes only as far as the object's surface; our own numbers, authored on our rig.",
+    "A pose = 5 fingers (thumb, index, middle, ring, little). Each finger: src = which LIVE input drives it",
+    "  grip  = the middle/ring/little squeeze (FingerMap.grip_fingers)   index = the trigger finger (trigger + resting touch)",
+    "and keys = [[input, [proximal, intermediate, distal]], ...] piecewise-linear in the input, input ascending.",
+    "Joint values are fractions of the rig's max bend (avatar_body FINGER_ANG: 70 / 95 / 65 deg; the thumb's fitted chain, base -> tip).",
+    "THE LAST KEY IS THE SURFACE: inputs past it clamp there, so squeezing harder never drives a finger into the object.",
+    "The first key is the open pre-shape (BONELAB's min: below it the finger stays open).",
+    "ids: the order IS the wire/index order - append only, never reorder (tests + remotes look poses up by name today,",
+    "but keep the list stable anyway)."
+  ],
+  "blend_in_s": 0.25,
+  "blend_out_s": 0.1,
+  "ids": ["pistol", "rifle_fore", "handle", "box", "sphere", "pinch", "cylinder", "open", "nock", "handle_small", "handle_large", "bow_riser", "musket", "barrel_grip", "mag_well", "mag_palmed", "stock_pinch", "slide_par"],
+  "poses": {
+    "pistol": {
+      "_why": "BONELAB 'Pistol': index barely bent ON the trigger (joint2 16 deg, joint3 36 deg), middle/ring wrapped (72/73), pinky 55/64, thumb across (30/31). Trigger discipline: finger off the trigger = straight along the frame.",
+      "thumb":  {"src": "grip",  "keys": [[0.0, [0.35, 0.3, 0.3]], [0.6, [0.75, 0.7, 0.65]]]},
+      "index":  {"src": "index", "keys": [[0.0, [0.08, 0.03, 0.05]], [0.3, [0.22, 0.17, 0.5]], [1.0, [0.42, 0.45, 0.8]]]},
+      "middle": {"src": "grip",  "keys": [[0.0, [0.45, 0.4, 0.4]], [0.6, [0.95, 0.76, 1.0]]]},
+      "ring":   {"src": "grip",  "keys": [[0.0, [0.45, 0.4, 0.4]], [0.6, [0.95, 0.75, 1.0]]]},
+      "little": {"src": "grip",  "keys": [[0.0, [0.45, 0.4, 0.4]], [0.6, [0.9, 0.58, 0.98]]]}
+    },
+    "rifle_fore": {
+      "_why": "BONELAB 'PistolOffhand' / fore-grip: the support hand is a loose CUP, not a fist (index 48/28, middle 60/21, ring 26/26, pinky 54/27).",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.2]], [0.6, [0.55, 0.5, 0.45]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.15]], [0.6, [0.6, 0.5, 0.43]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.15]], [0.6, [0.7, 0.63, 0.32]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.3, 0.2, 0.15]], [0.6, [0.6, 0.3, 0.4]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.15]], [0.6, [0.6, 0.57, 0.42]]]}
+    },
+    "handle": {
+      "_why": "a hilt / haft / bar / door or mug handle (~1.5-2 cm radius): every finger wraps it into a fist, thumb over the index.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.85, 0.8, 0.7]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.95, 0.8, 0.75]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.97, 0.82, 0.78]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.97, 0.82, 0.78]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.95, 0.8, 0.75]]]}
+    },
+    "box": {
+      "_why": "a hand-sized box / book / flat face: fingers flat on the face, bent at the knuckles only; thumb on the opposite face.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.2, 0.15, 0.1]], [0.6, [0.5, 0.35, 0.25]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.2, 0.1, 0.05]], [0.6, [0.65, 0.2, 0.1]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.2, 0.1, 0.05]], [0.6, [0.65, 0.2, 0.1]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.2, 0.1, 0.05]], [0.6, [0.62, 0.2, 0.1]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.2, 0.1, 0.05]], [0.6, [0.6, 0.2, 0.1]]]}
+    },
+    "sphere": {
+      "_why": "a ball in the hand (~6-9 cm): every joint bends a little so the fingertips rest round it, fingers spread by the rig.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.2, 0.15, 0.1]], [0.6, [0.5, 0.45, 0.35]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.2, 0.15, 0.1]], [0.6, [0.5, 0.45, 0.35]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.2, 0.15, 0.1]], [0.6, [0.55, 0.45, 0.35]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.2, 0.15, 0.1]], [0.6, [0.55, 0.45, 0.35]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.2, 0.15, 0.1]], [0.6, [0.55, 0.42, 0.33]]]}
+    },
+    "pinch": {
+      "_why": "a thin card / coin / marble: index pad meets the thumb pad; the other three relax curled out of the way.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.3, 0.2, 0.15]], [0.6, [0.8, 0.45, 0.3]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.25, 0.15, 0.1]], [0.6, [0.55, 0.35, 0.2]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.3, 0.3, 0.25]], [0.6, [0.6, 0.55, 0.45]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.3, 0.3, 0.25]], [0.6, [0.7, 0.65, 0.5]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.3, 0.3, 0.25]], [0.6, [0.75, 0.65, 0.5]]]}
+    },
+    "cylinder": {
+      "_why": "a cup / can / bottle (r <= 5 cm): fingers wrap but cannot close into a fist - they stop on the wall.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.15]], [0.6, [0.6, 0.5, 0.4]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.15]], [0.6, [0.75, 0.55, 0.45]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.15]], [0.6, [0.75, 0.55, 0.45]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.15]], [0.6, [0.75, 0.55, 0.45]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.25, 0.2, 0.15]], [0.6, [0.75, 0.55, 0.45]]]}
+    },
+    "open": {
+      "_why": "something big (a crate, a big ball, a jar): an open palm pressed on it, fingers barely bent.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.15, 0.1, 0.05]], [0.6, [0.25, 0.15, 0.1]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.1, 0.05, 0.05]], [0.6, [0.25, 0.15, 0.1]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.1, 0.05, 0.05]], [0.6, [0.25, 0.15, 0.1]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.1, 0.05, 0.05]], [0.6, [0.25, 0.15, 0.1]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.1, 0.05, 0.05]], [0.6, [0.25, 0.15, 0.1]]]}
+    },
+    "nock": {
+      "_why": "(g7a-1115, B&S HandleBowString) the DRAW HOOK on an arrow's nock / the string: index + middle + ring hooked (middle joint most, ~150 deg joint sum), little tucked, thumb pad on the nock's side - a pinch-hook, not a sword fist (research/bas_bow_rea_2026-11-15.md G2/G3).",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.3, 0.2, 0.15]], [0.6, [0.6, 0.45, 0.3]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.25, 0.35, 0.25]], [0.6, [0.45, 0.9, 0.6]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.25, 0.35, 0.25]], [0.6, [0.45, 0.92, 0.6]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.25, 0.35, 0.25]], [0.6, [0.5, 0.9, 0.6]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.35, 0.35, 0.3]], [0.6, [0.95, 0.85, 0.75]]]}
+    },
+    "handle_small": {
+      "_why": "(7A W7, B&S HandleSmall - HandleDefault) a DAGGER / knife hilt (~1.2 cm radius): the 'handle' fist with the finger tips closed ~8 deg more (DIPs) - a thin hilt is wrapped tighter.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.85, 0.8, 0.7]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [1.0, 0.8, 0.872]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.969, 0.843, 0.906]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.97, 0.803, 0.909]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.953, 0.837, 0.836]]]}
+    },
+    "handle_large": {
+      "_why": "(7A W7, B&S HandleLarge - HandleDefault) a FAT handle (mace grip, cannon handles, ~2.2 cm radius): every joint 2-8 deg more open than 'handle', the little finger most.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.863, 0.8, 0.763]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.889, 0.782, 0.75]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.879, 0.776, 0.742]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.883, 0.808, 0.698]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.861, 0.718, 0.648]]]}
+    },
+    "bow_riser": {
+      "_why": "(7A W7, B&S HandleBow - HandleDefault) the BOW RISER: knuckles rolled in (index MCP +26 deg, middle +16), PIPs opened, little finger's middle joint open 28 deg, thumb wrapped over (+20/+21 deg) - a push grip, not a sword fist.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [1.0, 1.0, 0.7]]]},
+      "index":  {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [1.0, 0.8, 0.621]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [1.0, 0.757, 0.677]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [1.0, 0.731, 0.722]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.25]], [0.6, [0.956, 0.502, 0.844]]]}
+    },
+    "musket": {
+      "_why": "(7A W7, B&S HandleMusket - HandleDefault on our 'pistol') a STRAIGHT stock wrist (the Mosin bolt sniper): middle/ring opened ~12-18 deg, the little finger's knuckle 37 deg open (it lies under the wrist, not round a pistol grip); the index stays OUR trigger finger.",
+      "thumb":  {"src": "grip", "keys": [[0.0, [0.35, 0.3, 0.3]], [0.6, [0.75, 0.7, 0.65]]]},
+      "index":  {"src": "index", "keys": [[0.0, [0.08, 0.03, 0.05]], [0.3, [0.22, 0.17, 0.5]], [1.0, [0.42, 0.45, 0.8]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.45, 0.4, 0.4]], [0.6, [0.774, 0.569, 1.0]]]},
+      "ring":   {"src": "grip", "keys": [[0.0, [0.45, 0.4, 0.4]], [0.6, [0.773, 0.558, 1.0]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.367, 0.4, 0.4]], [0.6, [0.367, 0.58, 0.98]]]}
+    },
+    "barrel_grip": {
+      "_why": "(gripsB-1123, B4) BONELAB 'BarrelGrip' r 1.9 cm neutral sample: a CRADLE round a tube running along the hand (thumb 36/50, index 66/30, middle 78/25, ring 72/21, pinky 74/26 deg joint2/joint3) — every fore-end, pump and underbarrel. rifle_fore (= OffGlock) stays the pistol support cup.",
+      "thumb": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.4, 0.38, 0.77]]]},
+      "index": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.65, 0.69, 0.46]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.7, 0.82, 0.38]]]},
+      "ring":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.7, 0.76, 0.32]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.7, 0.78, 0.4]]]}
+    },
+    "mag_well": {
+      "_why": "(gripsB-1123, B6) BONELAB 'M16ForwardHandMag': the support hand wrapped round the mag well / front of the mag, thumb laid ALONG the well (thumb 56/-44 hyper-extended → 0; index 57/47, middle 77/16, ring 71/25, pinky 60/51).",
+      "thumb": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.0]], [0.6, [0.45, 0.59, 0.0]]]},
+      "index": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.6, 0.6, 0.72]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.65, 0.81, 0.25]]]},
+      "ring":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.65, 0.75, 0.38]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.6, 0.63, 0.78]]]}
+    },
+    "mag_palmed": {
+      "_why": "(gripsB-1123, B6) BONELAB 'GlockMagPalmed': the palm under the mag base / trigger guard, fingers closed round it (thumb 37/50, index 82/56, middle 95/51, ring 92/43, pinky 81/48).",
+      "thumb": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.45, 0.39, 0.77]]]},
+      "index": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.7, 0.86, 0.86]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.75, 1.0, 0.78]]]},
+      "ring":  {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.75, 0.97, 0.66]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.2]], [0.6, [0.7, 0.85, 0.74]]]}
+    },
+    "stock_pinch": {
+      "_why": "(gripsB-1123, B6) BONELAB 'ClipboardGrip' r 3.5 mm: a FLAT PINCH (fingers bent only at the knuckles ~57-65 deg, straight after; thumb 26 deg pressing from the other side) — stocks and flat sides.",
+      "thumb": {"src": "grip", "keys": [[0.0, [0.3, 0.25, 0.0]], [0.6, [0.3, 0.27, 0.0]]]},
+      "index": {"src": "grip", "keys": [[0.0, [0.3, 0.04, 0.0]], [0.6, [0.81, 0.04, 0.0]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.3, 0.07, 0.0]], [0.6, [0.87, 0.07, 0.0]]]},
+      "ring":  {"src": "grip", "keys": [[0.0, [0.3, 0.0, 0.0]], [0.6, [0.9, 0.0, 0.0]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.3, 0.12, 0.14]], [0.6, [0.8, 0.12, 0.14]]]}
+    },
+    "slide_par": {
+      "_why": "(gfpolish-1124, DK-GF-9) BONELAB 'GlockSlidePar' (hands study 3.2, neutral sample, joint2/joint3 deg: thumb 16/51, index 87/65, middle 107/45, ring 100/90, pinky 100/81) - the loose 12G shell's pose (study 1): the round lies ALONG the fingers, the fingers curl over it. Ours = joint2/95, joint3/65 (capped 1); the knuckle (BONELAB joint1 is a quaternion, not tabulated) is ours: 0.45.",
+      "thumb": {"src": "grip", "keys": [[0.0, [0.3, 0.1, 0.2]], [0.6, [0.55, 0.17, 0.78]]]},
+      "index": {"src": "grip", "keys": [[0.0, [0.2, 0.3, 0.25]], [0.6, [0.45, 0.92, 1.0]]]},
+      "middle": {"src": "grip", "keys": [[0.0, [0.2, 0.3, 0.25]], [0.6, [0.45, 1.0, 0.69]]]},
+      "ring":  {"src": "grip", "keys": [[0.0, [0.2, 0.3, 0.25]], [0.6, [0.45, 1.0, 1.0]]]},
+      "little": {"src": "grip", "keys": [[0.0, [0.2, 0.3, 0.25]], [0.6, [0.45, 1.0, 1.0]]]}
+    }
+  }
+}

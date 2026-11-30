@@ -69,7 +69,7 @@ func _lanterns() -> void:
 			var cs := CollisionShape3D.new(); var bs := BoxShape3D.new(); bs.size = part[0]; cs.shape = bs; cs.position = part[1]; post.add_child(cs)
 		var hook: Vector3 = post.transform * Vector3(0, HOOK_H + 0.09, 0.5)
 		var l := RigidBody3D.new(); l.set_script(load("res://scripts/prop.gd"))
-		l.prop_id = "lantern_%d" % j; l.model_path = P + "hanging_lantern/hanging_lantern.glb"; l.material_name = "metal"; l.mass_kg = 2.5
+		l.prop_id = "lantern_%d" % j; l.model_path = P + "hanging_lantern/hanging_lantern.glb"; l.material_name = "metal"; l.mass_kg = 2.5; l.set("mass_why", "a sheet-metal + glass lantern (hollow)")
 		l.jointed = true; l.transform = Transform3D(Basis(Vector3.UP, yaw), hook)
 		add_child(l); Props.register(l)
 		l.angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE; l.angular_damp = 0.25
@@ -93,7 +93,7 @@ func state() -> Dictionary:
 	for i in lanterns.size():
 		var l = lanterns[i]
 		out.lanterns.append({"id": l.prop_id, "swing_deg": snappedf(rad_to_deg(l.global_basis.y.normalized().angle_to(Vector3.UP)), 0.1),
-			"hook_drift_m": snappedf(l.global_position.distance_to(get_node("LanternPost%d" % i).transform * Vector3(0, HOOK_H + 0.09, 0.5)), 0.0001),
+			"hook_drift_m": snappedf(l.global_position.distance_to(get_node("LanternPost%d" % i).global_transform * Vector3(0, HOOK_H + 0.09, 0.5)), 0.0001),
 			"light_at": [snappedf(l.get_node("Glow").global_position.x, 0.01), snappedf(l.get_node("Glow").global_position.y, 0.01), snappedf(l.get_node("Glow").global_position.z, 0.01)],
 			"w": snappedf(l.angular_velocity.length(), 0.01), "sleeping": l.sleeping})
 	var b0 = braziers[0] if braziers.size() > 0 else null

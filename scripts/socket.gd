@@ -25,6 +25,9 @@ var snaps := 0                    ## (tests) how many times something snapped in
 var _glide := -1.0
 var _from: Transform3D
 var _to: Transform3D
+var glide_live := false           ## (guns8d-1121) glide in MY frame toward live_seat(p) (a magwell on a held, moving gun)
+var _from_rel := Transform3D()
+func live_seat(p) -> Transform3D: return _to
 var _rearm := {}                  ## prop id → true: just pulled out; must leave 1.6 × SNAP_R before it can snap again
 var _rel := Transform3D()         ## the seated prop's pose relative to me — a socket on something that MOVES (a mic stand
 var _rel_ok := false              ##   you drag, a gun mount on a drone) carries what's seated in it along
@@ -37,6 +40,33 @@ var _scan_t := 0.0
 ## onto it the instant my transform changes (Godot syncs a body's node transform right after the physics step), on EVERY
 ## peer, and the prop ignores network playback while it's carried (prop.dock_carrier).
 var _carry: RemoteTransform3D
+
+## ═══ (g7a-1115) THE INSERT GUIDE ZONE — BONELAB AmmoSocket/AmmoPlug (research/bonelab_bullets_guns_2026-11-15.md §3.3) ═══
+## Zeke 11-15: mags + shells are "too picky" to insert (a 6 cm catch). BONELAB: inside the socket's influenceRadius 0.25 m, with the
+## plug within minSwingAngle 45° of the well axis, the HAND'S TARGET is bent onto the well line with weight perc² (perc = 1 − d/R) —
+## a sloppy hand is GUIDED in, not magnetised. Ours: GUIDE_R 0.22 m (a hair inside BONELAB's 0.25: our hold law is stiffer), 45°.
+## Pure: `T` = where the hand wants the prop, plug at/dir in the prop's frame, seat + the in-direction (world). → [T bent, weight].
+const GUIDE_R := 0.22
+const GUIDE_DEG := 45.0
+const INSERT_LAT_M := 0.05           ## [§3.3] BONELAB inserts at a lateral miss < 0.5 × effectiveRadius 0.10 = 5 cm
+static func guide(T: Transform3D, plug_at: Vector3, plug_dir: Vector3, seat: Vector3, into: Vector3) -> Array:
+	var tip: Vector3 = T * plug_at
+	var dir: Vector3 = (T.basis * plug_dir).normalized(); var inn := into.normalized()
+	var d := tip.distance_to(seat)
+	if d > GUIDE_R or dir.dot(inn) < cos(deg_to_rad(GUIDE_DEG)): return [T, 0.0]
+	var along: float = (tip - seat).dot(-inn)                      # > 0: still outside the seat
+	if along < -0.02: return [T, 0.0]                              # already past the seat (seated / going through)
+	var perc := 1.0 - d / GUIDE_R; var w := perc * perc
+	var R := Basis(Quaternion().slerp(Quaternion(dir, inn), w))    # turn the plug toward the well axis …
+	var tip_r: Vector3 = T.origin + R * (tip - T.origin)
+	var on_line: Vector3 = seat - inn * maxf(along, 0.0)           # … and slide the tip onto the well line at its depth
+	return [Transform3D(R * T.basis, T.origin + (on_line - tip_r) * w), w]
+
+## lateral miss + depth of a plug tip vs a seat (→ [lateral m, along m (>0 outside)])
+static func plug_miss(tip: Vector3, seat: Vector3, into: Vector3) -> Array:
+	var inn := into.normalized(); var rel := tip - seat
+	var along := rel.dot(-inn)
+	return [(rel + inn * along).length(), along]
 
 func _mine(p) -> bool:
 	return not Net.online() or p.owner_peer == Props.my_id()
@@ -69,9 +99,9 @@ func _physics_process(delta: float) -> void:
 	_scan_t -= delta
 	if _scan_t <= 0.0:
 		_scan_t = 1.0
-		_cands = Props._props.values().filter(func(q): return str(q.get_meta("plug_tag", "")) == tag)
+		_cands = Props._props.values().filter(func(q): return is_instance_valid(q) and str(q.get_meta("plug_tag", "")) == tag)   # (guns8e) a freed prop still in the table crashed this lambda (signal 11)
 	if seated != null: _hold_seated(delta); return
-	for p in _cands:
+	for p in _tick_cands():
 		if not is_instance_valid(p) or p.get_meta("broken", false): continue
 		var pb := plug_of(p)
 		var d: float = pb[0]
@@ -86,13 +116,23 @@ func _physics_process(delta: float) -> void:
 		if _held(p):
 			if p.get("phys_hold") == true:                        # the magnet pulls at the plug (you feel it tug)
 				var tip: Vector3 = p.global_transform * (pb[1].at as Vector3)
-				p.apply_force((global_position - tip).normalized() * pull_n * (1.0 - d / snap_r), tip - p.global_position)
+				PhysSafe.force_at(p, (global_position - tip).normalized() * pull_n * (1.0 - d / snap_r), tip - p.global_position, "socket.gd:_physics_process")
 			continue
-		if p.linear_velocity.length() > max_speed: continue
+		if p.linear_velocity.length() > max_speed or not _letgo_ok(p, d, pb[1]): continue
 		_to = seat_pose(p, pb[1]); _from = p.global_transform
+		_from_rel = global_transform.affine_inverse() * _from          # (gfammo-1123, DK-GF-3 "it FLUNG over") a live glide starts from HERE (was: a stale _from_rel ⇒ flew from an old pose)
 		_glide = 0.0
 		_dock(p, true)
 		return
+
+## (armsleep-1125) the candidates worth a look THIS tick (base: all of them — rail_socket.gd skips ones at rest beside a still rail)
+func _tick_cands() -> Array: return _cands
+
+## (gfammo-1123) the let-go snap may take this free prop (a magwell: only one PLACED on its seat by code — spec §4: by hand only)
+func _letgo_ok(_p, _d: float, _pl) -> bool: return true
+## (gfammo-1123) someone else simulates my seated prop: did a PLAYER take it out? (base: a player owns it now — owners change only on
+## a grab / throw; a magwell overrides: a hand-inserted mag is STILL owned by its inserter, so that test undocked it every tick)
+func _remote_took_out(p) -> bool: return p.owner_peer != 1 and p.owner_peer != Props.my_id()
 
 func _dock(p, simulate: bool) -> void:
 	seated = p
@@ -118,20 +158,24 @@ func _undock(p, rearm: bool) -> void:
 func _hold_seated(delta: float) -> void:
 	var p = seated
 	if not is_instance_valid(p) or p.get_meta("broken", false): _undock(p, false); return
-	if _held(p): _undock(p, true); return                         # grabbed: it comes out
+	if _held(p) and not p.has_meta("force_drop"): _undock(p, true); return   # grabbed: it comes out (not: a bot hand a magwell is making let go)
 	if not p.docked: _undock(p, true); return                      # moved out by a reset / teleport: let it go (don't drag it back)
 	if not _mine(p):
 		_glide = -1.0
 		# a PLAYER owns it now (owners change only on a grab / a throw — at rest the server keeps it): they took it out.
 		# (The old test — it no longer sits on the seat — can't fire while I carry it rigidly.)
-		if p.owner_peer != 1 and p.owner_peer != Props.my_id(): _undock(p, false); return
+		if _remote_took_out(p): _undock(p, false); return
 		if _carry == null or not is_instance_valid(_carry): _attach(p)
 		return
 	if _glide >= 0.0:                                               # snapping in: glide onto the seat
 		_glide += delta
 		var k: float = clamp(_glide / glide_s, 0.0, 1.0)
 		k = k * k * (3.0 - 2.0 * k)
-		p.global_transform = _from.interpolate_with(_to, k)
+		if glide_live:                                              # (guns8d-1121) in MY frame: a socket on a MOVING gun lands the plug on
+			_to = live_seat(p)                                      #   the seat where it is NOW (was: the world seat of the insert tick ⇒
+			p.global_transform = global_transform * _from_rel.interpolate_with(global_transform.affine_inverse() * _to, k)   # crooked/offset by the gun's motion)
+		else:
+			p.global_transform = _from.interpolate_with(_to, k)
 		if _glide >= glide_s:
 			_glide = -1.0; p.global_transform = _to
 			_attach(p)

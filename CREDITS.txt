@@ -1,4 +1,4 @@
-VR IRIS — CREDITS
+LUMEN — CREDITS
 Made by Iris & Zeke.
 
 AVATARS
@@ -12,6 +12,7 @@ RELICS, TRAINING + PLAY CORNERS (props/sword, potion_flask, chest, torch, energy
   dagger, mace, shield, training_dummy, punching_bag, beach_ball, football, dice, bow, arrow, laser_gun, robot_arm, wall_brazier,
   hanging_lantern, stone_bench, water_fountain, dj_controller, headphones, mic_stand, speaker_cabinet)
 - Made by Zeke with Meshy AI (meshy.ai), 2026-10-24; cut down for VR by Iris (Blender).
+- props/bolt (the crossbow BOLT, lb7a-1116): derived from the arrow above — shaft shortened + thickened, vanes shortened (tools/lb7a_bolt/make_bolt.py).
 
 CITY CAR (props/car_sedan)
 - "Generic passenger car pack" (its sedan) by comrade1280 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
@@ -40,6 +41,11 @@ LUMEN'S FLYING CARS (scripts/city_skylanes.gd, Zeke 2026-11-01) — props/flycar
 - "Hover Car" by ReiSakisaka — https://sketchfab.com/3d-models/hover-car-6271fd53935241398adb496b5bee14f5
 - "Floating Futuristic Cyber Car JFG" by Jesus Fernandez Garcia — https://sketchfab.com/3d-models/floating-futuristic-cyber-car-jfg-7d7f9ca7082d4df0aecb7c4ac692d8d1
 - "Futuristic Car" by Dev Anand — https://sketchfab.com/3d-models/futuristic-car-61f388fc0abd44d4b811de0e5aeebf51
+- The FIRE RESCUE and POLICE flying cars — made by Zeke with Meshy AI (meshy.ai), 2026-11-08; converted for VR by Iris
+  (Blender: re-oriented, scaled to 7 m / 5 m, decimated to ≤ 14k triangles, textures 1024 px, blue lamps + head-lamps lit, a far copy).
+  Their head / tail lamps + roof lightbars are added in the game (scripts/flycar_fx.gd). Their SIRENS (police electronic
+  wail/yelp, fire mechanical wind-up) are SYNTHESISED by Iris (tools/flycars/make_sirens.py, to the SAE J1849 wail/yelp
+  ranges) — no third-party recordings; ours, free to use (CC0).
 
 SUBWAY TRAIN (Row Line) — props/subway_train, converted for VR by Iris (Blender: one car isolated, re-oriented, scaled,
   window glass + sliding door leaves split out, bogies added, decimated to ≤ 14k triangles, a vertex-colour far copy;
@@ -50,6 +56,10 @@ SUBWAY TRAIN (Row Line) — props/subway_train, converted for VR by Iris (Blende
 SUBWAY MATERIALS (Row Line stations + tunnels) — textures/subway, ambientCG (CC0 1.0, https://ambientcg.com): Concrete034,
   Concrete046, Concrete048, Tiles010, Tiles043, TactilePaving005, Gravel040, Metal038, Metal041B, Metal027
   (textures/subway/SOURCES.md).
+SUBWAY LOOK PASS (subway-1105) — textures/subway: wood_* = ambientCG Wood066 (CC0 1.0, bench slats); grime.png = our
+sheet built from ambientCG Leaking003 + ChewingGum001 opacity/colour maps (CC0 1.0); signs_atlas.png = ours (CC0), drawn by
+tools/city2/subway_signs.py in Liberation Sans Bold (SIL Open Font License 1.1) + DejaVu Sans Bold (Bitstream Vera licence)
+for the arrows; mosaic tablets + MTA-style signs designed after real NYC stations (research/nyc_subway_realism_2026-11-05.md).
 
 ENGINE & ADD-ONS
 - Godot Engine (MIT) — godotengine.org
@@ -72,6 +82,7 @@ TABLE PROPS (props/mug, pint_glass, wine_glass, beaker, dinner_plate, bowl, appl
 - Mug, pint glass, wine glass, 250 ml beaker — modelled by Iris (Blender), CC0 1.0.
 - Dinner plate from "Tea Set 01" by James Ray Cock, Rico Cilliers, Jurita Burger — Poly Haven (polyhaven.com), CC0 1.0.
 - Bowl: "Wooden Bowl 02" by Kuutti Siitonen — Poly Haven, CC0 1.0.
+- City Hall lobby chandeliers: "Chandelier 03" by Kirill Sannikov — Poly Haven (polyhaven.com), CC0 1.0 (props/chandelier_03/SOURCE.md).
 - Apple: "Food Apple 01" by Oliver Harries — Poly Haven, CC0 1.0.
 - Banana from "Bananas" by Alexander Shulha — Poly Haven, CC0 1.0.
 - Orange: adapted by Iris from "Food Lime 01" by Oliver Harries — Poly Haven, CC0 1.0.
@@ -93,3 +104,230 @@ CITY KIT TREES (scripts/kit/tree_kit.gd, assets/city_trees/ — reduced to ≤ 6
 - "Island Tree 01" (tree_gnarled) by Rob Tuytel, Rico Cilliers — Poly Haven, CC0 1.0.
 - "Island Tree 02" (tree_twisted) by Rob Tuytel, Rico Cilliers — Poly Haven, CC0 1.0.
 - "Jacaranda Tree" (tree_jacaranda) by Rob Tuytel, Rico Cilliers — Poly Haven, CC0 1.0.
+
+Street-sign fonts (street-1105, assets/fonts/; Bold instances + glyph subsets made by tools/sign_fonts.py) — SIL Open Font
+License 1.1 (assets/fonts/OFL.txt): Overpass (Delve Withrington, Dave Bailey, Thomas Jockin / Red Hat) · Noto Sans JP +
+Noto Sans Arabic (Google / the Noto project) · Rajdhani (Indian Type Foundry). From github.com/google/fonts.
+
+
+ARMORY WEAPONS (props/armory/, armory-1108 — normalised by Iris: re-oriented, scaled, decimated, textures re-encoded)
+- "Lowpoly Arming Sword" by leeeck — Sketchfab, https://sketchfab.com/3d-models/lowpoly-arming-sword-6d2ffe39727c46488280c74e60b9f79f — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- ""Kama" Dagger" by ArmsMuseum — Sketchfab, https://sketchfab.com/3d-models/kama-dagger-f5236789a5094b8fa1d800ffdb29dfa6 — CC0 1.0.
+- "Medieval Shield" by CGArtem — Sketchfab, https://sketchfab.com/3d-models/medieval-shield-b98b8f64d935415aab0fe9b70074511f — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Decorative Battle Axe" by ArmsMuseum — Sketchfab, https://sketchfab.com/3d-models/decorative-battle-axe-97575b982f5944baa0c9062d8107a983 — CC0 1.0.
+- "Medieval Steel Mace (Game Model)" by makivic — Sketchfab, https://sketchfab.com/3d-models/medieval-steel-mace-game-model-70f78341e5124b4b895dd40389d34eb9 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "AR-181" by Frostoise — Sketchfab, https://sketchfab.com/3d-models/ar-181-f32fe06215434fb2a159d29343079a1e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (rifle6b-1114) also cut into a frame + charging knob + magazine for the working assault rifle: props/assault_rifle/ (changes: SOURCE.md there).
+- "Classic Shotgun - Remington M31" by minghau — Sketchfab, https://sketchfab.com/3d-models/classic-shotgun-remington-m31-9f64764395c54cc7a67fd8a29b9dbabf — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (shotgun6b-1114) also cut into a frame + a moving pump for the working pump shotgun: props/pump_shotgun/ (changes: SOURCE.md there).
+- "SMG-M32" by Frostoise — Sketchfab, https://sketchfab.com/3d-models/smg-m32-3a5f98f75e804e5888379cbe640cc883 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Colt M1911" by FrenchBaguette — Sketchfab, https://sketchfab.com/3d-models/colt-m1911-26adfd631730494ab0fc80c806eada77 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Revolver Navy Colt 1851 Silver" by johanpindeville — Sketchfab, https://sketchfab.com/3d-models/revolver-navy-colt-1851-silver-c254bb8ee01a4d9db9e6bbdc652d6c11 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Sci-fi rifle M13-Gaus" by irons — Sketchfab, https://sketchfab.com/3d-models/sci-fi-rifle-m13-gaus-648847589fec4ecc9b91d7cdcc9c4d84 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Railgun Energy Cannon" by EvesStudio2008 — Sketchfab, https://sketchfab.com/3d-models/railgun-energy-cannon-dbb2f5c1d8a04b04be51571330d3a175 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Sci-fi Pistol Game-Ready" by alihaghshenas821 — Sketchfab, https://sketchfab.com/3d-models/sci-fi-pistol-game-ready-1613f084d05d461ca9dd87dde66cdb3b — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "Sci Fi Assault rifle laser blaster" by Artem.Goyko — Sketchfab, https://sketchfab.com/3d-models/sci-fi-assault-rifle-laser-blaster-f730872e1ee843e9a3934e9e3f6719c0 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (x7a-1115) the SMG, revolver, laser rifle, rail gun and energy cannon above are also CUT into working guns (props/smg, props/revolver,
+  props/laser_rifle, props/railgun, props/heavy_cannon — changes listed in each SOURCE.md: parts separated, the laser rifle turned 180°,
+  the rail gun turned right side up, the cannon's pedestal removed + two grip handles added by Iris).
+(gn7a-1116, list 7A) NEW ARMORY GUNS — Sketchfab CC BY 4.0, each cut into a working gun (tools/gn7a_guns):
+- "GameReady: Colt Python Revolver" by HYQQM — Sketchfab, https://sketchfab.com/3d-models/gameready-colt-python-revolver-3def6e3980e64dfa832f298004ce1b94 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working revolver gun: props/revolver/ (changes: SOURCE.md there).
+- "MP5 submachinegun" by Michael Karel — Sketchfab, https://sketchfab.com/3d-models/mp5-submachinegun-2a9ce66fe96643fc8f20927401e5054c — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working mp5 gun: props/mp5/ (changes: SOURCE.md there).
+- "AK 47 PBR" by ErhanMatur — Sketchfab, https://sketchfab.com/3d-models/ak-47-pbr-16f2058586d643818871bfb1a90f47a1 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working ak47 gun: props/ak47/ (changes: SOURCE.md there).
+- "Desert Eagle" by ELIZION — Sketchfab, https://sketchfab.com/3d-models/desert-eagle-cabde59f5cf24effaf80536e35d04e95 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working desert_eagle gun: props/desert_eagle/ (changes: SOURCE.md there).
+- "sci-fi pistol" by Korneev Nikita Kirillovich — Sketchfab, https://sketchfab.com/3d-models/sci-fi-pistol-e5756366246c4704bdece8786feb2fcb — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working pulse_pistol gun: props/pulse_pistol/ (changes: SOURCE.md there).
+- "Plasma Rifle" by Manny Ruiz — Sketchfab, https://sketchfab.com/3d-models/plasma-rifle-bf439e8a1f8e41888d7e94592c352807 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working heavy_cannon gun: props/heavy_cannon/ (changes: SOURCE.md there).
+- "Henry Lever-Action Rifle" by Zverev Kirill — Sketchfab, https://sketchfab.com/3d-models/henry-lever-action-rifle-98000c9642354a65b3203f76403128db — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working henry_lever gun: props/henry_lever/ (changes: SOURCE.md there).
+- "Double-Barrelled Shotgun" by Charlie Tinley — Sketchfab, https://sketchfab.com/3d-models/double-barrelled-shotgun-57dec8af9ad242369565363987559d9d — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (gn7a-1116) cut into the working double_barrel gun: props/double_barrel/ (changes: SOURCE.md there).
+- "Medieval Crossbow" by iedalton — Sketchfab, https://sketchfab.com/3d-models/medieval-crossbow-cc36ed347db340d59bd2ec7b06ae0d63 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (xb7a-1116) cut into the working crossbow: props/crossbow/ (changes: SOURCE.md there).
+- "low-poly FN M16A4" by D_U — Sketchfab, https://sketchfab.com/3d-models/low-poly-fn-m16a4-941339d67df44dbe95dff3af046ae566 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (m16model-1124) cut into the working M16A4 service rifle + its own 30-round magazine: props/m16a4/ (changes: SOURCE.md there).
+- "Trijicon ACOG 3.5x35 Riflescope (Low-Poly)" by GoldbergR — Sketchfab, https://sketchfab.com/3d-models/trijicon-acog-35x35-riflescope-low-poly-374bd6e3054b47cdbeb2eeb7817613d1 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9b-1124) the gun rail attachment: the 4x slot ("SCOPE 3.5x", kind scope4): props/att_scope/ (changes: ASSETS.md there).
+- "Leupold Mark 4 Scope (Low-Poly)" by GoldbergR — Sketchfab, https://sketchfab.com/3d-models/leupold-mark-4-scope-low-poly-f49c7d0b9613492ca19e327528d8fad0 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9b-1124) the gun rail attachment: the 8x slot ("SCOPE 8x LONG", kind scope_long): props/att_scope_long/ (changes: ASSETS.md there).
+- "low-poly AN/PEQ 15" by D_U — Sketchfab, https://sketchfab.com/3d-models/low-poly-anpeq-15-522f6a04c34946dbb168022187645c1a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9b-1124) the gun rail attachment: the IR laser ("IR LASER (PEQ)", kind peq): props/att_peq/ (changes: ASSETS.md there).
+- "Surefire M952V Weapon Light" by RedRogueXIII — Sketchfab, https://sketchfab.com/3d-models/surefire-m952v-weapon-light-208f42ab474b40f08453ee8df016a8e6 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9b-1124) the gun rail attachment: the weapon light ("WEAPON LIGHT", kind flashlight): props/att_flashlight/ (changes: ASSETS.md there).
+- "low-poly M203" by D_U — Sketchfab, https://sketchfab.com/3d-models/low-poly-m203-894134d730054740b82e11482dbeb30b — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9b-1124) the gun rail attachment: the 40 mm under-barrel launcher ("40MM UNDER-BARREL", kind ubgl): props/att_ubgl/ (changes: ASSETS.md there).
+- "SIG Sauer TANGO6T 1-6x24mm Scope (Low-Poly)" by GoldbergR — Sketchfab, https://sketchfab.com/3d-models/sig-sauer-tango6t-1-6x24mm-scope-low-poly-38a1982c0ee54bb2af5fb5430b623b37 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9b-1124) the gun rail attachment: the 1-6x LPVO ("SCOPE 1-6x LPVO", kind scope_lpvo): props/att_scope_lpvo/ (changes: ASSETS.md there).
+- "Swampfox Optics Kingslayer Reflex Sight" by eNse7en — Sketchfab, https://sketchfab.com/3d-models/swampfox-optics-kingslayer-reflex-sight-9db967daeeff464eb8cac9d1f62012a4 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the reflex sight "REFLEX KS" (kind reflex_ks): props/sight_reflex_ks/ (changes: ASSETS.md there).
+- "EOTech XPS2-1 holographic scope" by 3DGunsmith — Sketchfab, https://sketchfab.com/3d-models/eotech-xps2-1-holographic-scope-85bafd78f4ca4b8c85d8cc63637cd37d — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the holographic sight "HOLO-2" (kind holo_xps): props/sight_holo_xps/ (changes: ASSETS.md there).
+- "Vortex Optics Spitfire 3x Prism" by dries.puype — Sketchfab, https://sketchfab.com/3d-models/vortex-optics-spitfire-3x-prism-dd953cb17e2d4c8bad2c7af561c4dbce — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the 3x short-scope slot "PRISM 3x" (kind scope_short): props/att_scope_short/ (changes: ASSETS.md there).
+- "Low-Poly Magpul AFG" by notcplkerry — Sketchfab, https://sketchfab.com/3d-models/low-poly-magpul-afg-a92a52cbb5854f7c8e33507f579073f7 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the angled foregrip "ANGLED GRIP" (kind grip_afg): props/att_grip_afg/ (changes: ASSETS.md there).
+- "Low-Poly AK grips" by notcplkerry — Sketchfab, https://sketchfab.com/3d-models/low-poly-ak-grips-044c2b403fc341738b5af9f3b90fefc9 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the vertical foregrip "VERTICAL GRIP" (kind grip_vert) + the "STUBBY GRIP" (kind grip_stubby, att_grip_stubby.glb): props/att_grip_vert/ (changes: ASSETS.md there).
+- "low-poly AN/PEQ 2" by D_U — Sketchfab, https://sketchfab.com/3d-models/low-poly-anpeq-2-820ee672677a4f8daab617f1723820a2 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the aiming laser "AIM LASER (PEQ-2)" (kind peq2): props/att_peq2/ (changes: ASSETS.md there).
+- "Low-Poly LS321" by Skye — Sketchfab, https://sketchfab.com/3d-models/low-poly-ls321-1b4c7fc1aba44d90a7f38eeb8acdb2bb — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the laser module "LASER MODULE" (kinds laser / laser_green / laser_blue — one model, three beam colours): props/att_laser/ (changes: ASSETS.md there).
+- "SureFire M600DF Game Ready Flashlight" by mbvisuals1 — Sketchfab, https://sketchfab.com/3d-models/surefire-m600df-game-ready-flashlight-c04c7a9b2f8346bd90c3938b0af8024a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the GOOD weapon light "PRO LIGHT" (kind light_good): props/att_light_good/ (changes: ASSETS.md there).
+- "Tactical Flashlight" by Blender3D — Sketchfab, https://sketchfab.com/3d-models/tactical-flashlight-dfb9ec2ec4f846438eab24f32ec8c656 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the CHEAP weapon light "CHEAP LIGHT" (kind light_cheap): props/att_light_cheap/ (changes: ASSETS.md there).
+- "Tactical Flashlight" by Blender3D — Sketchfab, https://sketchfab.com/3d-models/tactical-flashlight-dfb9ec2ec4f846438eab24f32ec8c656 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the FLOODLIGHT "FLOODLIGHT" (kind light_flood): props/att_light_flood/ (changes: ASSETS.md there).
+- "Generic Red Dot Scope / Rifle Attachment Lowpoly" by valterjherson1 — Sketchfab, https://sketchfab.com/3d-models/generic-red-dot-scope-rifle-attachment-lowpoly-8bf2794c30d04fa0aed1e3df92cd8a9e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the SCI-FI red dot "NEON DOT" (kind red_dot_scifi): props/sight_scifi_dot/ (changes: ASSETS.md there).
+- "EoTech EXPS3-0 Holographic Weapon Sight Lowpoly" by valterjherson1 — Sketchfab, https://sketchfab.com/3d-models/eotech-exps3-0-holographic-weapon-sight-lowpoly-45e4fcdfb1b34756ab9e866564a12f66 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (attach9c-1124) the gun rail attachment: the SCI-FI holographic sight "PULSE HOLO" (kind holo_scifi): props/sight_scifi_holo/ (changes: ASSETS.md there).
+- "Grenade-launcher M79" by balaganila — Sketchfab, https://sketchfab.com/3d-models/grenade-launcher-m79-ea54d16860c14dffaede1e50a4f19a36 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (guns8e5-1122) re-cut into the working grenade_launcher gun: props/grenade_launcher/ (changes: SOURCE.md there). Replaces the GL-06 model (no longer shipped).
+- Sonic cannon — made by Iris, CC0 1.0.
+- "Sci-fi Door Model" by Jonathan (jonathan.leclerc96) — Sketchfab, https://sketchfab.com/3d-models/sci-fi-door-model-93b22a4e263e4cfc88dc6c15fc3d3ffe — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The building kit's entrance door (props/kit/ASSETS.md).
+- "Office Chair Modern" by thethieme — Sketchfab, https://sketchfab.com/3d-models/office-chair-modern-675f34f7304e4d92812a41e9750539aa — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The office chair (props/furniture/ASSETS.md).
+
+FIRE POWERS (scripts/fire_power_fx.gd, fire-1112) — assets/fx/fire_power (ASSETS.md there)
+- Fireball, flame and explosion flipbooks (FireBall02, Flame02, Explosion01) — Unity Labs "Free VFX image sequences &
+  flipbooks", CC0 1.0, https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks — converted to PNG,
+  the flame sheet halved and premultiplied.
+
+SERVICE PISTOL (props/service_pistol — the armory's working pistol, guns6b-1114)
+- "Service Pistol" by Mateusz Sadek — Poly Haven (polyhaven.com/a/service_pistol), CC0 1.0. Cut into parts, decimated,
+  re-rooted, box colliders added by Iris (props/service_pistol/SOURCE.md).
+GUN SOUNDS (assets/sfx/guns, guns6b-1114 — assets/sfx/guns/SOURCES.md)
+- Pistol shots: The Free Firearm Sound Library (Walther PPQ) by Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney
+  (Still North Media) — CC0. Magazine in/out: BMacZero — CC0 (opengameart.org/content/gun-reload-sound-effects).
+- "2 Metal Weapon Clicks" by Michel Baradari — CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/),
+  https://opengameart.org/content/2-metal-weapon-clicks — changes: cut into single events, trimmed, faded, loudness-normalised,
+  mono, Ogg Vorbis. Used for the slide rack + the dry-fire click.
+- "Shotgun Shoot Reload" by Mike Koenig (SoundBible), via qubodup — CC-BY 3.0 (https://creativecommons.org/licenses/by/3.0/),
+  https://opengameart.org/content/shotgun-shoot-reload — changes: as above. Used for the slide going home (chambering).
+  (shotgun6b-1114) also the pump shotgun's pump going forward.
+- Shotgun shots (shotgun6b-1114): The Free Firearm Sound Library (Winchester Model 12, Benelli Nova) — CC0 (as above). Pump back +
+  shell insert: zer0_sol — CC0 (opengameart.org/content/shotgun-reload-sound-effects).
+- Rifle shots (rifle6b-1114): The Free Firearm Sound Library (AR-15, Mosin-Nagant) — CC0 (as above). "Shotgun Shoot Reload"
+  (Mike Koenig, CC-BY 3.0, as above) also gives the rifles' charging/bolt, dry fire and magazine in/out. Fire selector click:
+  "Equipment Clicks III" by LFA — CC0 (opengameart.org/content/equipment-clicks-iii).
+
+REAL SOUNDS 7A (sn7a-sounds-1116 — assets/sfx/real_1116 + soundpass/{water,ice,earth}_powers, ASSETS.md there): revolver,
+  SMG, laser rifle, rail gun, energy cannon, shot tail, bullet impacts; water tentacles / slosh / draw, ice forming + ice-ball hit;
+  earth slide / crack / wall thud / pillar rise / dash debris (sn7b-sounds2-1116 swapped the cannon, thud, slide loop + added the dash burst). Freesound (freesound.org). Changes (all): cut/trimmed, mono, resampled, faded,
+  level-matched, Ogg Vorbis; loops cross-faded.
+- "Sci-fi rifle weapon shot_3 (14lrs,mltprcssng).wav" by newlocknew — https://freesound.org/people/newlocknew/sounds/557513/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Bullet_Impact_3" by toxicwafflezz — https://freesound.org/people/toxicwafflezz/sounds/150839/ — CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/). Changes: as above.
+- "luffy_earth1.wav" by luffy — https://freesound.org/people/luffy/sounds/17289/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Rocks - Effects - Source Recordings - 05" by GregorQuendel — https://freesound.org/people/GregorQuendel/sounds/424997/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above (sn7b: the earth dash debris burst).
+- "large stone rubs grinds on stone" by Garuda1982 — https://freesound.org/people/Garuda1982/sounds/560304/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Liquid, pour, splash, stream, water_96Khz_Mono_ZoomH4n_NT5-001.wav" by MattRuthSound — https://freesound.org/people/MattRuthSound/sounds/561897/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Water going down a storm drain" by Ash128 — https://freesound.org/people/Ash128/sounds/847975/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "water sea spray H05.wav" by volivieri — https://freesound.org/people/volivieri/sounds/634608/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Whip Crack 01.wav" by CGEffex — https://freesound.org/people/CGEffex/sounds/93100/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- CC0 (thanks): "Heathers Gunshot Effect2.wav" by okieactor; "Revolver Cocking.wav" by ajoyce86; "FNP90 burst.mp3" by CraftyIndividual; "Heavy blaster shot 05" by xkeril; "Laser Charge Up" by magnuswaker; "Simple Gunshot Reverb Test.wav" by morganpurkis; "Small_Bullet_Medium_Hit_Metallic_04" by BlondPanda; "PlasmaCannon.wav" by BigDino1995 (sn7b: the energy cannon shot); "impact-stone-heavy.wav" by kasparsj (sn7b: the Wall/Cube summon thud); "Bottle Slosh 2" by alegemaate; "Subzero Frost Loop (Short)" by qubodup; "Breaking ice - small 3" by Aurelon; "SXP_SHOTGUN_RACK_01" by dasBUTCHER84 (the pump shuck, assets/sfx/real_1115, from d7b-sounds-1115) (freesound.org).
+EARTH POWERS (e7a-earth-1115 — assets/sfx/soundpass/earth_powers, ASSETS.md there; credited here by sn7a-1116, they were only in ASSETS.md):
+- "Rolling Rocks 10" by Uminari — https://freesound.org/people/Uminari/sounds/389726/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- "stone_on_stone.aif" by thanvannispen — https://freesound.org/people/thanvannispen/sounds/29986/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). (sn7b: also the surf slide loop, cut 0.75–2.9 s, cross-faded.)
+- "Pushing Large Stones Down Shoreline on Stony Beach 2.wav" by F.M.Audio — https://freesound.org/people/F.M.Audio/sounds/574449/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+- CC0 (thanks): "FX - Swoosh - Super Heavy" by bolkmar; "Footstomp_Mulch.wav" by drewsimko (freesound.org).
+
+REAL SOUNDS 7C (assets/sfx/real_1115, d7b-sounds-1115 — built as "7B" before the 11-15 renumber — ASSETS.md there): guns' slide/bolt/charging/brass, ammo pouch +
+  crate, fire thaw, earth power, sonic gun, laser pistol. Freesound (freesound.org). Changes (all): cut/trimmed (some split into
+  two events), mono, resampled, faded, level-normalised, Ogg Vorbis; loops cross-faded.
+- "Glock Locking Slide Back" by DrinkingWindGames — https://freesound.org/people/DrinkingWindGames/sounds/844789/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Gun-Case hits ground.wav" by MGA95 — https://freesound.org/people/MGA95/sounds/555750/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Gun-Case hits ground 2.wav" by MGA95 — https://freesound.org/people/MGA95/sounds/555749/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "M4 Charging Handle 1.mp3" by Pjkasinski3 — https://freesound.org/people/Pjkasinski3/sounds/174059/ — CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/). Changes: as above.
+- "M&P15 Bolt Release [Short Ring]" by smill.and.welson — https://freesound.org/people/smill.and.welson/sounds/858507/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Velcro-strap-pulled-open.flac" by copyc4t — https://freesound.org/people/copyc4t/sounds/275955/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- "Hot Knife Quenched in Water" by Clearwavsound — https://freesound.org/people/Clearwavsound/sounds/541035/ — CC BY 3.0 (http://creativecommons.org/licenses/by/3.0/). Changes: as above.
+- earth: "Rolling Rocks 10" by Uminari, "stone_on_stone.aif" by thanvannispen, "Pushing Large Stones Down Shoreline on Stony Beach 2.wav" by F.M.Audio — the SAME three CC BY sources (licence + URL) as the EARTH POWERS block above; real_1115 holds its own cuts of them (i7bc: one credit line per source).
+- CC0 (thanks): "Pistol slide release.mp3" by ngphil22; "12 guage shotgun shell drop" by MrGungus; "SXP_SHOTGUN_RACK_01" by dasBUTCHER84; "Mosin Nagant Bolt (fast).wav" by rammbostein; "Pushing 50 Cal BMG Round into Magazine" by qubodup; "EQUIPTact_DumpPouch_DropMagazine_05" by mosszaaa; "Ammo Box.wav" by hotdogtornados; "Ice Crack 1" by j_p_higgins; "Breaking ice - medium 2" by Aurelon; "FX - Swoosh - Super Heavy (for swords, sticks, punches, etc)" by bolkmar; "Footstomp_Mulch.wav" by drewsimko; "laser-charge.wav" by StavSounds; "Cinema "Sonic Boom"" by modusmogulus; "Scifi_Gun_Blast" by tradeachest (freesound.org).
+
+BOLT SNIPER (props/bolt_sniper — the armory's working bolt rifle, rifle6b-1114)
+- "Bolt Action Rifle 7.62" — Poly Haven, https://polyhaven.com/a/bolt_action_rifle_7_62 — CC0 1.0. Re-oriented, cut (frame/bolt/box/round), decimated, textures 1K (props/bolt_sniper/SOURCE.md).
+ICE POWERS (scripts/ice_casts.gd, 6C ice W5) — assets/sfx/soundpass/ice_powers (ASSETS.md there)
+- "Ice Electricity Magic" by Iwan 'qubodup' Gabovitch — https://opengameart.org/content/ice-electricity-magic — CC BY 3.0
+  (https://creativecommons.org/licenses/by/3.0/). Changes: cut into single events, trimmed, faded, loudness-normalised, mono, Ogg Vorbis.
+- "8 Magic Attacks" by leohpaz — https://opengameart.org/content/8-magic-attacks — CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- CC0 (thanks): "Freeze Spell" by artisticdude; "150 Combat Sound Effects" by untamedpixels; "Ice Breaking/Shattering" by IgnasD (opengameart.org).
+
+STEAM (scripts/extinguish.gd, 6C water W6) — assets/sfx/soundpass/steam (ASSETS.md there) — placeholder picks
+- CC0 (thanks): "40 CC0 water / splash / slime SFX" by rubberduck (opengameart.org).
+
+WATER POWERS (scripts/water_casts.gd, 6C water W9) — assets/sfx/soundpass/water_powers (ASSETS.md there) — placeholder picks
+- "8 Magic Attacks" by leohpaz — https://opengameart.org/content/8-magic-attacks — CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/). Changes: cut into single events, trimmed, faded, loudness-normalised, mono, Ogg Vorbis.
+- "Stream Sounds" by kurt — https://opengameart.org/content/stream-sounds — CC BY 3.0
+  (https://creativecommons.org/licenses/by/3.0/). Changes: as above.
+  (water8c-1121) also the water temple fountain's running-water loop (water_fountain_loop.ogg, from waterfall2.ogg) and the
+  water whips' flowing loop (water_whip_flow_loop.ogg, from stream3.ogg): 4 s loops, cross-faded at the wrap, as above.
+- CC0 (thanks): "40 CC0 water / splash / slime SFX" by rubberduck; "6 Short Water Splashes" by qubodup; "150 Combat Sound Effects" by untamedpixels (opengameart.org).
+
+EARTHBENDING ROCKS + WATER/ICE LOOK (lk7a-look-1116, 7A) — courtesy credits, all CC0 1.0:
+- "Rock Face 03" by Dario Barresi and Rico Cilliers — Poly Haven (polyhaven.com), CC0 1.0 (textures/rock_earth: every earth cast).
+- "Rock 05" by Rob Tuytel — Poly Haven (polyhaven.com), CC0 1.0 (textures/rock_earth2: the rocks' large-scale variation).
+- "Ice 002" — ambientCG (ambientcg.com), CC0 1.0 (textures/ice: now also the frost on icicles, ice balls and ice pillars).
+- Water normal map — generated by Iris (LUMEN), CC0 1.0 (textures/water_calm: now also puddles and the water temple pool).
+
+REAL SOUNDS 7A, NEW GUNS (sn7c-gunsnd-1116 — assets/sfx/real_1116, ASSETS.md there): Desert Eagle, AK-47, MP5, pulse pistol,
+  lever rifle (shot + lever), double barrel (shell in + action shut), 40 mm grenade launcher (shot + explosion). Freesound
+  (freesound.org). Changes (all): cut/trimmed, mono, resampled, faded, filtered/pitched where noted, level-matched or limited, Ogg Vorbis.
+- "30-30 Lever Rifle Gunshot.wav" by Erokia — https://freesound.org/people/Erokia/sounds/410399/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above.
+- CC0 (thanks): "357 Magnum Revolver Gunshot with Tail" by Shark_Anthony; "AK47 Shot" by LeMudCrab; "Thompson SMG Shot" by wadaltmon; "Laser Zaps.wav" by Glitchedtones; "Grenade_Fire_Eplosion_06.wav" by xFromarge1; "Sci-Fi Grenade explosion" by Jean_Filho; "shell load.ogg" by CeebFrack; the lever clacks re-cut from "SXP_SHOTGUN_RACK_01" by dasBUTCHER84 (freesound.org).
+
+GUN SIGHTS 7B (s7b-sights-1116 — props/sight_*): rail-mounted optics. Generic in-game names; the credits below name each author and the model's published title.
+- "Generic Red Dot Scope / Rifle Attachment Lowpoly" by valterjherson1 — Sketchfab, https://sketchfab.com/3d-models/generic-red-dot-scope-rifle-attachment-lowpoly-8bf2794c30d04fa0aed1e3df92cd8a9e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (s7b-1116) the RED DOT gun sight: props/sight_red_dot/ (changes: SOURCE.md there).
+- "EoTech EXPS3-0 Holographic Weapon Sight Lowpoly" by valterjherson1 — Sketchfab, https://sketchfab.com/3d-models/eotech-exps3-0-holographic-weapon-sight-lowpoly-45e4fcdfb1b34756ab9e866564a12f66 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (s7b-1116) the HOLO-3 gun sight: props/sight_holo/ (changes: SOURCE.md there).
+- "Sig Sauer Romeo3 Reflex Sight" by eNse7en — Sketchfab, https://sketchfab.com/3d-models/sig-sauer-romeo3-reflex-sight-a099c1db8ceb457aa5d1a44e967cb941 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (s7b-1116) the REFLEX R3 gun sight: props/sight_reflex_r3/ (changes: SOURCE.md there).
+- "Trijicon MRO® Reflex Sight" by Yevhen Avramenko — Sketchfab, https://sketchfab.com/3d-models/trijicon-mro-reflex-sight-22bea7a9548d4afaace867c2799d073a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  (s7b-1116) the REFLEX MRO gun sight: props/sight_reflex_mro/ (changes: SOURCE.md there).
+
+REAL SOUNDS 7B (a7b-sfx-1116 — assets/sfx/real_7b, ASSETS.md there): the grenade launcher's launch, the energy cell seating /
+  refilled, the magazine clatter (synthesised from Kenney's CC0 Impact Sounds). Freesound (freesound.org). Changes (all):
+  cut/trimmed, mono, resampled, faded, filtered/pitched/layered where noted, level-matched or limited, Ogg Vorbis.
+- "Battering End of Battery into Wooden Panel 4.wav" by F.M.Audio — https://freesound.org/people/F.M.Audio/sounds/560333/ — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: as above + high-passed, layered with a latch.
+- CC0 (thanks): "Grenade Launcher" by LeMudCrab; "Mechanical switch (latch) 02" by xkeril (freesound.org).
+
+MOTORCYCLES 9B (skbikes9b-1125 — assets/vehicles/moto/projmx.glb + cyberpunk.glb, ASSETS.md there): two rideable city bikes.
+  Changes (both): turned to face −Z, scaled to real size, the contacts centred, the wheels / steering parts / bars cut out as their
+  own meshes, the model's own dash screen removed (the game's holographic dash sits there), LOD1 + LOD2 made by decimation.
+- "Scifi Motorcycle Project_MX" by JonnyMANSON — Sketchfab, https://sketchfab.com/3d-models/scifi-motorcycle-project-mx-689d42690adf436fa781aee367d533e3 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  In game: "Project MX". Also changed: pitched 1.26° so both tyres touch the road, its 32 materials baked into one texture atlas.
+- "Moto Cyberpunk" by N1rvast — Sketchfab, https://sketchfab.com/3d-models/moto-cyberpunk-09252e9e14f349919d4f1ca6a611aff5 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  In game: "Moto Cyberpunk". Also changed: its material made double-sided (open panels).
+
+MOTORCYCLES 9C (bikes9cimp-1126 — assets/vehicles/moto/cheetax.glb, gorilla.glb, semyon.glb; ASSETS.md there): three rideable city bikes.
+- "F61-CheetaX" by Fadhil Farook (PhantomPheonix) — Sketchfab, https://sketchfab.com/3d-models/f61-cheetax-9795814d10d14b59b46d740b0c52d27c — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: rescaled, its mounted gun removed, wheels/steering split, materials baked to one atlas, LODs.
+- "Gorilla Cruiser" by Eric Wang (eric3691215) — Sketchfab, https://sketchfab.com/3d-models/gorilla-cruiser-1dd88e5a43eb4b848069c6efe9120e1a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: rescaled, 13 materials baked to one atlas, wheels/steering split, LODs.
+- "Moto in cyberpunk style" by semyon.kan — Sketchfab, https://sketchfab.com/3d-models/moto-in-cyberpunk-style-5bce25b65bd2473d82d0fe3d3e957a2d — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  In game: "Night Chopper". Changed: scaled to real tyre size, wheels/fork/bars split, materials baked to one atlas, LODs.
+- "Alet Hoverbike" by Casttelan2 — Sketchfab, https://sketchfab.com/3d-models/alet-hoverbike-b2a0eccfb512427cb64bfe273bd57356 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: rescaled, its police decal repainted, materials baked to one atlas, LODs.
+- "Hover Bike" by Denis Trepakov (CozyDino) — Sketchfab, https://sketchfab.com/3d-models/hover-bike-40ad286cca13472ebd1efe226e37d63a — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: rescaled, 26 materials baked to one atlas, fan rotors split to spin, LODs.
+- "Hover bike - The Rocket" by TuppsM — Sketchfab, https://sketchfab.com/3d-models/hover-bike-the-rocket-8b2e5bfca78e41c791b4e5b5e8c04512 — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: rescaled, tail flaps split to animate, materials baked to one atlas, LODs.
+- "Hover Bike - Mad racer" by Vetech82 — Sketchfab, https://sketchfab.com/3d-models/hover-bike-mad-racer-0fef16bde65e4119b05d2758a17bbf8e — CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+  Changed: reduced from 408k to 200k triangles, re-baked to one atlas, LODs.
+Hub / #191 Client fonts (hubapp-1128, ui/hub/fonts/, the 11-26 mockup type) — SIL Open Font License 1.1, from github.com/google/fonts:
+"Unbounded" © 2022 The Unbounded Project Authors (ui/hub/fonts/OFL_unbounded.txt) · "Space Grotesk" © 2020 The Space Grotesk
+Project Authors (OFL_space_grotesk.txt) · "IBM Plex Mono" Light © 2017 IBM Corp. (OFL_plex_mono.txt).
+#191 Client galaxy backdrop + LUMEN card art: made by us (hub9d_look/scripts/galaxy.py; the cyber bike = LUMEN's own model).
+
+HUB COLD-START INTRO (hubintro-1128, assets/hub/intro/; generators in the harness hub/intro/ + hub9d_look/scripts/)
+- Eye video, iris, galaxy, "Experiment #191 Studios" logo: made here by code (Blender Cycles procedural eye + galaxy, PIL logo)
+  — no third-party content. Logo type set in Unbounded + IBM Plex Mono (SIL Open Font License 1.1, hub9d_look/logo/fonts/*_OFL.txt;
+  baked into logo.png, no font file shipped).
+- Intro sound effects: synthesised here (harness hub/intro/sfx.py, numpy) — no third-party audio. Music: Zeke (slot at 11.0 s).

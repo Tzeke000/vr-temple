@@ -1,6 +1,7 @@
 extends Node
 const Materials = preload("res://scripts/materials.gd")
 const BladeSfx = preload("res://scripts/blade_sfx.gd")
+const Melee = preload("res://scripts/melee.gd")
 ## SHARP THINGS GO IN — POINT and EDGE (Zeke 10-26: "a knife could go in deep, but it doesn't go past the hilt … a dagger could go
 ## through wood with enough force, a sword easier because it's heavier, a spear even more — check the math" · "the point of a
 ## dagger is different from its slicing edge"). One of these per sharp part of a blade prop (child of the RigidBody3D, prop.gd).
@@ -27,18 +28,17 @@ const BladeSfx = preload("res://scripts/blade_sfx.gd")
 ## SOUND + FEEL (bug pass 3): every bite / cut / drawing slide / pull-out / hard glance → blade_sfx.gd (per-material sound by
 ## impact speed, haptics on the holding hand). A glance off stone/metal DEFLECTS: the tip can't dig, so the normal part of its
 ## velocity bounces (e) and the tangential part skids on, minus Coulomb friction — applied as an impulse at the tip.
+## (melee6b-1114, 6B — B&S MECHANICS on BONELAB physics, scripts/melee.gd): ENTRY also needs PRESSURE — the contact force
+## (m_eff·v_n over one tick) on the TIP AREA (tip_mm2) must beat the material's MPa (registry "mpa"): a needle and a rod with
+## the same energy differ here (BONELAB StabSlash). The crash-test DUMMY can be pierced now (its parts read as "flesh",
+## meta pierce_material): a bite reports B&S damage through damage.gd (impact + a slash's entry at once; a point's DEEP
+## entry once the depth passes the part's deep depth) and pushes it (push level → reaction). AVATARS stay unpierceable
+## (Zeke 11-14: a blade INTO an avatar is not decided — damage only, damage.gd).
 
-## material → [E0 break-in J, R resistance N (both for a dagger point, s = 1), damper ×, edge max depth m (−1 = blade's own)]
-const MATS := {
-	"flesh": [1.0, 150.0, 1.5, 0.003], "skin": [1.0, 150.0, 1.5, 0.003], "gel": [1.0, 150.0, 1.5, 0.003],
-	"fabric": [2.0, 200.0, 1.5, 0.003], "cloth": [2.0, 200.0, 1.5, 0.003], "foam": [1.0, 120.0, 1.0, -1.0],
-	"carpet": [2.0, 250.0, 1.5, 0.003], "grass": [0.5, 100.0, 1.0, -1.0], "sand": [0.5, 600.0, 1.0, -1.0],
-	"leather": [12.0, 400.0, 2.5, 0.003], "rubber": [6.0, 500.0, 2.5, 0.003],
-	"wood": [3.0, 1000.0, 2.0, -1.0], "wood_pine": [3.0, 1000.0, 2.0, -1.0], "wood_oak": [5.0, 1500.0, 2.0, -1.0],
-	"plastic": [8.0, 1200.0, 2.0, 0.005],
-	"metal": [-1.0, 0.0, 0.0, 0.0],               # (was 175 J ≈ 2 mm mild-steel plate, Williams — bug pass 3: metal never)
-	"stone": [-1.0, 0.0, 0.0, 0.0], "marble": [-1.0, 0.0, 0.0, 0.0], "glass": [-1.0, 0.0, 0.0, 0.0],
-	"ceramic": [-1.0, 0.0, 0.0, 0.0], "ice": [-1.0, 0.0, 0.0, 0.0], "tile": [-1.0, 0.0, 0.0, 0.0]}
+## (DK-96) the per-material rows [E0 break-in J, R resistance N (dagger point, s = 1), damper ×, edge max depth m (−1 = blade's
+## own)] live in THE material registry now (data/material_behaviour.json "pierce", read through Materials.pierce_row): every
+## wood takes a blade the same way wherever it is — the training board, the shield, a crate, a door (Zeke 11-12: "everything
+## that happens to be wood automatically gets the properties of wood — you can stab through it"). Values moved unchanged.
 const ARM_KG := 2.5
 const MAX_TRAVEL_DEG := 35.0
 const MAX_NORMAL_DEG := 60.0
@@ -57,6 +57,8 @@ const OUT_EPS := 0.002
 @export var damp_held := Vector2(500, 250)        ## N·s/m going (in, out) while held   (B&S DaggerPierce 500/250, SwordPierce 1000/500)
 @export var damp_free := 500.0                    ## N·s/m not held
 @export var lock_s := 1.0                         ## a thrown bite locks this long
+@export var tip_mm2 := -1.0                       ## (melee6b) contact area of this point/edge in mm² (−1: point 1, edge 6) — pressure entry
+@export var melee_cls := ""                       ## (melee6b) its B&S damager class (melee.gd CLASS; "" ⇒ dagger_pierce / dagger_slash)
 
 var blade: RigidBody3D
 var joint: Generic6DOFJoint3D
@@ -75,6 +77,9 @@ var _cool := 0.0
 var events: Array = []                            ## {type: pierce|glance|out, …} — read by tests / sound / feel
 var _bite_v := 0.0                                ## the drive speed of the bite being made (its sound's intensity)
 var _out_v := 0.0                                 ## how fast it was coming out, last stuck tick (the pull sound)
+var _hit_key := ""                                ## (melee6b) the damage target of this bite ("dummy" …) — "" for wood/world
+var _deep_done := false                           ## (melee6b) the point's deep-entry damage fired for this bite
+var _bite_part := ""                              ## (melee6b) the body-part group bitten
 const SLICE_V := 0.3                              ## m/s along the edge that counts as a drawing cut (sound)
 
 func _ready() -> void:
@@ -139,21 +144,24 @@ static func _surface_at(c: Node3D, at: Vector3, n = null) -> String:
 
 static func mat_of(c: Object, at = null, n = null) -> String:
 	if c == null: return "stone"
+	if c is Object and c.has_meta("pierce_material"): return str(c.get_meta("pierce_material"))   # (melee6b) the dummy is flesh to a blade
 	if at != null and c is Node3D and c.has_meta("surface_map"):
 		var sm := _surface_at(c, at, n)
 		if sm != "": return sm
 	if c.has_meta("material"): return str(c.get_meta("material"))
 	if c.has_meta("surface"): return str(c.get_meta("surface"))
-	if "material_name" in c:
-		var id := str(c.material_name)
-		if MATS.has(id): return id
-		return str(c.family()) if c.has_method("family") else id
+	if "material_name" in c: return str(c.material_name)       # (DK-96) the prop's own material id — the registry knows it
 	return "stone"
 
 static func row(key: String) -> Array:
-	if MATS.has(key): return MATS[key]
-	var fam := Materials.family(key)
-	return MATS.get(fam, [-1.0, 0.0, 0.0, 0.0])
+	return Materials.pierce_row(key)
+
+## (melee6b) the BONELAB pressure gate: m_eff stopped from v_n in one tick, over tip_mm2, vs the material's MPa
+static func pressure_ok(m_eff: float, v_n: float, area_mm2: float, key: String) -> bool:
+	return Melee.pressure_enters(m_eff, v_n, area_mm2, Materials.entry_mpa(key))
+
+func area_mm2() -> float: return tip_mm2 if tip_mm2 > 0.0 else (1.0 if mode == "point" else 6.0)
+func cls_key() -> String: return melee_cls if melee_cls != "" else ("dagger_pierce" if mode == "point" else "dagger_slash")
 
 func _hands() -> int:
 	var h := int(blade.get_meta("test_hands", 0))           # (offline tests: a stand-in arm behind a placed thrust)
@@ -202,7 +210,8 @@ func _physics_process(dt: float) -> void:
 ## one candidate contact: the angle tests (B&S CheckAngles, in the blade's own frame), the energy gate, then bite or glance
 func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3, pre_solver := true) -> bool:
 	var col: Object = h.collider
-	if col == null or not (col is CollisionObject3D) or col.has_meta("no_pierce") or col.has_meta("avatar") or col.has_meta("ragdoll"): return false
+	if col == null or not (col is CollisionObject3D) or col.has_meta("no_pierce") or col.has_meta("avatar"): return false
+	if col.has_meta("ragdoll") and not col.has_meta("pierce_material"): return false   # (melee6b) only the dummy's flesh parts
 	var vn := v.dot(drive)
 	var travel: float
 	if mode == "point": travel = rad_to_deg(a.angle_to(v))
@@ -216,29 +225,83 @@ func _try(h: Dictionary, a: Vector3, drive: Vector3, v: Vector3, pre_solver := t
 	var E := 0.5 * (blade.mass + ARM_KG * hands) * vn * vn
 	var cap := max_depth
 	if mode == "edge" and float(m[3]) >= 0.0: cap = minf(cap, float(m[3]))
-	if travel > MAX_TRAVEL_DEG or square > MAX_NORMAL_DEG or float(m[0]) < 0.0 or E <= float(m[0]) * s_tip or cap <= 0.0005:
+	var press := pressure_ok(blade.mass + ARM_KG * hands, vn, area_mm2(), key)
+	if travel > MAX_TRAVEL_DEG or square > MAX_NORMAL_DEG or float(m[0]) < 0.0 or E <= float(m[0]) * s_tip or cap <= 0.0005 or not press:
 		var n: Vector3 = h.normal
 		var v_n := maxf(-v.dot(n), 0.0)
 		var v_t := (v - n * v.dot(n)).length()
-		var ev := {"type": "glance", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "travel": snappedf(travel, 1), "square": snappedf(square, 1)}
+		var ev := {"type": "glance", "mode": mode, "mat": key, "E": snappedf(E, 0.1), "travel": snappedf(travel, 1), "square": snappedf(square, 1), "pressure": press}
 		if float(m[0]) < 0.0:                          # a HARD surface: it knocks or skids, and the blade deflects
 			ev["sfx"] = BladeSfx.hit(self, key, "glance", v_n, v_t, h.position, blade.mass, BladeSfx.holding_sides(blade))
 			ev["deflect"] = _deflect(h.position, n, key, pre_solver)
 			_hush()
 		events.append(ev)
 		_cool = 0.1
+		if "damage" in Net and Net.damage and (col.has_meta("melee") or str(col.get_meta("blunt", "")) == "shield"): Net.damage.clash_from_tip(blade, col, v, h.position)   # (melee2) steel on steel: a parry
 		return false
+	if Melee.parried(blade):                        # (melee2-1114) a parried blade can't bite this moment (B&S: no damage through a parry)
+		events.append({"type": "parried", "mode": mode, "mat": key}); _cool = 0.1
+		return false
+	if mode == "edge" and col.has_meta("ragdoll") and _try_slice(col as RigidBody3D, h.position, a, drive, v, hands == 0, pre_solver): return true
 	var d0: float = minf((E - float(m[0]) * s_tip) / (float(m[1]) * s_tip), cap)
 	_bite_v = vn
 	_embed(col as CollisionObject3D, h.position, drive, a, d0, cap, key, E, hands == 0)
+	_on_bite(col as CollisionObject3D, h.position, v, drive, hands == 0)
 	return true
+
+## (melee2-1114) DISMEMBERMENT (B&S §7.3, the training dummy only): this edge ENTERED (the gates above passed) — fast enough,
+## at a joint, square to the limb? ⇒ the limb comes off (ragdoll.gd sever), the blade does NOT lodge and carries on at its
+## pre-contact velocity, no new entry for SLICE_NO_PEN s; damage.gd reports the kill (B&S sliceForceKill). → true if it cut.
+var slices := 0                                   ## (tests) limbs this edge took off
+func _try_slice(col: RigidBody3D, at: Vector3, a: Vector3, drive: Vector3, v: Vector3, was_thrown: bool, pre_solver := true) -> bool:
+	var dm = col.get_parent()
+	if dm == null or not dm.has_method("slice_check"): return false
+	var tv := col.linear_velocity
+	var speed := (v - tv).length()
+	var r: Dictionary = dm.slice_check(col, at, a, drive, speed, cls_key(), true)
+	dm.note_slice(r, speed)
+	events.append({"type": "slice_try", "ok": r.ok, "why": r.why, "part": r.part, "v": snappedf(speed, 0.01)})
+	if not r.ok: return false
+	var pre_v := blade.linear_velocity; var pre_w := blade.angular_velocity
+	if not pre_solver and "prop_id" in blade:                         # the solver already bounced it: its velocity from before
+		pre_v = Impacts._prev_v.get(blade.prop_id, pre_v); pre_w = Impacts._prev_w.get(blade.prop_id, pre_w)
+	if not dm.sever(str(r.part), v): return false
+	blade.linear_velocity = PhysSafe.vel(pre_v, "pierce.gd:_try_slice"); blade.angular_velocity = PhysSafe.vel(pre_w, "pierce.gd:_try_slice")     # it carries on through (B&S: velocity reset to pre-contact)
+	var through: Array = [col, dm.bodies.get(str(r.part))]            # …and doesn't bounce off the stump/piece on the way
+	for b in through:
+		if b is PhysicsBody3D and b != blade: blade.add_collision_exception_with(b)
+	blade.get_tree().create_timer(0.3, true, true).timeout.connect(func():
+		for b in through:
+			if is_instance_valid(blade) and is_instance_valid(b) and b is PhysicsBody3D: blade.remove_collision_exception_with(b))
+	slices += 1
+	_cool = Melee.SLICE_NO_PEN
+	for sib in blade.get_children():                                  # no new entry for any of this blade's sharp parts
+		if sib != self and sib.is_in_group("pierce"): sib._cool = maxf(sib._cool, Melee.SLICE_NO_PEN)
+	_hush()
+	BladeSfx.hit(self, "flesh", "slice", speed, 0.0, at, blade.mass, BladeSfx.holding_sides(blade))
+	events.append({"type": "slice", "part": r.part, "v": snappedf(speed, 0.01)})
+	if "damage" in Net and Net.damage: Net.damage.on_slice(blade, col, cls_key(), str(r.part), speed, at, was_thrown)
+	return true
+
+## (melee6b) a bite into a DAMAGE target (the dummy): B&S impact (+ a slash's entry) now, and the push; the point's deep
+## entry fires later (_while_stuck) once it's past the part's deep depth
+func _on_bite(col: CollisionObject3D, at: Vector3, v: Vector3, drive: Vector3, was_thrown: bool) -> void:
+	_hit_key = ""; _deep_done = false; _bite_part = ""
+	var dmg_node = Net.damage if "damage" in Net else null
+	if dmg_node == null: return
+	var key: String = dmg_node.target_key(col)
+	if key == "": return
+	_hit_key = key; _bite_part = dmg_node.part_group(col)
+	blade.set_meta("bite_frame", Engine.get_physics_frames())          # on_prop_hit leaves this contact to me
+	var tv := (col as RigidBody3D).linear_velocity if col is RigidBody3D else Vector3.ZERO
+	dmg_node.on_blade(blade, col, cls_key(), "pierce" if mode == "point" else "slash", (v - tv).length(), _bite_part, true, was_thrown, at, drive)
 
 func _embed(col: CollisionObject3D, at: Vector3, drive: Vector3, a: Vector3, d0: float, cap: float, key: String, E: float, was_thrown: bool) -> void:
 	target = col; mat_key = key; thrown = was_thrown; _lock = lock_s if was_thrown else 0.0
 	var B := blade.global_transform
 	blade.global_position += (at + drive * d0) - (B * tip_local)   # the bite: d0 past the surface, energy spent
 	var tv := (col as RigidBody3D).linear_velocity if col is RigidBody3D else Vector3.ZERO
-	blade.linear_velocity = tv; blade.angular_velocity = Vector3.ZERO
+	blade.linear_velocity = PhysSafe.vel(tv, "pierce.gd:_embed"); blade.angular_velocity = Vector3.ZERO
 	var T := col.global_transform
 	entry_local = T.affine_inverse() * at
 	drive_t = (T.basis.inverse() * drive).normalized()
@@ -278,7 +341,7 @@ func _embed(col: CollisionObject3D, at: Vector3, drive: Vector3, a: Vector3, d0:
 		"target": str(col.name), "thrown": was_thrown})
 	if blade.has_method("_on_pierce"): blade.call("_on_pierce", key, d0)
 	_hush()
-	BladeSfx.hit(self, key, "stab" if mode == "point" else "slice", _bite_v, 0.0, at, blade.mass, BladeSfx.holding_sides(blade))
+	BladeSfx.hit(self, key, "stab" if mode == "point" else ("slice" if slide else "chop"), _bite_v, 0.0, at, blade.mass, BladeSfx.holding_sides(blade))   # an edge that BITES and stays (an axe) = a chop (blade_sfx CHOP); a dragging sword edge = a slice
 
 ## which way +Z of the joint moves B (the blade) relative to A — the test ladder measures it; flip if it reads backwards
 static var Z_SIGN := 1.0
@@ -330,6 +393,10 @@ func _while_stuck(dt: float) -> void:
 	slid = moved.dot(ev)
 	_wobble(depth)
 	_drag(rel.dot(dv), rel.dot(ev))
+	if mode == "point" and _hit_key != "" and not _deep_done and depth >= Melee.deep_depth(_bite_part):
+		_deep_done = true
+		events.append({"type": "deep", "depth": snappedf(depth, 0.001), "part": _bite_part})
+		if "damage" in Net and Net.damage: Net.damage.on_blade_deep(blade, target, cls_key(), _hit_key, _bite_part, blade.global_transform * tip_local)
 	_out_v = maxf(-rel.dot(dv), 0.0)
 	if mode == "edge" and absf(rel.dot(ev)) > SLICE_V:             # a drawing cut: the edge sliding through it
 		BladeSfx.hit(self, mat_key, "slice", 0.0, absf(rel.dot(ev)), B * tip_local, blade.mass, BladeSfx.holding_sides(blade))
@@ -343,7 +410,7 @@ func release(why: String) -> void:
 	events.append({"type": "out", "why": why, "mode": mode, "mat": mat_key})
 	if why in ["pull_out", "slid_off"] and mat_key != "":
 		BladeSfx.hit(self, mat_key, "pull", _out_v, 0.0, blade.global_transform * tip_local, blade.mass, BladeSfx.holding_sides(blade))
-	target = null; depth = 0.0; slid = 0.0; _lock = 0.0; _prev_tip = null
+	target = null; depth = 0.0; slid = 0.0; _lock = 0.0; _prev_tip = null; _hit_key = ""; _deep_done = false
 	_cool = 0.3 if why in ["pull_out", "slid_off"] else 0.0       # (only a blade just drawn out waits before it can bite again)
 
 func state() -> Dictionary:
@@ -356,7 +423,7 @@ func _hush() -> void:
 	if "prop_id" in blade: Impacts.hush(str(blade.prop_id), 0.15)
 
 ## restitution + friction of a blade tip on a surface it can't enter (steel on stone / steel)
-const DEFLECT := {"stone": [0.3, 0.45], "metal": [0.45, 0.4]}
+## (DK-96) the glance [e, mu] per material lives in the registry ("deflect", Materials.deflect) — stone [0.3, 0.45], metal [0.45, 0.4]
 static var NO_DEFLECT := OS.get_environment("IRIS_BLADE_DEFLECT") == "0"      ## A/B: Jolt's own contact response only
 ## A glance off a HARD surface DEFLECTS (bug pass 3). Before the solver sees the contact (pre_solver) the tip's velocity is
 ## resolved like a point collision: normal part reversed ×e, tangential part kept minus Coulomb friction μ·(1+e)·|v_n| —
@@ -370,8 +437,7 @@ func _deflect(at: Vector3, n: Vector3, key: String, pre_solver: bool) -> Diction
 	var tip: Vector3 = blade.global_transform * tip_local
 	blade.global_position += (at + n * 0.003) - tip
 	at = at + n * 0.003
-	var sm: String = BladeSfx.sound_mat(key)[0]
-	var k: Array = DEFLECT.get(sm, DEFLECT.stone)
+	var k: Array = Materials.deflect(key)
 	var e := float(k[0]); var mu := float(k[1])
 	var com: Vector3 = blade.global_transform * blade.center_of_mass
 	var r := at - com
@@ -388,5 +454,5 @@ func _deflect(at: Vector3, n: Vector3, key: String, pre_solver: bool) -> Diction
 	var rxd := r.cross(d)
 	var k_eff := 1.0 / blade.mass + rxd.dot(inv_i * rxd)
 	var J := d * (want.length() / k_eff)
-	blade.apply_impulse(J, r)
+	PhysSafe.impulse_at(blade, J, r, "pierce.gd:_deflect")
 	return {"e": e, "mu": mu, "vn_in": snappedf(-vn, 0.01), "vt_in": snappedf(vt_len, 0.01), "J": snappedf(J.length(), 0.01)}

@@ -1,0 +1,70 @@
+{
+  "_note": "HOLOGRAMS v2 (holo2-1107). Data-driven: kiosk PAGES by content id, and WHERE each kiosk / ad / floating emblem stands. Anchors: 'spleef' = the spleef arena's frame (spleef_arena.gd; its avenue face is at x = face, the waiting area round lobby_at) — 'at' is added to lobby_at; 'aurelion' = Lumen Tower's frame (stage_tower.gd: the front door on +Z at z = 12.5, street level y = 0). (holofix-1107) 'city' = City-local (city.gd); \"roof\": true stands it ON the roof of the tower under its x/z ('at'.y = the lift over that roof). yaw_deg turns the thing (0 = its front faces +Z). enabled:false = built nowhere (kept so it can be switched on). Iris can move anything by editing 'at' / 'yaw_deg'.",
+  "kiosk_pages": {
+    "aurelion_case": {
+      "_why": "smallfix-1109 DK-50 (Zeke 11-08 21:24-21:25): the glass case's words, moved off the case onto a hologram kiosk beside it (he likes the 'Quiet Thunder' text: kept word for word)",
+      "title": "AURELION",
+      "tint": "#ffc759",
+      "pages": [
+        {"tab": "IN THE CASE", "title": "DEFENSE DIVISION",
+         "body": "SONIC-1 \"QUIET THUNDER\" \u2014 the sound of security\n\nAURELION LASER \u2014 FIRST PROTOTYPE"}
+      ]
+    },
+    "sky_guide": {
+      "_why": "d7c-small-1115 (Zeke VR 11-14 22:51, looking for the third moon: 'would be nice if I knew where it comes from — I'm not used to this world yet'): the moons now / where they rise / when, all computed from daynight.gd (sky_guide.gd) — 'pages' is filled at build",
+      "title": "SKY GUIDE",
+      "tint": "#9fb7ff",
+      "live": true, "live_idle": "SKY GUIDE", "source": "sky",
+      "pages": []
+    },
+    "spleef_rules": {
+      "title": "SPLEEF",
+      "tint": "#5fe0ff",
+      "live": true, "live_idle": "SPLEEF — stand on a READY pad",
+      "actions": [{"id": "solo", "label": "PLAY SOLO", "row": 0},
+        {"id": "tool", "label": "TOOL", "row": 1}, {"id": "hits", "label": "HITS", "row": 1}, {"id": "material", "label": "FLOOR", "row": 1},
+        {"id": "power", "label": "POWER", "row": 1}, {"id": "floors", "label": "FLOORS", "row": 1}],
+      "_why_actions": "d7c-small-1115 (Zeke VR 11-14 23:06-23:09): PLAY SOLO lowered off the status board to the control strip under the panel (chest height); the 5 rule buttons ON the kiosk ('I should be able to choose the rules from this kiosk')",
+      "pages": [
+        {"tab": "HOW TO PLAY", "title": "HOW TO PLAY",
+         "body": "Break the floor under everyone else.\nLast one standing wins.\n\n1  Stand on a READY pad (2 to 8 players).\n2  Everyone goes up to the TOP floor.\n3  Break tiles to drop players through.\n4  Fall into the pit = out."},
+        {"tab": "CONTROLS", "title": "CONTROLS",
+         "body": "VR: grab a shovel from the rack, stab a tile.\nA hard stab breaks it, a tap cracks it.\nSnowballs: reach to your hip, throw.\n\nDESKTOP: click = strike.\nSnowballs reload in 1.8 s."},
+        {"tab": "ROUND RULES", "title": "ROUND RULES",
+         "body": "5 to 10 floors: more players, more floors.\nFirst 3 s: no breaking.\nAfter 90 s the outer ring crumbles.\n\nChange the rules with the buttons BELOW:\nTOOL · HITS · FLOOR · POWER · FLOORS\nAlone? PLAY SOLO."},
+        {"tab": "FLOORS", "title": "THE FLOORS",
+         "body": "Pick it with the FLOOR button.\n\nSNOW — soft, breaks the easiest · 2 stabs / 4 snowballs a tile\nICE — SLIPPERY: you slide, walk slowly · 2 stabs / 5 snowballs a tile\nGLASS — hard, shatters · 2 stabs / 5 snowballs a tile\nWOOD — TOUGHEST: takes the most hits · 2 stabs / 7 snowballs a tile\n\nOnly ICE changes how you walk."}
+      ]
+    }
+  },
+  "kiosks": [
+    {"id": "sky_guide_temple", "anchor": "temple", "at": [-2.6, 0.0, 6.0], "yaw_deg": 41.0, "content": "sky_guide", "enabled": true,
+     "_why": "skyguide-temple-1115 (Zeke 11-15 15:1x: 'let's just have it in the temple', NOT in Lumen): front-left of the temple spawn (world.gd SPAWN (0, 0, 9), facing the dais −Z), 3.9 m off it and turned to face it (yaw 41 = +Z toward the spawn); open sky overhead (inside the 28 m colonnade, no roof) so 'look SE' is a turn and a look up; 1.7 m off the spawn→dais walk (x 0), 1.7 m outside the dais ramp (r 4.8), clear of the mirror (−3.4, 11.6), the lantern post (−4.6, 3.2), the pedestal (2.2, 7.6) and the table (−6.5, 7.5); unit/sky_guide_unit SG5 checks colliders + visuals + the walk"},
+    {"id": "spleef_lobby", "anchor": "spleef", "at": [0.7, 0.0, 5.8], "yaw_deg": -90.0, "content": "spleef_rules", "enabled": true},
+    {"id": "aurelion_case", "anchor": "aurelion", "at": [-10.75, 0.12, -2.45], "yaw_deg": 0.0, "content": "aurelion_case", "enabled": true,
+     "_why": "smallfix-1109 DK-50: beside the lobby's glass case (stage_tower.gd CASE_AT (-9, 0, -2.6), 1.6 m wide), its words on a hologram; WEST of it (east is the reception desk 0.9 m away), facing the case's front (+Z)"},
+    {"id": "aurelion_lobby", "anchor": "aurelion", "at": [-5.5, 0.12, 9.0], "yaw_deg": 0.0, "content": "spleef_rules", "enabled": false,
+     "_why_off": "lobby-1107 is rebuilding the lobby (desk, divisions wall) on its own branch: switch on + set 'at' after both are merged"}
+  ],
+  "ads": [
+    {"id": "noodles_wave", "anchor": "city", "roof": true, "at": [-18.75, 0.0, 52.0], "yaw_deg": 40.0, "enabled": true,
+     "title": "EAT HERE", "sub": "RESONANCE NOODLES · OPEN LATE", "avatar": "olivia", "anim": "wave", "height_m": 14.0,
+     "tint": "#ff8a3a", "text_tint": "#ff9a1a", "vis_m": 320.0, "anim_m": 150.0,
+     "_where": "adfix-1107 (Zeke 11-07: 'make that hologram a LOT BIGGER … on the roof of a building … people would be able to see it from further'): the same 21.9 m mid-rise at the avenue's south-west entrance (core block x -18.75, z 52; roof 21.6 x 19.5 m), MEASURED the only roof <= 40 m with plaza frontage big enough for a 12-16 m ad (south of its mouth the avenue is walled by 52-88 m towers on both sides, so no mid-rise reads down it). Now CENTRED on that roof and 14 m tall (was 8): the 22 m title + 26 m sub line fit only along the roof's diagonal, so yaw 40 = it faces the ARRIVAL point head-on (the most-travelled spot) + the whole plaza + the east cross street; the words are drawn on BOTH faces (the avenue's mouth + the west cross street read its back) over a dark backing glow. Letters ~1.2 deg tall from the plaza's far end (~120 m). (holofix-1107 before: 8 m at (-20.5, 55), yaw 30.) Drawn to 320 m (city.gd's Lumen LOD cuts any range >= 450 m to 330), the wave within 150 m"}
+  ],
+  "glass": [
+    {"id": "aurelion_face", "anchor": "aurelion", "at": [0.0, 255.0, 18.5], "yaw_deg": 0.0, "enabled": true,
+     "_why_z": "aurfix-1114: was z 14.5 - its tilted rings (22 m wide: +-4.7 m deep) cut 3.6 m INTO the tower face (z 12.5); 18.5 = rings clear the face by ~0.3 m (unit/structure_overlap_unit SO2)",
+     "title": "AURELION", "sub": "SOUND · VISION · BEYOND", "width_m": 22.0, "tint": "#8af6ff", "ring_tint": "#ffc65a", "vis_m": 1400.0},
+    {"id": "aurelion_door", "anchor": "aurelion", "at": [0.0, 36.0, 42.0], "yaw_deg": 0.0, "enabled": true,
+     "_why_at": "aurfix-1114 (Zeke in VR 11-14 22:20 'the circle one ... half of it is inside the bigger lobby ... the Aurelion Hall'): at (0, 25, 16.5) it hung over the OLD lobby door, which aurbase-1114 put INSIDE the 75 m hall - its rings ran y 14.9-34.1 through the hall roof (24 m). Now it floats over the BASE's street door (face z 37.5): rings y 25.9-45.1 (1.9 m over the roof), z 38.7-44.2 (clear of the face + its WhoBoard). Guard: unit/structure_overlap_unit SO2",
+     "_why_size": "DK-114 (Zeke 11-13 13:36 'really cool, make it BIGGER'): width 9 -> 13 m; raised 21 -> 25 m so its widest ring (0.74 x width = 9.6 m) clears the lobby top (12 m) and the raised AURELION TOWER name (y 9.6); 16.5 m out so the tilted rings (+-0.34 r) never cut the tower face (z 12.5)",
+     "title": "AURELION", "sub": "WELCOME", "width_m": 13.0, "tint": "#8af6ff", "ring_tint": "#ffc65a", "vis_m": 260.0}
+  ],
+  "discs": [
+    {"id": "donut_hole", "anchor": "donut", "at": [0.0, 0.0, 0.0], "yaw_deg": 0.0, "enabled": true, "radius_m": 14.0, "tint": "#4de6ff",
+     "cycle_s": 8.0, "vis_m": 440.0,
+     "cards": [["AURELION", "SOUND · VISION · BEYOND", "res://brand/lumen_icon.png"], ["TZEKE000", "YEAH! — 11.21", ""], ["RESONANCE NOODLES", "OPEN LATE", ""]],
+     "_why": "donut-1110 DK-31: the circular board in the donut tower's hole (City-local ring centre, facing up/down the avenue). Cards = existing content: 'glass' aurelion_face's title/sub (the city's brand), holo_board CARDS row 1 (Zeke's song, out 11-21), 'ads' noodles_wave's restaurant line. r 14 m in the ring's 16 m hole; drawn to 440 m (< city.gd's 450 m LOD clamp)"}
+  ]
+}

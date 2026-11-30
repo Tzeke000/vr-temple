@@ -78,6 +78,14 @@ func _table() -> Dictionary:
 		var h2: Vector3 = a[0] + du * float(st.plan.u_head) + nv * float(st.plan.vc); h2.y = Subway.MEZZ_Y
 		var f2: Vector3 = -du * float(st.plan.out)
 		V["platform_stair"] = [h2 + f2 * 10.5 + nv * 2.6 + Vector3(0, -8.0 - Subway.MEZZ_Y + 1.65, 0), h2 + Vector3(0, -1.5, 0), dwell]
+	# (subway-1105) the look pass close up: a mosaic tablet + name sign across the track, the fare control in the passage,
+	# a bench + column plate along the platform
+	var nvw := nv * -side
+	V["tablet_close"] = [P0 + nvw * 1.8 + du * 2.0 + Vector3(0, 1.65, 0), P0 + nvw * (line._half_w(st)) + du * 0.0 + Vector3(0, 2.6, 0), t_run]
+	V["bench_column"] = [P0 + du * side * 30.0 - nvw * 0.4 + Vector3(0, 1.65, 0), P0 + du * side * 18.0 + nvw * 2.2 + Vector3(0, 0.9, 0), t_run]
+	if st.has("fare_at"):
+		var fc: Vector3 = st.fare_at[0]; var ff: Vector3 = st.fare_at[2]
+		V["fare_control"] = [fc - ff * 4.5 + Vector3(0, 1.65, 0), fc + Vector3(0, 0.7, 0), dwell]
 	var lift: Vector3 = st.lift + Vector3(0, 0.16, 0)
 	V["street_lift"] = [lift + (-nv * 7.0 + du * 6.0) + Vector3(0, 1.7, 0), lift + Vector3(0, 1.8, 0), dwell]
 	return V

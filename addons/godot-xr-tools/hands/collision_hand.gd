@@ -193,6 +193,31 @@ func _physics_process(delta):
 	_move_to_target(delta)
 
 	_last_movement = global_position - current_position
+	if _SLAP_TRACE: _slap_trace()
+
+## (slap7a-1117, diagnostics only, IRIS_SLAP_TRACE=1) per tick: the punching bag's velocity, this hand's Jolt-side velocity, and
+## which of this hand's shapes touch the bag right now (rest info, +5 mm) — finds pushes that bypass force_body's mass-aware path
+static var _SLAP_TRACE := OS.get_environment("IRIS_SLAP_TRACE") != ""
+var _st_bag: RigidBody3D
+func _slap_trace() -> void:
+	if _st_bag == null or not is_instance_valid(_st_bag):
+		if Engine.get_physics_frames() % 90 != 0: return
+		for n in get_tree().root.find_children("*", "RigidBody3D", true, false):
+			if str(n.get("prop_id")) == "jg_bag": _st_bag = n; break
+		if _st_bag == null: return
+	if global_position.distance_to(_st_bag.global_position) > 0.8: return
+	var ds := PhysicsServer3D.body_get_direct_state(get_rid())
+	var q := PhysicsShapeQueryParameters3D.new(); q.collision_mask = _st_bag.collision_layer; q.margin = 0.005
+	var touch := []
+	for c in get_children():
+		if c is CollisionShape3D and not (c as CollisionShape3D).disabled:
+			q.shape = (c as CollisionShape3D).shape; q.transform = global_transform * (c as CollisionShape3D).transform
+			for h in get_world_3d().direct_space_state.intersect_shape(q, 8):
+				if h.collider == _st_bag: touch.append(str(c.name))
+	var fb_info := ""
+	for c in get_children():
+		if str(c.name) == "Fingers": fb_info = "fsize=%s fxf=%s" % [((c as CollisionShape3D).shape as BoxShape3D).size, (c as CollisionShape3D).transform.origin]
+	print("[slaptr] %s f=%d hand=%s bag=%s bag_v=%s |%.2f| bag_w=%.2f hand_jv=%s touch=%s" % [fb_info, Engine.get_physics_frames(), global_position - _st_bag.global_position, _st_bag.global_position, _st_bag.linear_velocity, _st_bag.linear_velocity.length(), _st_bag.angular_velocity.length(), ds.linear_velocity if ds else Vector3.ZERO, touch])
 
 ## This function adds a target override. The collision hand will attempt to
 ## move to the highest priority target, or the [XRController3D] if no override
@@ -257,9 +282,26 @@ static func find_right(node : Node) -> XRToolsCollisionHand:
 
 # This function moves the collision hand to the target node.
 var _vel_hist: Array = []
+static var _mover: XRToolsCollisionHand = null      ## (handtunnel-1126) the hand that last moved, and in which physics tick
+static var _mover_tick := -1
 func _move_to_target(delta):
 	# Handle DISABLED or no target
 	if mode == CollisionHandMode.DISABLED or not _target:
+		return
+
+	# (IRIS nanguard-1124, BONELAB PhysHand.SetHand N4) a NON-FINITE controller pose leaves the hand where it is (no move, no velocity
+	# sample) — before this, one NaN pose made the hand NaN for good: move_and_slide(NaN), and `NaN > TELEPORT_DISTANCE` is false so
+	# it never snapped back (a CharacterBody: phys_guard only sweeps RigidBody3Ds). A hand that is itself non-finite snaps back onto a
+	# finite target. Guard: harness unit/nan_hold_unit N5
+	var tgt_xf: Transform3D = _target.global_transform
+	if not tgt_xf.is_finite():
+		PhysSafe.good([tgt_xf], "collision_hand.gd:_move_to_target")
+		hand_velocity = Vector3.ZERO
+		return
+	if not global_transform.is_finite():
+		PhysSafe.good([global_transform], "collision_hand.gd:_move_to_target hand")
+		global_transform = tgt_xf; _vel_hist.clear(); hand_velocity = Vector3.ZERO; _last_movement = Vector3.ZERO
+		force_update_transform()
 		return
 
 	# Handle TELEPORT
@@ -329,8 +371,19 @@ func _move_to_target(delta):
 			remaining_movement *= (possible_distance / needed_distance)
 			target_movement = base_movement + remaining_movement
 
-	# And move
+	# (IRIS handtunnel-1126) my OTHER hand already moved this tick, but Jolt places a kinematic body only at the next step, so a sweep
+	# meets it where it WAS: hands closing more than a palm in one tick (a low-fps pose jump lands in ONE tick) crossed straight
+	# through each other (xr/hold H1 −8 cm). Clamp my move by a sweep against it with the RELATIVE motion (BONELAB: both
+	# hands are bodies in one solver step). Guard: harness unit/hand_tunnel_unit
+	var m := collision_mask
+	var tick := Engine.get_physics_frames()
+	if _mover_tick == tick and is_instance_valid(_mover) and _mover != self and m & Layers.MY_HANDS:
+		collision_mask = Layers.MY_HANDS
+		var c := move_and_collide(target_movement - _mover._last_movement, true)
+		if c: target_movement = _mover._last_movement + c.get_travel()
+		collision_mask = m          # the world move still meets my other hand: its SLIDES (round can, H3) aren't covered by the clamp
 	move_and_slide(target_movement)
+	_mover = self; _mover_tick = tick
 	force_update_transform()
 
 
@@ -345,12 +398,19 @@ func _on_player_moved(delta_transform : Transform3D):
 
 	var target : Transform3D = delta_transform * global_transform
 
+	# (IRIS TEMPLE PATCH wristmenu3-1109) carried WITH my body, my hand can't be stopped by my own body: it moves by the same
+	# delta (my segments are re-placed with the rig each tick, avatar_physique.carry). Falling at 30–40 m/s this slide met my
+	# own stale foot capsule and held the hand 14–39 cm off its controller. Walls, props and other people still stop it.
+	var m := collision_mask
+	collision_mask = m & ~(Layers.SELF_BODY | Layers.OWN_ARMS)
+
 	# Rotate
 	rotate_and_collide(target.basis)
 
 	# And attempt to move
 	move_and_slide(target.origin - global_position)
 	force_update_transform()
+	collision_mask = m
 
 
 # If our player teleported, just move.

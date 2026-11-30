@@ -38,9 +38,9 @@ const ATTACH_SHORTEN := 0.94      ## the rope eases to 94 % of the distance it s
 const MAX_ATTACH_PULL := 2.0      ## m — …never more than 2 m shorter (a long web would launch you)…
 const TUG_SPEED := 3.0            ## m/s — …taken in at this rate
 const MAX_PULL_IN := 12.0         ## m/s — the most the rope ever pulls you inward in one step (no spikes)
-const REEL_SPEED := 9.0           ## m/s reel in (desktop wheel); out is the same
+## (VR-243, 11-09) the full reel speed is no longer a flat 9 m/s: reel_max() = WebTuning.reel_max_for(your body kg, Strength)
 const SWING_G := 1.15             ## gravity × while a web holds you (a touch heavier = snappier arcs; research §numbers)
-var walk_speed := 3.0              ## m/s — joystick walking on the ground while a web is attached (rigs set it from comfort move_speed)
+var walk_speed := 3.0              ## m/s — joystick walking on the ground while a web is attached (rigs set it from their avatar's walk — Gait, stride-1105)
 const AIR_ACCEL := 4.5            ## m/s² steering (pump) along your input while swinging
 const DRAG := 0.004               ## /s air drag on the swing (almost none — momentum is the fun; the cap stops runaway pumping)
 const MAX_SPEED := 42.0           ## m/s hard cap
@@ -287,9 +287,17 @@ func _detach(hand: int) -> void:
 	if _lines[hand] != null and _lines[hand].visible: _fade_out(hand, _line_from[hand], w["anchor"], 0.7, floor_of(w))
 	detached.emit(hand)
 
-## reel: rate −1 (out) … +1 (in) × REEL_SPEED (desktop wheel / tests)
+## YOUR full reel speed (m/s, in and out): scales with your body weight + Strength (Zeke 11-09, VR-243 — web_tuning.reel_max_for)
+## body = Strength.body_kg(rig) (your entered weight, else the avatar's physique); strength = the Strength setting × tiredness.
+## No rig (bare tests) ⇒ player_kg at Strength 1.
+func reel_max() -> float:
+	if rig != null and is_instance_valid(rig):
+		return float(T.reel_max_for(Strength.body_kg(rig), float(Settings.get_value("profile", "strength")) * Strength.fatigue_k(rig)))
+	return float(T.reel_max_for(player_kg, 1.0))
+
+## reel: rate −1 (out) … +1 (in) × reel_max() (desktop wheel / tests)
 func set_reel(hand: int, rate: float) -> void:
-	if webs[hand] != null: webs[hand]["reel"] = clamp(rate, -1.0, 1.0) * REEL_SPEED
+	if webs[hand] != null: webs[hand]["reel"] = clamp(rate, -1.0, 1.0) * reel_max()
 
 ## reel at m/s (+ in, − out) — the VR thumbstick through WebTuning.reel_rate()
 func set_reel_mps(hand: int, mps: float) -> void:
@@ -347,7 +355,7 @@ func _fling(hand: int, target: float, p: Vector3, v: Vector3) -> Vector3:
 	elif b:
 		var mo: float = b.mass
 		v += u * dv * (mo / (mo + player_kg))
-		b.linear_velocity -= u * dv * (player_kg / (mo + player_kg))
+		b.linear_velocity -= PhysSafe.vel(u * dv * (player_kg / (mo + player_kg)), "web_sling.gd:_fling")
 		b.sleeping = false
 	else: v += u * dv
 	return v.limit_length(MAX_SPEED)
@@ -480,9 +488,32 @@ func _constrain(h: int, p: Vector3, v: Vector3, dt: float) -> Vector3:
 	var mo: float = b.mass
 	var share_me: float = mo / (mo + player_kg)
 	var dv_rad := n * dvr.dot(n)
-	b.linear_velocity -= dv_rad * (1.0 - share_me)
+	b.linear_velocity -= PhysSafe.vel(dv_rad * (1.0 - share_me), "web_sling.gd:_constrain")
 	b.sleeping = false
 	return v + (dvr - dv_rad) + dv_rad * share_me
+
+## (vehfix-1105) after the body's move_and_slide (v0 = the velocity it moved with): a FLYING CAR's hull is solid to
+## bodies since vehicles-1105, and the engine slides you off it in the WORLD frame — touching the rear face of a car
+## doing 20 m/s took 20 m/s off a rider who was moving WITH it, and next tick the rope (which works relative to the
+## car) put it all back: an impulse of ~70 kN for a tick, and the strand snapped at ~1 kN of real load (city_big CB14a,
+## normal box load). The contact is redone RELATIVE to the hull (its commanded motion this tick, at the contact
+## point): only closing speed INTO the car is removed, the car's own speed stays.
+static func hull_slide(cb: CharacterBody3D, v0: Vector3, v1: Vector3) -> Vector3:
+	var out := v1
+	for i in cb.get_slide_collision_count():
+		var c := cb.get_slide_collision(i)
+		var o = c.get_collider()
+		if not (o is Node3D) or not (o as Node).has_meta("flycar") or not (o as Node).has_meta("prev_cmd"): continue
+		var dt := cb.get_physics_process_delta_time()
+		if dt <= 0.0: continue
+		var cp: Vector3 = c.get_position(); var nrm: Vector3 = c.get_normal()
+		var prev: Transform3D = (o as Node).get_meta("prev_cmd")
+		var vb: Vector3 = (body_xf(o) * (prev.affine_inverse() * cp) - cp) / dt     # the hull's velocity at the contact
+		if not vb.is_finite() or vb.length() > 120.0: continue
+		if out == v1 and (v0 - vb).dot(nrm) < 0.0: out = v0                       # undo the world-frame slide …
+		var rn: float = (out - vb).dot(nrm)
+		if rn < 0.0: out -= nrm * rn                                               # … and slide relative to the car
+	return out
 
 ## where something a web is on IS this step: a kinematic mover's commanded pose (city_kit.kin_move "cmd_xf"), else its node
 static func body_xf(b: Node3D) -> Transform3D:
@@ -525,7 +556,7 @@ func _slew_mass(b: RigidBody3D, a: Vector3, n: Vector3) -> float:
 func _slew_kick(b: RigidBody3D, a: Vector3, J: Vector3) -> void:
 	var axis: Vector3 = b.get_meta("slew_axis"); var r: Vector3 = a - (b.get_meta("slew_pivot") as Vector3)
 	var dw: float = r.cross(J).dot(axis) / float(b.get_meta("slew_inertia"))
-	b.angular_velocity += axis * dw
+	b.angular_velocity += PhysSafe.vel(axis * dw, "web_sling.gd:_slew_kick")
 	b.sleeping = false
 	if b.has_method("web_kick"): b.web_kick(dw)
 

@@ -19,26 +19,34 @@ var shooter := 0                # peer id (0 = offline me)
 var judge := false              # true on the shooter's copy
 var exclude: Array[RID] = []
 var _stuck := false
+var item: Node = null                   ## (bowfix-1114) the real arrow_item I was shot as (judge copy): it takes my place when I stick
 var _age := 0.0
 var last_hit := {}              ## (tests) what it struck + how deep
 var track := PackedVector3Array()   ## (tests, judge copy only) its flight path, one point per tick, capped
 
 static var newest: Node3D = null        ## (tests) the last arrow loosed — a stuck one rides its target, so it can't be found by parent
+static var made := []                    ## (tests, mp/bowshare) [speed] of every arrow made HERE (mine + copies of others'), last 16
 
-static func make(parent: Node, from: Vector3, v: Vector3, judge_hits: bool, ex: Array[RID] = []) -> Node3D:
+static func make(parent: Node, from: Vector3, v: Vector3, judge_hits: bool, ex: Array[RID] = [], as_item: Node = null, as_bolt := false) -> Node3D:
 	var a := Node3D.new(); a.set_script(load("res://scripts/arrow.gd"))
+	if as_bolt or (as_item != null and is_instance_valid(as_item) and bool(as_item.get("bolt"))): a.bolt = true   # (lb7a/bf7a) look like a BOLT (before _ready builds it)
 	if judge_hits: newest = a
+	made.append(snappedf(v.length(), 0.01)); if made.size() > 16: made.pop_front()
 	a.vel = v; a.judge = judge_hits; a.exclude = ex
 	parent.add_child(a); a.global_position = from
 	a._face()
 	return a
 
+## (lb7a-1116) a crossbow BOLT's flight: the bolt mesh at its own 0.38 m. (bf7a-1116) the other peers' copies know too: the bolt
+## flag rides _arrow_up/_arrow_down (from, v, bolt) and make(..., as_bolt). Same flight model either way (MASS, drag): the look only.
+var bolt := false
 func _ready() -> void:
 	# round 3: Zeke's Meshy target arrow (nock +Z here, tip at my origin −Z), scaled to my LEN
-	var m: Node3D = load("res://props/arrow/arrow.glb").instantiate()
+	var m: Node3D = load("res://props/bolt/bolt.glb" if bolt else "res://props/arrow/arrow.glb").instantiate()
 	for c in m.find_children("COL_*", "MeshInstance3D", true, false): c.queue_free()
-	var k := LEN / 0.78
-	m.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3.ONE * k), Vector3(0, 0, LEN * 0.5))
+	var ln := 0.38 if bolt else LEN
+	var k := 1.0 if bolt else LEN / 0.78
+	m.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3.ONE * k), Vector3(0, 0, ln * 0.5))
 	add_child(m); Solid.decor(m)
 
 func _m(c: Color) -> StandardMaterial3D:
@@ -70,9 +78,9 @@ func _physics_process(delta: float) -> void:
 			var rg = _range()
 			if rg: rg.hit(int(col.get_meta("range_target")), MASS * spd, "arrow")
 		elif col is RigidBody3D and "prop_id" in col and (not Net.online() or col.owner_peer == Props.my_id()):
-			col.apply_impulse(vel * MASS, h.position - col.global_position)
+			PhysSafe.impulse_at(col, vel * MASS, h.position - col.global_position, "arrow.gd:_physics_process")
 	if col is RigidBody3D and col.has_meta("ragdoll") and (not Net.online() or Net.is_server) and not col.freeze:
-		col.apply_impulse(vel * MASS * 2.0, h.position - col.global_position)     # the dummy: whoever simulates it (the server)
+		PhysSafe.impulse_at(col, vel * MASS * 2.0, h.position - col.global_position, "arrow.gd:_physics_process")     # the dummy: whoever simulates it (the server)
 		var rd = col.get_parent()
 		if rd and rd.has_method("hit"): rd.hit(MASS * spd, h.position)
 	var n: Vector3 = h.normal
@@ -88,10 +96,44 @@ func _physics_process(delta: float) -> void:
 		var depth: float = clampf((E - float(row[0]) * S_TIP) / (float(row[1]) * S_TIP), 0.005, MAX_IN)
 		last_hit = {"mat": Pierce.mat_of(col, h.position, h.get("normal")), "E": snappedf(E, 0.1), "depth": snappedf(depth, 0.001)}
 		global_position += vel.normalized() * depth
+		if item != null and is_instance_valid(item) and stuck_in_world(col):   # (bowfix-1114) the real arrow takes my place: pick it up
+			item.stick_at(global_position, vel); item = null; queue_free(); return
 		if col is Node3D: reparent(col, true)                     # rides along (a target falling over carries it)
 	else:
 		vel = (vel - 2.0 * vel.dot(n) * n) * 0.3                  # a glancing / weak hit: bounce off, weaker
 		global_position += n * 0.01
+		if vel.length() < REST_V: _rest(col, h.position, n)
+
+## (fix6c-1115) a RICOCHET that has run out of speed has come to rest: the flight is over. Was: it kept "bouncing" on the floor
+## at ~0.4 m/s (gravity in, ×0.3 out, every tick) for its whole LIFE_S — 25 s of a jittering arrow nobody can pick up while the
+## real one stayed hidden (xr/bow2 B12, the first time B10–B12 ever ran: a shot into the temple's stone floor). B&S: an arrow that
+## didn't stick is the arrow, lying where it fell. On the still WORLD the real arrow lies there (as a stuck one: frozen, grabbable,
+## STUCK_S ⇒ bin) and this flight hides (every peer's copy too — the item is synced); on anything else the real one is back in the
+## bin and this one just lies still. Stays in the tree till LIFE_S (no physics: _stuck) so tests can read its track. Guard:
+## unit/bow_fix_unit R1/R2
+const REST_V := 1.5             ## m/s: a bounce slower than this = at rest
+func _rest(col: Object, at: Vector3, n: Vector3) -> void:
+	_stuck = true
+	var world := stuck_in_world(col)
+	if judge and item != null and is_instance_valid(item):
+		if world and item.has_method("lie_at"):
+			var f: Vector3 = -global_basis.z
+			f = f - n * f.dot(n)
+			if f.length() < 0.05: f = n.cross(Vector3.RIGHT if absf(n.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD)
+			item.lie_at(at, f.normalized(), n)
+		elif item.has_method("unstash"): item.unstash()
+		item = null
+	vel = Vector3.ZERO
+	if world: visible = false
+
+## (bowfix-1114) only the still WORLD keeps a picked-up-able arrow (a wall, a tree, a static target): a moving body (a prop, a
+## ragdoll, a falling target) carries the flight arrow as before
+static func stuck_in_world(col: Object) -> bool:
+	return col is StaticBody3D or col is CSGShape3D
+
+func _exit_tree() -> void:
+	if item != null and is_instance_valid(item) and item.has_method("unstash"): item.unstash()   # never stuck: it's in the bin again
+	item = null
 
 func _range():
 	return Net.world.get_node_or_null("ShootingRange") if Net.world else null

@@ -10,6 +10,10 @@ static var _cnt := {}            # key -> count this frame
 var frames: Array = []           # [{ms, render_cpu, render_gpu, ticks, sys: {k: us}, n: {k: n}}]
 var _last := 0
 var _ticks := 0
+## (perfgate-1123, DK-OPS) OFFLINE TESTS ONLY: a PLANTED regression — every physics tick busy-waits this long (perfprobe
+## {"plant_ms": 5}). The perf gate's guard: harness perfgate.py with PG_PLANT_MS=5 must go RED. 0 = off (the default).
+var plant_us := 0
+var _pt0 := 0                    # (perfgate-1123) usec at the frame's FIRST physics tick (this node runs first in it)
 
 static func add(key: String, us: int) -> void:
 	if on: _acc[key] = int(_acc.get(key, 0)) + us
@@ -26,6 +30,10 @@ func start() -> void:
 	frames.clear(); _acc.clear(); _cnt.clear(); _last = 0; _ticks = 0; on = true
 
 func _physics_process(_d: float) -> void:
+	if on and _ticks == 0: _pt0 = Time.get_ticks_usec()
+	if plant_us > 0:
+		var t_end := Time.get_ticks_usec() + plant_us
+		while Time.get_ticks_usec() < t_end: pass
 	if on: _ticks += 1
 
 func _process(_d: float) -> void:
@@ -35,6 +43,7 @@ func _process(_d: float) -> void:
 		var vp := get_viewport().get_viewport_rid()
 		frames.append({"ms": (now - _last) / 1000.0, "rcpu": RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu(),
 			"rgpu": RenderingServer.viewport_get_measured_render_time_gpu(vp), "ticks": _ticks, "sys": _acc.duplicate(), "n": _cnt.duplicate(),
+			"tick": (now - _pt0) / 1000.0 if _ticks > 0 else 0.0,   # (perfgate-1123) physics scripts + Jolt step of this frame's ticks (wall)
 			"bodies": Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), "pairs": Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS),
 			"puddles": Water.puddles.list.size(), "objects": Performance.get_monitor(Performance.OBJECT_COUNT)})
 	_acc.clear(); _cnt.clear(); _ticks = 0
@@ -73,5 +82,13 @@ func stop(keep_frames := false) -> Dictionary:
 		"render_cpu_max": snappedf(frames.map(func(f): return f.rcpu).reduce(func(a, b): return maxf(a, b), 0.0), 0.01),
 		"render_gpu_max": snappedf(frames.map(func(f): return f.rgpu).reduce(func(a, b): return maxf(a, b), 0.0), 0.01),
 		"sys": sys, "n": n, "peak": peak, "worst": worst}
+	# (perfgate-1123) frames with exactly ONE physics tick (perfprobe max_steps 1): the tick's own cost (its scripts + the Jolt
+	# step, first physics node → first process node) and the rest of the frame (process + render + the next sync/flush_queries).
+	# Godot's TIME_PHYSICS_PROCESS monitor is the MAX tick of the last whole second — a max, refreshed once a second — not this.
+	var one := frames.filter(func(f): return f.ticks == 1)
+	out["tick_n"] = one.size()
+	out["tick_p50"] = snappedf(_pct(one.map(func(f): return f.tick), 0.5), 0.01)
+	out["tick_p95"] = snappedf(_pct(one.map(func(f): return f.tick), 0.95), 0.01)
+	out["rest_p50"] = snappedf(_pct(one.map(func(f): return f.ms - f.tick), 0.5), 0.01)
 	if keep_frames: out["all"] = frames.map(func(f): return [snappedf(f.ms, 0.01), f.ticks, f.sys, f.n])
 	return out

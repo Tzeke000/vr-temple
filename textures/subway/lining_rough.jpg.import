@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dak16rrx7jr8"
-path="res://.godot/imported/lining_rough.jpg-a0056507483e93aaf4d54e9c989adf6c.ctex"
+path.s3tc="res://.godot/imported/lining_rough.jpg-a0056507483e93aaf4d54e9c989adf6c.s3tc.ctex"
+path.etc2="res://.godot/imported/lining_rough.jpg-a0056507483e93aaf4d54e9c989adf6c.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/lining_rough.jpg"
-dest_files=["res://.godot/imported/lining_rough.jpg-a0056507483e93aaf4d54e9c989adf6c.ctex"]
+dest_files=["res://.godot/imported/lining_rough.jpg-a0056507483e93aaf4d54e9c989adf6c.s3tc.ctex", "res://.godot/imported/lining_rough.jpg-a0056507483e93aaf4d54e9c989adf6c.etc2.ctex"]
 
 [params]
 

@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://6i5sb8l135qd"
-path="res://.godot/imported/tactile_albedo.jpg-cfe8102f64ec85d04527e06f83e9919e.ctex"
+path.s3tc="res://.godot/imported/tactile_albedo.jpg-cfe8102f64ec85d04527e06f83e9919e.s3tc.ctex"
+path.etc2="res://.godot/imported/tactile_albedo.jpg-cfe8102f64ec85d04527e06f83e9919e.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/tactile_albedo.jpg"
-dest_files=["res://.godot/imported/tactile_albedo.jpg-cfe8102f64ec85d04527e06f83e9919e.ctex"]
+dest_files=["res://.godot/imported/tactile_albedo.jpg-cfe8102f64ec85d04527e06f83e9919e.s3tc.ctex", "res://.godot/imported/tactile_albedo.jpg-cfe8102f64ec85d04527e06f83e9919e.etc2.ctex"]
 
 [params]
 

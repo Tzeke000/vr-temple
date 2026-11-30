@@ -50,15 +50,15 @@ func _ready() -> void:
 		var j: int = L.add("cross_2", Transform3D(Basis(), Vector3(-220.0 + k * 45.0, 0, 120)))
 		for s in 4: L.attach(j, s, "crosswalk_2", 0)
 		var r: Node3D = L.build(city, RoadKitS.SKINS.keys()[k])
-		var lb := Label3D.new(); lb.text = RoadKitS.SKINS.keys()[k]; lb.font_size = 160; lb.pixel_size = 0.02
+		var lb := Label3D.new(); lb.text = RoadKitS.SKINS.keys()[k]; lb.font_size = 160; lb.pixel_size = 0.02; TextBoard.board(lb)
 		lb.position = Vector3(-220.0 + k * 45.0, 6, 104); lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED; city.add_child(lb)
 	# ---- every piece on its own, labelled (the puzzle set), in a row south of everything
 	var P = RoadKitS.Layout.new()
 	for k in RoadKitS.TYPES.size():
 		var at := Vector3(-300.0 + k * 50.0, 0, 260.0)
 		P.add(RoadKitS.TYPES[k], Transform3D(Basis(), at))
-		var pl := Label3D.new(); pl.text = RoadKitS.TYPES[k]; pl.font_size = 140; pl.pixel_size = 0.02; pl.outline_size = 16
-		pl.position = at + Vector3(0, 5, -22); pl.billboard = BaseMaterial3D.BILLBOARD_ENABLED; city.add_child(pl)
+		var pl := Label3D.new(); pl.text = RoadKitS.TYPES[k]; pl.font_size = 140; pl.pixel_size = 0.02; pl.outline_size = 16; TextBoard.board(pl)
+		pl.position = at + Vector3(0, 5, -22); pl.billboard = BaseMaterial3D.BILLBOARD_ENABLED; city.add_child(pl)   # tp-guard: not-player (a label)
 	P.build(city, args.get("skin", "nyc"))
 	# ---- a block of prefabs along the avenue (east + west), one builder for all of them
 	var c2 := Node3D.new(); c2.set_script(load("res://scripts/city2.gd")); city.add_child(c2); c2.begin(int(args.get("seed", "1031")))

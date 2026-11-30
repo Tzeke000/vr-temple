@@ -1,0 +1,74 @@
+{
+ "ar_shot_db": -18.25,
+ "built": [
+  {
+   "file": "real_7b/grenade_launcher_launch.ogg",
+   "src": "gl_launch.wav (freesound 163458)",
+   "len_s": 0.437,
+   "loud_db": -18.28,
+   "ref": "guns/gun_shotgun_nova_1.ogg (<= AR - shot_db)",
+   "ref_db": -18.25,
+   "peak_dbfs": -12.99,
+   "kb": 7.3,
+   "what": "GL-06 fire: a 40 mm launch thoomp (was real_1116/grenade_launcher_thump, an explosion's onset)"
+  },
+  {
+   "file": "real_7b/mag_clatter_1.ogg",
+   "src": "Kenney Impact Sounds (CC0): impactMetal_light_000 x1.12 + impactGeneric_light_000 -1 dB + impactMetal_light_002 x1.22 -10 dB @0.085 s + impactMetal_light_004 x1.35 -18 dB @0.170 s",
+   "len_s": 0.35,
+   "loud_db": -15.97,
+   "ref": "impact/impactMetal_light_000.ogg -3 dB",
+   "ref_db": -15.37,
+   "peak_dbfs": -1.58,
+   "kb": 6.5,
+   "what": "an empty magazine hits the floor (Impacts: a mag prop's hit on a hard surface)"
+  },
+  {
+   "file": "real_7b/mag_clatter_2.ogg",
+   "src": "Kenney Impact Sounds (CC0): impactMetal_light_001 x1.12 + impactGeneric_light_002 -1 dB + impactMetal_light_003 x1.22 -10 dB @0.095 s + impactMetal_light_000 x1.35 -18 dB @0.190 s",
+   "len_s": 0.414,
+   "loud_db": -17.76,
+   "ref": "impact/impactMetal_light_000.ogg -3 dB",
+   "ref_db": -15.37,
+   "peak_dbfs": -1.57,
+   "kb": 6.8,
+   "what": "an empty magazine hits the floor (Impacts: a mag prop's hit on a hard surface)"
+  },
+  {
+   "file": "real_7b/mag_clatter_3.ogg",
+   "src": "Kenney Impact Sounds (CC0): impactMetal_light_002 x1.12 + impactGeneric_light_004 -1 dB + impactMetal_light_004 x1.22 -10 dB @0.075 s + impactMetal_light_001 x1.35 -18 dB @0.150 s",
+   "len_s": 0.356,
+   "loud_db": -17.05,
+   "ref": "impact/impactMetal_light_000.ogg -3 dB",
+   "ref_db": -15.37,
+   "peak_dbfs": -1.31,
+   "kb": 6.6,
+   "what": "an empty magazine hits the floor (Impacts: a mag prop's hit on a hard surface)"
+  },
+  {
+   "file": "real_7b/energy_cell_seat.ogg",
+   "src": "cell_insert.wav (freesound 560333, 0-0.12 s, HP 150 Hz) + cell_insert_alt.wav (freesound 815493, its latch, 0.25 s) at +45 ms -2 dB",
+   "len_s": 0.309,
+   "loud_db": -15.54,
+   "ref": "guns/gun_mag_in_1.ogg",
+   "ref_db": -14.35,
+   "peak_dbfs": -0.96,
+   "kb": 7.4,
+   "what": "SONIC-1: a cell seats in the bay (sonic_station swap)"
+  },
+  {
+   "file": "real_7b/energy_cell_ready.ogg",
+   "src": "cell_insert_alt.wav (freesound 815493) latch x1.3, 0.16 s",
+   "len_s": 0.176,
+   "loud_db": -20.67,
+   "ref": "guns/gun_mag_in_1.ogg -6 dB",
+   "ref_db": -20.35,
+   "peak_dbfs": -4.51,
+   "kb": 6.1,
+   "what": "a built-in energy cell (laser/rail/cannon/pulse/LP-1) refilled to FULL (firearm.gd cell_full)"
+  }
+ ],
+ "skipped": {
+  "gl_launch_alt.wav": "clipped (+3 dBFS peak), a bright 5.7 kHz crack ringing 1.6 s: not a 40 mm launch thoomp"
+ }
+}

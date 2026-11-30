@@ -76,6 +76,8 @@ uniform vec4 c1 : source_color = vec4(0.1, 0.9, 1.0, 1.0);
 uniform vec4 c2 : source_color = vec4(1.0, 0.2, 0.7, 1.0);
 uniform float bands[16];
 uniform float flash = 0.0;
+uniform sampler2D vid : source_color, filter_linear;
+uniform float vid_mix = 0.0;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec2 uv = UV * vec2(1.786, 1.0);                 // keep circles round on the 10 × 5.6 wall
@@ -114,6 +116,10 @@ void fragment() {
 		float star = smoothstep(0.08 + kick * 0.05, 0.0, length(f)) * step(0.85, s);
 		col = mix(c1.rgb, c2.rgb, s) * star * (1.0 + kick * 2.0);
 	}
+	if (vid_mix > 0.001) {                            // (stage-1105 S6) the music-scene render, the visuals faint on top
+		vec3 v = texture(vid, UV).rgb;
+		col = mix(col, v * (0.85 + kick * 0.5) + col * 0.3, vid_mix);
+	}
 	col += vec3(flash);
 	ALBEDO = col; EMISSION = col * 1.5;
 }
@@ -129,6 +135,8 @@ func _build_screen() -> void:
 	_screen_mat = ShaderMaterial.new(); _screen_mat.shader = sh
 	scr.material_override = _screen_mat; scr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(scr); Solid.decor(scr)
+	_vid = VideoStreamPlayer.new(); _vid.name = "StageVideo"; _vid.visible = false; _vid.volume_db = -80.0; _vid.loop = false
+	add_child(_vid)                                   # hidden: it only decodes; the wall samples get_video_texture()
 	_screen_light = OmniLight3D.new(); _screen_light.position = Vector3(0, 3.0, -0.8); _screen_light.omni_range = 9.0
 	_screen_light.light_energy = 0.0; add_child(_screen_light)
 
@@ -231,7 +239,7 @@ func _build_buttons() -> void:
 		var b := Node3D.new(); b.set_script(load("res://scripts/press_button.gd"))
 		b.cap_r = 0.028; b.color = specs[i][1]; b.position = Vector3(1.05, 1.72, -0.66 + i * 0.16)
 		add_child(b); b.pressed.connect(specs[i][2])
-		var l := Label3D.new(); l.text = specs[i][0]; l.pixel_size = 0.0008; l.font_size = 28; l.outline_size = 6
+		var l := Label3D.new(); l.text = specs[i][0]; l.pixel_size = 0.0008; l.font_size = 28; l.outline_size = 6; TextBoard.board(l)
 		l.position = Vector3(1.05, 1.79, -0.66 + i * 0.16); l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
 
 ## ---------- control (the DJ's machine decides, everyone follows) ----------
@@ -250,7 +258,7 @@ func apply(c: Dictionary) -> void:
 	if c.has("speed") and is_finite(float(c.speed)): shared_speed = clamp(float(c.speed), 0.25, 4.0)
 
 func state() -> Dictionary:
-	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": (LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]).name, "look_i": look, "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
+	return {"artnet": ArtNet.status() if ArtNet.active() else {"listening": ArtNet.listening(), "active": false}, "look": (LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]).name, "look_i": look, "strobe_mode": StrobeComfort.mode(), "strobe_default": str(Settings.DEFAULTS.comfort.get("strobe", StrobeComfort.DEFAULT)), "flash_hz": flash_hz(), "gov_held": _gov.held, "video": _vid_id, "video_t": snappedf(_vid.stream_position, 0.01) if _vid else 0.0, "video_playing": _vid != null and _vid.is_playing(), "video_mix": snappedf(_vid_mix, 0.01), "video_synced": _vid_synced, "vid_seeks": vid_seeks, "ambilight": [(_amb[0] as Color).to_html(false), (_amb[1] as Color).to_html(false)], "bpm": snappedf(bpm, 0.1), "beat": snappedf(beat, 0.01), "energy": snappedf(_energy, 0.01),
 		"lasers": lasers_on, "music": DJ.music_playing(), "looks": LOOKS.map(func(l): return l.name),
 		"section": section, "energy_fast": snappedf(_e_fast, 0.01), "energy_main": snappedf(_e_main, 0.01),
 		"bass_vs_main": snappedf(_b_fast / max(_b_main, 1e-5), 0.01), "desk": desk}
@@ -265,14 +273,18 @@ func _process(delta: float) -> void:
 	_director(delta)
 	var L: Dictionary = LOOKS[desk.look - 1] if desk.look > 0 else LOOKS[look]
 	var pal: Array = _desk_palette(PALETTES[L.pal])
+	_video(delta)
+	if _vid_mix > 0.5 and desk.hue < 0.0 and int(desk.color) == 0: pal = _amb.duplicate()     # AMBILIGHT: the screen's colours
 	var kick: float = (DJ.kick * desk.react if DJ.music_playing() else (0.5 + 0.5 * cos(fract_beat() * TAU)) * 0.35)
 	kick = clamp(kick, 0.0, 1.0)
+	var sm := StrobeComfort.mode()                                     # (stage-1105 S1) off | gentle (default) | full
+	_kick_lim = StrobeComfort.limit(sm, _kick_lim, kick * StrobeComfort.kick_gain(sm), delta); kick = _kick_lim   # the kick pulse can't flash faster than the mode allows
 	_energy = lerpf(_energy, clamp(DJ.level * desk.react, 0.0, 1.0) if DJ.music_playing() else 0.25, clamp(delta * 3.0, 0.0, 1.0))
 	var strobe: bool = _t < strobe_until or (_energy > 0.75 and kick > 0.85 and DJ.music_playing()) or desk.hit or desk.strobe > 0.0
-	var calm: bool = bool(Settings.get_value("comfort", "reduce_flashing"))
-	if calm: strobe = false                                            # Comfort ▸ Reduce flashing (default ON): no strobes at all
-	var hz: float = lerpf(2.0, 16.0, desk.strobe) if desk.strobe > 0.0 else 12.0
-	var flash := 1.0 if strobe and fmod(_t * hz, 1.0) < 0.35 else 0.0
+	# Comfort ▸ Stage strobes: off = none; gentle = ≤ 2 Hz soft half-height pulse, never a white wash; full = up to 16 Hz
+	var hz: float = StrobeComfort.strobe_hz(sm, lerpf(2.0, 16.0, desk.strobe) if desk.strobe > 0.0 else 12.0)
+	if hz <= 0.0: strobe = false
+	var flash := StrobeComfort.flash(sm, _t, hz) if strobe else 0.0
 	# pattern phase: one cycle every `beats` beats, × the desk / build speed (the offset keeps it continuous on a change)
 	var mult: float = desk.speed if desk.speed > 0.0 else shared_speed      # (a per-player build ramp drifted everyone out of phase)
 	if abs(mult - _cur_mult) > 1e-4:
@@ -296,8 +308,14 @@ func _process(delta: float) -> void:
 		var hp: Vector3 = (m.head as Node3D).global_position
 		(m.head as Node3D).look_at(hp + global_transform.basis * dir, Vector3.UP if abs(dir.y) < 0.98 else Vector3.FORWARD)
 		var c: Color = pal[(i + int(beat)) % pal.size()] if L.move in ["cross", "bally", "wave"] else pal[i % pal.size()]
-		if strobe: c = Color.WHITE
-		var power := (0.35 + _energy * 0.9 + kick * 0.9) * (flash if strobe else 1.0) * _daylight_k * master
+		if strobe and sm == "full": c = Color.WHITE
+		var power := (0.35 + _energy * 0.9 + kick * 0.9) * ((flash if sm == "full" else 0.5 + flash) if strobe else 1.0) * _daylight_k * master
+		if i == 0:                    # (strobe-1110) every mover gets the same law: govern the lead's brightness, scale all alike
+			var pn := clampf(power / 2.15, 0.0, 1.0)
+			var gn: float = _gov.step(pn, _t, sm == "gentle")
+			_gov_gain = gn / pn if pn > 0.001 else 1.0
+			_meter(gn, delta)
+		power *= _gov_gain
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("color", c)
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("power", power)
 		(m.lens_mat as StandardMaterial3D).albedo_color = c * (0.4 + power)
@@ -307,6 +325,77 @@ func _process(delta: float) -> void:
 	_screen(pal, kick, flash, int(L.screen), master)
 	_screen_light.light_color = (pal[0] as Color).lerp(pal[1 % pal.size()], 0.5); _screen_light.light_energy = (0.4 + kick * 1.5) * master
 	_led_mat.albedo_color = (pal[int(beat) % pal.size()] as Color) * (0.6 + kick * 0.8) * master
+
+## ---------- (stage-1105 S6) SCREENS: the music-scene renders on the LED wall + AMBILIGHT ----------
+## The song on air (stage_mixer.now_playing) shows ITS video, locked to the deck's position (speed = the deck's tempo,
+## re-seeked past VID_DRIFT_S); any other music → the scene renders loop; no music → the wall's own visuals. The lights take
+## the frame's two dominant colours from a colour track made offline (harness/tools/stage_colors.py: 4 fps k-means on a
+## 32×18 thumbnail — no GPU readback in the game), smoothed over AMB_S (Hyperion-style ~150 ms, research §4).
+const VIDEOS := {"be_my_one": "res://assets/video/be_my_one.ogv", "yeah": "res://assets/video/yeah.ogv", "police_chase": "res://assets/video/police_chase.ogv", "spooky": "res://assets/video/spooky.ogv"}
+const IDLE_LOOP := ["police_chase", "spooky", "be_my_one", "yeah"]
+const VID_DRIFT_S := 0.5
+const AMB_S := 0.15
+var _vid: VideoStreamPlayer
+var _vid_id := ""
+var _vid_mix := 0.0
+var _vid_synced := false
+var _idle_i := 0
+var vid_seeks := 0
+var _colors := {}                ## id -> {"fps", "c": PackedColorArray (pairs)}
+var _amb := [Color(0.1, 0.9, 1.0), Color(1.0, 0.2, 0.7)]
+
+func _track(id: String) -> Dictionary:
+	if not _colors.has(id):
+		var j = JSON.parse_string(FileAccess.get_file_as_string(VIDEOS[id].get_basename() + ".colors.json"))
+		var pc := PackedColorArray()
+		if j is Dictionary:
+			for h in j.get("c", []): pc.append(Color.html(str(h).substr(0, 6))); pc.append(Color.html(str(h).substr(6, 6)))
+		_colors[id] = {"fps": float(j.get("fps", 4.0)) if j is Dictionary else 4.0, "c": pc}
+	return _colors[id]
+
+func _video(delta: float) -> void:
+	var sm = get_tree().get_first_node_in_group("stage_mixer")
+	var np: Dictionary = sm.now_playing() if sm else {}
+	var want := ""; var want_t := -1.0; var speed := 1.0
+	if not np.is_empty() and VIDEOS.has(np.id): want = np.id; want_t = float(np.pos); speed = 1.0 + float(np.tempo)
+	elif DJ.music_playing(): want = _vid_id if (_vid_id != "" and not _vid_synced and _vid.is_playing()) else IDLE_LOOP[_idle_i % IDLE_LOOP.size()]
+	if want == "" and _vid_id != "" and _vid_mix <= 0.01:
+		_vid.stop(); _vid_id = ""
+	if want != "" and (want != _vid_id or not _vid.is_playing() or _vid_synced != (want_t >= 0.0)):
+		if want_t < 0.0 and want == _vid_id and not _vid.is_playing(): _idle_i += 1; want = IDLE_LOOP[_idle_i % IDLE_LOOP.size()]   # a loop ended: the next one
+		if want != _vid_id: _vid.stream = load(VIDEOS[want])
+		_vid_id = want; _vid_synced = want_t >= 0.0
+		_vid.play()
+		if _vid_synced and want_t > 0.05: _vid.stream_position = want_t; vid_seeks += 1
+	if _vid_synced and _vid.is_playing():
+		_vid.speed_scale = speed
+		if absf(_vid.stream_position - want_t) > VID_DRIFT_S: _vid.stream_position = want_t; vid_seeks += 1
+	_vid_mix = move_toward(_vid_mix, 1.0 if want != "" else 0.0, delta * 1.5)
+	if _vid_id != "":
+		var tr := _track(_vid_id)
+		var t: float = want_t if _vid_synced else _vid.stream_position
+		var n: int = (tr.c as PackedColorArray).size() / 2
+		if n > 0:
+			var i: int = clampi(int(t * float(tr.fps)), 0, n - 1)
+			var k := 1.0 - exp(-delta / AMB_S)
+			_amb[0] = (_amb[0] as Color).lerp(tr.c[i * 2], k); _amb[1] = (_amb[1] as Color).lerp(tr.c[i * 2 + 1], k)
+		var tex := _vid.get_video_texture()
+		if tex: _screen_mat.set_shader_parameter("vid", tex)
+	_screen_mat.set_shader_parameter("vid_mix", _vid_mix)
+
+## (stage-1105 S1) a live WCAG flash meter on the lights: the lead mover's brightness, resampled at 60 Hz, last 3 s
+var _kick_lim := 0.0
+var _gov := StrobeComfort.Governor.new()      ## (strobe-1110) gentle: never a 6th ≥ 10 % reversal in any 1.1 s
+var _gov_gain := 1.0
+var _lum := PackedFloat32Array()
+var _lum_acc := 0.0
+func _meter(v: float, delta: float) -> void:
+	_lum_acc += delta
+	while _lum_acc >= 1.0 / 60.0:
+		_lum_acc -= 1.0 / 60.0; _lum.append(v)
+	if _lum.size() > 180: _lum = _lum.slice(_lum.size() - 180)
+func flash_hz() -> float:
+	return StrobeComfort.max_flashes_per_s(_lum, 1.0 / 60.0)
 
 func _screen(pal: Array, kick: float, flash: float, mode: int, bright: float) -> void:
 	_screen_mat.set_shader_parameter("t", _t); _screen_mat.set_shader_parameter("kick", kick * bright)
@@ -327,7 +416,8 @@ func _dmx_fixtures(master: float) -> void:
 		var c := Color(ArtNet.ch(a + 3), ArtNet.ch(a + 4), ArtNet.ch(a + 5))
 		var power := ArtNet.ch(a + 2) * master * 2.2 * _daylight_k
 		var st := ArtNet.ch(a + 6)
-		if st > 0.04 and not bool(Settings.get_value("comfort", "reduce_flashing")) and fmod(_t * lerpf(1.0, 20.0, st), 1.0) > 0.4: power = 0.0   # strobe 1–20 Hz (off with Reduce flashing)
+		var shz := StrobeComfort.strobe_hz(StrobeComfort.mode(), lerpf(1.0, 20.0, st))
+		if st > 0.04 and shz > 0.0 and fmod(_t * shz, 1.0) > 0.4: power = 0.0   # strobe 1–20 Hz (stage-1105: capped by Comfort ▸ Stage strobes)
 		(m.beam as MeshInstance3D).scale = Vector3.ONE * lerpf(0.4, 1.8, ArtNet.ch(a + 7)) if ArtNet.ch(a + 7) > 0.0 else Vector3.ONE
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("color", c)
 		(m.beam_mat as ShaderMaterial).set_shader_parameter("power", power)

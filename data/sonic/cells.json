@@ -1,0 +1,169 @@
+{
+ "_doc": "AURELION power cells, their docks, and the guns that take them (props-1108, VR-223; Zeke 11-08 via Iris). ONE TABLE — Zeke sets the provisional numbers. ENERGY is in SMALL-CELL UNITS (small = 1); the game counts in charges = energy × charges_per_unit (one SONIC-1 shot = 1 charge, a small cell = 10). A cell has a SIZE; a gun's bay SEATS only the sizes in its 'accepts' (+ the 'adds' of any ADAPTER attached to it — the hook for Zeke's later bay adapters; none exist yet); a gun spends 'cost' charges a shot. Each DOCK is its own charger: it seats ONLY its size and charges what sits in it: EMPTY → FULL in 'full_s' seconds (Zeke 11-08: S 2.5 / M 4 / L 6.5 / XL 10 s max), time ∝ the MISSING energy (one charge every full_s / capacity). Cells: model, kg, collider (a cylinder: radius/height, m, origin = its centre), band_* = the 10 charge-glow hoops. Docks: model (origin bottom-centre), base_h (the solid base the cell stands on = the socket floor), w/d footprint. GLASS WINDOW (Zeke 11-08): each cell model's blue energy band is its own surface 'EnergyGlass' (split offline by the baked texture's colour) drawn as clear glass; behind it an emissive CORE (cylinder core_r, from core_y0 up to core_y1 × charge %) shows the charge — it pulses while a dock charges it, steady when full. GUN CELLS (gfenergy-1124, Zeke 11-23): 'pistol' + 'rifle' are cells sized to their guns (model '' = a procedural casing from 'style': casing/accent colour, cap height, ribs) — same glass + draining core; they have no bench dock (the hip pool refills them: pouch a drawn one at the hip).",
+ "charges_per_unit": 10,
+ "default": "small",
+ "cells": {
+  "small": {
+   "size": "small",
+   "energy": 1,
+   "model": "res://props/cells/cell_small.glb",
+   "kg": 0.8,
+   "radius": 0.05,
+   "height": 0.14,
+   "band_y0": -0.042,
+   "band_y1": 0.042,
+   "band_r": 0.053,
+   "core_y0": -0.0621,
+   "core_y1": 0.0483,
+   "core_r": 0.031
+  },
+  "medium": {
+   "size": "medium",
+   "energy": 2,
+   "model": "res://props/cells/cell_medium.glb",
+   "kg": 1.0,
+   "radius": 0.046,
+   "height": 0.2,
+   "band_y0": -0.06,
+   "band_y1": 0.06,
+   "band_r": 0.0492,
+   "core_y0": -0.0912,
+   "core_y1": 0.0845,
+   "core_r": 0.028
+  },
+  "large": {
+   "size": "large",
+   "energy": 4,
+   "model": "res://props/cells/cell_large.glb",
+   "kg": 1.4,
+   "radius": 0.052,
+   "height": 0.28,
+   "band_y0": -0.084,
+   "band_y1": 0.084,
+   "band_r": 0.0583,
+   "core_y0": -0.1294,
+   "core_y1": 0.1237,
+   "core_r": 0.029
+  },
+  "xl": {
+   "size": "xl",
+   "energy": 8,
+   "model": "res://props/cells/cell_xl.glb",
+   "kg": 6.0,
+   "radius": 0.155,
+   "height": 0.38,
+   "band_y0": -0.114,
+   "band_y1": 0.114,
+   "band_r": 0.165,
+   "core_y0": -0.1837,
+   "core_y1": 0.1402,
+   "core_r": 0.096
+  },
+  "pistol": {
+   "size": "pistol",
+   "energy": 1,
+   "model": "",
+   "kg": 0.25,
+   "radius": 0.016,
+   "height": 0.085,
+   "core_y0": -0.0285,
+   "core_y1": 0.0285,
+   "core_r": 0.0085,
+   "style": {
+    "casing": [
+     0.1,
+     0.105,
+     0.12
+    ],
+    "accent": [
+     0.3,
+     0.78,
+     0.92
+    ],
+    "cap": 0.014,
+    "ribs": 2
+   },
+   "_doc": "gfenergy-1124: the LP-1 + pulse pistol cell — 3.2 cm x 8.5 cm (a pistol mag's bulk), gunmetal caps + a glass window, the core drains; 10 charges (= a small cell, from E-S)"
+  },
+  "rifle": {
+   "size": "rifle",
+   "energy": 2,
+   "model": "",
+   "kg": 0.45,
+   "radius": 0.021,
+   "height": 0.13,
+   "core_y0": -0.046,
+   "core_y1": 0.046,
+   "core_r": 0.0115,
+   "style": {
+    "casing": [
+     0.09,
+     0.09,
+     0.1
+    ],
+    "accent": [
+     0.82,
+     0.62,
+     0.26
+    ],
+    "cap": 0.019,
+    "ribs": 3
+   },
+   "_doc": "gfenergy-1124: the laser rifle cell — 4.2 cm x 13 cm, black caps + a gold accent (the rifle's own trim), the core drains; 20 charges (= a medium cell, from E-M)"
+  }
+ },
+ "docks": {
+  "small": {
+   "size": "small",
+   "model": "res://props/cells/dock_small.glb",
+   "base_h": 0.1163,
+   "w": 0.27,
+   "d": 0.245,
+   "full_s": 2.5
+  },
+  "medium": {
+   "size": "medium",
+   "model": "res://props/cells/dock_medium.glb",
+   "base_h": 0.1362,
+   "w": 0.32,
+   "d": 0.25,
+   "full_s": 4.0
+  },
+  "large": {
+   "size": "large",
+   "model": "res://props/cells/dock_large.glb",
+   "base_h": 0.1384,
+   "w": 0.41,
+   "d": 0.34,
+   "full_s": 6.5
+  },
+  "xl": {
+   "size": "xl",
+   "model": "res://props/cells/dock_xl.glb",
+   "base_h": 0.1727,
+   "w": 0.73,
+   "d": 0.61,
+   "full_s": 10.0
+  }
+ },
+ "guns": {
+  "sonic_1": {
+   "accepts": [
+    "small"
+   ],
+   "cost": 1,
+   "_doc": "SONIC-1: small cells only; 1 charge a shot (10 shots a small cell)"
+  }
+ },
+ "adapters": {
+  "_example_medium_bay": {
+   "for": [
+    "sonic_1"
+   ],
+   "adds": [
+    "medium"
+   ],
+   "_doc": "HOOK ONLY (Zeke 11-08: adapters come later) — attached to a gun (gun.adapters), its 'adds' sizes seat too"
+  }
+ }
+}

@@ -1,0 +1,5 @@
+# props/sight_reflex_r3 — the game's "REFLEX R3" gun sight (s7b-1116, list 7B)
+
+- **Source model:** "Sig Sauer Romeo3 Reflex Sight" by eNse7en (https://sketchfab.com/ense7en) — Sketchfab, https://sketchfab.com/3d-models/sig-sauer-romeo3-reflex-sight-a099c1db8ceb457aa5d1a44e967cb941 — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's API record).
+- **Changes (licence: changes must be indicated):** turned so the optical axis is −Z and scaled to a real length, the rail clamp's bottom moved to the origin under the optical axis; the glass removed (the game draws its own reticle glass); joined + decimated to ≤ 3000 faces; textures ≤ 1024 px JPEG; the maker's name + logo lettering on the left side painted over (all its textures).
+- The in-game item has a GENERIC name ("REFLEX R3"); no maker's trademark is used for it. Made by `tools/s7b_sights/run.sh reflex_romeo3` (headless Blender; config `tools/s7b_sights/sights.json`). No collision mesh — the game builds one box (scripts/gun_sight.gd).

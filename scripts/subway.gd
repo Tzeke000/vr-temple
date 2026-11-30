@@ -29,6 +29,8 @@ extends Node3D
 ## THE TRAINS are pure functions of the shared wall clock — every peer agrees with no traffic. Cars are AnimatableBody3D
 ## (sync_to_physics): a player standing in one is carried. Doors open only while stopped, on the platform side.
 const K := preload("res://scripts/city_kit.gd")
+const FarLayer := preload("res://scripts/far_layer.gd")   ## (undercull-1112) the line is an UNDERGROUND SPACE: the ground is a wall
+const FOOT := 4.0                           ## the line's footprint grid (m) — under_at() is one lookup a frame
 const RAIL_Y := -9.1
 const FLOOR_H := 1.1                       ## rail top → car floor = platform top
 const PLAT_L := 110.0                      ## platform length (the train: 4 × 16.6 m + 3 × 0.5 m = 68 m)
@@ -92,6 +94,7 @@ var _door_nodes: Array = []                ## per car: {-1: [leaf nodes], 1: [..
 var _boards: Array = []                    ## per station: Label3D "next trains"
 var doors_open: Array = []                 ## per train: 0 shut, −1 / +1 the side (car-local x) that's open
 var openings: Array = []                   ## the street stair openings (world): [{c, d, city}]
+var _foot := {}                            ## Vector2i(x / FOOT, z / FOOT) -> true: the tunnels, stations, passages, stairs
 var stats := {}
 
 ## slot_of: city id -> its slot centre (world). Builds the line, the stations, the stairs, the kiosks + the trains.
@@ -118,14 +121,16 @@ func build(slot_of: Dictionary, path := "res://data/subway/row_line.json") -> bo
 	_orient()
 	_centreline()
 	_schedule()
-	body = StaticBody3D.new(); body.name = "RowLineSolid"; body.set_meta("surface", "stone"); body.set_meta("city", true)
+	body = StaticBody3D.new(); body.name = "RowLineSolid"; body.set_meta("surface", "concrete"); body.set_meta("city", true)
 	var headless := DisplayServer.get_name() == "headless"
 	var cells := {}                                          # cell -> [box items] per material
 	var mm := {}                                             # cell -> [instance transforms] per (mesh, material)
 	_tunnel(cells)
 	_track(mm)
+	for i in stations.size(): _plan_stairs(i)
+	_footprint()
+	FarLayer.underground_space(self, under_at, near_opening)   # (undercull-1112) before any mesh/label: layered as they enter
 	for i in stations.size():
-		_plan_stairs(i)
 		_station(i, cells)
 		_entrance(i, cells)
 	if not headless:
@@ -135,6 +140,7 @@ func build(slot_of: Dictionary, path := "res://data/subway/row_line.json") -> bo
 			_mesh(holder, it.list, it.mat, VIS)
 		for key in mm: _multimesh(mm[key])
 	add_child(body)
+	if not headless: _prewarm_build()
 	_train(headless)
 	_apply(K.now())
 	return true
@@ -398,7 +404,7 @@ func mean_wait(i: int, dir: int, trains := TRAINS) -> float:
 # ---------------------------------------------------------------- materials (CC0 scans, textures/subway/SOURCES.md)
 ## [metres per texture repeat, metallic]
 const TEX := {"concrete": [2.0, 0.0], "lining": [2.5, 0.0], "floor": [1.6, 0.0], "tile": [0.6, 0.0], "terrazzo": [1.2, 0.0],
-	"tactile": [0.6, 0.0], "ballast": [0.9, 0.0], "steel": [1.2, 0.8], "rail": [0.6, 0.85], "dark": [0.8, 0.6]}
+	"tactile": [0.6, 0.0], "ballast": [0.9, 0.0], "steel": [1.2, 0.8], "rail": [0.6, 0.85], "dark": [0.8, 0.6], "wood": [1.0, 0.0]}
 static var _smats := {}
 ## the boxes carry real UVs (_uv_mesh: metres along each face, world-anchored) → ONE sample per map; `tri` = world-triplanar
 ## (the MultiMesh rails/ties: a unit box's own UVs) — 3 samples per map, kept to those few small pixels (VR cityperf 11-01:
@@ -475,7 +481,11 @@ static func _uv_mesh(list: Array, origin: Vector3) -> ArrayMesh:
 func _cell_put(cells: Dictionary, mat: String, item: Array) -> void:
 	var p: Vector3 = (item[0] as Transform3D).origin
 	var cl := Vector2i(int(floor(p.x / CELL)), int(floor(p.z / CELL)))
-	var key := "%d_%d_%s" % [cl.x, cl.y, mat]
+	# (undercull-1112) a piece reaching street level (a stair's lining, a kiosk) is batched apart from the ones wholly
+	# below ground: the below-ground batches draw only from below (far_layer.gd VIS_UNDER), these from both sides
+	var b: Basis = (item[0] as Transform3D).basis
+	var top := p.y + 0.5 * (absf(b.x.y) + absf(b.y.y) + absf(b.z.y))
+	var key := "%d_%d_%s%s" % [cl.x, cl.y, mat, "_st" if top >= FarLayer.GROUND_EPS else ""]
 	if not cells.has(key): cells[key] = {"c": Vector3((cl.x + 0.5) * CELL, RAIL_Y, (cl.y + 0.5) * CELL), "list": [], "mat": mat}
 	var it: Dictionary = cells[key]
 	var xf: Transform3D = item[0]; xf.origin -= it.c
@@ -501,7 +511,7 @@ func _wbox(cells: Dictionary, c: Vector3, bas: Basis, size: Vector3, col: Color,
 	if mat != "": _cell_put(cells, mat, [Transform3D(bas * Basis.from_scale(size), c), col])
 	if solid: K.body_box(body, c, size, bas)
 
-const TUNNEL := Color(0.78, 0.77, 0.75)
+const TUNNEL := Color(0.58, 0.56, 0.53)                  ## (subway-1105: decades of brake dust — NYC tunnels read dark, not fresh)
 const BED := Color(0.7, 0.69, 0.67)
 const WHITE := Color(1, 1, 1)
 func _in_station(s: float) -> int:
@@ -525,13 +535,26 @@ func _tunnel(cells: Dictionary) -> void:
 		_box(cells, mid, 0, 0, -0.65, Vector3(ext, 2 * w + 0.6, 0.3), BED, "lining", false)        # the invert (top −0.5)
 		_box(cells, mid, 0, 0, -0.5, Vector3(ext, 2 * w + 0.6, 0.6), BED, "", true)                 # walkable: the ballast top (−0.2)
 		for ln in [-1.0, 1.0]:
-			_box(cells, mid, 0, ln * h, -0.35, Vector3(ext, 3.0, 0.3), Color(0.85, 0.83, 0.8), "ballast", false)
+			_box(cells, mid, 0, ln * h, -0.35, Vector3(ext, 3.0, 0.3), Color(0.62, 0.6, 0.57) if si < 0 else Color(0.78, 0.76, 0.73), "ballast", false)
 		if si < 0:
-			for sg in [-1.0, 1.0]: _box(cells, mid, 0, sg * (w + 0.15), ROOF_H * 0.5, Vector3(ext, 0.3, ROOF_H + 0.4), TUNNEL, "lining")
+			for sg in [-1.0, 1.0]:
+				_box(cells, mid, 0, sg * (w + 0.15), ROOF_H * 0.5, Vector3(ext, 0.3, ROOF_H + 0.4), TUNNEL, "lining")
+				_box(cells, mid, 0, sg * (w - 0.006), 0.45, Vector3(ext, 0.012, 1.3), Color(0.3, 0.28, 0.25), "lining", false)   # (soot: the trains' dust, low on the walls)
 			_box(cells, mid, 0, 0, ROOF_H + 0.15, Vector3(ext, 2 * w + 0.6, 0.3), TUNNEL, "lining")
 			if n % 3 == 0:
 				var sg2 := 1.0 if n % 6 == 0 else -1.0
 				_box(cells, mid, 0, sg2 * (w - 0.04), 3.4, Vector3(0.5, 0.08, 0.12), Color(1.0, 0.92, 0.75), "neon", false)
+			if n % 25 == 12:                                     # (subway-1105) a block SIGNAL on the right wall of each track
+				for sg3 in [-1.0, 1.0]:
+					var su: float = -sg3 * 0.5 * L
+					_box(cells, mid, su, sg3 * (w - 0.16), 2.3, Vector3(0.28, 0.24, 0.62), Color(0.06, 0.06, 0.06), "lining", false)
+					_box(cells, mid, su - sg3 * 0.0, sg3 * (w - 0.29), 2.45, Vector3(0.13, 0.02, 0.13), Color(0.9, 0.12, 0.08) if n % 50 == 12 else Color(0.15, 0.9, 0.35), "neon", false)
+					_box(cells, mid, su, sg3 * (w - 0.29), 2.2, Vector3(0.13, 0.02, 0.13), Color(0.12, 0.1, 0.08), "lining", false)
+				stats.signals = int(stats.get("signals", 0)) + 2
+			if n % 30 == 27:                                     # a BLUE LIGHT (emergency phone + power-off box), ~180 m
+				_box(cells, mid, 0, -(w - 0.1), 2.6, Vector3(0.22, 0.12, 0.22), Color(0.15, 0.3, 1.0), "neon", false)
+				_box(cells, mid, 0, -(w - 0.12), 1.4, Vector3(0.45, 0.2, 0.7), Color(0.25, 0.3, 0.45), "lining", false)
+				stats.blue_lights = int(stats.get("blue_lights", 0)) + 1
 		s += L; n += 1
 	# buffer stops at both ends (on both tracks)
 	for e in [[1.0, 0.0], [-1.0, length]]:
@@ -562,6 +585,7 @@ func _track(mm: Dictionary) -> void:
 				_mm_put(mm, "rail", Transform3D(bas * Basis.from_scale(Vector3(0.15, 0.03, a.distance_to(b) + 0.02)), c + Vector3(0, -0.145, 0)), 120.0)
 			s = e
 		if not L.is_empty(): continue
+		_third_rail(mm, float(p[0]))
 		s = s0 + 0.3
 		while s < s1:                                           # ties: every 0.75 m
 			var a: Vector3 = track_pt(s - 0.1, p[0]); var b: Vector3 = track_pt(s + 0.1, p[0])
@@ -569,12 +593,37 @@ func _track(mm: Dictionary) -> void:
 			_mm_put(mm, "concrete", Transform3D(Basis(x, Vector3.UP, -f) * Basis.from_scale(Vector3(2.5, 0.18, 0.24)), (a + b) * 0.5 + Vector3(0, -0.25, 0)), 90.0)
 			s += 0.75
 
+## (subway-1105) THE THIRD RAIL (NYC: 600 V DC, top-contact, a board over it) on the side AWAY from any platform: outside
+## the tracks along the line + round an island, between them at a side-platform station — gapped at the crossovers.
+## Insulator blocks every 3 m. Same MultiMesh materials as the rails + ties (no new draws).
+func _third_rail(mm: Dictionary, lane: float) -> void:
+	var xo := []
+	for L in legs: if L.has("xo"): xo.append([minf(L.xo[0], L.xo[1]) - 6.0, maxf(L.xo[0], L.xo[1]) + 6.0])
+	var s := 0.0; var n := 0
+	while s < length - 0.01:
+		var e := minf(s + 3.0, length); var m := (s + e) * 0.5
+		var gap := false
+		for r in xo: if m > r[0] and m < r[1]: gap = true
+		if not gap:
+			var si := _in_station(m)
+			var out := lane if si < 0 or stations[si].layout == "island" else -lane
+			var a: Vector3 = track_pt(s, lane); var b: Vector3 = track_pt(e, lane)
+			var f := (b - a).normalized(); var x := Vector3.UP.cross(-f).normalized()
+			var bas := Basis(x, Vector3.UP, -f); var ln := a.distance_to(b) + 0.02
+			var c: Vector3 = (a + b) * 0.5 + x * out * (GAUGE_H + 0.66)
+			_mm_put(mm, "rail", Transform3D(bas * Basis.from_scale(Vector3(0.08, 0.1, ln)), c + Vector3(0, 0.03, 0)), 120.0)
+			_mm_put(mm, "concrete", Transform3D(bas * Basis.from_scale(Vector3(0.36, 0.03, ln)), c + x * out * 0.04 + Vector3(0, 0.2, 0)), 90.0)
+			_mm_put(mm, "concrete", Transform3D(bas * Basis.from_scale(Vector3(0.14, 0.16, 0.14)), c + Vector3(0, -0.1, 0)), 90.0)
+			n += 1
+		s = e
+	stats.third_rail_pieces = int(stats.get("third_rail_pieces", 0)) + n
+
 # ---------------------------------------------------------------- stations
 const STYLE := {
-	"mta": {"wall": Color(0.95, 0.94, 0.9), "band": Color(0.55, 0.16, 0.12), "col": Color(0.32, 0.55, 0.38), "sign": Color(0.05, 0.05, 0.05), "floor": "floor", "column": "steel"},
+	"mta": {"wall": Color(0.9, 0.93, 0.95), "ftint": Color(0.66, 0.66, 0.65), "band": Color(0.55, 0.16, 0.12), "col": Color(0.32, 0.55, 0.38), "sign": Color(0.05, 0.05, 0.05), "floor": "floor", "column": "steel"},
 	"rta": {"wall": Color(0.92, 0.88, 0.8), "band": Color(0.8, 0.62, 0.3), "col": Color(0.85, 0.85, 0.85), "sign": Color(0.1, 0.25, 0.45), "floor": "terrazzo", "column": "concrete"},
 	"toei": {"wall": Color(0.96, 0.96, 0.96), "band": Color(0.75, 0.12, 0.45), "col": Color(0.9, 0.9, 0.9), "sign": Color(0.1, 0.1, 0.12), "floor": "terrazzo", "column": "concrete"},
-	"cta": {"wall": Color(0.85, 0.88, 0.92), "band": Color(0.15, 0.45, 0.8), "col": Color(0.88, 0.88, 0.88), "sign": Color(0.08, 0.08, 0.1), "floor": "floor", "column": "concrete"},
+	"cta": {"wall": Color(0.85, 0.88, 0.92), "ftint": Color(0.8, 0.8, 0.79), "band": Color(0.15, 0.45, 0.8), "col": Color(0.88, 0.88, 0.88), "sign": Color(0.08, 0.08, 0.1), "floor": "floor", "column": "concrete"},
 }
 
 ## half the station's width: track centre → the outer walls' inner face
@@ -662,7 +711,7 @@ func _station(i: int, cells: Dictionary) -> void:
 	while u < ue - 0.01:
 		var L := minf(bay, ue - u); var m := u + L * 0.5; var ext := L + 0.02
 		for p in plats:                                           # the platform slab (its face toward the track = concrete)
-			_box(cells, s0, m, (p[0] + p[1]) * 0.5, (py - 0.8) * 0.5, Vector3(ext, p[1] - p[0], py + 0.8), WHITE, S.floor)
+			_box(cells, s0, m, (p[0] + p[1]) * 0.5, (py - 0.8) * 0.5, Vector3(ext, p[1] - p[0], py + 0.8), S.get("ftint", WHITE), S.floor)
 		for e in edges:                                           # the yellow tactile warning strip along each edge (60 cm)
 			_box(cells, s0, m, e[0] + e[1] * 0.31, py + 0.004, Vector3(ext, 0.6, 0.012), WHITE, "tactile", false)
 			_box(cells, s0, m, e[0] + e[1] * 0.005, py - 0.15, Vector3(ext, 0.03, 0.3), Color(0.9, 0.9, 0.88), "concrete", false)   # the edge coping
@@ -683,6 +732,7 @@ func _station(i: int, cells: Dictionary) -> void:
 		else:
 			_box(cells, s0, u, 0, ROOF_H - 0.25, Vector3(0.45, 2 * hw, 0.5), Color(0.8, 0.79, 0.77), "concrete")
 		var cvs := []
+		if not st.has("plates"): st.plates = []
 		match st.style:
 			"mta": cvs = [-2.4, 2.4]                                # NYC: painted steel H-columns every 15 ft
 			"cta": if k % 2 == 1: cvs = [0.0]
@@ -695,8 +745,10 @@ func _station(i: int, cells: Dictionary) -> void:
 				_box(cells, s0, u, cv, py + hgt * 0.5, Vector3(0.3, 0.3, hgt), S.col, "", true)
 				for fl in [-0.135, 0.135]: _box(cells, s0, u + fl, cv, py + hgt * 0.5, Vector3(0.03, 0.3, hgt), S.col, "steel", false)
 				_box(cells, s0, u, cv, py + hgt * 0.5, Vector3(0.27, 0.025, hgt), S.col, "steel", false)
+				if k % 2 == 0: st.plates.append([u, cv, 0.15])          # (every other column: a black name plate)
 			else:
 				_box(cells, s0, u, cv, py + hgt * 0.5, Vector3(0.6, 0.6, hgt), S.col, "concrete")
+				if k % 4 == 1: st.plates.append([u, cv, 0.3])
 		u += bay; k += 1
 	# end walls (the tracks run on through): over the platforms
 	for e in [-1.0, 1.0]:
@@ -705,15 +757,10 @@ func _station(i: int, cells: Dictionary) -> void:
 		if not isl:                                               # a side station is wider than the tunnel: close the gap
 			for sg in [-1.0, 1.0]:
 				_box(cells, s0, e * (ue + 0.2), sg * (hw + TRACK_HS + WALL_V) * 0.5, ROOF_H * 0.5, Vector3(0.4, hw - TRACK_HS - WALL_V + 0.3, ROOF_H + 0.4), S.wall, "tile")
-	# name signs on the walls facing the platforms
-	for sg in [-1.0, 1.0]:
-		for kk in [-2, -1, 0, 1, 2]:
-			var sgn := _label(str(st.label).replace("\n", "  ·  ") if kk != 0 else str(st.label), 64 if kk != 0 else 80, Color.WHITE)
-			var a := at(s0 + kk * 22.0); var nv := Vector3(-a[1].z, 0, a[1].x)
-			sgn.position = a[0] + nv * sg * (hw - 0.05) + Vector3(0, py + 2.15, 0)
-			sgn.basis = Basis.looking_at(nv * sg, Vector3.UP)
-			add_child(sgn)
-			_box(cells, s0, kk * 22.0, sg * (hw - 0.04), py + 2.15, Vector3(5.5 if kk != 0 else 7.5, 0.05, 0.9 if kk != 0 else 1.4), S.sign, "dark", false)
+	# (subway-1105) MOSAIC NAME TABLETS in the trim band, black NAME SIGNS + COLUMN PLATES, hanging DIRECTION + EXIT
+	# signs — one atlas texture (tools/city2/subway_signs.py), one mesh per station (they were Label3D: a draw each);
+	# benches, grime (leaks, gum, brake dust), the platform's furniture
+	_dress(i, cells, hw, plats, edges, isl, py, ue)
 	# fluorescent fixtures in each bay over the platforms + the real lights
 	var rows := [-1.9, 1.9] if isl else [-(TRACK_HS + EDGE_V + 1.6), TRACK_HS + EDGE_V + 1.6]
 	u = -ue + bay * 0.5
@@ -732,12 +779,243 @@ func _station(i: int, cells: Dictionary) -> void:
 			for lu in [-39.0, -13.0, 13.0, 39.0]:
 				var l := OmniLight3D.new(); var a3 := at(s0 + lu); var nv3 := Vector3(-a3[1].z, 0, a3[1].x)
 				l.position = a3[0] + nv3 * v + Vector3(0, ROOF_H - 0.9, 0)
-				l.omni_range = 20.0; l.light_energy = 1.1; l.light_color = Color(1.0, 0.96, 0.9); l.shadow_enabled = false
+				l.omni_range = 20.0; l.light_energy = 1.1; l.light_color = Color(1.0, 0.98, 0.95); l.shadow_enabled = false   # (~4000 K LED, NYC 2025)
 				l.omni_attenuation = 0.8
 				l.distance_fade_enabled = true; l.distance_fade_begin = 90.0; l.distance_fade_length = 30.0
 				add_child(l)
 	_flight2(i, cells)
 	_kiosk(i, cells)
+
+# ---------------------------------------------------------------- the look pass (subway-1105, W10)
+## Zeke 11-04 (headset): "the subway/station must be REALISTIC". research/nyc_subway_realism_2026-11-05.md: mosaic name
+## tablets in the trim band (Heins & LaFarge / IND), black signs with white Helvetica + a white rule + round line bullets
+## (the 1970 MTA Graphic Standards), name plates on every other steel column, wooden slat benches, waist-high stainless
+## 3-arm turnstiles + OMNY readers at fare control on the mezzanine level, a covered THIRD RAIL on the side away from the
+## platform, signals + blue emergency lights in the tunnel, grime: water leaks down the walls, gum + dirt on the platform,
+## black brake dust between the rails. Every sign is ONE atlas (tools/city2/subway_signs.py) → one mesh per station;
+## the grime ONE alpha sheet (textures/subway/grime.png, from ambientCG CC0 Leaking003 + ChewingGum001) → one mesh.
+const LEAK := [0.0, 0.0, 0.5, 1.0]
+const GUM := [0.5, 0.0, 0.5, 1.0]
+const DUST := [0.02, 0.0, 0.46, 0.22]
+static var _atlas := {}
+static var _sign_m: StandardMaterial3D
+static var _grime_m: StandardMaterial3D
+static func atlas_rect(city: String, key: String) -> Array:
+	if _atlas.is_empty():
+		var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/subway/signs_atlas.json"))
+		_atlas = d.stations if typeof(d) == TYPE_DICTIONARY else {"_": {}}
+	return _atlas.get(city, {}).get(key, [0.9, 0.0, 0.01, 0.01])
+
+static func sign_mat() -> StandardMaterial3D:
+	if _sign_m: return _sign_m
+	var m := StandardMaterial3D.new(); m.albedo_texture = load("res://textures/subway/signs_atlas.png")
+	m.vertex_color_use_as_albedo = true; m.roughness = 0.32; m.metallic_specular = 0.6        # (glazed tile / enamel)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_sign_m = m
+	return m
+
+static func grime_mat() -> StandardMaterial3D:
+	if _grime_m: return _grime_m
+	var m := StandardMaterial3D.new(); m.albedo_texture = load("res://textures/subway/grime.png")
+	m.vertex_color_use_as_albedo = true; m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED; m.shadow_to_opacity = false
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_grime_m = m
+	return m
+
+## a textured quad: centre c (world), facing n, w × h, the image's top along `upv`, atlas rect r [u, v, w, h]
+static func _q(list: Array, c: Vector3, n: Vector3, w: float, h: float, r: Array, col := Color.WHITE, upv := Vector3.UP) -> void:
+	list.append([c, upv.cross(n).normalized() * (w * 0.5), upv * (h * 0.5), n, r, col])
+
+static func _quad_mesh(list: Array, origin: Vector3) -> ArrayMesh:
+	var v := PackedVector3Array(); var nn := PackedVector3Array(); var uv := PackedVector2Array(); var c := PackedColorArray()
+	var idx := PackedInt32Array()
+	for q in list:
+		var b := v.size(); var o: Vector3 = q[0] - origin; var rt: Vector3 = q[1]; var up: Vector3 = q[2]; var r: Array = q[4]
+		v.append_array([o - rt - up, o + rt - up, o + rt + up, o - rt + up])
+		uv.append_array([Vector2(r[0], r[1] + r[3]), Vector2(r[0] + r[2], r[1] + r[3]), Vector2(r[0] + r[2], r[1]), Vector2(r[0], r[1])])
+		for k in 4: nn.append(q[3]); c.append(q[5])
+		idx.append_array([b, b + 2, b + 1, b, b + 3, b + 2])
+	var arr := []; arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = nn; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_COLOR] = c; arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+func _quad_node(list: Array, origin: Vector3, mat: Material, nm: String) -> void:
+	if list.is_empty() or DisplayServer.get_name() == "headless": return
+	var mi := MeshInstance3D.new(); mi.name = nm; mi.position = origin; mi.mesh = _quad_mesh(list, origin); mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = VIS; mi.visibility_range_end_margin = VIS * 0.08
+	add_child(mi); Solid.decor(mi)
+
+## track-local → world at the station: (u along, v across, y above the rail top)
+func _tl(s0: float, u: float, v: float, y: float) -> Vector3:
+	var a := at(s0 + u); var nv := Vector3(-a[1].z, 0, a[1].x)
+	return a[0] + nv * v + Vector3(0, y, 0)
+
+## a sign hung from the ceiling on two rods: a dark box + the atlas face(s) on either side (front: n, back: −n)
+func _hang(cells: Dictionary, signs: Array, c: Vector3, n: Vector3, w: float, h: float, front: Array, back: Array, top_y: float) -> void:
+	var x := Vector3.UP.cross(n).normalized(); var bas := Basis(x, Vector3.UP, n)
+	_wbox(cells, c, bas, Vector3(w + 0.06, h + 0.06, 0.07), Color(0.06, 0.06, 0.06), "dark", false)
+	for sg in [-1.0, 1.0]:
+		var rp: Vector3 = c + x * sg * (w * 0.38); var rl := top_y - (c.y + h * 0.5)
+		if rl > 0.05: _wbox(cells, rp + Vector3(0, h * 0.5 + rl * 0.5, 0), bas, Vector3(0.025, rl, 0.025), Color(0.2, 0.2, 0.2), "dark", false)
+	_q(signs, c + n * 0.037, n, w, h, front)
+	if not back.is_empty(): _q(signs, c - n * 0.037, -n, w, h, back)
+
+func _dress(i: int, cells: Dictionary, hw: float, plats: Array, edges: Array, isl: bool, py: float, ue: float) -> void:
+	var st: Dictionary = stations[i]; var s0: float = st.s; var city: String = st.city
+	var a0 := at(s0); var O: Vector3 = a0[0]; var du: Vector3 = a0[1]
+	var hole: Array = st.plan.hole
+	var rnd := RandomNumberGenerator.new(); rnd.seed = hash(city)
+	var signs := []; var grime := []
+	var nst := {"tablets": 0, "name_signs": 0, "plates": 0, "hanging": 0, "benches": 0, "grime": 0}
+	# the MOSAIC TABLETS in the band + the black NAME SIGNS between them, on both outer walls facing the platforms
+	for sg in [-1.0, 1.0]:
+		for kk in [-2, -1, 0, 1, 2]:
+			var u: float = kk * 22.0
+			var a := at(s0 + u); var nv := Vector3(-a[1].z, 0, a[1].x)
+			_q(signs, a[0] + nv * sg * (hw - 0.036) + Vector3(0, py + 2.75, 0), -nv * sg, 2.6, 0.65, atlas_rect(city, "tablet")); nst.tablets += 1
+			if kk < 2:
+				var b := at(s0 + u + 11.0); var nb := Vector3(-b[1].z, 0, b[1].x)
+				_box(cells, s0, u + 11.0, sg * (hw - 0.02), py + 2.0, Vector3(3.3, 0.04, 0.44), Color(0.06, 0.06, 0.06), "dark", false)
+				_q(signs, b[0] + nb * sg * (hw - 0.042) + Vector3(0, py + 2.0, 0), -nb * sg, 3.2, 0.4, atlas_rect(city, "name")); nst.name_signs += 1
+	# NAME PLATES on the columns (both faces, toward the tracks)
+	for pl in st.get("plates", []):
+		var a := at(s0 + float(pl[0])); var nv := Vector3(-a[1].z, 0, a[1].x)
+		for sg in [-1.0, 1.0]:
+			var c: Vector3 = a[0] + nv * (float(pl[1]) + sg * (float(pl[2]) + 0.012)) + Vector3(0, py + 1.85, 0)
+			_wbox(cells, c, Basis(Vector3.UP.cross(nv * sg).normalized(), Vector3.UP, nv * sg), Vector3(0.6, 0.17, 0.02), Color(0.05, 0.05, 0.05), "dark", false)
+			_q(signs, c + nv * sg * 0.012, nv * sg, 0.56, 0.14, atlas_rect(city, "plate")); nst.plates += 1
+	# HANGING DIRECTION SIGNS (looking east you read where the eastbound goes) + EXIT over the platform stair's approach
+	var hv := [0.0] if isl else [-(TRACK_HS + EDGE_V + 2.6), TRACK_HS + EDGE_V + 2.6]
+	for v in hv:
+		for u0 in [-18.0, 18.0, -40.0, 40.0]:
+			var u: float = u0
+			if absf(v - float(st.plan.vc)) < 2.0 and u > hole[0] - 3.0 and u < hole[1] + 3.0: continue
+			var a := at(s0 + u); var nv := Vector3(-a[1].z, 0, a[1].x)
+			_hang(cells, signs, a[0] + nv * v + Vector3(0, py + 2.55, 0), -a[1], 2.4, 0.3, atlas_rect(city, "dir_e"), atlas_rect(city, "dir_w"), ROOF_H - 0.5)
+			nst.hanging += 1
+	var g := signf(float(st.plan.u_head) - float(st.plan.u_foot))
+	var ue_x: float = float(st.plan.u_foot) - g * 3.0
+	var ax := at(s0 + ue_x); var nvx := Vector3(-ax[1].z, 0, ax[1].x)
+	_hang(cells, signs, ax[0] + nvx * float(st.plan.vc) + Vector3(0, py + 2.55, 0), -ax[1] * g, 1.6, 0.4, atlas_rect(city, "exit"), [], ROOF_H - 0.5)
+	nst.hanging += 1
+	# BENCHES: wooden slats on dark steel ends, between the columns, facing a track (never on the arrival spots' line)
+	var bv := []
+	if isl: bv = [[-float(st.side) * 1.55, -float(st.side)]]
+	else: bv = [[-(hw - 0.45), 1.0], [hw - 0.45, -1.0]]
+	for b in bv:
+		for kb in [3, 7, 11, 15, 19, 23]:
+			var u: float = -ue + 4.5 * (kb + 0.5)
+			if u > hole[0] - 3.0 and u < hole[1] + 3.0 and absf(float(b[0]) - float(st.plan.vc)) < 2.6: continue
+			var a := at(s0 + u); var nv := Vector3(-a[1].z, 0, a[1].x)
+			_bench(cells, a[0] + nv * float(b[0]) + Vector3(0, py, 0), nv * float(b[1]))
+			nst.benches += 1; st.get_or_add("bench_at", []).append(a[0] + nv * float(b[0]) + Vector3(0, py, 0))
+	# GRIME: leaks down the walls from the ceiling, gum + dirt on the platform, brake dust between the rails
+	for sg in [-1.0, 1.0]:
+		var u := -ue + 1.5
+		while u < ue - 1.5:
+			var w := rnd.randf_range(1.0, 2.6); var hgt := rnd.randf_range(1.0, 2.2)
+			var a := at(s0 + u); var nv := Vector3(-a[1].z, 0, a[1].x)
+			_q(grime, a[0] + nv * sg * (hw - 0.045) + Vector3(0, ROOF_H - 0.02 - hgt * 0.5, 0), -nv * sg, w, hgt,
+				[rnd.randf_range(0.0, 0.3), 0.0, 0.2, 1.0], Color(1, 1, 1, rnd.randf_range(0.45, 0.9)))
+			nst.grime += 1
+			u += rnd.randf_range(2.5, 7.0)
+	for p in plats:
+		for k in 26:
+			var u := rnd.randf_range(-ue + 2.0, ue - 2.0); var v := rnd.randf_range(float(p[0]) + 0.8, float(p[1]) - 0.8)
+			var a := at(s0 + u); var nv := Vector3(-a[1].z, 0, a[1].x); var sz := rnd.randf_range(0.8, 1.6)
+			_q(grime, a[0] + nv * v + Vector3(0, py + 0.003, 0), Vector3.UP, sz, sz, [0.5 + rnd.randf_range(0.0, 0.3), rnd.randf_range(0.0, 0.7), 0.15, 0.3],
+				Color(1, 1, 1, 0.75), a[1].rotated(Vector3.UP, rnd.randf() * TAU))
+			nst.grime += 1
+	for e in edges:                                                   # (worn + dirty where people wait, inside the strip)
+		var u := -ue + 2.0
+		while u < ue - 2.0:
+			var a := at(s0 + u + 2.0); var nv := Vector3(-a[1].z, 0, a[1].x)
+			_q(grime, a[0] + nv * (float(e[0]) + float(e[1]) * 0.95) + Vector3(0, py + 0.002, 0), Vector3.UP, 0.7, 4.2, DUST, Color(1, 1, 1, 0.3), a[1])
+			u += 4.0; nst.grime += 1
+	for ln in [-1.0, 1.0]:
+		var u := -ue
+		while u < ue:
+			var a := at(s0 + u + 3.0); var nv := Vector3(-a[1].z, 0, a[1].x)
+			_q(grime, a[0] + nv * (ln * hs(s0 + u + 3.0)) + Vector3(0, -0.195, 0), Vector3.UP, 1.3, 6.1, DUST, Color(1, 1, 1, 0.85), a[1])
+			u += 6.0; nst.grime += 1
+	if DisplayServer.get_name() != "headless":                       # (the server never loads the textures)
+		_quad_node(signs, O, sign_mat(), "Signs_" + city)
+		_quad_node(grime, O, grime_mat(), "Grime_" + city)
+	for k in nst: stats["%s_%s" % [k, city]] = nst[k]
+
+## (subway-1105) PREWARM: one 1 cm piece of every material the line draws, built by the SAME mesh builders (same vertex
+## formats), drawn 0.6 m ahead of the camera for 1.5 s at boot (behind the loading cover) — the station's pipelines exist
+## before anyone walks in. Bootprobe (CLEAN_CACHE, tour_subway): the look pass's signs/grime/wood were 4 compiles + a
+## 622 ms first-arrival frame without it.
+var _prewarm: Node3D
+var _pw_t := 0.0
+var prewarm_done := false
+func _prewarm_build() -> void:
+	# (prewarmfix-1125) hidden until a camera exists (it was built at the world origin), then ~1 px on the first-person layer
+	_prewarm = Node3D.new(); _prewarm.name = "SubwayPrewarm"; _prewarm.top_level = true; _prewarm.visible = false; add_child(_prewarm)
+	var tiny := [[Transform3D(Basis.from_scale(Vector3.ONE * 0.01), Vector3.ZERO), WHITE]]
+	for kind in TEX:
+		var mi := MeshInstance3D.new(); mi.mesh = _uv_mesh(tiny, Vector3.ZERO); mi.material_override = smat(kind); _prewarm.add_child(mi)
+	for kind in ["rail", "concrete"]:
+		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = K.mesh("box"); mm.instance_count = 1
+		mm.set_instance_transform(0, Transform3D(Basis.from_scale(Vector3.ONE * 0.01), Vector3.ZERO))
+		var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm; mmi.material_override = smat(kind, true); _prewarm.add_child(mmi)
+	for kind in ["car", "neon"]:
+		var mk := MeshInstance3D.new(); mk.mesh = K.boxes_mesh(tiny); mk.material_override = K.mat(kind); _prewarm.add_child(mk)
+	var q := []; _q(q, Vector3.ZERO, Vector3.BACK, 0.01, 0.01, [0.0, 0.0, 0.01, 0.01])
+	for m in [sign_mat(), grime_mat()]:
+		var mq := MeshInstance3D.new(); mq.mesh = _quad_mesh(q, Vector3.ZERO); mq.material_override = m; _prewarm.add_child(mq)
+	for c in _prewarm.get_children(): (c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _prewarm_tick(dt: float) -> void:
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam == null: return
+	_prewarm.global_transform = FxWarm.warm_xform(cam, FxWarm.TINY)
+	if not _prewarm.visible: FxWarm.pin(_prewarm, FxWarm.warm_layer(cam)); _prewarm.visible = true
+	_pw_t += dt
+	if _pw_t > 1.5: _prewarm.queue_free(); _prewarm = null; prewarm_done = true
+
+## a wooden slat bench (NYC: oak slats on cast ends), its seat at 0.45 m, facing n — one collider
+func _bench(cells: Dictionary, base: Vector3, n: Vector3) -> void:
+	var x := Vector3.UP.cross(n).normalized(); var bas := Basis(x, Vector3.UP, n)
+	var L := 2.2
+	for k in 3: _wbox(cells, base + n * (0.13 - k * 0.12) + Vector3(0, 0.45, 0), bas, Vector3(L, 0.035, 0.1), Color(0.95, 0.9, 0.85), "wood", false)
+	for k in 2:
+		var bb := Basis(x, Vector3.UP, n).rotated(x, -0.18)
+		_wbox(cells, base - n * 0.2 + Vector3(0, 0.62 + k * 0.16, 0), bb, Vector3(L, 0.1, 0.03), Color(0.95, 0.9, 0.85), "wood", false)
+	for sg in [-1.0, 1.0]:
+		_wbox(cells, base + x * sg * (L * 0.5 - 0.15) + Vector3(0, 0.38, 0) - n * 0.03, bas, Vector3(0.06, 0.76, 0.42), Color(0.12, 0.12, 0.12), "dark", false)
+	_wbox(cells, base + Vector3(0, 0.42, 0) - n * 0.03, bas, Vector3(L, 0.84, 0.44), WHITE, "", true)
+
+## FARE CONTROL across the passage near the platform stair: stainless cabinets, 3-arm turnstiles (the arm turns: no
+## collider) + OMNY readers, the wide AutoGate aisle in the middle — the walk route goes through it
+func _fare(cells: Dictionary, st: Dictionary) -> void:
+	var route: Array = st.route
+	if route.size() < 2: return
+	var R := PASS_W * 0.5 + 0.2
+	for k in range(route.size() - 2, -1, -1):
+		var p: Vector3 = route[k]; var q: Vector3 = route[k + 1]
+		var f := (q - p).normalized(); var L := p.distance_to(q) - 2.0 * R
+		if L < 2.0: continue
+		var c := (p + q) * 0.5; var x := Vector3.UP.cross(f).normalized(); var bas := Basis(x, Vector3.UP, f)
+		for cab in [[-1.39, 0.22], [-0.6, 0.25], [0.6, 0.25], [1.39, 0.22]]:
+			var cc: Vector3 = c + x * float(cab[0]) + Vector3(0, 0.49, 0)
+			_wbox(cells, cc, bas, Vector3(float(cab[1]), 0.98, 1.1), Color(0.74, 0.75, 0.77), "car")   # (satin stainless: a textured metal reads BLACK underground — no sky to reflect)
+			_wbox(cells, cc + Vector3(0, 0.5, 0) - f * 0.3, bas, Vector3(0.12, 0.03, 0.16), Color(0.05, 0.05, 0.06), "dark", false)
+			_wbox(cells, cc + Vector3(0, 0.52, 0) - f * 0.3, bas, Vector3(0.08, 0.005, 0.1), Color(0.25, 0.55, 0.9), "neon", false)
+		for av in [-1.0, 1.0]:                                        # the turnstile arms (3-arm, one across the aisle)
+			var hub: Vector3 = c + x * av * 0.75 + Vector3(0, 0.88, 0)
+			_wbox(cells, hub + x * av * 0.25, bas, Vector3(0.5, 0.04, 0.04), Color(0.8, 0.8, 0.82), "car", false)
+			_wbox(cells, hub, bas, Vector3(0.09, 0.09, 0.09), Color(0.7, 0.7, 0.72), "car", false)
+		var signs := []                                               # over the line: "↓ To Trains" in, "↑ Exit Street" out
+		_hang(cells, signs, c - f * 0.9 + Vector3(0, 2.2, 0), -f, 1.4, 0.35, atlas_rect(st.city, "trains"), atlas_rect(st.city, "exit"), PASS_H + c.y)
+		if DisplayServer.get_name() != "headless": _quad_node(signs, c, sign_mat(), "FareSigns_" + str(st.city))
+		stats["fare_" + str(st.city)] = 4; st.fare_at = [c, x, f]
+		return
 
 ## stairs: steps (solid-looking, visual), ONE ramp collider through their nosings, side walls. Frame: head at h (world, on
 ## the upper floor's edge), descending along f; `n` risers from y_top to y_bot; across = f × up.
@@ -895,6 +1173,7 @@ func _entrance(i: int, cells: Dictionary) -> void:
 		conns[k].append([dd, PASS_W * 0.5]); conns[k + 1].append([-dd, PASS_W * 0.5])
 		_tube(cells, route[k] + dd * R, route[k + 1] - dd * R, S)
 	for k in route.size(): _room(cells, route[k], conns[k], S)
+	_fare(cells, st)
 
 ## a passage tube from p to q (floor y): floor, tiled walls, ceiling, a light strip (+ a lamp every 12 m)
 func _tube(cells: Dictionary, p: Vector3, q: Vector3, S: Dictionary) -> void:
@@ -902,7 +1181,7 @@ func _tube(cells: Dictionary, p: Vector3, q: Vector3, S: Dictionary) -> void:
 	if L < 0.05: return
 	var f := (q - p) / L; var x := Vector3.UP.cross(f).normalized(); var bas := Basis(x, Vector3.UP, f)
 	var c := (p + q) * 0.5
-	_wbox(cells, c + Vector3(0, -0.1, 0), bas, Vector3(PASS_W + 0.6, 0.2, L + 0.02), WHITE, S.floor)
+	_wbox(cells, c + Vector3(0, -0.1, 0), bas, Vector3(PASS_W + 0.6, 0.2, L + 0.02), S.get("ftint", WHITE), S.floor)
 	_wbox(cells, c + Vector3(0, PASS_H + 0.1, 0), bas, Vector3(PASS_W + 0.6, 0.2, L + 0.02), Color(0.82, 0.81, 0.79), "concrete")
 	for sg in [-1.0, 1.0]:
 		_wbox(cells, c + x * sg * (PASS_W * 0.5 + 0.15) + Vector3(0, PASS_H * 0.5, 0), bas, Vector3(0.3, PASS_H, L + 0.02), S.wall, "tile")
@@ -916,7 +1195,7 @@ func _tube(cells: Dictionary, p: Vector3, q: Vector3, S: Dictionary) -> void:
 func _room(cells: Dictionary, c: Vector3, conn: Array, S: Dictionary) -> void:
 	var R := PASS_W * 0.5 + 0.2
 	var f: Vector3 = conn[0][0]; var x := Vector3.UP.cross(f).normalized(); var bas := Basis(x, Vector3.UP, f)
-	_wbox(cells, c + Vector3(0, -0.1, 0), bas, Vector3(2 * R, 0.2, 2 * R), WHITE, S.floor)              # (exactly the room: it must not
+	_wbox(cells, c + Vector3(0, -0.1, 0), bas, Vector3(2 * R, 0.2, 2 * R), S.get("ftint", WHITE), S.floor)              # (exactly the room: it must not
 	_wbox(cells, c + Vector3(0, PASS_H + 0.1, 0), bas, Vector3(2 * R + 0.6, 0.2, 2 * R + 0.6), Color(0.82, 0.81, 0.79), "concrete")   #  overhang a stair)
 	for n in [f, -f, x, -x]:
 		var t := Vector3.UP.cross(n).normalized()                    # (along this side)
@@ -936,6 +1215,38 @@ func _lamp(p: Vector3, rng: float, e: float) -> void:
 
 ## the street level at the kiosk (a sidewalk: the kerb 0.15 + the grass's 1 cm — city2.gd)
 func ground_y(_i: int) -> float: return 0.16
+
+## (undercull-1112) p (world) is DOWN in the line: below −1 m over its footprint (tunnels, stations, passages, stairs)
+func under_at(p: Vector3) -> bool:
+	return p.y < -1.0 and _foot.has(Vector2i(floori(p.x / FOOT), floori(p.z / FOOT)))
+
+func _foot_disc(c: Vector3, r: float) -> void:
+	var n := int(ceil(r / FOOT))
+	var k0 := Vector2i(floori(c.x / FOOT), floori(c.z / FOOT))
+	for dx in range(-n, n + 1):
+		for dz in range(-n, n + 1):
+			var k := k0 + Vector2i(dx, dz)
+			if Vector2((k.x + 0.5) * FOOT - c.x, (k.y + 0.5) * FOOT - c.z).length() <= r + FOOT * 0.75: _foot[k] = true
+
+func _foot_seg(a: Vector3, b: Vector3, r: float) -> void:
+	var n := maxi(1, int(ceil(a.distance_to(b) / 2.0)))
+	for j in n + 1: _foot_disc(a.lerp(b, float(j) / n), r)
+
+## the footprint: every centreline point (tunnel + flares), each station's box, its passage route, its street stair
+func _footprint() -> void:
+	_foot.clear()
+	for i in range(0, pts.size(), 2): _foot_disc(pts[i], WALL_V + TRACK_HS + 3.0)
+	for st in stations:
+		var a := at(float(st.s)); var O: Vector3 = a[0]; var du: Vector3 = a[1]
+		var hw := _half_w(st) + 4.0
+		var nv := Vector3(-du.z, 0, du.x)
+		var u := -PLAT_L * 0.5 - 6.0
+		while u <= PLAT_L * 0.5 + 6.0:
+			_foot_seg(O + du * u - nv * hw, O + du * u + nv * hw, 2.0); u += 3.0
+		var route: Array = st.get("route", [])
+		for j in route.size() - 1: _foot_seg(route[j], route[j + 1], PASS_W + 2.0)
+		for sr in st.stairs:
+			_foot_seg((sr.c as Vector3) - (sr.d as Vector3) * OPEN_L, (sr.c as Vector3) + (sr.d as Vector3) * (OPEN_L + 4.0), 3.0)
 
 ## the street openings near p (horizontal, m) — destinations.gd keeps the city above drawn while you're in a stair shaft
 ## or its passage mouth and can look up and out
@@ -1193,6 +1504,7 @@ var _tick := 0
 var _board_t := 0.0
 func _physics_process(dt: float) -> void:
 	_tick += 1
+	if _prewarm: _prewarm_tick(dt)
 	if not K.frozen:
 		for tr in TRAINS:
 			if _tick % K.mover_every(cars[tr * CARS + 1]) == 0: _apply_train(K.now(), tr)
@@ -1264,36 +1576,63 @@ func _punches(dt: float) -> void:
 	var near := []
 	for idx in cars.size():
 		if (cars[idx] as Node3D).global_position.distance_to(cam.global_position) < 14.0: near.append(idx)
-	if near.is_empty(): _hand_prev.clear(); return
+	if near.is_empty(): _hand_keep({}); return
 	var net := get_node_or_null("/root/Net")                     # (by path: a bare SceneTree test has no autoloads)
 	var me = net.world.player if net and net.world else null
 	if me == null: return
 	var br := get_node_or_null("/root/Breaks")
-	for h in me.find_children("CollisionHand", "", true, false):
+	var seen := {}
+	for h in _hands_of(me):
 		if not (h is Node3D): continue
 		var hp: Vector3 = (h as Node3D).global_position
 		for idx in near:
 			var g: Node3D = glass[idx]
 			var lp := g.global_transform.affine_inverse() * hp
 			var key := "%d_%d" % [h.get_instance_id(), idx]
-			var prev = _hand_prev.get(key)
-			_hand_prev[key] = lp
-			if prev == null: continue
-			var lv: Vector3 = (lp - (prev as Vector3)) / dt                 # (car-relative: the car's own motion drops out)
-			# the speed TOWARD the side wall's plane, kept as the peak of the last ~0.1 s: the glass stops the collision hand,
-			# so by the frame it touches, its own speed is already gone
-			var sx := signf(lp.x) if absf(lp.x) > 0.01 else 1.0
-			var vn_now := -lv.x * signf(lp.x - sx * (CAR_WALL + 0.05)) if absf(absf(lp.x) - CAR_WALL - 0.05) > 0.005 else absf(lv.x)
-			var hist: Array = _hand_v.get(key, [])
-			hist.push_back(vn_now)
-			if hist.size() > 9: hist.pop_front()
-			_hand_v[key] = hist
+			seen[key] = true
+			var vn := _hand_peak(key, lp, dt)
+			if vn < 0.0: continue
 			var pid := pane_at(idx, lp)
 			if pid < 0 or Time.get_ticks_msec() < int(_hand_cool.get(key, 0)): continue
-			var vn: float = hist.max()
 			if vn < 2.0: continue
 			_hand_cool[key] = Time.get_ticks_msec() + 300
 			if br: br.pane_punch(g, pid, hp, vn)
+	_hand_keep(seen)
+
+## one hand × car sample: its speed toward the side wall, as the peak of the last ~0.1 s (-1 = no previous sample yet).
+## (bp-world-1116) only samples from the PREVIOUS tick count: _hand_keep drops every key not seen this tick, so a hand
+## that left the 14 m ring (or a car that left it while another stayed) starts fresh — before, its old ~0.1 s of speeds
+## (or a seconds-old position divided by one tick's dt) stayed and a STILL hand resting on a pane shattered it.
+func _hand_peak(key: String, lp: Vector3, dt: float) -> float:
+	var prev = _hand_prev.get(key)
+	_hand_prev[key] = lp
+	if prev == null: _hand_v.erase(key); return -1.0
+	var lv: Vector3 = (lp - (prev as Vector3)) / dt                 # (car-relative: the car's own motion drops out)
+	# the speed TOWARD the side wall's plane, kept as the peak of the last ~0.1 s: the glass stops the collision hand,
+	# so by the frame it touches, its own speed is already gone
+	var sx := signf(lp.x) if absf(lp.x) > 0.01 else 1.0
+	var vn_now := -lv.x * signf(lp.x - sx * (CAR_WALL + 0.05)) if absf(absf(lp.x) - CAR_WALL - 0.05) > 0.005 else absf(lv.x)
+	var hist: Array = _hand_v.get(key, [])
+	hist.push_back(vn_now)
+	if hist.size() > 9: hist.pop_front()
+	_hand_v[key] = hist
+	return hist.max()
+
+## (bp-world-1116) the local player's collision hands, CACHED: a find_children over the whole rig ran every physics tick
+## while any train car was within 14 m. Re-searched when the player changes or a cached hand is gone (rig rebuilt).
+var _hands_for := 0                       ## the player's instance id the cache is for
+var _hands: Array = []
+func _hands_of(me: Node) -> Array:
+	var stale := _hands_for != me.get_instance_id() or _hands.is_empty()
+	for h in _hands: if not is_instance_valid(h): stale = true
+	if stale:
+		_hands_for = me.get_instance_id(); _hands = me.find_children("CollisionHand", "", true, false)
+	return _hands
+
+## forget every hand × car pair not sampled this tick (their history would be stale next time)
+func _hand_keep(seen: Dictionary) -> void:
+	for k in _hand_prev.keys(): if not seen.has(k): _hand_prev.erase(k)
+	for k in _hand_v.keys(): if not seen.has(k): _hand_v.erase(k)
 
 ## TESTS (offline bot, harness/tempered.py via the "call" command): hold every train still at clock moment t (or let them
 ## run again); the first dwell moment (+8 s, doors open) at a station; a window's world centre, outward normal, state
@@ -1336,7 +1675,7 @@ static func underground_env(env: Environment, on: bool) -> void:
 		_env_saved.clear()
 
 func _label(t: String, size: int, col: Color) -> Label3D:
-	var lb := Label3D.new(); lb.text = t; lb.pixel_size = 0.01; lb.font_size = size; lb.outline_size = 8; lb.modulate = col
+	var lb := Label3D.new(); lb.text = t; lb.pixel_size = 0.01; lb.font_size = size; lb.outline_size = 8; lb.modulate = col; TextBoard.board(lb)
 	lb.visibility_range_end = VIS
 	return lb
 

@@ -2,7 +2,7 @@ extends "res://scripts/prop.gd"
 ## COMPACT ROBOT LASER (Zeke's Meshy model, 10-24 round 3) — and the LASER PHYSICS + HEAT for every copy of it (the
 ## grabbable prop here, and my own pistol on top of my eye: iris_body.gd / rig_iris.gd use the static parts below).
 ## Pull the TRIGGER while holding it (VR: your trigger = XR Tools' action; desktop: left click): SEMI-AUTO — one shot per
-## pull. Its bottom RAIL is a PLUG (meta plug_tag "mount") so it snaps onto any socket.gd with tag "mount".
+## pull. (fix9cguns, Zeke 11-12 + 11-26) it hangs on the armory's FUTURISTIC rack: AURELION's first prototype, beside the LP-1.
 ##
 ## ═══ THE BEAM (Zeke 10-25: "the physics for it as a beam, the drop it would have, and how long it can go without
 ## dissipating") ═══
@@ -50,6 +50,8 @@ const COOL_K := 0.6204
 const VENT_S := 10.0
 const BEAM_COLOR := Color(0.35, 0.85, 1.0)
 
+## (fix9cguns) the block under the body = the pistol grip (was training.gd's; the gun hangs on the armory's FUTURISTIC rack now)
+const GRIPS := [{"at": Vector3(0, -0.077, 0.033), "curl": Vector2(0.95, 0.85), "reach": 0.14, "pose": "pistol"}]
 static func energy_at(d: float) -> float: return exp(-ALPHA * d) if d <= MAX_RANGE else 0.0
 static func spot_radius(d: float) -> float: return W0 + THETA * d
 ## energy a target of radius r actually catches at distance d (the spot may be bigger than it)
@@ -123,6 +125,9 @@ static func build_gauge(parent: Node3D) -> Dictionary:
 	var rm := StandardMaterial3D.new(); rm.albedo_color = Color(0.12, 0.12, 0.13); rm.metallic = 0.9; rm.roughness = 0.35
 	rm.emission_enabled = true; rm.emission = Color(1.0, 0.25, 0.05); rm.emission_energy_multiplier = 0.0
 	ring.material_override = rm; root.add_child(ring); ring.add_to_group("decor"); g.ring = rm
+	# (integ5-1108, renderbudget temple_centre_n) 12 cm-sized draws: only read up close — drawn within 6 m (the armory's LABEL_RANGE)
+	for gm in root.get_children():
+		if gm is GeometryInstance3D: (gm as GeometryInstance3D).visibility_range_end = 6.0; (gm as GeometryInstance3D).visibility_range_end_margin = 0.5
 	if DisplayServer.get_name() != "headless":
 		var st := GPUParticles3D.new(); st.amount = 40; st.lifetime = 1.1; st.emitting = false; st.local_coords = false
 		var pm := ParticleProcessMaterial.new(); pm.direction = Vector3(0, 1, 0); pm.spread = 25.0
@@ -280,6 +285,8 @@ static func _crack_stream() -> AudioStreamWAV:
 	return _crack
 
 ## the shot's two sounds (works headless too: tests read them). Returns [muzzle player, hit player or null].
+## (fix9cguns, list: Deploy 9C) the muzzle sound is the synthesized CHIRP again (_pew_stream) — Zeke 11-12: "my favorite … like a loud
+## chirping bird"; 7B (2d430ab3) had swapped in a real recording and he asked for it back 11-26. Pinned: harness laser_keep_unit.
 static func shot_sfx(parent: Node, from: Vector3, to: Vector3, hit: bool) -> Array:
 	if parent == null or not parent.is_inside_tree(): return []
 	var out := []
@@ -349,6 +356,8 @@ var _flash: OmniLight3D
 
 func _ready() -> void:
 	super._ready()
+	set_meta("weapon", true)                     # (co-op step 6 R2) co-holdable; taking it from its first holder needs 2× force
+	set_meta("blunt", "gun")                     # (damage6a-1114) a pistol-whip club (damage.gd BLUNT)
 	action_pressed.connect(func(_p): use())
 	_flash = OmniLight3D.new(); _flash.light_color = BEAM_COLOR; _flash.omni_range = 2.5; _flash.light_energy = 0.0
 	_flash.shadow_enabled = false; _flash.position = MUZZLE + Vector3(0, 0, -0.03); add_child(_flash)

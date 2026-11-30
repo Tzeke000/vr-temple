@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bfrtabeldu4yc"
-path="res://.godot/imported/rail_albedo.jpg-8dff59f89c1ee7e89ba1ebcfb8e9e62b.ctex"
+path.s3tc="res://.godot/imported/rail_albedo.jpg-8dff59f89c1ee7e89ba1ebcfb8e9e62b.s3tc.ctex"
+path.etc2="res://.godot/imported/rail_albedo.jpg-8dff59f89c1ee7e89ba1ebcfb8e9e62b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/rail_albedo.jpg"
-dest_files=["res://.godot/imported/rail_albedo.jpg-8dff59f89c1ee7e89ba1ebcfb8e9e62b.ctex"]
+dest_files=["res://.godot/imported/rail_albedo.jpg-8dff59f89c1ee7e89ba1ebcfb8e9e62b.s3tc.ctex", "res://.godot/imported/rail_albedo.jpg-8dff59f89c1ee7e89ba1ebcfb8e9e62b.etc2.ctex"]
 
 [params]
 

@@ -1,0 +1,14 @@
+{
+  "_doc": "d7a-calib-1115: OpenXR interaction profile -> controller name + floor_offset_m = the tracked controller pose's height above the floor when it rests on the floor (lowest point touching). null = not measured yet (the game uses 0.05 and logs a request to measure). Quest values = the 10-29 Touch constant (CTRL_ON_FLOOR_M), to be re-checked in the headset. Fill the others the first time someone joins with one (log line '[floor] unmeasured controller').",
+  "profiles": {
+    "/interaction_profiles/meta/touch_controller_plus": {"name": "Meta Quest 3 Touch Plus", "floor_offset_m": 0.05},
+    "/interaction_profiles/meta/touch_controller_quest_2": {"name": "Meta Quest 2 Touch", "floor_offset_m": 0.05},
+    "/interaction_profiles/oculus/touch_controller": {"name": "Oculus/Meta Touch (often a Quest under SteamVR)", "floor_offset_m": 0.05},
+    "/interaction_profiles/meta/touch_pro_controller": {"name": "Meta Quest Touch Pro", "floor_offset_m": null},
+    "/interaction_profiles/valve/index_controller": {"name": "Valve Index", "floor_offset_m": null},
+    "/interaction_profiles/htc/vive_controller": {"name": "HTC Vive wand", "floor_offset_m": null},
+    "/interaction_profiles/microsoft/motion_controller": {"name": "Windows Mixed Reality", "floor_offset_m": null},
+    "/interaction_profiles/bytedance/pico4_controller": {"name": "Pico 4", "floor_offset_m": null},
+    "/interaction_profiles/khr/generic_controller": {"name": "Generic controller", "floor_offset_m": null}
+  }
+}

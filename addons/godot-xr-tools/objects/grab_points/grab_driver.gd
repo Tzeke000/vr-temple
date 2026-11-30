@@ -61,7 +61,7 @@ func _physics_process(delta : float) -> void:
 
 			# Calculate the from and to vectors in primary-local space
 			var secondary_from := destination * secondary.transform.origin
-			var secondary_to := primary.by.to_local(secondary.by.global_position)
+			var secondary_to := primary.by.to_local(secondary.by.global_transform * secondary.aim_off)   # (LUMEN guns8e5) aim_off 0 = the hand
 
 			# Build shortest arc
 			secondary_from = secondary_from.normalized()

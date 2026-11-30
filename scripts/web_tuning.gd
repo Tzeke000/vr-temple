@@ -15,8 +15,8 @@ extends Resource
 ## must be slower than a punch. A fist that was ALREADY clenched when it arrived hits, it never grabs.
 @export var tgrab_window_s := 0.25
 @export var tgrab_max_mps := 1.5         ## palm speed (relative to my head) above this = a strike, not a grab (a reach-and-grab is < ~1 m/s)
-@export var grip_on := 0.8
-@export var grip_off := 0.5
+@export var grip_on := 0.8               ## (grabrule-1114) UNUSED by the web now — its grip is the game's one grab rule
+@export var grip_off := 0.5              ##   (FingerMap.grab_band / rig_xr.grab_held); kept for old tuning files
 @export var double_tap_s := 0.4          ## the window for grip / B / Y double taps
 @export var size_cycle_s := 0.8          ## double-grip-and-HOLD: normal → large → XL every this long (release = select only)
 ## SIZE BUZZES (Zeke 10-29: "too quick to tell apart"): normal / large / XL = 1 / 2 / 3 pulses. They were 30 ms buzzes 60 ms
@@ -36,7 +36,19 @@ extends Resource
 @export_group("Reel and yank")
 @export var reel_deadzone := 0.12        ## thumbstick Y below this = hold the length
 @export var reel_curve := 1.6            ## response exponent (20 % stick ≈ 0.2 m/s, 100 % = reel_max)
-@export var reel_max_mps := 9.0          ## full stick reel speed (in and out)
+## FULL-STICK REEL SCALES WITH YOUR BODY (Zeke 11-09, VR-243): "~8 m/s at a 70 kg body (150 lb) = the AVERAGE, not a ceiling;
+## lighter reels faster, heavier slower, stronger reels a heavy body faster". reel_max_for(kg, strength):
+##   reel_avg × (reel_ref_kg / kg)  ← the load: the same pull moves a heavier body slower (a = F / m)
+##            × (kg / reel_ref_kg)^⅔ × strength  ← the pull: muscle force ∝ mass^⅔ × the Strength setting — the SAME law
+##              strength.gd uses for lifting, normalised to the 70 kg average so the average body at Strength 1 gets exactly 8
+##   = reel_avg × (reel_ref_kg / kg)^⅓ × strength, clamped to [reel_floor_mps, reel_cap_mps]. Tiredness (Strength.fatigue_k)
+##   comes in through `strength`. 50 kg ≈ 8.9 · 80 kg ≈ 7.65 · 120 kg ≈ 6.7 m/s at Strength 1. The stick CURVE is unchanged.
+@export var reel_avg_mps := 8.0          ## full stick at the reference body, Strength 1
+@export var reel_ref_kg := 70.0          ## the average body (150 lb)
+@export var reel_cap_mps := 10.8         ## never faster: = web_sling MAX_PULL_IN (12) × 0.9, the most the rope shortens per step
+                                         ## (web_sling clamps len ≥ distance − MAX_PULL_IN·dt·0.9) — past it the reel would ask
+                                         ## for speed the rope never delivers (the rope just sits stretched)
+@export var reel_floor_mps := 2.5        ## a very heavy / weak body still reels — slowly (≈ a brisk climb)
 @export var pull_dead_mps := 0.8         ## hand speed back along the strand (relative to the HEADSET) below this = just your arm
 @export var pull_gain := 7.0             ## every 1 m/s of pull above the dead zone = this many m/s of launch…
 @export var fling_max_mps := 22.0        ## …capped (Project Demigod's zip tops out ~15 m/s, ×1.25 in slow-mo)
@@ -107,11 +119,17 @@ static func get_tuning() -> Resource:
 		if _t == null: _t = load("res://scripts/web_tuning.gd").new()
 	return _t
 
-## the curved analog reel: thumbstick y (−1 … 1) → m/s (+ = reel IN)
-func reel_rate(y: float) -> float:
+## full-stick reel speed (m/s) for a body of `kg` at `strength` (the Strength setting × tiredness) — see reel_avg_mps
+func reel_max_for(kg: float, strength: float) -> float:
+	var m: float = maxf(kg, 1.0)
+	return clampf(reel_avg_mps * (reel_ref_kg / m) * pow(m / reel_ref_kg, 2.0 / 3.0) * maxf(strength, 0.0), reel_floor_mps, reel_cap_mps)
+
+## the curved analog reel: thumbstick y (−1 … 1) → m/s (+ = reel IN); `max_mps` = this body's full stick (reel_max_for)
+func reel_rate(y: float, max_mps: float = -1.0) -> float:
 	var a: float = abs(y)
 	if a < reel_deadzone: return 0.0
-	return sign(y) * pow((a - reel_deadzone) / (1.0 - reel_deadzone), reel_curve) * reel_max_mps
+	if max_mps < 0.0: max_mps = reel_avg_mps
+	return sign(y) * pow((a - reel_deadzone) / (1.0 - reel_deadzone), reel_curve) * max_mps
 
 func fling_speed(pull_mps: float) -> float:
 	return clamp((pull_mps - pull_dead_mps) * pull_gain, 0.0, fling_max_mps)

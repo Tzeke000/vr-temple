@@ -1,0 +1,282 @@
+{
+ "files": {
+  "sport_idle.ogg": {
+   "loop": true,
+   "rpm": 1300,
+   "duration_s": 2.392,
+   "sources": [
+    {
+     "title": "KawasakiZX6RStart.wav",
+     "author": "Sclolex",
+     "url": "https://freesound.org/people/Sclolex/sounds/211668/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Turbine Loop",
+     "author": "Jakegwizdak",
+     "url": "https://freesound.org/people/Jakegwizdak/sounds/565492/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "sport_high.ogg": {
+   "loop": true,
+   "rpm": 7800,
+   "duration_s": 1.997,
+   "sources": [
+    {
+     "title": "motorbike hornet 600 onboard.clip 0005.N3.F.wav",
+     "author": "martian",
+     "url": "https://freesound.org/people/martian/sounds/181161/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Turbine Loop",
+     "author": "Jakegwizdak",
+     "url": "https://freesound.org/people/Jakegwizdak/sounds/565492/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Sci-Fi Engine Seamless Loop",
+     "author": "qubodup",
+     "url": "https://freesound.org/people/qubodup/sounds/858707/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "cruiser_idle.ogg": {
+   "loop": true,
+   "rpm": 1000,
+   "duration_s": 2.995,
+   "sources": [
+    {
+     "title": "Harley 2016 street bob idle and rev",
+     "author": "lupole",
+     "url": "https://freesound.org/people/lupole/sounds/351281/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Sci Fi Drone Engine Loop",
+     "author": "steaq",
+     "url": "https://freesound.org/people/steaq/sounds/509249/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "cruiser_high.ogg": {
+   "loop": true,
+   "rpm": 3600,
+   "duration_s": 2.485,
+   "sources": [
+    {
+     "title": "Harley Davidson Sportster - Idling with Engine Revs",
+     "author": "demodave",
+     "url": "https://freesound.org/people/demodave/sounds/502690/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Sci Fi Drone Engine Loop",
+     "author": "steaq",
+     "url": "https://freesound.org/people/steaq/sounds/509249/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "street_idle.ogg": {
+   "loop": true,
+   "rpm": 1200,
+   "duration_s": 2.577,
+   "sources": [
+    {
+     "title": "Motorcycle Startup and Idle",
+     "author": "brucehep",
+     "url": "https://freesound.org/people/brucehep/sounds/724080/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Sci-Fi Engine Seamless Loop",
+     "author": "qubodup",
+     "url": "https://freesound.org/people/qubodup/sounds/858707/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Electric Scooter Loop.WAV",
+     "author": "pkri",
+     "url": "https://freesound.org/people/pkri/sounds/587511/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "street_high.ogg": {
+   "loop": true,
+   "rpm": 6800,
+   "duration_s": 2.183,
+   "sources": [
+    {
+     "title": "HarleyNitroDragBikeIdleRevs-7.wav",
+     "author": "Ears68",
+     "url": "https://freesound.org/people/Ears68/sounds/166101/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Sci-Fi Engine Seamless Loop",
+     "author": "qubodup",
+     "url": "https://freesound.org/people/qubodup/sounds/858707/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Electric Scooter Loop.WAV",
+     "author": "pkri",
+     "url": "https://freesound.org/people/pkri/sounds/587511/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "moped_idle.ogg": {
+   "loop": true,
+   "rpm": 1600,
+   "duration_s": 1.997,
+   "sources": [
+    {
+     "title": "Gilera Runner 2007 revs backfire cold idle",
+     "author": "lovretta",
+     "url": "https://freesound.org/people/lovretta/sounds/140384/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Electric Scooter",
+     "author": "IENBA",
+     "url": "https://freesound.org/people/IENBA/sounds/697379/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "moped_high.ogg": {
+   "loop": true,
+   "rpm": 5900,
+   "duration_s": 1.997,
+   "sources": [
+    {
+     "title": "Gilera Runner 2007 revs backfire cold idle",
+     "author": "lovretta",
+     "url": "https://freesound.org/people/lovretta/sounds/140384/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Electric Scooter",
+     "author": "IENBA",
+     "url": "https://freesound.org/people/IENBA/sounds/697379/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "skid.ogg": {
+   "loop": true,
+   "duration_s": 2.485,
+   "sources": [
+    {
+     "title": "Chrysler LHS tire squeal 04 (04-25-2009).wav",
+     "author": "audible-edge",
+     "url": "https://freesound.org/people/audible-edge/sounds/71739/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "shift.ogg": {
+   "loop": false,
+   "duration_s": 0.55,
+   "sources": [
+    {
+     "title": "gear select.wav",
+     "author": "greatsoundstube",
+     "url": "https://freesound.org/people/greatsoundstube/sounds/629324/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Motorcycle chain & gear box.mp3",
+     "author": "What4candles",
+     "url": "https://freesound.org/people/What4candles/sounds/449441/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "boost.ogg": {
+   "loop": false,
+   "duration_s": 1.805,
+   "sources": [
+    {
+     "title": "bass rumble - deepwhoosh 1",
+     "author": "Logicogonist",
+     "url": "https://freesound.org/people/Logicogonist/sounds/807976/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Rocket Launch Boost and Burning (Version A)",
+     "author": "TheLittleCrow",
+     "url": "https://freesound.org/people/TheLittleCrow/sounds/774245/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Turbine Loop",
+     "author": "Jakegwizdak",
+     "url": "https://freesound.org/people/Jakegwizdak/sounds/565492/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "crash.ogg": {
+   "loop": false,
+   "duration_s": 2.2,
+   "sources": [
+    {
+     "title": "Scrap metal dropping / crashing",
+     "author": "SamsterBirdies",
+     "url": "https://freesound.org/people/SamsterBirdies/sounds/587443/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Clank Car Crash Collision",
+     "author": "qubodup",
+     "url": "https://freesound.org/people/qubodup/sounds/151624/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Car Crash (with Glass)",
+     "author": "magnuswaker",
+     "url": "https://freesound.org/people/magnuswaker/sounds/592388/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "kickstand.ogg": {
+   "loop": false,
+   "duration_s": 0.787,
+   "sources": [
+    {
+     "title": "7-1 Motorcycle stand.wav",
+     "author": "16GPanskaMosnova_Lucie",
+     "url": "https://freesound.org/people/16GPanskaMosnova_Lucie/sounds/498799/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  },
+  "mount.ogg": {
+   "loop": false,
+   "duration_s": 1.197,
+   "sources": [
+    {
+     "title": "Car_Suspension_Creak.aif",
+     "author": "nmscher",
+     "url": "https://freesound.org/people/nmscher/sounds/86234/",
+     "licence": "CC0-1.0"
+    },
+    {
+     "title": "Leather Stress 1 (Short)",
+     "author": "Crinkem",
+     "url": "https://freesound.org/people/Crinkem/sounds/501015/",
+     "licence": "CC0-1.0"
+    }
+   ]
+  }
+ }
+}

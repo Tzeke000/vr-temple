@@ -77,6 +77,10 @@ var picked_up_object : Node3D = null
 var picked_up_ranged : bool = false
 var grip_pressed : bool = false
 
+## (LUMEN grabrule-1114, DK-48) when valid, this decides grab/release instead of the grip threshold: returns the held
+## state the game's ONE grab rule wants (rig_xr.grab_held — BONELAB: full squeeze to grab, about half to let go)
+var grip_rule : Callable
+
 # Private fields
 var _object_in_grab_area := Array()
 var _object_in_ranged_area := Array()
@@ -183,7 +187,15 @@ func _process(delta):
 
 	# Handle our grip
 	var grip_value = _controller.get_float(pickup_axis_action)
-	if (grip_pressed and grip_value < (_grip_threshold - 0.1)):
+	if grip_rule.is_valid():
+		var want : bool = grip_rule.call()
+		if grip_pressed and !want:
+			grip_pressed = false
+			_on_grip_release()
+		elif !grip_pressed and want:
+			grip_pressed = true
+			_on_grip_pressed()
+	elif (grip_pressed and grip_value < (_grip_threshold - 0.1)):
 		grip_pressed = false
 		_on_grip_release()
 	elif (!grip_pressed and grip_value > (_grip_threshold + 0.1)):

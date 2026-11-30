@@ -69,17 +69,20 @@ static func warm(parent: Node3D = null) -> void:
 	facade_mat(); module_mat(true); module_mat(false)
 	TreeKit.prefetch()
 	if parent == null: return
-	await TreeKit.warm_species(parent.get_tree())                  # (the species table on a worker, once the loads are in)
-	while not TreeKit.species_ready(): await parent.get_tree().create_timer(0.25).timeout
-	if not is_instance_valid(parent): return
+	LoadGate.hold("city2_warm", "city districts")                                    # (hitch-1111) the loading cover waits for this warm-up
+	var tree := parent.get_tree()                                  # (bp-world-1116) held: `parent` may be freed across the awaits
+	await TreeKit.warm_species(tree)                               # (the species table on a worker, once the loads are in)
+	while not TreeKit.species_ready() and is_instance_valid(parent): await tree.create_timer(0.25).timeout
+	if not is_instance_valid(parent): LoadGate.release("city2_warm"); return
 	var f := FileAccess.open("res://data/city2/midtown_nyc.json", FileAccess.READ)
-	if f == null: return
+	if f == null: LoadGate.release("city2_warm"); return
 	var d: Dictionary = JSON.parse_string(f.get_as_text())
 	var mini := {"size": 40.0, "region": "nyc", "buildings": d.buildings.slice(0, 6), "blocks": d.blocks.slice(0, 1), "marks": d.marks.slice(0, 4),
 		"lamps": d.lamps.slice(0, 2), "grass": d.get("grass", []).slice(0, 1), "trees": [[0, 0, 1.0], [5, 0, 1.0], [10, 0, 1.0], [400, 0, 1.0]]}
 	var c := new(); c.name = "City2Warm"; parent.add_child(c); c.position = Vector3(0, -400, 0)
 	c.build_data(mini, 7); c.body.process_mode = Node.PROCESS_MODE_DISABLED
 	parent.get_tree().create_timer(2.0).timeout.connect(c.queue_free)
+	parent.get_tree().create_timer(2.0).timeout.connect(LoadGate.release.bind("city2_warm"))
 
 ## THE SAME BUILD SPREAD OVER FRAMES (cities4 11-01: a client's ~0.9 s synchronous Midtown build was a frozen headset on
 ## arrival). The build is a queue of small steps (a block's sidewalks, a building, a cell's shell, one MultiMesh batch …),
@@ -138,7 +141,7 @@ func _load(name_or_path: String):
 
 ## (kit use) start an empty builder: add buildings with gen.build(b) / add(), then finish() — one batch set for all of them
 func begin(seed := 1031) -> void:
-	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "stone"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
+	body = StaticBody3D.new(); body.name = "City2Solid"; body.set_meta("surface", "concrete"); body.set_meta("city", true)   # (into the tree AFTER every shape: Jolt rebuilds a body's compound per added shape)
 	if data.is_empty(): data = {"buildings": [], "roads": [], "blocks": [], "marks": []}
 	gen = Gen.new(); gen.city = self; gen.seed = seed; gen.region = str(data.get("region", "nyc"))
 	_q = []; _qi = 0
@@ -178,6 +181,25 @@ func _ground_steps() -> void:
 				var c := Vector3(r.get_center().x, -0.2, r.get_center().y)
 				items.append(Kit.bx(c, Vector3(r.size.x, 0.4, r.size.y), Color.WHITE)); solid_box(c, Vector3(r.size.x, 0.4, r.size.y))
 			road.mesh = Kit.boxes_mesh(items)
+			# (holes-1105) the slab's cut is each opening's AXIS-ALIGNED box, the opening itself is a turned rectangle: on a
+			# diagonal stair (Dubai's, ~50°) the box's corners were roadway with NOTHING under it — an 11 m² bottomless hole
+			# beside the stair, found by the hole audit. Those corners are road again: the box minus every opening, exactly.
+			var fill := PackedVector3Array()
+			for h in holes:
+				var bb := _hole_aabb(h)
+				var q := [bb.position, Vector2(bb.end.x, bb.position.y), bb.end, Vector2(bb.position.x, bb.end.y)]
+				for tri0 in [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]:
+					for tri in _cut(tri0[0], tri0[1], tri0[2]):
+						var p := [Vector3(tri[0].x, 0.0, tri[0].y), Vector3(tri[1].x, 0.0, tri[1].y), Vector3(tri[2].x, 0.0, tri[2].y)]
+						if (p[1] - p[0]).cross(p[2] - p[0]).y > 0.0: p = [p[0], p[2], p[1]]      # (front faces: clockwise from above)
+						fill.append_array(p)
+			if not fill.is_empty():
+				var fa := []; fa.resize(Mesh.ARRAY_MAX); fa[Mesh.ARRAY_VERTEX] = fill
+				var fn := PackedVector3Array(); fn.resize(fill.size()); fn.fill(Vector3.UP); fa[Mesh.ARRAY_NORMAL] = fn
+				var fm := ArrayMesh.new(); fm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fa)
+				var fmi := MeshInstance3D.new(); fmi.name = "RoadwayFill"; fmi.mesh = fm; fmi.material_override = _std(ASPHALT, 0.92)
+				add_child(fmi); Solid.decor(fmi)
+				_concave(fill)
 		road.material_override = _std(ASPHALT, 0.92); add_child(road)
 		Solid.decor(road)
 		_gcol = PackedVector3Array())
@@ -196,6 +218,99 @@ func _ground_steps() -> void:
 	for i in range(0, lamps.size(), 300): _q.append(func(): for l in lamps.slice(i, i + 300): _lamp(l))
 	var marks: Array = data.marks
 	for i in range(0, marks.size(), 300): _q.append(func(): for m in marks.slice(i, i + 300): _mark(m))
+	_q.append(_street_signs)                    # (street-1105 W11) the real street-name signs on corner poles
+
+# ---------------------------------------------------------------- street-name signs (street-1105, docket W11)
+## Real OSM names on corner poles in the city's own style (StreetSigns): the poles + blades go in this district's
+## instance batches (box, M tier — no new draw call), the poles are colliders, all the lettering is ONE glyph mesh.
+var signs: Array = []                          ## tests: [{p: Vector3 (local), names: [display]}]
+var sign_lettering: MeshInstance3D
+func _street_signs() -> void:
+	var region := str(data.get("region", "nyc"))
+	if not StreetSigns.STYLE.has(region) or not StreetSigns.enabled: return
+	var bidx := _building_index()
+	# (triage-1106) the blocks' rings packed ONCE into a 20 m grid: the corner walk asks ~0.35 m steps × every corner,
+	# and each ask re-packed every ring of every block (Shinjuku: 1.8 s of a single boot step)
+	var blk_idx := {}
+	for blk in data.blocks:
+		var rings := []; var bb := Rect2()
+		for k in (blk.rings as Array).size():
+			var r := PackedVector2Array()
+			for q in blk.rings[k]: r.append(Vector2(q[0], q[1]))
+			rings.append(r)
+			if k == 0 and r.size() > 0:
+				bb = Rect2(r[0], Vector2.ZERO)
+				for q in r: bb = bb.expand(q)
+		if rings.is_empty(): continue
+		var e := {"bb": bb.grow(0.05), "rings": rings}
+		for gx in range(floori(bb.position.x / 20.0), floori(bb.end.x / 20.0) + 1):
+			for gz in range(floori(bb.position.y / 20.0), floori(bb.end.y / 20.0) + 1):
+				var gk := Vector2i(gx, gz)
+				if not blk_idx.has(gk): blk_idx[gk] = []
+				blk_idx[gk].append(e)
+	var in_walk := func(c: Vector2) -> bool:
+		var ok := false
+		for e in blk_idx.get(Vector2i(floori(c.x / 20.0), floori(c.y / 20.0)), []):
+			if not (e.bb as Rect2).has_point(c): continue
+			var inside := false
+			for k in (e.rings as Array).size():
+				if Geometry2D.is_point_in_polygon(c, e.rings[k]): inside = not inside if k > 0 else true
+			if inside: ok = true; break
+		return ok and not _near_building(bidx, c, 0.35)
+	var extra := {}
+	if region == "chicago": extra.zero = _chicago_zero()
+	var items := []
+	var box := func(c: Vector3, size: Vector3, b: Basis, col: Color, part: String) -> void:
+		add("box", "metal" if part == "pole" else "sign" if part == "neon" else "trim", Transform3D(b * Basis.from_scale(size), c), col, 2)   # (tier 2 like the lamps: their batches)
+		if part == "pole": solid_box(c, size)
+	for cn in StreetSigns.plan_corners(data, in_walk):
+		var p: Vector2 = cn.p
+		var base := Vector3(p.x, KERB, p.y)
+		var arms := []
+		for a in cn.arms: arms.append([a[0], Vector3(a[1].x, 0, a[1].y)])
+		items.append_array(StreetSigns.pole(base, arms, region, box, extra))
+		signs.append({"p": base, "names": [cn.arms[0][0], cn.arms[1][0]], "d": [arms[0][1], arms[1][1]]})
+	sign_lettering = StreetSigns.lettering(items)
+	if sign_lettering: add_child(sign_lettering); Solid.decor(sign_lettering)
+
+## building footprints in a 20 m grid (point tests near the corners)
+func _building_index() -> Dictionary:
+	var idx := {}
+	for b in data.buildings:
+		var poly := PackedVector2Array()
+		for q in b.p: poly.append(Vector2(q[0], q[1]))
+		var bb := Rect2(poly[0], Vector2.ZERO)
+		for q in poly: bb = bb.expand(q)
+		for gx in range(int(floor(bb.position.x / 20.0)), int(floor(bb.end.x / 20.0)) + 1):
+			for gz in range(int(floor(bb.position.y / 20.0)), int(floor(bb.end.y / 20.0)) + 1):
+				var k := Vector2i(gx, gz)
+				if not idx.has(k): idx[k] = []
+				idx[k].append(poly)
+	return idx
+
+static func _near_building(idx: Dictionary, c: Vector2, r: float) -> bool:
+	for poly in idx.get(Vector2i(int(floor(c.x / 20.0)), int(floor(c.y / 20.0))), []):
+		if Geometry2D.is_point_in_polygon(c, poly): return true
+		for i in poly.size():
+			var a: Vector2 = poly[i]; var b: Vector2 = poly[(i + 1) % poly.size()]
+			if Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c) < r: return true
+	return false
+
+## State & Madison (Chicago's grid zero): where the two meet in the data, else the district centre
+func _chicago_zero() -> Vector2:
+	var st := []; var md := []
+	for r in data.roads:
+		var nm := str(r.get("name", ""))
+		if nm.ends_with("State Street"): st.append(r)
+		elif nm.ends_with("Madison Street"): md.append(r)
+	var best := Vector2.ZERO; var bd := INF
+	for a in st:
+		for b in md:
+			for p in a.pts:
+				for q in b.pts:
+					var d := Vector2(p[0], p[1]).distance_to(Vector2(q[0], q[1]))
+					if d < bd: bd = d; best = (Vector2(p[0], p[1]) + Vector2(q[0], q[1])) * 0.5
+	return best if bd < 30.0 else Vector2.ZERO
 
 func _sidewalk(blk: Dictionary) -> void:
 	var t: Array = blk.tris
@@ -489,6 +604,7 @@ func _flush_batch(key: String) -> void:
 	mi.position = centre
 	var r: float = S_RANGE if bt.tier == 0 else M_RANGE
 	mi.visibility_range_end = r; mi.visibility_range_end_margin = r * 0.08
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF   # (perf-1105) cross-fade over the margin, never a pop
 	if bt.tier != 1 or not M_SHADOWS: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi); Solid.decor(mi)
 	counts.batches += 1; counts.instances += bt.xf.size()
@@ -637,13 +753,26 @@ const float SILL[6] = float[](%s);
 const float HEAD[6] = float[](%s);
 void vertex() { c0 = CUSTOM0; c1 = CUSTOM1; }
 float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// (foveation-1105) the shading rate of this pixel's tile (xr_render.gd's map, the same texture the GPU uses): coarse
+// shading makes derivatives 2–4× bigger, which faded every window to its average at the edges of the view ("no lights",
+// Zeke 11-04). fw() = fwidth per REAL pixel, whatever the rate — the centre (rate 1) is unchanged.
+global uniform float vrs_on;
+global uniform sampler2DArray vrs_map;
+float vrs_rate(vec2 suv, int view) {
+	if (vrs_on < 0.5) return 1.0;
+	ivec3 sz = textureSize(vrs_map, 0);
+	float c = texelFetch(vrs_map, ivec3(clamp(ivec2(suv * vec2(sz.xy)), ivec2(0), sz.xy - 1), min(view, sz.z - 1)), 0).r;
+	return exp2(floor(c * 2.0 + 0.1));
+}
+#define FWR(x) (fwidth(x) / RATE)
 // 1 on a periodic line of width w (fraction of the period), anti-aliased: fades to its average when the period is sub-pixel
-float lines(float x, float w) {
-	float fw = fwidth(x);
+float lines(float x, float w, float RATE) {
+	float fw = FWR(x);
 	float l = smoothstep(w + fw, w, fract(x)) ;
 	return mix(l, w, clamp(fw * 1.5 - 0.5, 0.0, 1.0));
 }
 void fragment() {
+	float RATE = vrs_rate(SCREEN_UV, int(VIEW_INDEX));
 	float u = UV.x; float v = UV.y; vec3 base = COLOR.rgb;
 	if (c0.x < -0.5) {                                             // roof: tar / gravel
 		float n = h21(floor(UV * 1.3) + c1.w);
@@ -654,20 +783,20 @@ void fragment() {
 	vec3 wall = base; float rough = 0.85;
 	if (st == 2) {                                                 // brick: running bond, mortar, per-brick shade
 		float row = floor(v / 0.077); float bu = u / 0.23 + mod(row, 2.0) * 0.5;
-		float shade = mix(1.0, 0.86 + 0.24 * h21(vec2(floor(bu), row) + sd), clamp(1.0 - fwidth(bu) * 5.0, 0.0, 1.0));
-		float mortar = max(lines(v / 0.077, 0.14), lines(bu, 0.05));
+		float shade = mix(1.0, 0.86 + 0.24 * h21(vec2(floor(bu), row) + sd), clamp(1.0 - FWR(bu) * 5.0, 0.0, 1.0));
+		float mortar = max(lines(v / 0.077, 0.14, RATE), lines(bu, 0.05, RATE));
 		wall = mix(base * shade, vec3(0.72, 0.7, 0.66), mortar * 0.7);
 	} else if (st == 5) {                                          // stone: ashlar blocks
 		float row = floor(v / 0.6); float bu = u / 1.2 + mod(row, 2.0) * 0.5;
-		float shade = mix(1.0, 0.93 + 0.1 * h21(vec2(floor(bu), row) + sd), clamp(1.0 - fwidth(bu) * 2.0, 0.0, 1.0));
-		wall = base * shade * (1.0 - 0.18 * max(lines(v / 0.6, 0.03), lines(bu, 0.015)));
+		float shade = mix(1.0, 0.93 + 0.1 * h21(vec2(floor(bu), row) + sd), clamp(1.0 - FWR(bu) * 2.0, 0.0, 1.0));
+		wall = base * shade * (1.0 - 0.18 * max(lines(v / 0.6, 0.03, RATE), lines(bu, 0.015, RATE)));
 	} else if (st == 0) {                                          // concrete: panel joints per floor + 1.5 m, faint stain
-		wall = base * (1.0 - 0.14 * max(lines(v / fh, 0.012), lines(u / 1.5, 0.012))) * (0.94 + 0.06 * h21(floor(vec2(u, v) * 0.5) + sd));
+		wall = base * (1.0 - 0.14 * max(lines(v / fh, 0.012, RATE), lines(u / 1.5, 0.012, RATE))) * (0.94 + 0.06 * h21(floor(vec2(u, v) * 0.5) + sd));
 	} else if (st == 3) {                                          // wood: lap siding (a shade ramp per 20 cm board)
-		wall = base * mix(0.9, 0.78 + 0.22 * fract(v / 0.2), clamp(1.0 - fwidth(v / 0.2) * 2.0, 0.0, 1.0));
+		wall = base * mix(0.9, 0.78 + 0.22 * fract(v / 0.2), clamp(1.0 - FWR(v / 0.2) * 2.0, 0.0, 1.0));
 		rough = 0.9;
 	} else if (st == 4) {                                          // metal: corrugated ribs
-		wall = base * mix(0.93, 0.86 + 0.14 * sin(u / 0.2 * 6.2832), clamp(1.0 - fwidth(u / 0.2) * 2.0, 0.0, 1.0));
+		wall = base * mix(0.93, 0.86 + 0.14 * sin(u / 0.2 * 6.2832), clamp(1.0 - FWR(u / 0.2) * 2.0, 0.0, 1.0));
 		rough = 0.5;
 	} else if (st == 1) {                                          // glass curtain: the "wall" is the spandrel glass
 		wall = base * 0.55; rough = 0.26;
@@ -689,7 +818,7 @@ void fragment() {
 	float lit = step(mix(0.9, 0.66, city_lights), r) * (1.0 - step(0.5, shop) * step(v, gh)) + step(0.5, shop) * step(v, gh) * step(0.3, r) * 0.5;
 	// sub-pixel windows (far / grazing): blend to the cell's AVERAGE (coverage, 1/3 lit) — no shimmer in the headset
 	if (bay > 0.0 && blank < 0.5) {
-		float k = clamp(max(fwidth(u / bay), fwidth(v / fh)) * 3.0 - 0.4, 0.0, 1.0);
+		float k = clamp(max(FWR(u / bay), FWR(v / fh)) * 3.0 - 0.4, 0.0, 1.0);
 		float cov = v < gh && shop > 0.5 ? 0.65 : FW[st] * (HEAD[st] - SILL[st]);
 		win = mix(win, cov, k); lit = mix(lit, 0.34, k);
 	}

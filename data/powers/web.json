@@ -1,0 +1,17 @@
+{
+ "id": "web",
+ "name": "Web slinging",
+ "desc": "Desktop: hold right / left mouse = shoot a web from that hand (it sticks if you're still holding when it lands), let go = let go; hold Shift + let go = PULL (longer = harder fling); wheel = reel; middle + left click = a web ball (glues things ~2 min); Space at a wall = cling + climb (W climbs); B = sticky ↔ bouncy balls; Space while webbed = let go of both.\nVR: grabbing always wins (props, holds). Trigger FULLY = shoot a web, keep it held and it sticks; PULL your hand back to fling (harder = faster); let go = it hangs ~10 s (grab it to climb), then dissolves. Click a stick while holding a strand = tie it off. Tap B (right) / Y (left) or grip twice quickly = a web ball (glues things ~2 min); B/Y twice = sticky ↔ bouncy. Grip a wall = cling + climb.",
+ "category": "mobility",
+ "element": "",
+ "status": "live",
+ "proposal": false,
+ "slot": "main",
+ "tags": [
+  "power.mobility.web"
+ ],
+ "conflicts": [
+  "fire"
+ ],
+ "notes": "Behaviour lives in web_sling.gd / power_web_vr.gd / powers.gd (_web_up …). The registry only names it."
+}

@@ -1,0 +1,226 @@
+{
+ "audition": "firesound_audition_1113.ogg",
+ "duration_s": 57.1,
+ "integrated_lufs": -16.5,
+ "true_peak_dbfs": -0.7,
+ "max_abs": 0.9222,
+ "layout": [
+  {
+   "key": "palm_crackle_A",
+   "start_s": 0.79,
+   "dur_s": 4.0
+  },
+  {
+   "key": "palm_crackle_B",
+   "start_s": 6.73,
+   "dur_s": 4.0
+  },
+  {
+   "key": "throw_A",
+   "start_s": 12.58,
+   "dur_s": 0.95
+  },
+  {
+   "key": "throw_B",
+   "start_s": 15.33,
+   "dur_s": 0.85
+  },
+  {
+   "key": "hit_small_A",
+   "start_s": 18.07,
+   "dur_s": 1.64
+  },
+  {
+   "key": "hit_small_B",
+   "start_s": 21.57,
+   "dur_s": 1.55
+  },
+  {
+   "key": "mega_charge",
+   "start_s": 24.78,
+   "dur_s": 4.3
+  },
+  {
+   "key": "hit_mega",
+   "start_s": 30.8,
+   "dur_s": 3.3
+  },
+  {
+   "key": "jet_ramp",
+   "start_s": 35.89,
+   "dur_s": 6.8
+  },
+  {
+   "key": "flight_thrust",
+   "start_s": 44.42,
+   "dur_s": 3.0
+  },
+  {
+   "key": "fist_aura",
+   "start_s": 49.03,
+   "dur_s": 2.5
+  },
+  {
+   "key": "fist_punch",
+   "start_s": 53.25,
+   "dur_s": 0.94
+  },
+  {
+   "key": "fizzle",
+   "start_s": 55.88,
+   "dur_s": 1.2
+  }
+ ],
+ "sounds": [
+  {
+   "key": "palm_crackle_A",
+   "file": "fire_palm_crackle_A.ogg",
+   "title": "palm fire \u2014 soft campfire crackle (LOOP) A: recorded",
+   "how": "craigsmith 'Campfire Crackle' 4.0 s cut, low-passed 4.5 kHz (dimmed), + quiet synth ember bed (pink noise 90\u2013700 Hz, slow flicker)",
+   "sources": [
+    483315
+   ],
+   "dur_s": 4.0,
+   "max_momentary_lufs": -18.7,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "palm_crackle_B",
+   "file": "fire_palm_crackle_B.ogg",
+   "title": "palm fire \u2014 soft campfire crackle (LOOP) B: synthesised",
+   "how": "numpy: Poisson crackle grains (9/s, band-passed noise 2\u201312 ms, heavy-tailed amps, pitch ~1\u20134 kHz) + wood-knot pops (0.6/s) over a pink-noise bed 70\u2013600 Hz with 2.5 Hz flicker; low-passed 5 kHz",
+   "sources": [],
+   "dur_s": 4.0,
+   "max_momentary_lufs": -18.5,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "throw_A",
+   "file": "fire_throw_A.ogg",
+   "title": "throw \u2014 fire 'floosh' A: recorded + air streak",
+   "how": "LookIMadeAThing 'Basic Fire whoosh' (0.05\u20131.0 s) + synth air streak (noise, band sweeping up 300\u21921800 / 1.5\u21926.5 kHz, 80 ms attack)",
+   "sources": [
+    260554
+   ],
+   "dur_s": 0.95,
+   "max_momentary_lufs": -14.5,
+   "true_peak_dbfs": -3.57
+  },
+  {
+   "key": "throw_B",
+   "file": "fire_throw_B.ogg",
+   "title": "throw \u2014 fire 'floosh' B: synthesised",
+   "how": "numpy: pink noise through a band that opens and sweeps up/away (120\u2192620 / 0.9\u21924.4 kHz), 28\u219212 Hz fire-flutter AM, 60 ms attack; + soft 110\u219250 Hz whump + crackle tail",
+   "sources": [],
+   "dur_s": 0.85,
+   "max_momentary_lufs": -14.8,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "hit_small_A",
+   "file": "fire_hit_small_A.ogg",
+   "title": "normal fireball hit \u2014 SMALL fire explosion A: recorded + sub",
+   "how": "qubodup 'Fire Explosion' (1.23 s) + 140\u219245 Hz sub whump + ember crackle tail from 0.25 s; light open-air room",
+   "sources": [
+    855898
+   ],
+   "dur_s": 1.64,
+   "max_momentary_lufs": -13.7,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "hit_small_B",
+   "file": "fire_hit_small_B.ogg",
+   "title": "normal fireball hit \u2014 SMALL fire explosion B: synthesised",
+   "how": "numpy: pink+white noise burst, 8 ms attack, low-pass closing 6.9\u21920.9 kHz (the 'fwump' going dark), 120\u219240 Hz whump, debris crackles; open-air room",
+   "sources": [],
+   "dur_s": 1.55,
+   "max_momentary_lufs": -13.9,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "mega_charge",
+   "file": "fire_mega_charge.ogg",
+   "title": "two hands merge -> MEGA charge-up (3 s build) then settles into the louder charged crackle",
+   "how": "magnuswaker 'Flame Loop' through an opening low-pass (0.4\u21927.4 kHz), gain rising as u^1.6; crackle density 5\u219270/s; rising air band; a soft 90\u219255 Hz swell at full charge; then the craigsmith campfire (5.5 kHz LP) ~4 dB louder than palm level",
+   "sources": [
+    581078,
+    483315
+   ],
+   "dur_s": 4.3,
+   "max_momentary_lufs": -10.8,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "hit_mega",
+   "file": "fire_hit_mega.ogg",
+   "title": "MEGA fireball burst \u2014 bigger fire explosion",
+   "how": "qubodup 'Fire Explosion' slowed 0.8x + magnuswaker 'Flame Burst' head (0\u20131.6 s) + 110\u219232 Hz sub whump + darkening pink-noise fire tail + falling ember crackles (60\u21928/s); open-air room 0.7 s",
+   "sources": [
+    855898,
+    592572
+   ],
+   "dur_s": 3.3,
+   "max_momentary_lufs": -10.8,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "jet_ramp",
+   "file": "fire_jet_ramp.ogg",
+   "title": "FLAMETHROWER jet roar \u2014 output ramp 0 -> MAX over 6 s (+0.8 s held at max)",
+   "how": "magnuswaker 'Flame Loop' through a low-pass opening 0.7\u219211.7 kHz with output, gain \u221226\u21920 dB, pink rumble <300 Hz, and a >5 kHz hiss 'blue' layer fading in over the last 40 % \u2014 loud+bright = maxed",
+   "sources": [
+    581078
+   ],
+   "dur_s": 6.8,
+   "max_momentary_lufs": -10.4,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "flight_thrust",
+   "file": "fire_flight_thrust.ogg",
+   "title": "FLIGHT thrust \u2014 palm jets holding you up (throttle swells up then back down)",
+   "how": "NickTimesAudio 'Seamless Rocket Booster Roar & Crackle' (0.5\u20133.5 s), low-passed 1.8\u21925.8 kHz with throttle, + sub pink <150 Hz; throttle curve 35 %\u2192100 %\u219235 %",
+   "sources": [
+    494827
+   ],
+   "dur_s": 3.0,
+   "max_momentary_lufs": -12.5,
+   "true_peak_dbfs": -3.66
+  },
+  {
+   "key": "fist_aura",
+   "file": "fire_fist_aura.ogg",
+   "title": "burning FIST aura (LOOP) \u2014 tight fast crackle + faint sizzle",
+   "how": "numpy: smaller/brighter crackle grains (40/s, 60 % length) + breathing bed 200\u20131800 Hz with 6 Hz flicker + a faint 6\u201311 kHz sizzle",
+   "sources": [],
+   "dur_s": 2.5,
+   "max_momentary_lufs": -17.7,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "fist_punch",
+   "file": "fire_fist_punch.ogg",
+   "title": "burning PUNCH \u2014 whoosh-in then a flared fire hit",
+   "how": "numpy swish (pink noise, band rising 0.3\u21921.2 / 1.5\u21926.5 kHz, 180 ms swell) \u2192 Za-Games 'Fire Burst Flash' + 160\u219260 Hz thump",
+   "sources": [
+    539972
+   ],
+   "dur_s": 0.94,
+   "max_momentary_lufs": -11.5,
+   "true_peak_dbfs": -1.0
+  },
+  {
+   "key": "fizzle",
+   "file": "fire_fizzle.ogg",
+   "title": "FIZZLE \u2014 released too early, the flame gutters out",
+   "how": "numpy: soft low puff (pink <900 Hz, 150 ms) + noise band sliding DOWN (2.8\u21920.3 / 8.5\u21921.5 kHz) with slowing 18\u21925 Hz gutter flutter + two last ember ticks",
+   "sources": [],
+   "dur_s": 1.2,
+   "max_momentary_lufs": -14.7,
+   "true_peak_dbfs": -1.0
+  }
+ ],
+ "ok": true,
+ "charged_vs_palm_crackle_db": 2.9
+}

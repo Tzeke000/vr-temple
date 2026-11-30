@@ -48,7 +48,7 @@ func _ready() -> void:
 	for sg in SEGS:
 		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
 		p.prop_id = id_prefix + str(sg[0]).trim_prefix("arm_"); p.model_path = GLB; p.model_part = sg[0]
-		p.material_name = "metal"; p.mass_kg = sg[4]; p.jointed = true
+		p.material_name = "metal"; p.mass_kg = sg[4]; p.set("mass_why", "a hollow cast/sheet robot-arm segment (real arm segment masses)"); p.jointed = true
 		p.transform = Transform3D(Basis(), sg[1])
 		add_child(p); Props.register(p)
 		p.gravity_scale = 0.0                                   # weightless: it holds any pose you leave it in
@@ -84,8 +84,12 @@ func _ready() -> void:
 	button = Node3D.new(); button.set_script(load("res://scripts/press_button.gd")); button.name = "ClawButton"
 	button.color = Color(1.0, 0.75, 0.05); button.position = Vector3(-0.6, 0.9, 0.55); add_child(button)
 	button.pressed.connect(func(): request_toggle())
-	var l := Label3D.new(); l.text = "CLAW"; l.font_size = 36; l.pixel_size = 0.002; l.outline_size = 8
+	button.ignore_bodies = segs.values()   # (claw-flake-1109) my own arm resting on the cap must not toggle my claw
+	var l := Label3D.new(); l.text = "CLAW"; l.font_size = 36; l.pixel_size = 0.002; l.outline_size = 8; TextBoard.board(l)
 	l.position = Vector3(-0.6, 1.08, 0.55); l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(l)
+	l.visibility_range_end = 6.0; l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (integ5-1108) the armory's label rule (renderbudget temple_centre_n)
+	for bm in button.find_children("*", "GeometryInstance3D", true, false): (bm as GeometryInstance3D).visibility_range_end = 15.0   # (integ5-1108) the armory's WEAPON_RANGE (was 42 m)
+	load("res://scripts/training.gd").small_no_shadow(self)   # (integ5-1108) fingers + the button: no sun shadow
 	if Net.online() and not Net.is_server: _ask.rpc_id.call_deferred(1)
 
 func _hinge(a: Node3D, b: RigidBody3D, pivot: Vector3, axis: Vector3, lim_deg: float) -> HingeJoint3D:
@@ -164,7 +168,44 @@ func _release() -> void:
 	if not p.is_picked_up() and not p.desktop_held: Props._apply_owner(p, p.owner_peer)
 	p.sleeping = false
 
+## (gfhang-1123, DK-GF-14) hang #5: "[blackbox] NON-FINITE body robo_upper / robo_claw" 26 s before the temple server hung. Measured
+## (unit/phys_guard_unit G2/G2b, probes in the gfhang report): a NaN segment turns every DYNAMIC segment it is hinged to NaN within 2
+## ticks, for good — and NaN bodies held by HINGES keep re-entering Jolt's broad phase, where a NaN box overlaps EVERYTHING: every
+## ~0.5 s a step tests both NaN segments' 32–35 hulls against EVERY triangle of every double-sided trimesh in the world (one 28.8k-
+## triangle mesh 500 m away: ~150–290 ms a step; the live world has whole districts of them ⇒ the hang). So whoever simulates the arm
+## re-poses each NaN segment ON ITS PARENT's current pose with the rest-pose offset (hinge-consistent even when the parent is a
+## frozen copy following another player's stream), zero velocity, before the step. Runs before the world's PhysGuard (priority 0 <
+## 100000), so the guard never has to part the chain.
+var nan_resets := 0                     ## (tests)
+static func _seg_ok(p: RigidBody3D) -> bool:
+	var x: Transform3D = p.global_transform
+	return (x.origin + x.basis.x + x.basis.y + x.basis.z + p.linear_velocity + p.angular_velocity).is_finite()
+
+func _chain_finite() -> bool:
+	for p in segs.values(): if not _seg_ok(p): return false
+	return true
+
+## put every non-finite segment back on its parent (root → tip); `all` = the whole arm on its rest pose
+func reset_pose(why := "", all := false) -> Array:
+	nan_resets += 1
+	if gripped != null: _release()
+	var prev_xf := global_transform; var prev_pivot := Vector3.ZERO
+	var done: Array = []
+	for sg in SEGS:
+		var p: RigidBody3D = segs[sg[0]]
+		if all or not _seg_ok(p):
+			var xf := prev_xf * Transform3D(Basis(), (sg[1] as Vector3) - prev_pivot)
+			p.global_transform = xf; p.linear_velocity = Vector3.ZERO; p.angular_velocity = Vector3.ZERO
+			PhysicsServer3D.body_set_state(p.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+			PhysicsServer3D.body_set_state(p.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+			PhysicsServer3D.body_set_state(p.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+			done.append(p.prop_id)
+		prev_xf = p.global_transform; prev_pivot = sg[1]
+	print("[robot_arm] %s → %s back on their parents' poses (reset #%d)" % [why, done, nan_resets])
+	return done
+
 func _physics_process(delta: float) -> void:
+	if not _chain_finite(): reset_pose("NON-FINITE segment(s)")
 	# fingers glide to open/shut
 	var want := SHUT_DEG if claw_closed else OPEN_DEG
 	if abs(_f_ang - want) > 0.05:

@@ -1,0 +1,54 @@
+{
+ "id": "fire",
+ "name": "Fire",
+ "desc": "Desktop: HOLD middle click (the power key) + an empty hand: hold left / right click ~1.5 s = a fireball in that hand, let go = throw where you look; both clicks = mega. +F (ball ready) = flame jet; in the air = jet flight. +Q = catch, then +E = return (bonus inside 3 s) or +click = take it; +X = parry; +B = burning fist.\nVR: hold the trigger on an EMPTY hand ~1.5 s = a fireball just above your palm; throw it (it carries your own speed too), or hold grip = a flame JET from the palm — in the air the jets fly you (left/right stick up-down = each hand's power, linked by default: Settings ▸ Fire). Grip + B/Y with a ready ball = a BURNING FIST (press again = off). Hands together while charging = a MEGA fireball (3 s); four hands with a friend = a bigger one (5.5 s). Fire lights its surroundings, blasts pass thin things but not walls, jets blow like a fan.",
+ "category": "element",
+ "element": "fire",
+ "status": "live",
+ "proposal": false,
+ "slot": "main",
+ "tags": [
+  "power.element.fire",
+  "element.fire"
+ ],
+ "color": [
+  1.0,
+  0.45,
+  0.1
+ ],
+ "charge_s": 1.5,
+ "tiers": {
+  "1": {
+   "charge_s": 1.5
+  },
+  "2": {
+   "charge_s": 3.0
+  },
+  "4": {
+   "charge_s": 5.5
+  }
+ },
+ "coop_merge": true,
+ "casts": [
+  {
+   "gesture": "trigger_hold_release",
+   "effect": "placeholder_puff"
+  }
+ ],
+ "immunities": [
+  "burn"
+ ],
+ "conflicts": [
+  "web"
+ ],
+ "notes": "Spec: research/zeke_specs/fire_power_spec_2026-11-09.txt + profiles/vr_temple/specs/lumen_fire_powers_spec_2026-11-13.md (5A). Ignition routes through fire.gd (magic_ignite / jet igniters). Immunity 'burn' is DECLARED, not enforced (no damage system). status stays 'stub' ONLY because the wrist menu cycles stub powers (power_registry.previews) — flipping it to 'live' moves fire out of the wrist (open question).",
+ "merge_dist_m": 0.254,
+ "planned_casts": [
+  "fireball (throw)",
+  "mega fireball 2/4 hands",
+  "flame jet",
+  "burning fist",
+  "palm-jet flight"
+ ],
+ "range_m": 9.14
+}

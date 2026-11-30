@@ -25,7 +25,7 @@ func _ready() -> void:
 	_block(Vector3(side + t, h, t), Vector3(hw - side * 0.5 + t * 0.5, h * 0.5, -t * 0.5), stone)
 	_block(Vector3(door_w, h - 2.3, t), Vector3(0, 2.3 + (h - 2.3) * 0.5, -t * 0.5), stone)
 	# over the door, carved in: what this room is
-	var sign := Label3D.new(); sign.text = "IRIS — WHAT I NOTICED"; sign.font_size = 56; sign.pixel_size = 0.004
+	var sign := Label3D.new(); sign.text = "IRIS — WHAT I NOTICED"; sign.font_size = 56; sign.pixel_size = 0.004; TextBoard.board(sign)
 	sign.modulate = Color(0.95, 0.85, 0.6); sign.outline_size = 0
 	sign.position = Vector3(0, 2.75, -t - 0.01); sign.rotation.y = PI
 	add_child(sign)
@@ -73,7 +73,7 @@ func _frame(at: Vector3, week: String, line: String, wood: Material) -> void:
 	if tex: cm.albedo_texture = tex
 	else: cm.albedo_color = Color(0.16, 0.15, 0.17)
 	canvas.material_override = cm; holder.add_child(canvas); Solid.decor(canvas)
-	var plate := Label3D.new(); plate.font_size = 28; plate.pixel_size = 0.0016; plate.width = 380
+	var plate := Label3D.new(); plate.font_size = 28; plate.pixel_size = 0.0016; plate.width = 380; TextBoard.board(plate)
 	plate.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	plate.modulate = Color(0.85, 0.68, 0.35)
 	plate.text = (week + ("\n" + line if line != "" else "")) if week != "" else "—"

@@ -1,0 +1,35 @@
+{
+ "id": "earth",
+ "name": "Earth",
+ "desc": "Desktop: HOLD middle click (power key). +1-5 = Disc, Ball, Pillar, Cube, Wall (+Q = the last one); +E = Straight, +R = Uppercut, +F = Lift, +Ctrl = Stomp, +X = Parry, +Z = Explode; hold +click = Hold a rock (let go = throw), hold +G = Flick. Ctrl+Space = Jump, tap Shift = Dash, run = surf.\nVR: POSES, no buttons (RUMBLE-style). From BASE (both palms up, fingers forward, hands just above your hips) make a Disc, Ball, Pillar, Cube or Wall of real rock, then hit it: Straight, Kick, Uppercut, Stomp, Parry, Hold, Flick, Explode; Jump and Dash move you. Rocks are heavy and they HURT. Every move is shown and practised at the Earth Temple.",
+ "category": "element",
+ "element": "earth",
+ "status": "live",
+ "proposal": false,
+ "slot": "main",
+ "tags": [
+  "power.element.earth",
+  "element.earth"
+ ],
+ "color": [
+  0.55,
+  0.4,
+  0.25
+ ],
+ "charge_s": 1.5,
+ "tiers": {
+  "1": {
+   "charge_s": 1.5
+  }
+ },
+ "coop_merge": false,
+ "casts": [
+  {
+   "gesture": "trigger_hold_release",
+   "effect": "placeholder_puff"
+  }
+ ],
+ "immunities": [],
+ "conflicts": [],
+ "notes": "LIVE since 6C (earthE0–E6, 11-14): RUMBLE-style poses, earth_casts.gd + earth_power.gd; every move is taught at the Earth Temple."
+}

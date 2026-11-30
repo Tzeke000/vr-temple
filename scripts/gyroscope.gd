@@ -41,7 +41,7 @@ func _ready() -> void:
 		var part: String = PARTS[i]
 		var p := RigidBody3D.new(); p.set_script(load("res://scripts/prop.gd"))
 		p.prop_id = id_prefix + part; p.model_path = GLB; p.model_part = part
-		p.material_name = "metal"; p.mass_kg = KG[part]; p.jointed = true
+		p.material_name = "metal"; p.mass_kg = KG[part]; p.set("mass_why", "a thin brass ring (its hull pieces are grown to the 12 mm floor)"); p.jointed = true
 		p.com_local = Vector3.ZERO                                  # balanced on its axle: the centre IS the centre of mass
 		p.transform = Transform3D(Basis(), centre)
 		add_child(p); Props.register(p)

@@ -4,6 +4,10 @@ extends Node
 ##                       further than a plain fall), aim assist, misses, reel, two webs, slack rope, the mouse/Space input
 ##                       path, the course (real body through the rings), the gates
 ##   --nettest=webswing  online: pick the web power (the server confirms), then swing down the avenue (others watch)
+##   --nettest=webmany   offline (DK-60, Zeke VR 11-08 "lag after shooting many webs"): fire 200 web balls + 200 loose strands
+##                       at a wall and crates → per-player caps, bounded nodes, the webs' own CPU per frame stops growing past
+##                       the caps (after 60 vs after 200), everything freed
+##                       after they dissolve (harness webmany.py)
 ##   --nettest=webflycar online (11-01): wait for a flying car parked on its pad, stand beside it, web it and ride it off
 ##                       ([cartruth] lines = my anchor every step); then a cheat: a web claimed on a car far out of reach
 ## Prints "[webtest] PASS|FAIL <name>" + "[webtest] info …" lines (harness powers.py / mp/webmp.py collect them).
@@ -26,6 +30,7 @@ func run(n, which: String) -> void:
 	elif which == "webvr": await _vr_rig()
 	elif which == "webglue": await _glue()
 	elif which == "webglue_mp": await _glue_mp()
+	elif which == "webmany": await _many()
 	elif which == "webwatch": await _watch()
 	for line in info: print("[webtest] info ", line)
 	for k in T: print("[webtest] %s %s" % ["PASS" if T[k] else "FAIL", k])
@@ -380,7 +385,9 @@ func _online_flycar() -> void:
 	var w = pl._web.webs[1]
 	T["F0 my web stuck to the parked car"] = w != null and w.body == sl.cars[k].body
 	print("[webtest] CAR_WEB %d %s" % [k, sl.cars[k].model])
-	var t_end := Time.get_ticks_msec() + 16000
+	# (skycode-1111) + the leg's column-top HOLD (Sky Code rule 6.3: the car hovers there before it joins the street) — 16 s of FLYING as before
+	var hold_ms := int(1000.0 * float(sl.legs[int(sl.phase_of(k, Kit.now())[0])].get("hold", 0.0)))
+	var t_end := Time.get_ticks_msec() + 16000 + hold_ms
 	while Time.get_ticks_msec() < t_end:
 		await get_tree().physics_frame
 		var ww = pl._web.webs[1]
@@ -410,6 +417,7 @@ func _vr_rig() -> void:
 	await get_tree().create_timer(1.0).timeout
 	Settings.set_value("powers", "power", "web")
 	var rig := XROrigin3D.new(); rig.set_script(load("res://scripts/rig_xr.gd"))
+	rig.set("floor_prompt_auto", false)   # (i7bc_1117) the once-per-session FLOOR PROMPT (7B) counts as calibrating = no casting for its 10 s: a test driver turns it off, as the xr probe does
 	var start: Vector3 = city.to_global(Vector3(0, 24, 62))
 	rig.position = start
 	net.world.add_child(rig)
@@ -426,6 +434,9 @@ func _vr_rig() -> void:
 	var aim_hand := func():
 		var hp: Vector3 = rig.body.global_position + Vector3(0.25, 1.35, -0.2)
 		rig.right.global_transform = Transform3D(Basis.looking_at((bridge - hp).normalized(), Vector3.UP), hp)
+		# (grabfix-1108) the web leaves along the VISIBLE hand (palm · R_x(-PALM_TILT)) — no palm tracking here, so give the rig
+		# the palm whose muzzle points at the bridge (undo the tilt), else the muzzle sits on the rest palm and ignores this aim
+		rig.test_palm[1] = Transform3D(Basis.looking_at((bridge - hp).normalized(), Vector3.UP) * Basis(Vector3.RIGHT, deg_to_rad(preload("res://scripts/avatar_body.gd").PALM_TILT)), hp)
 	aim_hand.call()
 	await get_tree().physics_frame
 	aim_hand.call()
@@ -644,16 +655,23 @@ func _glue() -> void:
 	var to_cam: Vector3 = pl._cam.global_position - c3.global_position; to_cam.y = 0.0
 	_aim_at(c3.global_position + Vector3(0, -0.135, 0) + to_cam.normalized() * 0.15)   # the seam at its base (a ball flies straight now)
 	var balls0: int = glue.stats.balls; var bonds0: int = glue.stats.bonds
-	var mb := InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_MIDDLE; mb.pressed = true
-	pl._capture(true); pl._captured = true; pl._unhandled_input(mb)
-	mb = InputEventMouseButton.new(); mb.button_index = MOUSE_BUTTON_MIDDLE; mb.pressed = false; pl._unhandled_input(mb)   # (a click: fires on release)
+	# (fixland9a-1124) the web ball is the POWER KEY held + the web_ball key (mmb8f-1122, Zeke "web ball → MMB + click"); this
+	# check sent a bare middle click — after mmb8f that only presses/releases the power key ⇒ "thrown 0". Drive the BINDINGS
+	# (Keybinds), never a hard-coded button, so a rebind can't stale it again.
+	pl._capture(true); pl._captured = true
+	var pk := _bind_event("power_key", true); var wb := _bind_event("web_ball", true)
+	var chord_ok := pk != null and wb != null and Keybinds.is_event("power_key", pk) and Keybinds.is_event("web_ball", wb)
+	if chord_ok:
+		pl._unhandled_input(pk)                                           # hold the power key…
+		pl._unhandled_input(wb); pl._unhandled_input(_bind_event("web_ball", false))   # …click the ball key (fires on release)
+		pl._unhandled_input(_bind_event("power_key", false))
 	await _wait_s(1.0)
 	var on_c3: bool = glue.glue_count(c3) >= 1
 	var p0: Vector3 = c3.global_position
 	c3.apply_central_impulse(Vector3(1, 0, 0) * c3.mass * 1.5)          # a shove that would slide it ~0.3 m
 	await _wait_s(1.0)
-	info.append("ball: thrown %d, bonds +%d, crate glued %s, shoved → moved %.3f m" % [glue.stats.balls - balls0, glue.stats.bonds - bonds0, on_c3, c3.global_position.distance_to(p0)])
-	T["G4 middle mouse throws a web ball; it glues the crate to the ground (a shove doesn't move it)"] = glue.stats.balls == balls0 + 1 and on_c3 and c3.global_position.distance_to(p0) < 0.05
+	info.append("ball (%s+%s, chord %s): thrown %d, bonds +%d, crate glued %s, shoved → moved %.3f m" % [Keybinds.pkey(), Keybinds.key1("web_ball"), chord_ok, glue.stats.balls - balls0, glue.stats.bonds - bonds0, on_c3, c3.global_position.distance_to(p0)])
+	T["G4 the power key + the web-ball key (MMB + click) throws a web ball; it glues the crate to the ground (a shove doesn't move it)"] = chord_ok and glue.stats.balls == balls0 + 1 and on_c3 and c3.global_position.distance_to(p0) < 0.05
 	# ---- G5 the kiosk: LIFT CAR raises the car against the wall, and with no web it drops when the hoist lets go
 	var car: RigidBody3D = city.car
 	city.car_reset(); await _wait_s(1.0)
@@ -978,6 +996,10 @@ func _glue_mp() -> void:
 		gaps[0] = now
 	get_tree().process_frame.connect(watch_gap)
 	await _put(city.to_global(Vector3(0, 0.05, 40)), Vector3.ZERO)
+	# (netsafe-1106, M5) _put is a teleport the SERVER didn't order (a test hop): the server trusts my new place only after it held
+	# steady Net.HEAD_ACCEPT_S — a web fired before that waits on the server and flies late on everyone else's screen (G2 saw
+	# no flight). Real teleports (Destinations, seats) are passed at once; this G2 is about the strand, so let the hop be trusted.
+	if net.online(): await get_tree().create_timer(net.HEAD_ACCEPT_S + 0.3).timeout
 	_aim_at(bridge)
 	pl.web_shoot(1)                                                  # held: it flies, then sticks
 	print("[webtest] FIRED")
@@ -1031,6 +1053,15 @@ func _glue_mp() -> void:
 	print("[webtest] CLAIM owner %d frozen %s" % [car.owner_peer, car.freeze])
 	T["N3 the server refused my claim on the glued car (it stays the server's)"] = car.owner_peer == 1 and car.freeze
 	await get_tree().create_timer(14.0).timeout                        # (a late joiner arrives meanwhile: it must get the glue)
+	# (mp7a-1117) …and the glue stays on until it HAS arrived (+4 s to watch it): a headless client now boots in ~42 s (main-thread
+	# loads under the dummy renderer, ridrace ee54147) — the fixed 14 s reset the car at +26 s, so 'Late' joined 16 s after the glue
+	# was gone and mp/gluemp G6 read 0 blobs (red on every regress since 11-14). Glue lives ~2 min; give up waiting after 60 s.
+	# +12 s after its name appears: with +4 s the reset landed 0.3 s BEFORE its first watch row (measured).
+	var lw := 0.0
+	while lw < 60.0 and not net.names.values().has("Late"):
+		await get_tree().create_timer(0.5).timeout; lw += 0.5
+	print("[webtest] LATE %s after %.1f s more" % ["online" if net.names.values().has("Late") else "NOT online", lw])
+	await get_tree().create_timer(12.0).timeout                       # its name shows at admit; its 8 s watch starts ~4 s later
 	net.do_action("car_reset")
 	await get_tree().create_timer(1.0).timeout
 	print("[webtest] DONE")
@@ -1060,20 +1091,30 @@ func _watch() -> void:
 
 func _rescue_desktop() -> void:
 	var r0: int = net.world.rescues
-	await _put(Vector3(30, -40, 30), Vector3(0, -30, 0))
+	var want: Vector3 = net.world.rescue_target(TempleSite.AT + Vector3(30, -40, 30))       # (holes-1105: where I last stood in the temple)
+	await _put(TempleSite.AT + Vector3(30, -40, 30), Vector3(0, -30, 0))
 	await _frames(6)
-	var d: float = pl.global_position.distance_to(net.world.SPAWN)
-	info.append("rescue desktop: rescues %d → %d, now %.2f m from spawn, v %.1f" % [r0, net.world.rescues, d, pl.velocity.length()])
-	T["RS1 falling below the world puts the desktop player back at the temple spawn"] = net.world.rescues == r0 + 1 and d < 1.5
+	var d: float = pl.global_position.distance_to(want)
+	info.append("rescue desktop: rescues %d → %d, now %.2f m from %s (%s), v %.1f" % [r0, net.world.rescues, d, want, net.world.dest_at(want), pl.velocity.length()])
+	T["RS1 falling below the world puts the desktop player back on safe ground in the temple"] = net.world.rescues == r0 + 1 and d < 1.5 and net.world.dest_at(want) == "temple"
+	# (regfix-1105) the last stood spot right in front of the LUMEN gate (where G1's walk leaves it) is never a rescue spot:
+	# landing there walked you through the gate to the city (regress 11-05: rescued 72.64 m away, at the city's arrival)
+	var gs: Vector3 = city.TEMPLE_GATE + Vector3(0, 0.03, 0.64)
+	net.world.safe_spots.append({"p": gs, "dest": "temple"})
+	var w2: Vector3 = net.world.rescue_target(TempleSite.AT + Vector3(30, -40, 30))
+	net.world.safe_spots.pop_back()
+	info.append("rescue by the gate: spot %s → target %s" % [gs, w2])
+	T["RS1b a last spot at the City gate's trigger is skipped (never rescued through the gate)"] = w2.distance_to(gs) > 1.0 and absf(w2.z - city.TEMPLE_GATE.z) > 1.5 and net.world.dest_at(w2) == "temple"
 
 func _rescue_vr(rig) -> void:
 	var keep = net.world.player; net.world.player = rig
 	var r0: int = net.world.rescues
+	var want: Vector3 = net.world.rescue_target(Vector3(0, -40, -120))      # (holes-1105: Lumen's — my last Lumen spot or its gate)
 	rig.body.teleport(Transform3D(Basis(), Vector3(0, -40, -120))); rig.body.velocity = Vector3(0, -30, 0)
 	await _frames(8)
-	var d: float = rig.body.global_position.distance_to(net.world.SPAWN)
-	info.append("rescue vr: rescues %d → %d, body %.2f m from spawn" % [r0, net.world.rescues, d])
-	T["RS2 falling below the world puts the VR rig back at the temple spawn (webs cut)"] = net.world.rescues == r0 + 1 and d < 1.5
+	var d: float = rig.body.global_position.distance_to(want)
+	info.append("rescue vr: rescues %d → %d, body %.2f m from %s (%s)" % [r0, net.world.rescues, d, want, net.world.dest_at(want)])
+	T["RS2 falling below Lumen puts the VR rig back on safe ground IN Lumen (webs cut)"] = net.world.rescues == r0 + 1 and d < 1.5 and net.world.dest_at(want) == "city"
 	net.world.player = keep
 
 ## GM: the left-hand "grab memory" (10-29) — an object APPENDED to XR Tools' grab list without entering its area (quiver /
@@ -1138,3 +1179,111 @@ func _downtown_tests() -> void:
 		info.append("tunnel %s: clear along its axis %s, solid wall %s" % [tn.name, through, wall])
 		ok_all = ok_all and through and wall
 	T["DT2 three tunnels (straight, climbing, yawed+dipping): clear end to end along the axis, solid walls"] = dt.tunnels.size() == 3 and ok_all
+
+
+# ---------------------------------------------------------------- (DK-60) MANY WEBS
+## the webs' own per-frame cost is timed by driving WebGlue + WebStrands by hand (engine processing off for them): physics +
+## the strand looks, µs per frame. Visuals forced ON in headless (the meshes/joints are real nodes the cap must bound + free).
+var _parts := [0, 0, 0, 0]                 ## µs summed: glue physics, strands physics, strands looks, frames
+func _web_cost(glue, strands, n: int) -> Array:   # → [median µs, p95 µs, max µs]
+	var xs := []
+	for i in n:
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		var t0 := Time.get_ticks_usec()
+		glue._physics_process(dt)
+		var t1 := Time.get_ticks_usec()
+		strands._physics_process(dt)
+		var t2 := Time.get_ticks_usec()
+		strands._process(dt)
+		var t3 := Time.get_ticks_usec()
+		xs.append(t3 - t0); _parts[0] += t1 - t0; _parts[1] += t2 - t1; _parts[2] += t3 - t2; _parts[3] += 1
+	xs.sort()
+	return [xs[xs.size() / 2], xs[int(xs.size() * 0.95)], xs.back()]
+
+func _web_nodes(glue, strands) -> Array:          # → [meshes, joints, total children]
+	var mi := 0; var j := 0
+	for c in glue.get_children() + strands.get_children():
+		if c is MeshInstance3D: mi += 1
+		elif c is Joint3D: j += 1
+	return [mi, j, glue.get_child_count() + strands.get_child_count()]
+
+func _many() -> void:
+	await get_tree().create_timer(1.0).timeout
+	Settings.set_value("powers", "power", "web")
+	var glue = net.powers.glue; var strands = net.powers.strands
+	glue._headless = false; strands._headless = false
+	await _put(city.to_global(Vector3(-3, 0.05, 66)), Vector3.ZERO)
+	var wx: float = city.wall_x
+	var crates := []
+	for k in 6: crates.append(_crate("wm_c%d" % k, city.to_global(Vector3(wx - 0.8, 0.2, 58.0 + k * 3.0)), 0.3))
+	await _wait_s(1.5)
+	glue.set_physics_process(false); strands.set_physics_process(false); strands.set_process(false)
+	var base_nodes := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var c0: Array = await _web_cost(glue, strands, 90)
+	var me: int = net.powers.my_key()
+	var N := 200
+	var fire_cost := []
+	var c60 := [0, 0, 0]
+	var first_patch := -1
+	for i in N:
+		var size := 2 if i % 10 == 9 else (1 if i % 5 == 4 else 0)
+		var tgt: Vector3
+		if i % 8 == 0: var c: Node3D = crates[(i / 8) % 6]; tgt = c.global_position + Vector3(0.0, -0.12, 0.0) + Vector3(-0.2, 0, 0)
+		else: tgt = city.to_global(Vector3(wx, 1.0 + (i % 6) * 0.9, 50.0 + (i % 31)))
+		var o: Vector3 = _chest()
+		if first_patch < 0: first_patch = glue._next
+		glue.fire_ball(o, tgt - o, Vector3.ZERO, pl, size, "sticky")
+		var an: Vector3 = city.to_global(Vector3(wx, 4.0 + (i % 5), 50.0 + (i % 29)))
+		strands.add_loose({"anchor": an, "body": null, "local": an, "len": 3.0 + (i % 6), "from": an + Vector3(-1.5, -2.0, 0.0), "vel": Vector3(0, 0, 2.0)})
+		var r: Array = await _web_cost(glue, strands, 2)
+		fire_cost.append(r[2])
+		if i == 59:                                              # (both caps are already full here: 60 balls > 48 patches, 60 strands > 16)
+			await _web_cost(glue, strands, int(4.0 * Engine.physics_ticks_per_second))
+			c60 = await _web_cost(glue, strands, 180)
+	_parts = [0, 0, 0, 0]
+	var c1: Array = await _web_cost(glue, strands, 90)          # the first second: balls still landing, strands swinging
+	var p1 := _parts.duplicate()
+	await _web_cost(glue, strands, int(3.0 * Engine.physics_ticks_per_second))   # (the strands' swing dies down: damped 1.5/s)
+	_parts = [0, 0, 0, 0]
+	var c2: Array = await _web_cost(glue, strands, 180)
+	info.append("mean µs per frame — landing: glue %d · strands %d · strand looks %d | settled: glue %d · strands %d · looks %d" % [p1[0] / maxi(p1[3], 1), p1[1] / maxi(p1[3], 1), p1[2] / maxi(p1[3], 1), _parts[0] / maxi(_parts[3], 1), _parts[1] / maxi(_parts[3], 1), _parts[2] / maxi(_parts[3], 1)])
+	fire_cost.sort()
+	var nodes_up := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var nd: Array = _web_nodes(glue, strands)
+	var patches := {}; var mine_loose := []
+	for id in glue.blobs:
+		var bl = glue.blobs[id]
+		if int(bl.get("owner", me)) == me and not bl.residue: patches[int(bl.patch)] = true
+	for k in strands.loose: mine_loose.append(k)
+	var oldest_patch: int = patches.keys().min() if not patches.is_empty() else -1
+	info.append("many webs: %d balls fired (%d stuck as blobs: %d now, %d patches of mine, oldest patch id %d, first fired id %d), %d loose strands made, %d hanging now; capped %s patches / %s strands" % [
+		glue.stats.balls, glue.stats.blobs, glue.blobs.size(), patches.size(), oldest_patch, first_patch, strands.stats.loose_made, strands.loose.size(), glue.stats.get("capped", "-"), strands.stats.get("loose_capped", "-")])
+	info.append("web CPU per frame (µs, median/p95/max): none %d/%d/%d · while firing max-of-2 p50 %d p95 %d · landing (0–1 s) %d/%d/%d · settled (4–6 s) %d/%d/%d" % [
+		c0[0], c0[1], c0[2], fire_cost[fire_cost.size() / 2], fire_cost[int(fire_cost.size() * 0.95)], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]])
+	info.append("nodes: %d before → %d with the webs up (+%d; web meshes %d, glue joints %d, web children %d)" % [base_nodes, nodes_up, nodes_up - base_nodes, nd[0], nd[1], nd[2]])
+	T["W1 per-player caps: ≤ 48 web-ball patches and ≤ 16 loose strands of mine, the OLDEST went first"] = patches.size() <= 48 and mine_loose.size() <= 16 and patches.size() >= 40 and oldest_patch > first_patch + 100
+	T["W2 nodes stay bounded with 200 webs fired (≤ +120 nodes: 48 blob looks + 16 strands + joints + 6 crates)"] = nodes_up - base_nodes <= 120
+	info.append("web CPU settled after 60 fired %d/%d/%d µs vs after 200 %d/%d/%d (median/p95/max) · target ≤ 500 µs p95 settled: %s" % [c60[0], c60[1], c60[2], c2[0], c2[1], c2[2], "met" if c2[1] <= 500 else "NOT met"])
+	# (bounded = the caps make the cost stop growing with how many webs were fired; main grows ~linearly: 200 hanging strands)
+	T["W3 the webs' CPU stays BOUNDED: settled after 200 webs ≤ 1.3 × settled after 60 (+0.1 ms), median"] = c2[0] <= 1.3 * c60[0] + 100
+	# ---- everything dissolves: glue life ×60, every strand's 10 s ends now; then nothing of them is left
+	glue.time_scale_test = 60.0
+	for k in strands.loose: strands.loose[k].t_left = 0.3
+	await _web_cost(glue, strands, int(3.0 * Engine.physics_ticks_per_second))
+	glue.time_scale_test = 1.0
+	await _wait_s(1.5)                                           # strand fade tweens (0.8 s) + queue_free
+	var nd2: Array = _web_nodes(glue, strands)
+	var nodes_end := int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	info.append("after they dissolve: blobs %d, loose %d, web meshes %d, joints %d, web children %d; nodes %d (before %d, +6 crates)" % [glue.blobs.size(), strands.loose.size(), nd2[0], nd2[1], nd2[2], nodes_end, base_nodes])
+	T["W4 dissolved webs FREE their nodes: no blobs, strands, meshes or glue joints left; node count back to before (± 4)"] = glue.blobs.is_empty() and strands.loose.is_empty() and nd2[2] == 0 and absi(nodes_end - base_nodes) <= 4
+	glue.set_physics_process(true); strands.set_physics_process(true); strands.set_process(true)
+
+## (fixland9a-1124) the input event of an action's FIRST binding (Keybinds), pressed or released — tests drive bindings, not buttons
+func _bind_event(action: String, pressed: bool) -> InputEvent:
+	var bs: Array = Keybinds.bindings(action)
+	if bs.is_empty(): return null
+	var b: Array = bs[0]
+	if b[0] == "m":
+		var m := InputEventMouseButton.new(); m.button_index = b[1]; m.pressed = pressed; return m
+	var k := InputEventKey.new(); k.keycode = b[1]; k.pressed = pressed; return k

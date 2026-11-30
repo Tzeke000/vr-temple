@@ -31,7 +31,7 @@ const THROW_BALLS := 6
 func _ready() -> void:
 	var stone := PBR.mat("sandstone", 2.0, Color(0.8, 0.77, 0.74))
 	var wood := PBR.mat("wood", 1.0, Color(0.62, 0.56, 0.5))
-	var sign := Label3D.new(); sign.text = "PHYSICS PLAYGROUND"; sign.font_size = 96; sign.pixel_size = 0.006
+	var sign := Label3D.new(); sign.text = "PHYSICS PLAYGROUND"; sign.font_size = 96; sign.pixel_size = 0.006; TextBoard.board(sign)
 	sign.outline_size = 16; sign.modulate = Color(1.0, 0.85, 0.55); sign.position = Vector3(0, 5.6, -4.2)
 	add_child(sign)
 	# --- ball rack: a shelf with a cradle + weight label per ball ---
@@ -45,9 +45,10 @@ func _ready() -> void:
 		add_child(cradle); Solid.decor(cradle)
 		var p := _prop("pp_ball_" + b[0], "sphere", b[2], Vector3(b[3], 0, 0), b[5], at, b[4])
 		balls[b[0]] = p
-		if b[0] == "stone":                                       # (10-29 Zeke: "a solid stone ball shouldn't bounce, especially
-			_stone_dead.call_deferred(p)                          #  3 times") — rock on a stone floor: e ≈ 0.15, one small hop
-		var lab := Label3D.new(); lab.font_size = 30; lab.pixel_size = 0.0022; lab.outline_size = 8
+		# (11-13, Zeke: "turn to physics and do some RESEARCH") the stone ball has NO bounce override any more: it takes granite's
+		# researched e 0.40 (a ~1 m drop on rock; research/stone_restitution_2026-11-13.md) — one ~e²·h hop on stone, then still;
+		# dead on grass/soil/sand by the pair (absorbent ground). (10-29 it was hand-deadened to e ≈ 0.14 off a 0.75 estimate.)
+		var lab := Label3D.new(); lab.font_size = 30; lab.pixel_size = 0.0022; lab.outline_size = 8; TextBoard.board(lab)
 		lab.text = "%s\n%s" % [b[1], _kg(p.mass)]
 		lab.position = RACK + Vector3(-1.0 + i * 0.5, 0.72, 0.27)
 		add_child(lab)
@@ -87,13 +88,17 @@ func _ready() -> void:
 	var sc := Node3D.new(); sc.set_script(load("res://scripts/weigh_scale.gd")); sc.position = Vector3(2.7, 0, 2.3); sc.name = "Scale"
 	add_child(sc)
 	var boulder := _prop("pp_boulder", "sphere", "stone", Vector3(0.24, 0, 0), Color(0.5, 0.48, 0.45), Vector3(2.7, 0.25, 0.9), 0.0)
-	var bl := Label3D.new(); bl.font_size = 30; bl.pixel_size = 0.0022; bl.outline_size = 8
+	var bl := Label3D.new(); bl.font_size = 30; bl.pixel_size = 0.0022; bl.outline_size = 8; TextBoard.board(bl)
 	bl.text = "BOULDER  %s\ntoo heavy to lift — drag it" % _kg(boulder.mass); bl.position = Vector3(2.7, 0.75, 1.25)
 	add_child(bl)
+	_boulder_coop(Props.coop, boulder, bl)
+	# (coopon-1106) the switch is the SERVER's: it arrives at join, after this stage is built — the sign follows it
+	Props.coop_changed.connect(_boulder_coop.bind(boulder, bl))    # (a method of mine: it goes when the stage does)
 	# --- climbing wall (VR: grab the holds with grip and pull yourself up) ---
 	_climb_wall(stone)
 	# --- SURFACE LANES (Zeke 10-24: friction for surfaces): the same rubber ball rolled on stone / ice / grass / carpet ---
 	_surface_lanes()
+	# (armorymove-1109, VR-231) the SONIC-1 station + cell bench moved to THE ARMORY (armory.gd) — none here any more
 	# --- CLOTH BANNERS on the back wall (soft bodies: they sway, and you can push them / throw things at them) ---
 	for bx in [-3.0, 3.0]:
 		var rod := MeshInstance3D.new(); var rm := CylinderMesh.new(); rm.top_radius = 0.015; rm.bottom_radius = 0.015; rm.height = 1.0
@@ -135,7 +140,7 @@ func _surface_lanes() -> void:
 			var r := MeshInstance3D.new(); var rm := BoxMesh.new(); rm.size = Vector3(0.04, 0.06, LANE_LEN)
 			r.mesh = rm; r.material_override = rail_m; r.position = Vector3(x + side * 0.32, 0.03, LANE_Z0 + LANE_LEN * 0.5); add_child(r)
 			Surfaces.tag(Solid.box(r), "wood")
-		var lab := Label3D.new(); lab.text = L[0]; lab.font_size = 34; lab.pixel_size = 0.0025; lab.outline_size = 8
+		var lab := Label3D.new(); lab.text = L[0]; lab.font_size = 34; lab.pixel_size = 0.0025; lab.outline_size = 8; TextBoard.board(lab)
 		lab.position = Vector3(x, 0.45, LANE_Z0 - 0.25); lab.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(lab)
 		lane_balls.append(_prop("pp_lane_ball_%d" % i, "sphere", "rubber", Vector3(0.05, 0, 0), Color(0.95, 0.85, 0.2), Vector3(x, 0.08, LANE_Z0 + 0.15), 0.0))
 	_button("LANE TEST", "lanes_test", Vector3(LANE_X0 + 1.0, 0, LANE_Z0 - 0.6))
@@ -151,7 +156,7 @@ func lanes_test() -> void:
 		Props.take_back(p)
 		p.global_transform = Transform3D(Basis(), to_global(Vector3(LANE_X0 + i * LANE_DX, 0.08, LANE_Z0 + 0.15)))
 		p.angular_velocity = Vector3.ZERO
-		p.linear_velocity = global_transform.basis * Vector3(0, 0, 2.6); p.sleeping = false
+		p.linear_velocity = PhysSafe.vel(global_transform.basis * Vector3(0, 0, 2.6), "physics_stage.gd:lanes_test"); p.sleeping = false
 		Props.snap(p); Impacts.forget(p.prop_id)
 
 func _kg(m: float) -> String:
@@ -181,8 +186,13 @@ func _climb_wall(stone: Material) -> void:
 	_block(Vector3(w, 0.3, 2.0), WALL + Vector3(0, h - 0.15, -1.25), stone)     # ledge on top
 	var rng := RandomNumberGenerator.new(); rng.seed = 7
 	var hold_mat := StandardMaterial3D.new(); hold_mat.albedo_color = Color(0.85, 0.35, 0.2); hold_mat.roughness = 0.9
-	for i in 34:
-		var hp := WALL + Vector3(rng.randf_range(-w * 0.45, w * 0.45), rng.randf_range(0.4, h - 0.2), 0.3)
+	# (fix6alive2-1115) + 2 PLACED holds at y ≈ 4.0 on the left line: the seeded 34 leave NO hold between 3.82 and 4.30 there (±0.75 m),
+	# so a real-reach climber (hand ≤ 0.72 m from the shoulder) hung at head 3.81 m and could never get a hand on the top hold or
+	# mantle (xr/mantle M2b/M3, 6A). Clear of every seeded hold (≥ 0.25 m)
+	var hps := []
+	for i in 34: hps.append(WALL + Vector3(rng.randf_range(-w * 0.45, w * 0.45), rng.randf_range(0.4, h - 0.2), 0.3))
+	for q in [Vector2(-1.35, 4.02), Vector2(-0.72, 4.05)]: hps.append(WALL + Vector3(q.x, q.y, 0.3))
+	for hp in hps:
 		var sb := StaticBody3D.new(); sb.set_script(load("res://addons/godot-xr-tools/objects/climbable.gd"))
 		sb.collision_layer = Layers.WORLD | Layers.CLIMBABLE
 		var cs := CollisionShape3D.new(); var sp := SphereShape3D.new(); sp.radius = 0.07; cs.shape = sp; sb.add_child(cs)
@@ -227,9 +237,22 @@ func range_state() -> Dictionary:
 		"balls": throw_balls.size(), "balls_home": bh, "pyramid_w": snappedf((CAN_ROWS - 1) * CAN_PITCH + 2.0 * CAN_R, 0.001),
 		"pyramid_h": snappedf(CAN_ROWS * (CAN_H + 0.002), 0.001)}
 
-## a dead stone ball: Jolt SUMS the two bounces (floors carry +0.34), so the ball gets an ABSORBENT 0.2 ⇒ e ≈ 0.14 on stone
+## a dead stone (the coop BOULDER only, 11-13): Jolt SUMS the two bounces (floors carry +0.34), so the ball gets an ABSORBENT 0.2 ⇒ e ≈ 0.14 on stone
+## (coopgrab step 4, Zeke 11-03: the boulder is the four-person lift) — and a dead stone ball like pp_ball_stone: three of four
+## lowering it hit the floor and it came back up 3–6 cm (e ≈ 0.75, coop4 CO7). Off: the old sign + the old bounce.
+var _boulder_pm = null
+func _boulder_coop(on: bool, boulder: RigidBody3D, bl: Label3D) -> void:
+	if not is_instance_valid(boulder) or not is_instance_valid(bl): return
+	bl.text = ("BOULDER  %s\nfour people can lift it together" if on else "BOULDER  %s\ntoo heavy to lift — drag it") % _kg(boulder.mass)
+	if on:
+		if _boulder_pm == null: _boulder_pm = [boulder.physics_material_override]
+		_stone_dead.call_deferred(boulder)
+	elif _boulder_pm != null:
+		boulder.physics_material_override = _boulder_pm[0]; _boulder_pm = null
+
 func _stone_dead(p: RigidBody3D) -> void:
 	if not is_instance_valid(p): return
 	var pm: PhysicsMaterial = (p.physics_material_override.duplicate() if p.physics_material_override else PhysicsMaterial.new())
 	pm.absorbent = true; pm.bounce = 0.2
 	p.physics_material_override = pm
+	p.set("material_why", "the four-person lift (11-03): a boulder lowered by four hands must not hop (coop4 CO7); a 139 kg angular block's field rockfall e is ~0.2-0.35 anyway (research/stone_restitution_2026-11-13.md) — e ≈ 0.14 on stone")

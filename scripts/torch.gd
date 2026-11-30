@@ -7,19 +7,34 @@ var _light: OmniLight3D
 var _t := 0.0
 var _noise := FastNoiseLite.new()
 
+## (temple9-1123) THE torch, as data: every torch in LUMEN is these parts (the temple gyms stamp them merged — Zeke 11-22 "one torch
+## everywhere"). [mesh, xf (torch-local), material key "iron"|"wood", solid]
+const FLAME_AT := Vector3(0, 0.5, 0.27)
+static var _parts: Array = []
+static func parts() -> Array:
+	if not _parts.is_empty(): return _parts
+	var bm := BoxMesh.new(); bm.size = Vector3(0.08, 0.16, 0.12)
+	var sm := CylinderMesh.new(); sm.top_radius = 0.03; sm.bottom_radius = 0.022; sm.height = 0.5
+	var cm := CylinderMesh.new(); cm.top_radius = 0.07; cm.bottom_radius = 0.04; cm.height = 0.1
+	var tilt := Basis.from_euler(Vector3(deg_to_rad(28.0), 0, 0))
+	_parts = [[bm, Transform3D(), "iron", true], [sm, Transform3D(tilt, Vector3(0, 0.18, 0.12)), "wood", true], [cm, Transform3D(tilt, Vector3(0, 0.4, 0.24)), "iron", false]]
+	return _parts
+static var _iron: StandardMaterial3D
+static func iron_material() -> StandardMaterial3D:
+	if _iron: return _iron
+	_iron = StandardMaterial3D.new(); _iron.albedo_color = Color(0.12, 0.11, 0.1); _iron.metallic = 0.8; _iron.roughness = 0.5
+	return _iron
+static func wood_material() -> Material: return PBR.mat("wood", 0.5)
+
 func _ready() -> void:
 	_noise.seed = seed; _noise.frequency = 1.6
-	var iron := StandardMaterial3D.new(); iron.albedo_color = Color(0.12, 0.11, 0.1); iron.metallic = 0.8; iron.roughness = 0.5
-	var bracket := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.08, 0.16, 0.12)
-	bracket.mesh = bm; bracket.material_override = iron; add_child(bracket); Solid.box(bracket)
-	var stick := MeshInstance3D.new(); var sm := CylinderMesh.new(); sm.top_radius = 0.03; sm.bottom_radius = 0.022; sm.height = 0.5
-	stick.mesh = sm; stick.material_override = PBR.mat("wood", 0.5)
-	stick.position = Vector3(0, 0.18, 0.12); stick.rotation_degrees = Vector3(28, 0, 0)
-	add_child(stick); Solid.box(stick)
-	var cup := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.07; cm.bottom_radius = 0.04; cm.height = 0.1
-	cup.mesh = cm; cup.material_override = iron; cup.position = Vector3(0, 0.4, 0.24); cup.rotation_degrees = Vector3(28, 0, 0)
-	add_child(cup); Solid.decor(cup)
-	var flame_at := Vector3(0, 0.5, 0.27)
+	for p in parts():
+		var mi := MeshInstance3D.new(); mi.mesh = p[0]; mi.transform = p[1]
+		mi.material_override = iron_material() if str(p[2]) == "iron" else wood_material()
+		add_child(mi)
+		if bool(p[3]): Solid.box(mi)
+		else: Solid.decor(mi)
+	var flame_at := FLAME_AT
 	add_child(_flame(flame_at))
 	var fp := Node3D.new(); fp.name = "FlamePoint"; fp.position = flame_at; fp.add_to_group("fire_static")   # (fire-1104) a static flame: Fire lights what's held in it
 	add_child(fp)

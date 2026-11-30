@@ -19,3 +19,11 @@ gets the right scale with no UVs.
 | steel_ | NYC's painted steel H-columns (tinted green), fixture housings, handrails | Metal038 | 1.2 m |
 | rail_ | rails (rusty sides) | Metal041B | 0.6 m |
 | dark_ | railings, sign posts + panels, stair nosings | Metal027 | 0.8 m |
+
+## subway-1105 (look pass, W10 "REALISTIC")
+| file | used for | source |
+|---|---|---|
+| wood_albedo/normal/rough | bench slats | ambientCG **Wood066** 1K-JPG (CC0 1.0); rough downscaled to 512 |
+| grime.png | leaks down the walls (left half), gum + dirt on the platform, brake dust between the rails | ours, from ambientCG **Leaking003** + **ChewingGum001** opacity/colour (CC0 1.0) |
+| signs_atlas.png | mosaic name tablets, name signs, column plates, direction/exit signs (per station; rects in data/subway/signs_atlas.json) | ours (CC0), `tools/city2/subway_signs.py`; Liberation Sans Bold (OFL 1.1) |
+Raw packs: /data/projects/vr_iris/downloads/subway1105/. All imported VRAM-compressed (compress/mode=2; the atlas BPTC high quality).

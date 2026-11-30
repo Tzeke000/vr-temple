@@ -1,0 +1,37 @@
+{
+ "id": "telekinesis",
+ "name": "Telekinesis",
+ "desc": "Desktop: PREVIEW (framework only, 11-10) — no desktop cast yet; it's a VR placeholder.\nVR: PREVIEW (framework only, 11-10) — on an EMPTY hand hold the trigger ~1.5 s; let go once it's ready = a small telekinesis puff at your palm (no damage, no push). Let go early = it fizzles.",
+ "category": "utility",
+ "element": "",
+ "status": "stub",
+ "proposal": false,
+ "slot": "main",
+ "tags": [
+  "power.utility.telekinesis"
+ ],
+ "color": [
+  0.85,
+  0.5,
+  1.0
+ ],
+ "charge_s": 1.5,
+ "tiers": {
+  "1": {
+   "charge_s": 1.5
+  },
+  "2": {
+   "charge_s": 1.5
+  }
+ },
+ "coop_merge": false,
+ "casts": [
+  {
+   "gesture": "trigger_hold_release",
+   "effect": "placeholder_puff"
+  }
+ ],
+ "immunities": [],
+ "conflicts": [],
+ "notes": "In Zeke's spec (non-element). Agreed direction: light objects track closely, heavy lag; two hands stronger; a car needs two hands; buildings never; open-palm push. Not built."
+}

@@ -4,7 +4,7 @@ extends Node
 ## replicate; for now it's local + driven by a key (flat test) or my control later.
 
 const PIECES := {
-	"edm_stage": {"scene": "res://scripts/edm_stage.gd", "pos": Vector3(0, 0, -14)},
+	"edm_stage": {"scene": "res://scripts/edm_stage.gd", "pos": TempleSite.AT + Vector3(0, 0, -14)},
 }
 
 var _active := {}   # name -> Node

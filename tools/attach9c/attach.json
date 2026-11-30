@@ -1,0 +1,292 @@
+{
+ "_doc": "(attach9c-1124) prep.py config per downloaded attachment (assets_incoming/attach9c/<key>/model.glb). length_m = the REAL length along the rail axis.",
+ "holo_xps2": {
+  "id": "sight_holo_xps",
+  "length_m": 0.0965,
+  "rot": [],
+  "drop": [
+   "cord"
+  ],
+  "lens": [
+   "glass_back",
+   "glass_front",
+   "red_dot"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "blank_at": [
+   [
+    "side",
+    0.41,
+    0.33,
+    0.04,
+    0.06
+   ]
+  ]
+ },
+ "prism_spitfire3x": {
+  "id": "att_scope_short",
+  "length_m": 0.112,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "drop": [
+   "dustcap"
+  ],
+  "lens": [
+   "Lenses"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "slabs": 8
+ },
+ "grip_magpul_afg": {
+  "id": "att_grip_afg",
+  "length_m": 0.11,
+  "rot": [
+   [
+    "Z",
+    180
+   ],
+   [
+    "Y",
+    180
+   ]
+  ],
+  "keep": [
+   "Object_4",
+   "Object_5",
+   "Object_6"
+  ],
+  "faces": 2000,
+  "tex": 1024,
+  "max_mats": 1
+ },
+ "grips_ak_vert": {
+  "src": "grips_ak_set",
+  "id": "att_grip_vert",
+  "length_m": 0.045,
+  "rot": [
+   [
+    "Z",
+    180
+   ]
+  ],
+  "keep": [
+   "Object_10"
+  ],
+  "faces": 2000,
+  "tex": 1024,
+  "max_mats": 3
+ },
+ "grips_ak_stubby": {
+  "src": "grips_ak_set",
+  "id": "att_grip_stubby",
+  "length_m": 0.045,
+  "rot": [
+   [
+    "Z",
+    180
+   ]
+  ],
+  "keep": [
+   "Object_12"
+  ],
+  "faces": 2000,
+  "tex": 1024,
+  "max_mats": 3
+ },
+ "laser_peq2": {
+  "id": "att_peq2",
+  "length_m": 0.165,
+  "rot": [
+   [
+    "Y",
+    90
+   ],
+   [
+    "Z",
+    90
+   ]
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "front_r": 0.02,
+  "clamp_origin": true
+ },
+ "laser_ls321": {
+  "id": "att_laser",
+  "length_m": 0.088,
+  "rot": [],
+  "emit": [
+   "lens_Lens"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 1,
+  "align_emit": true,
+  "front_r": 0.02
+ },
+ "light_m600df": {
+  "id": "att_light_good",
+  "length_m": 0.141,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "front_r": 0.02,
+  "keep_mats": [
+   "Material.001",
+   "Material.002"
+  ],
+  "clamp_origin": true
+ },
+ "light_bl3d": {
+  "src": "light_tactical_bl3d",
+  "id": "att_light_cheap",
+  "length_m": 0.13,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "front_r": 0.02,
+  "add_mount": [
+   -0.02,
+   0.016,
+   0.012,
+   0.009
+  ],
+  "keep_mats": [
+   "None",
+   "Glass",
+   "mount_black"
+  ]
+ },
+ "reflex_kingslayer": {
+  "id": "sight_reflex_ks",
+  "length_m": 0.044,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "keep": [
+   "001"
+  ],
+  "lens": [
+   "Glass"
+  ],
+  "faces": 2500,
+  "tex": 1024,
+  "max_mats": 3,
+  "align_clamp": true,
+  "blank_at": [
+   [
+    "shooter",
+    0.27,
+    0.46,
+    0.05,
+    0.05
+   ]
+  ]
+ },
+ "light_flood": {
+  "src": "light_tactical_bl3d",
+  "id": "att_light_flood",
+  "length_m": 0.15,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "head_scale": [
+   0.3,
+   1.9
+  ],
+  "add_mount": [
+   -0.005,
+   0.035,
+   0.012,
+   0.009
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "front_r": 0.03,
+  "keep_mats": [
+   "None",
+   "Glass",
+   "mount_black"
+  ]
+ },
+ "scifi_dot": {
+  "length_m": 0.105,
+  "drop": [
+   "Cube"
+  ],
+  "lens": [
+   "wSphere.002",
+   "wSphere.003"
+  ],
+  "faces": 2500,
+  "tex": 1024,
+  "src": "/data/projects/vr_iris/assets_in/sf_sights_7b/red_dot_generic",
+  "id": "sight_scifi_dot",
+  "scifi": true,
+  "max_mats": 3
+ },
+ "scifi_holo": {
+  "length_m": 0.096,
+  "lens": [
+   "_Holo_",
+   "_Sight_"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "blank_at": [
+   [
+    "side",
+    0.383,
+    0.317,
+    0.03,
+    0.03
+   ],
+   [
+    "side",
+    0.383,
+    0.375,
+    0.04,
+    0.02
+   ],
+   [
+    "shooter",
+    0.5,
+    0.567,
+    0.03,
+    0.03
+   ]
+  ],
+  "src": "/data/projects/vr_iris/assets_in/sf_sights_7b/holo_exps3",
+  "id": "sight_scifi_holo",
+  "scifi": true,
+  "max_mats": 3
+ }
+}

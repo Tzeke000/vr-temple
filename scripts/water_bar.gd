@@ -27,7 +27,7 @@ func _ready() -> void:
 	var ped := Node3D.new(); ped.set_script(load("res://scripts/pedestal.gd"))
 	ped.label = "REFILL"; ped.action = "water_refill"; ped.position = Vector3(0.95, 0, 0.3)
 	ped.flush_cap = true; ped.name = "RefillPedestal"; add_child(ped)   # (11-01) flush cap: a raised one rolled the steel ball off
-	var sign_ := Label3D.new(); sign_.text = "WATER BAR — tilt one over another to pour"; sign_.pixel_size = 0.0018; sign_.font_size = 40
+	var sign_ := Label3D.new(); sign_.text = "WATER BAR — tilt one over another to pour"; sign_.pixel_size = 0.0018; sign_.font_size = 40; TextBoard.board(sign_)
 	sign_.outline_size = 8; sign_.position = Vector3(0, 1.5, -0.35); sign_.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(sign_)
 
 func _cup(id: String, r: float, h: float, ir: float, ih: float, fill: float, col: Color, x: float, z: float) -> void:
@@ -42,6 +42,7 @@ func _cup(id: String, r: float, h: float, ir: float, ih: float, fill: float, col
 	p.add_child(lq)
 	add_child(p); Props.register(p)
 	lq.shell_kg = p.mass
+	p.set_meta("shell_kg", p.mass)                      # (DK-96) its glass alone = density × size; the water it holds is added on top
 	cups.append([p, lq, fill, col])
 
 func _float_kit() -> void:
@@ -63,13 +64,21 @@ func _float_kit() -> void:
 ##  · FLOODING is the vessel physics (liquid.gd immersion): push the gunwale under and water pours in over it (and you can
 ##    pour a glass into it, or tip it to empty it); the water inside is MASS. Flooded, it still floats — pine is lighter
 ##    than water (spec: "solid buoyant wood can float even when flooded") — just awash
+const BOW_FLOOR := [Vector2(-0.0465, 0.05), Vector2(-0.0365, 0.05), Vector2(0.0465, 0.0), Vector2(-0.0365, -0.05), Vector2(-0.0465, -0.05)]
+## (props-1105) the hull's INSIDE outline in the boat's frame, for the tub's water to stay out of (Zeke 10-29: "looking down
+## into the boat it looks like there's water inside"): x from the transom to the stem, full width until the bow starts to
+## taper, the floor to the gunwale. [x_stern, x_taper, x_stem, half_width, y_floor, y_gunwale]
+const HULL_CLIP := [-0.115, 0.08, 0.165, 0.047, -0.01, 0.065]
 func _boat() -> void:
 	var wood := Color(0.62, 0.42, 0.25); var dark := Color(0.45, 0.3, 0.18)
 	var sfl := deg_to_rad(10.0); var bow := atan2(0.05, 0.085)
 	var boat := RigidBody3D.new(); boat.set_script(load("res://scripts/prop.gd")); boat.prop_id = "float_boat"
 	boat.parts = [
 		{"k": "box", "s": Vector3(0.20, 0.010, 0.09), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(-0.02, 0.005, 0)), "tex": "wood"},     # bottom
-		{"k": "box", "s": Vector3(0.07, 0.010, 0.05), "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(0.11, 0.005, 0)), "tex": "wood"},      # bow floor
+		# the BOW FLOOR follows the pointed bow (props-1105, Zeke 10-29 + 11-04 "little triangle holes in the bottom"): it was a
+		# 5 cm-wide box under a bow that tapers from 10 cm to a point — two triangles of nothing either side of it, and its
+		# tip poked out past the stem. Now the outline under the bow planks' outer faces, overlapping the bottom by 5 mm
+		{"k": "prism", "s": Vector3(0.093, 0.010, 0.10), "pts": BOW_FLOOR, "c": wood, "m": "wood", "o": Transform3D(Basis(), Vector3(0.1215, 0.005, 0)), "tex": "wood"},
 		{"k": "box", "s": Vector3(0.22, 0.008, 0.012), "c": dark, "m": "wood", "o": Transform3D(Basis(), Vector3(0.0, -0.004, 0))},                  # keel
 		{"k": "box", "s": Vector3(0.20, 0.055, 0.010), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.RIGHT, sfl), Vector3(-0.02, 0.0325, 0.05)), "tex": "wood"},
 		{"k": "box", "s": Vector3(0.20, 0.055, 0.010), "c": wood, "m": "wood", "o": Transform3D(Basis(Vector3.RIGHT, -sfl), Vector3(-0.02, 0.0325, -0.05)), "tex": "wood"},
@@ -83,7 +92,8 @@ func _boat() -> void:
 	lq.shape = "box"; lq.half = Vector2(0.105, 0.042); lq.height = 0.05; lq.position = Vector3(-0.01, 0.035, 0)   # floor 0.01 → gunwale 0.06
 	lq.displaces = true
 	boat.add_child(lq)
-	boat.position = Vector3(0.45, TOP + 0.012, -0.22); add_child(boat); Props.register(boat)
+	boat.set_meta("water_clip", HULL_CLIP); boat.add_to_group("water_clip")
+	boat.position = Vector3(0.45, TOP + 0.012, -0.26); add_child(boat); Props.register(boat)   # (propguard-1112) z −0.26: at −0.22 its hull overlapped the bowl's (PS1)
 	lq.shell_kg = boat.mass
 	cups.append([boat, lq, 0.0, WATER])                  # REFILL empties it again
 

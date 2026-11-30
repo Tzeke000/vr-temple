@@ -1,0 +1,5 @@
+# props/crossbow — a working crossbow cut from a Sketchfab model (xb7a-1116, list 7A)
+
+- **Source model:** "Medieval Crossbow" by iedalton (https://sketchfab.com/iedalton) — Sketchfab, https://sketchfab.com/3d-models/medieval-crossbow-cc36ed347db340d59bd2ec7b06ae0d63 — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's page / API record).
+- **Changes (licence: changes must be indicated):** scaled to 1.0 m across the prod, turned 180° and squared by a MEASURED turn (the source was pitched −12.7° nose-down, rolled −12.7° and yawed −5.3°: tools/xb7a/measure_tilt.py); the modelled STRING removed (the game draws a string it can pull to the nut); the trigger lever (`Trigger`, the tickler) and the nut (`Nut`) separated as moving parts; origin moved to the stock over the tickler. (xb7a-1116)
+- Made by `tools/gn7a_guns/run_cut.sh crossbow` (headless Blender 5.2; config `tools/gn7a_guns/cuts.json`, points `tools/gn7a_guns/spec.py`). Textures ≤ 1024 px. No collision meshes in the GLB — the game builds ≤ 4 authored prims (scripts/crossbow.gd PRIMS).

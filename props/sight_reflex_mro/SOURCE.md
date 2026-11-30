@@ -1,0 +1,5 @@
+# props/sight_reflex_mro — the game's "REFLEX MRO" gun sight (s7b-1116, list 7B)
+
+- **Source model:** "Trijicon MRO® Reflex Sight" by Yevhen Avramenko (https://sketchfab.com/naprimerjenya) — Sketchfab, https://sketchfab.com/3d-models/trijicon-mro-reflex-sight-22bea7a9548d4afaace867c2799d073a — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's API record).
+- **Changes (licence: changes must be indicated):** turned so the optical axis is −Z and scaled to a real length, the rail clamp's bottom moved to the origin under the optical axis; the glass removed (the game draws its own reticle glass); joined + decimated to ≤ 3000 faces; textures ≤ 1024 px JPEG; the maker's name on the mount painted over (all its textures).
+- The in-game item has a GENERIC name ("REFLEX MRO"); no maker's trademark is used for it. Made by `tools/s7b_sights/run.sh reflex_mro` (headless Blender; config `tools/s7b_sights/sights.json`). No collision mesh — the game builds one box (scripts/gun_sight.gd).

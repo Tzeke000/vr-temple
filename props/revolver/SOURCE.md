@@ -1,0 +1,5 @@
+# props/revolver — a working gun cut from a Sketchfab model (gn7a-1116, list 7A)
+
+- **Source model:** "GameReady: Colt Python Revolver" by HYQQM (https://sketchfab.com/HYQQM) — Sketchfab, https://sketchfab.com/3d-models/gameready-colt-python-revolver-3def6e3980e64dfa832f298004ce1b94 — **CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)**. Downloaded 2026-11-16 (licence read from the model's page / API record).
+- **Changes (licence: changes must be indicated):** scaled as-is (metres); the GRIP was modelled skewed ~22° to the left — rolled straight about the bore; the drum + ejector star + ejector rod + crane separated as the moving part `Cylinder` (it turns a chamber per shot and swings out LEFT on the crane); origin moved to the grip. REPLACES the Colt Navy 1851 body (that model stays credited for the static exhibit).
+- Made by `tools/gn7a_guns/run_cut.sh revolver` (headless Blender 5.2; config `tools/gn7a_guns/cuts.json`, points `tools/gn7a_guns/spec.py`). Textures ≤ 1024 px. No collision meshes in the GLB — the game builds ≤ 4 authored boxes (scripts/firearm.gd LAYOUT["revolver"].prims).

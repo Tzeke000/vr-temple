@@ -83,6 +83,8 @@ func _tour() -> void:
 		["city_big", city.to_global(Vector3(-200, 1, -300)) if city else Vector3.ZERO, PI * 0.5],
 		["barracks", w.BARRACKS_POS + Vector3(0, 0.1, 0), PI], ["avatar_room", w.AVATAR_ROOM_POS + Vector3(0, 0.1, 0), 0.0],
 		["gallery", w.GALLERY_POS + Vector3(0, 0.1, 2.0), PI], ["temple", w.SPAWN, 0.0]]
+	if OS.get_environment("IRIS_BOOT_TOUR_SUBWAY") == "1":     # (subway-1105) + the 42 St platform (the Row Line's look pass)
+		spots.insert(spots.size() - 1, ["subway", Vector3(-108.83, -7.9, -2078.63), 2.635])
 	for s in spots:
 		_mark("tour_" + s[0])
 		_put(s[1], s[2])

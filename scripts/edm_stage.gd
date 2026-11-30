@@ -5,6 +5,7 @@ const Acoustics = preload("res://scripts/acoustics.gd")
 ## for "Iris makes things appear" — any set piece is a scene like this you add_child / queue_free.
 
 var _t := 0.0
+var _beat_lim := 0.0
 var _beams: Array[SpotLight3D] = []
 var _emat: StandardMaterial3D
 
@@ -25,6 +26,28 @@ func _ready() -> void:
 	stop.label = "END STAGE"; stop.action = "stage_off"
 	stop.position = Vector3(2.4, 0, 2.3)
 	add_child(stop)
+	_ranges.call_deferred()
+
+## (stage-1105) the stage now stands on Lumen Tower's roof, ~290 m from the temple: nothing of it is drawn past DRAW_M (its
+## lights fade out before that) — the temple's 8 ms budget never pays for a show 186 m up across the city
+const DRAW_M := 160.0
+const SMALL_M := 0.6                 ## (city1-1107) a part shorter than this on every side casts no sun shadow
+var small_unshadowed := 0            ## (tests) how many
+func _ranges() -> void:
+	for g in find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.visibility_range_end <= 0.0 or gi.visibility_range_end > DRAW_M: gi.visibility_range_end = DRAW_M; gi.visibility_range_end_margin = 10.0
+	# (city1-1107) the roof vantage (renderbudget lumen_tower_roof, first run 11-07): 1,274 draws, 709 of them the SUN's shadow
+	# pass — every knob, fader, cable and deck part on the stage cast a sun shadow into each split. Parts under SMALL_M don't
+	# any more (a knob's shadow is a few pixels; the platform, the cabinets, the truss, the wall still cast theirs)
+	for g in find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or not gi.is_inside_tree(): continue
+		if (gi.global_transform * gi.get_aabb()).get_longest_axis_size() < SMALL_M:
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; small_unshadowed += 1
+	for l in find_children("*", "Light3D", true, false):
+		var li := l as Light3D
+		if not li.distance_fade_enabled: li.distance_fade_enabled = true; li.distance_fade_begin = DRAW_M - 40.0; li.distance_fade_length = 30.0
 
 func _build() -> void:
 	# raised stage platform
@@ -62,6 +85,8 @@ func _build() -> void:
 	for sx in [-2.6, 2.6]:
 		var mk := Marker3D.new(); mk.position = Vector3(sx, 2.1, 0.32); mk.add_to_group("dj_speaker"); mk.set_meta("spl_1m", Acoustics.CLASSES.stage_stack); add_child(mk)
 
+	# (stage-1105 S3/S4) the SONG MIXER: Zeke's songs ship with the game, the server holds the two-deck mix, everyone plays it
+	var mx := Node3D.new(); mx.set_script(load("res://scripts/stage_mixer.gd")); mx.name = "Mixer"; add_child(mx)
 	# the show: LED wall, arch truss, moving heads, lasers + the engine that drives them from the music
 	var show := Node3D.new(); show.set_script(load("res://scripts/stage_show.gd")); show.name = "Show"; add_child(show)
 
@@ -69,6 +94,7 @@ func _process(delta: float) -> void:
 	_t += delta
 	var beat := 0.5 + 0.5 * sin(_t * TAU * 2.0)   # ~120 bpm pulse when nothing's playing…
 	if DJ.music_playing(): beat = clamp(DJ.kick * 0.85 + DJ.level * 0.4, 0.0, 1.2)   # …the real music's kick when it is
+	_beat_lim = StrobeComfort.limit(StrobeComfort.mode(), _beat_lim, beat, delta); beat = _beat_lim   # (stage-1105 S1) no fast flashing
 	if _emat:
 		_emat.emission_energy_multiplier = 1.5 + beat * 4.0
 

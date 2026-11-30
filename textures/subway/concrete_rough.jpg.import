@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dfwql8vh7a6fl"
-path="res://.godot/imported/concrete_rough.jpg-8479a1ef0248c29c24a2323c67e1b38b.ctex"
+path.s3tc="res://.godot/imported/concrete_rough.jpg-8479a1ef0248c29c24a2323c67e1b38b.s3tc.ctex"
+path.etc2="res://.godot/imported/concrete_rough.jpg-8479a1ef0248c29c24a2323c67e1b38b.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/concrete_rough.jpg"
-dest_files=["res://.godot/imported/concrete_rough.jpg-8479a1ef0248c29c24a2323c67e1b38b.ctex"]
+dest_files=["res://.godot/imported/concrete_rough.jpg-8479a1ef0248c29c24a2323c67e1b38b.s3tc.ctex", "res://.godot/imported/concrete_rough.jpg-8479a1ef0248c29c24a2323c67e1b38b.etc2.ctex"]
 
 [params]
 

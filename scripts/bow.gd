@@ -24,12 +24,20 @@ const STRING_Z := 0.14
 const MODEL := "res://props/bow/bow.glb"
 const ARROW_MODEL := "res://props/arrow/arrow.glb"
 var drawing_hand: Node3D = null        # VR: the palm holding the string
-var loaded := false                    # an arrow is on the string
+var loaded := false:                   # an arrow is on the string
+	set(v):
+		loaded = v
+		if not v and _item != null:                                  # (bowfix-1114) the real arrow is shown again (in the bin)
+			if is_instance_valid(_item): _item.unstash()
+			_item = null
+var _item: Node = null                 ## (bowfix-1114) the real arrow_item nocked here (hidden in its bin slot until I let it go)
+const NOCK_EASE_S := 0.08              ## the bow's arrow settles from where the held one was onto the string over this long
+var _nock_from := Transform3D()        ## the held arrow's pose at the nock, in the bow's frame (shaft frame: nock at the origin, tip −Z)
+var _nock_ease := 1.0                  ## 0 → 1 after a nock
 var held_by_test := false              # (headless tests stand in for a hand)
 var _last_cm := 0
 var desk_draw := -1.0                  # desktop: 0..1 while drawing, −1 = not
 var _string: MeshInstance3D
-var _im: ImmediateMesh
 var _nocked: Node3D
 # ── TWO-HAND BOW (Zeke+Vale P0 10-26 "violent jitter"; research bow_archery_math_2026-10-26.md §0/§6). The arrow + the
 # bow's pose while drawn come from ONE source: both TRACKED hands sampled in the same tick, expressed in the bow hand's
@@ -47,10 +55,34 @@ func _init() -> void:
 	material_name = "wood"
 	# round 3: Zeke's Meshy recurve bow is the LOOK (its modelled string removed — I draw the string); colliders = its COL_ slabs
 	model_path = MODEL; mass_kg = 1.0
+	# (g7a-1115, B&S F1 — research/bas_bow_rea_2026-11-15.md C.1: 7 capsules) the bow collides as a riser + 3 capsules per limb, fitted
+	# to the model's own decomposition (bow.glb.hulls.json profile: riser z −0.065..0.03 over y ±0.11, limbs recurving to z ≈ 0.12 at
+	# the tips) — was 44 convex hulls (~2,800 verts) teleported every tick while drawn
+	model_collider = "prims"; model_prims = BOW_PRIMS
 
+## (g7a-1115, B&S HandleBow — research/bas_bow_rea_2026-11-15.md G1) the riser grip SNAPS to one of two AUTHORED orientations
+## (upright: upper limb +Y out of the thumb, the flight −Z past the knuckles, the hand 5 cm under the centre; or upside down), the
+## nearer one to how you took it (prop.gd orients). Reach 0.12 (B&S 0.10; was 0.25 = grabbed from too far, wrist angle kept).
+## grip_only for the FIRST hand (a second hand still holds a limb anywhere: second_free).
+## (tf7a-1116) the RISER is a BOX (its measured half-width 0.0285 = REST_X's): as a capsule the bow lay on ONE round line on the
+## range bench and rocked about it forever (ω 6.8 rad/s after 8 s, never asleep — propsettle PS3 red on both range bows)
+const BOW_PRIMS := [{"box": Vector3(0.057, 0.38, 0.06), "at": Vector3(0, 0, -0.012)},
+	{"cap": [Vector3(0, 0.16, -0.012), Vector3(0, 0.38, 0.0)], "r": 0.02}, {"cap": [Vector3(0, 0.38, 0.0), Vector3(0, 0.52, 0.07)], "r": 0.016},
+	{"cap": [Vector3(0, 0.52, 0.07), Vector3(0, 0.635, 0.125)], "r": 0.013},
+	{"cap": [Vector3(0, -0.16, -0.012), Vector3(0, -0.38, 0.0)], "r": 0.02}, {"cap": [Vector3(0, -0.38, 0.0), Vector3(0, -0.52, 0.07)], "r": 0.016},
+	{"cap": [Vector3(0, -0.52, 0.07), Vector3(0, -0.635, 0.125)], "r": 0.013}]
+const GRIP_R := 0.12
+## (vrbugs-1121, Zeke 11-21 VR: "the bow is held BACKWARDS — the string faces AWAY from me", every grab, either hand) the edge
+## was −Z (the FLIGHT) → grip +Y. On the OpenXR grip pose (−Z through the fist toward the thumb, ±X the palm normal) a thumb-UP
+## archer's fist has +Y pointing BACK at the archer — so the flight pointed at his face (MEASURED xr/xr_bowface: head-fwd·flight
+## −1.00 both hands). The STRING side (+Z) goes to grip +Y now ⇒ the flight runs out past the knuckles. (xr_bow2's "archer" pose
+## was a thumb-DOWN fist, where the old mapping happened to look right.)
+const ORIENTS := [{"axis": Vector3(0, 1, 0), "edge": Vector3(0, 0, 1), "at": Vector3(0, -0.05, 0)},
+	{"axis": Vector3(0, -1, 0), "edge": Vector3(0, 0, 1), "at": Vector3(0, 0.05, 0)}]
 func _ready() -> void:
 	super._ready()
-	grips = [{"at": Vector3.ZERO, "curl": Vector2(0.95, 0.85), "reach": 0.25}]   # grab it anywhere near the middle → hand on the riser (B&S)
+	grips = [{"at": Vector3.ZERO, "curl": Vector2(0.95, 0.85), "reach": GRIP_R, "orients": ORIENTS, "pose": "bow_riser"}]   # (7A W7) B&S HandleBow: a push grip, knuckles rolled in
+	grip_only = true; second_free = true
 	# TWO HANDS ON THE BOW (bugpass4 11-02, Zeke 10-29 00:30/00:32 + 11-02 on the boat: "grabbing the bottom wood part with both
 	# hands makes his hand glitch out"): this was IGNORE — a second hand on the body couldn't hold it, so its collision hand
 	# just pressed into the held bow and shoved it 4–9 cm off the bow hand (xr/bow2, main). Now a second hand on the BODY holds it
@@ -58,10 +90,16 @@ func _ready() -> void:
 	# (can_pick_up refuses it there, rig_xr._try_draw takes it)
 	second_hand_grab = SecondHandGrab.SECOND
 	add_to_group("bow")
-	_im = ImmediateMesh.new()
-	_string = MeshInstance3D.new(); _string.mesh = _im
+	# (g7a-1115, B&S F2) THE STRING = TWO thin cylinders whose TRANSFORMS are set (B&S poses string bones by one animation sample) —
+	# was an ImmediateMesh cleared + rebuilt + re-uploaded every frame while drawn (and at 12 Hz on every remote copy)
 	var sm := StandardMaterial3D.new(); sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; sm.albedo_color = Color(0.95, 0.93, 0.85)
-	_string.material_override = sm; add_child(_string); Solid.decor(_string)
+	if _seg_mesh == null:
+		_seg_mesh = CylinderMesh.new(); _seg_mesh.top_radius = STRING_R; _seg_mesh.bottom_radius = STRING_R; _seg_mesh.height = 1.0
+		_seg_mesh.radial_segments = 4; _seg_mesh.rings = 1; _seg_mesh.cap_top = false; _seg_mesh.cap_bottom = false
+	_string = MeshInstance3D.new(); _string.name = "String"; add_child(_string); Solid.decor(_string)
+	for k in 2:
+		var seg := MeshInstance3D.new(); seg.mesh = _seg_mesh; seg.material_override = sm; seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_string.add_child(seg); _segs.append(seg)
 	_nocked = Node3D.new(); add_child(_nocked); _nocked.visible = false
 	var shaft: Node3D = load(ARROW_MODEL).instantiate()                   # the arrow on the string (nock at the string, tip −Z)
 	shaft.rotation_degrees = Vector3(90, 0, 0); shaft.position = Vector3(0, 0, -ARROW_LEN * 0.5)
@@ -69,11 +107,21 @@ func _ready() -> void:
 	_nocked.add_child(shaft); Solid.decor(shaft)
 	_draw_string(Vector3(0, 0, STRING_Z))
 
+const STRING_R := 0.0012
+static var _seg_mesh: CylinderMesh
+var _segs: Array = []
+var string_writes := 0                 ## (tests) transform writes (no mesh is rebuilt any more)
 func _draw_string(nock_local: Vector3) -> void:
-	_im.clear_surfaces()
-	_im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-	_im.surface_add_vertex(Vector3(0, TIP_Y, TIP_Z)); _im.surface_add_vertex(nock_local); _im.surface_add_vertex(Vector3(0, -TIP_Y, TIP_Z))
-	_im.surface_end()
+	if _segs.size() < 2: return
+	string_writes += 1
+	var ends := [Vector3(0, TIP_Y, TIP_Z), Vector3(0, -TIP_Y, TIP_Z)]
+	for k in 2:
+		var a: Vector3 = ends[k]; var d: Vector3 = nock_local - a; var ln := d.length()
+		if ln < 1e-5: (_segs[k] as Node3D).visible = false; continue
+		var y := d / ln
+		var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized(); var z := x.cross(y)
+		(_segs[k] as Node3D).transform = Transform3D(Basis(x, y * ln, z), a + d * 0.5)   # a unit cylinder stretched along the segment
+		(_segs[k] as Node3D).visible = true
 
 func nock_world() -> Vector3:
 	return global_transform * Vector3(0, 0, STRING_Z)
@@ -243,13 +291,36 @@ func let_go(by: Node3D, p_linear_velocity: Vector3, p_angular_velocity: Vector3)
 			if is_instance_valid(self) and not is_picked_up():
 				for h in hands: if is_instance_valid(h): _except_hand(h, false))
 
+## (bowfix-1114, B&S BowString: research/grab_snap_and_bow_2026-11-13.md §B.4/§C.3 fix 2) THE NOCK ZONE IS THE WHOLE STRING:
+## the arrow's NOCK within NOCK_ZONE_M of the string's line (top tip → nock point → bottom tip, at rest), NO angle gate — only
+## "not pointing back at me" (B&S has no angle or speed test at all). Was: an 8 cm ball round ONE point (the string's centre)
+## + ≥ 60° toward the target, which refused every off-centre or fumbly approach. SNAP_M stays the co-op hand-slack radius.
+const NOCK_ZONE_M := 0.07
+var nock_refused := 0                  ## (tests, g7a) arrows at the string held by the SHAFT (not the nock): no nock              ## B&S: the string's 2 cm capsule ⊕ the nock's 5 cm sphere
+static func string_dist(p_local: Vector3) -> float:
+	var top := Vector3(0, TIP_Y, TIP_Z); var mid := Vector3(0, 0, STRING_Z); var bot := Vector3(0, -TIP_Y, TIP_Z)
+	var a := Geometry3D.get_closest_point_to_segment(p_local, top, mid)
+	var b := Geometry3D.get_closest_point_to_segment(p_local, mid, bot)
+	return minf(p_local.distance_to(a), p_local.distance_to(b))
+
+## an arrow whose nock is at (world) `nock_w`, tip along `fwd_w`: would it click onto my string?
+func nock_ok(nock_w: Vector3, fwd_w: Vector3) -> bool:
+	if string_dist(global_transform.affine_inverse() * nock_w) > NOCK_ZONE_M: return false
+	return fwd_w.dot(-global_transform.basis.z) > 0.0                        # not pointing back at the archer
+
 ## VR: an ARROW held in the other hand, its nock end at the string ⇒ it clicks on; that hand now holds the string
 func try_nock_item(item: Node, hand: Node3D) -> bool:
 	if not _held() or loaded or drawing_hand != null: return false
-	if item.nock_point().distance_to(nock_world()) > SNAP_M: return false
-	if item.forward().dot(-global_transform.basis.z) < 0.5: return false     # pointing the right way (toward the target)
-	item.return_home()                                    # the real one goes back to the rack; the bow shows its own
-	loaded = true; drawing_hand = hand; _last_cm = 0; sigma = _pick_sigma(hand); _s_f = Vector3.INF
+	if item.has_method("held_by_nock") and not item.held_by_nock(): nock_refused += 1; return false   # (g7a) only the NOCK grip nocks (B&S nockOnlyMainHandle)
+	if bool(item.get("bolt")): nock_refused += 1; return false   # (lb7a-1116) a crossbow BOLT (0.38 m) is half my draw: it'd come off the rest behind the riser
+	if not nock_ok(item.nock_point(), item.forward()): return false
+	# (bowfix-1114) the bow's arrow STARTS where the held one is (no pop), then eases onto the string; the real one is hidden in its slot
+	var it_x: Transform3D = (item as Node3D).global_transform
+	_nock_from = global_transform.affine_inverse() * Transform3D(it_x.basis.orthonormalized() * Basis(Vector3.RIGHT, -PI * 0.5), item.nock_point())
+	_nock_ease = 0.0
+	if item.has_method("stash_nocked"): item.stash_nocked()
+	else: item.return_home()
+	loaded = true; _item = item; drawing_hand = hand; _last_cm = 0; sigma = _pick_sigma(hand); _s_f = Vector3.INF; _aim_hist.clear()
 	_nocked.visible = true
 	Haptics.pulse("L", 0.3, 0.03); Haptics.pulse("R", 0.3, 0.03)
 	return true
@@ -259,7 +330,7 @@ func try_draw(palm: Node3D) -> bool:
 	if not _held() or not loaded or drawing_hand != null: return false
 	if palm.global_position.distance_to(nock_world()) > 0.14: return false
 	_release_body_grab_of(palm)
-	drawing_hand = palm; _s_f = Vector3.INF
+	drawing_hand = palm; _s_f = Vector3.INF; _aim_hist.clear()
 	if sigma == 0.0: sigma = _pick_sigma(palm)
 	Haptics.pulse("L", 0.2, 0.02); Haptics.pulse("R", 0.2, 0.02)
 	return true
@@ -274,16 +345,23 @@ func _release_body_grab_of(palm: Node3D) -> void:
 		else: let_go(pk, Vector3.ZERO, Vector3.ZERO)
 
 func vr_release() -> void:
+	if string_remote_mine:                               # (co-op R1) my hand is on SOMEONE ELSE's string: they loose it
+		string_remote_mine = false; Props.string_release(self); return
 	if drawing_hand == null: return
 	var d := _draw_d
 	var arrow_w: Transform3D = global_transform * _arrow_local      # what you SEE is what flies
 	var aim := -arrow_w.basis.z
-	drawing_hand = null; _draw_string(Vector3(0, 0, STRING_Z))
+	var lat := latched(_aim_hist, Time.get_ticks_usec() / 1e6, LATCH_S)   # (bowfix-1114) …as it was ~30 ms BEFORE the fingers opened
+	if not lat.is_empty():
+		aim = lat.aim; d = maxf(d, float(lat.d))                    # (the hand relaxing forward on the release doesn't weaken the shot)
+	_aim_hist.clear()
+	drawing_hand = null; _draw_string(Vector3(0, 0, STRING_Z)); overdraw_w = Vector3.ZERO
 	if d < MIN_DRAW:                                     # barely drawn: the arrow stays on the string
 		_arrow_local = two_hand_pose(Transform3D(), Vector3(0, 0, STRING_Z), sigma).arrow
 		_nocked.transform = _arrow_local; return
-	loaded = false; _nocked.visible = false
-	_fire(global_transform * (Vector3(sigma * REST_X, REST_Y, 0.0)) + aim * 0.08, aim * speed_for(d))
+	var it := _item; _item = null                         # (bowfix-1114) the real arrow flies with the shot (shown again where it lands)
+	loaded = false; _nocked.visible = false; overdraw_w = Vector3.ZERO
+	_fire(global_transform * (Vector3(sigma * REST_X, REST_Y, 0.0)) + aim * 0.08, aim * speed_for(d), false, it)
 	sigma = 0.0
 	for k in 4:                                          # the twang: a fading 4-pulse on the bow hand
 		get_tree().create_timer(0.05 * k).timeout.connect(func(): Haptics.pulse("L", 0.9 - k * 0.22, 0.03))
@@ -296,6 +374,39 @@ static func speed_for(d: float) -> float:
 	var x: float = clamp(d / DRAW_MAX, 0.0, 1.0)
 	return sqrt(2.0 * BOW_H * BOW_E_FULL * pow(x, 1.6) / (preload("res://scripts/arrow.gd").MASS + BOW_VMASS))
 
+## (bowfix-1114, research §C.3 fix 6; B&S arrowTwistFix holds the launch line through the release) RELEASE-AIM LATCH: opening
+## the fingers jerks the string hand (and so the two-hand line) in the last ticks before the grip falls under its threshold.
+## The arrow flies along the aim from LATCH_S before the release (the newest sample at least that old), from where it is now.
+const LATCH_S := 0.03
+const AIM_HIST_N := 12                 ## ≥ 0.1 s at 120 Hz
+var _aim_hist: Array = []              ## [[t s, aim (world, unit), draw m]], newest last
+
+func _aim_sample() -> void:
+	var w: Transform3D = global_transform * _arrow_local
+	_aim_hist.append([Time.get_ticks_usec() / 1e6, -w.basis.z.normalized(), _draw_d])
+	while _aim_hist.size() > AIM_HIST_N: _aim_hist.pop_front()
+
+## the newest sample at least `lag` s older than `now` (else the oldest there is) → {aim, d}; {} with none
+static func latched(hist: Array, now: float, lag: float) -> Dictionary:
+	if hist.is_empty(): return {}
+	var pick: Array = hist[0]
+	for h in hist:
+		if now - float(h[0]) >= lag - 1e-6: pick = h
+	var a: Vector3 = pick[1]
+	if not a.is_finite() or a.length() < 0.5: return {}
+	return {"aim": a.normalized(), "d": float(pick[2])}
+
+## (bowfix-1114, research §B.5/§C.3 fix 7 — B&S's soft wall: past 85 % draw the string hand has ~no pull left) THE FULL-DRAW FEEL:
+## from WALL_AT of full draw the ticks come every ½ cm and climb steeply to full strength (was a flat 0.1 → 0.5 ramp per cm);
+## past full draw the hand you SEE stays at the nock (rig_xr reads overdraw_w) while the controller goes on.
+const WALL_AT := 0.85
+static func draw_buzz(d: float) -> Dictionary:
+	var x: float = clampf(d / DRAW_MAX, 0.0, 1.0)
+	if x < WALL_AT: return {"step": 0.01, "string": 0.1 + 0.4 * x, "bow": 0.05 + 0.3 * x}
+	var w: float = (x - WALL_AT) / (1.0 - WALL_AT)
+	return {"step": 0.005, "string": lerpf(0.1 + 0.4 * WALL_AT, 1.0, w * w), "bow": lerpf(0.05 + 0.3 * WALL_AT, 0.6, w * w)}
+var overdraw_w := Vector3.ZERO         ## (world) where the drawing hand would have to move to sit at the nock — non-zero only past full draw
+
 var _pose_bow := Transform3D()
 var _prev_up := Vector3.UP
 ## both hands → draw, the arrow (bow frame) and where the bow should be (F = the bow hand's frame)
@@ -304,6 +415,8 @@ func _update_draw(F: Transform3D, delta: float) -> void:
 	var sl := _one_euro(s_raw, delta)
 	var p := two_hand_pose(F, sl, sigma if sigma != 0.0 else 1.0, _prev_up)
 	_pose_bow = p.bow; _draw_d = p.d; _arrow_local = p.arrow
+	var over: float = s_raw.z - STRING_Z - DRAW_MAX                       # (bowfix-1114) the controller pulled past full draw
+	overdraw_w = (_pose_bow * _arrow_local).origin - drawing_hand.global_position if over > 0.0 else Vector3.ZERO
 	_prev_up = (F.basis.inverse() * _pose_bow.basis.y).normalized()
 
 ## PHYSICAL hold while an arrow is drawn: the bow is carried RIGIDLY on the two-hand line (Valve's Longbow pivot) —
@@ -315,9 +428,10 @@ func _hold_step(delta: float) -> void:
 	_update_draw(F, delta)
 	if freeze: freeze = false
 	_hj_free()                                                   # carried rigidly while drawn: no hand joint pulling on it
-	linear_velocity = (_pose_bow.origin - global_position) / delta
+	linear_velocity = PhysSafe.vel((_pose_bow.origin - global_position) / delta, "bow.gd:_hold_step")
 	angular_velocity = Vector3.ZERO
 	global_transform = _pose_bow
+	_aim_sample()
 	_hold_prev = F; _hold_has_prev = true
 	hold_gap = 0.0; strain = 0.0; _hold_dv = Vector3.ZERO
 
@@ -360,17 +474,24 @@ func _process(delta: float) -> void:
 	if _remote_seen > 0.0:
 		_remote_seen -= delta
 		if _remote_seen <= 0.0: show_remote(false, 0.0)
+	if _rd_peer != 0: _rd_step(delta)
 	if drawing_hand != null:
-		if not _held(): drawing_hand = null; loaded = false; _nocked.visible = false; return
-		if not phys_hold: _update_draw(global_transform, delta)   # rigid (comfort-off) hold: the bow IS the hand frame
+		if not _held():
+			if Props.coop: _string_slip("the bow was pulled away"); return     # (co-op R1) it looses, it doesn't vanish
+			drawing_hand = null; loaded = false; _nocked.visible = false; return
+		if not phys_hold: _update_draw(global_transform, delta); _aim_sample()   # rigid (comfort-off) hold: the bow IS the hand frame
 		var d := _draw_d
-		var cm := int(d * 100.0)
-		if cm != _last_cm:                                 # a tick every centimetre, stronger as it bends
-			_last_cm = cm; Haptics.pulse("R", 0.1 + 0.4 * d / DRAW_MAX, 0.012); Haptics.pulse("L", 0.05 + 0.3 * d / DRAW_MAX, 0.012)
+		var bz := draw_buzz(d)
+		var cm := int(d / float(bz.step))
+		if cm != _last_cm:                                 # a tick every centimetre (½ cm in the wall), stronger as it bends
+			_last_cm = cm; Haptics.pulse("R", bz.string, 0.012); Haptics.pulse("L", bz.bow, 0.012)
 			if d >= DRAW_MAX - 0.001: Haptics.pulse("R", 0.6, 0.04)
 		_draw_string(_arrow_local.origin)                  # string, nock and shaft all in the BOW's frame: glued to the mesh
 		_nocked.visible = true
 		_nocked.transform = _arrow_local
+		if _nock_ease < 1.0:                               # (bowfix-1114) settling from where the held arrow was
+			_nock_ease = minf(1.0, _nock_ease + delta / NOCK_EASE_S)
+			_nocked.transform = _nock_from.interpolate_with(_arrow_local, smoothstep(0.0, 1.0, _nock_ease))
 		_last_d = d
 	elif desk_draw >= 0.0 and not desktop_held and not is_picked_up():
 		desk_draw = -1.0; _nocked.visible = false; _draw_string(Vector3(0, 0, STRING_Z))   # dropped mid-draw
@@ -383,7 +504,97 @@ func _process(delta: float) -> void:
 var _desk_t := 0.0
 var _last_d := 0.0
 
-func _fire(from: Vector3, v: Vector3) -> void:
+func _fire(from: Vector3, v: Vector3, slip := false, item: Node = null) -> void:
+	shots.append({"v": snappedf(v.length(), 0.01), "slip": slip, "by": _rd_peer, "t": Time.get_unix_time_from_system()})
+	if shots.size() > 16: shots.pop_front()
 	var rg = Net.world.get_node_or_null("ShootingRange") if Net.world else null
 	var ex: Array[RID] = [get_rid()]                  # fire_arrow wants Array[RID] — an untyped literal made EVERY shot fail
-	if rg: rg.fire_arrow(from, v, ex)
+	if rg: rg.fire_arrow(from, v, ex, item)
+	elif item != null and is_instance_valid(item) and item.has_method("unstash"): item.unstash()
+
+
+## ── STEP 6 R1 (co-op, Zeke 11-04): ANOTHER PLAYER ON MY STRING (Props string_*). I hold the bow and simulate it, as for my own
+## draw; their hand reaches me as `_rd_proxy` — the STRING's point, following their newest hand pose (in my bow hand's frame)
+## at no more than DRAW_V_MAX. The string SLIPS off their fingers — and the arrow goes with the draw it had, wobbling the more the
+## less it was drawn — when their hand ends up STRING_SLIP_M from where the string can be (the bow yanked away faster than a string
+## follows a hand, or pulled past full draw), when their poses stop, or when the bow leaves my hand. Their letting go = a normal
+## loose (under MIN_DRAW the arrow stays on, as for anyone). Not a co-hold: they never hold the bow, so I keep simulating it.
+const DRAW_V_MAX := 1.6                ## m/s: the fastest the string follows a pulling hand (a quick real draw is ~1 m/s)
+const STRING_SLIP_M := 0.12            ## the drawing hand this far from where the string is ⇒ the string has slipped off it
+const RD_STALE_S := 0.5                ## no newer pose of their hand for this long ⇒ their hand is gone: the string slips
+const TAKE_SLACK_M := 0.3             ## their hand (as I see it) this close to my nock to take the string (latency slack)
+const SLIP_WOBBLE_DEG := 12.0          ## a slip at no draw throws the aim off by up to this (none at full draw)
+var _rd_peer := 0                      ## the OTHER player drawing my string (0 = none)
+var _rd_hand := 1
+var _rd_proxy: Node3D = null
+var _rd_local := Vector3.INF           ## the string point in my bow hand's frame
+var string_remote_mine := false        ## (the drawer's copy) my hand is on this bow's string; letting go tells its holder
+var shots := []                        ## (tests) arrows this bow fired HERE: {v, slip, by}
+
+func _rd_frame() -> Transform3D:
+	if phys_hold and _grab_driver != null and is_instance_valid(_grab_driver.primary): return _grab_driver.global_transform
+	return global_transform
+
+func remote_draw_start(peer: int, hand: int, nock: bool) -> bool:
+	if not _held() or drawing_hand != null or (not loaded and not nock): return false
+	var hx = Props.remote_hand_now(peer, hand)
+	if hx == null: return false
+	var F := _rd_frame()
+	var want: Vector3 = F.affine_inverse() * (hx[0] as Vector3)
+	if want.distance_to(F.affine_inverse() * nock_world()) > TAKE_SLACK_M: return false   # (their hand isn't at my string here)
+	if _rd_proxy == null or not is_instance_valid(_rd_proxy):
+		_rd_proxy = Node3D.new(); _rd_proxy.name = "RemoteString"; _rd_proxy.top_level = true; add_child(_rd_proxy)
+	_rd_peer = peer; _rd_hand = hand
+	_rd_local = want                                               # the string is where their fingers closed on it
+	_rd_proxy.global_position = F * want
+	loaded = true; drawing_hand = _rd_proxy; _last_cm = 0; _s_f = Vector3.INF; _draw_d = 0.0; _aim_hist.clear()
+	if sigma == 0.0: sigma = _pick_sigma(_rd_proxy)
+	_nocked.visible = true
+	print("[bow] %s: player %d is drawing my string (hand %d%s)" % [prop_id, peer, hand, ", their arrow" if nock else ""])
+	return true
+
+func remote_draw_end(peer: int) -> void:
+	if peer != _rd_peer: return
+	_rd_peer = 0
+	if drawing_hand == _rd_proxy: vr_release()
+	_rd_clear()
+
+func _rd_clear() -> void:
+	_rd_peer = 0
+	if drawing_hand == _rd_proxy and _rd_proxy != null: drawing_hand = null
+	if _rd_proxy != null and is_instance_valid(_rd_proxy): _rd_proxy.queue_free()
+	_rd_proxy = null
+
+func _rd_step(delta: float) -> void:
+	if drawing_hand != _rd_proxy or _rd_proxy == null: _rd_clear(); return
+	if not _held(): _string_slip("the bow was pulled away"); return
+	var hx = Props.remote_hand_now(_rd_peer, _rd_hand)
+	if hx == null or float(hx[1]) > RD_STALE_S: _string_slip("their hand went away"); return
+	var F := _rd_frame()
+	var want: Vector3 = F.affine_inverse() * (hx[0] as Vector3)
+	var rest: Vector3 = F.affine_inverse() * nock_world()
+	if want.distance_to(rest) > DRAW_MAX + STRING_SLIP_M: _string_slip("pulled past full draw"); return
+	var nxt: Vector3 = _rd_local.move_toward(want, DRAW_V_MAX * delta)
+	if nxt.distance_to(want) > STRING_SLIP_M: _string_slip("the string slipped off their fingers"); return
+	_rd_local = nxt
+	_rd_proxy.global_position = F * _rd_local
+
+## the string got away from the drawing hand (theirs or mine): the arrow goes NOW with the draw it had — weak and wobbly if little
+func _string_slip(why: String) -> void:
+	var d := _draw_d
+	var arrow_w: Transform3D = global_transform * _arrow_local
+	var aim := -arrow_w.basis.z
+	var was_remote := _rd_peer != 0
+	drawing_hand = null; _draw_string(Vector3(0, 0, STRING_Z))
+	if was_remote: Props.string_gone(self, why)
+	_rd_clear()
+	if not loaded: return
+	loaded = false; _nocked.visible = false
+	var x: float = clampf(d / DRAW_MAX, 0.0, 1.0)
+	var wob := deg_to_rad(SLIP_WOBBLE_DEG) * (1.0 - x)
+	if wob > 0.0 and aim.is_finite() and aim.length() > 0.5:
+		var side := aim.cross(Vector3.UP if absf(aim.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT).normalized()
+		aim = aim.rotated(side.rotated(aim, randf() * TAU), randf_range(0.3, 1.0) * wob).normalized()
+	print("[bow] %s: the string slipped (%s) at %.2f m of draw — it looses" % [prop_id, why, d])
+	_fire(global_transform * (Vector3(sigma * REST_X, REST_Y, 0.0)) + aim * 0.08, aim * maxf(speed_for(d), 0.5), true)
+	sigma = 0.0

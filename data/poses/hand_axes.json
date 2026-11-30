@@ -1,0 +1,9 @@
+{
+ "_about": "THE ONE controller-axis block for pose recognition (earth E0). Maps a tracked hand Transform3D onto the two directions the pose table tests: where the FINGERS point and which way the THUMB side faces. ⚠ NOT YET CHECKED IN A HEADSET (headset_checked=false): the RUMBLE study says this mapping needs one real check — stand in the Base pose (palms up, fingers forward, hands beside the hips) and the Parry pose (both hands forward at chest height, fingers up, palms forward), run `earth_practice` with the readout on, and compare the measured finger/thumb vectors to the table. A constant error ⇒ put it in offset_deg (euler XYZ degrees, applied in the hand's own frame BEFORE the axes are read).",
+ "source": "palm",
+ "source_note": "rig_xr palm_l / palm_r: OpenXR palm_pose (grip_surface: -Z = straightened index finger, +Y = thumb side, +X out of the left palm / into the right) or, without it, the grip pose rotated onto the palm (rig_xr.grip_to_palm). The aim pose shares the axis directions but is pitched ~40-60 deg about X on Touch controllers: feed the palm, not the aim.",
+ "fingers": [0, 0, -1],
+ "thumb": [0, 1, 0],
+ "offset_deg": {"left": [0, 0, 0], "right": [0, 0, 0]},
+ "headset_checked": false
+}

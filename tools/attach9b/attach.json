@@ -1,0 +1,108 @@
+{
+ "_doc": "(attach9b-1124) prep.py config per downloaded rail attachment (assets_incoming/attach9b/<key>/model.glb). length_m = the REAL length along the rail axis (sources in props/<id>/SOURCE.md).",
+ "acog_goldberg": {
+  "id": "att_scope",
+  "length_m": 0.147,
+  "rot": [
+   [
+    "Y",
+    180
+   ]
+  ],
+  "drop": [
+   "Reticle"
+  ],
+  "lens": [
+   "Glass"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3
+ },
+ "scope_leupold": {
+  "id": "att_scope_long",
+  "length_m": 0.333,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "lens": [
+   "Glass"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "slabs": 10
+ },
+ "peq15_du1701": {
+  "id": "att_peq",
+  "length_m": 0.12,
+  "rot": [
+   [
+    "Y",
+    90
+   ]
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "front_r": 0.02
+ },
+ "light_m952v": {
+  "id": "att_flashlight",
+  "length_m": 0.137,
+  "rot": [],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "front_r": 0.02
+ },
+ "m203_du1701": {
+  "id": "att_ubgl",
+  "length_m": 0.38,
+  "rot": [
+   [
+    "Y",
+    90
+   ],
+   [
+    "Z",
+    180
+   ]
+  ],
+  "faces": 4000,
+  "tex": 1024,
+  "max_mats": 3,
+  "drop": [
+   "Object_4",
+   "Object_5",
+   "Object_8",
+   "Object_9",
+   "Object_6",
+   "Object_10"
+  ],
+  "slabs": 8
+ },
+ "scope_tango6t": {
+  "id": "att_scope_lpvo",
+  "length_m": 0.26,
+  "rot": [],
+  "lens": [
+   "Glass"
+  ],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3,
+  "slabs": 16
+ },
+ "foregrip_alfa": {
+  "id": "att_foregrip",
+  "length_m": 0.1,
+  "rot": [],
+  "faces": 3000,
+  "tex": 1024,
+  "max_mats": 3
+ }
+}

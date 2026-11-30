@@ -28,14 +28,30 @@ const DAMP_HELD := 8.0           # 1/s velocity damping, a cable reaching for a 
 const DAMP_FREE := 3.5           # 1/s, a hanging cable (sways longer)
 const G_HELD := 9.8              # m/s² sag pull (the SHAPE is set by the slack; g sets how fast it settles — 1.6 crept for 2 s)
 const G_FREE := 6.0
-const U_BACK := 1.5              ## (10-31) m/s² a free top cable drifts BEHIND my head (it hung forward over my eye)
+## ★ 11-12 (Zeke: "the top cable dangles IN FRONT of you and TWITCHES"): the free top cable used to hang and be shoved
+## back by a weak 1.5 m/s² push (U_BACK), then lifted out of my view cone node by node — the cone projection snapped
+## nodes every frame it caught one (the twitch). Now, when nobody uses it, it FLOATS: its tip rests at U_FLOAT (head
+## frame, up + behind my eye) like my hands rest at their pose — target-driven, DAMP_HELD, a light lift-off gravity
+## (G_FLOAT) and a slow breath on the target (U_BOB, ≤ 1.5 cm at < 0.12 Hz) so it's alive but never buzzes.
+const U_FLOAT := Vector3(0.0, 0.52, 0.40)      ## head frame: +Y up, +Z BEHIND (forward is −Z)
+const U_FLOAT_LEN := 0.70                      ## × ARM_LEN — a little slack between socket and floating tip (an arc, not a rod)
+const G_FLOAT := 2.5                           ## m/s²: it floats — only a hint of sag
+const U_BOB := Vector3(0.010, 0.015, 0.010)    ## m, slow breathing on the floating tip
+## ★ 11-12 (Zeke: "bottom keeps hanging, but STIFFER"): the free bottom cable swayed like a rope. It still hangs, but
+## damped harder and breathing less.
+const DAMP_D := 7.0                            ## 1/s (DAMP_FREE 3.5 before)
+const D_BREATH := 0.35                         ## × the free-cable breathing push (0.9 m/s² at the tip)
 const VIEW_HALF_X := deg_to_rad(55.0)   ## my camera's view (rig_iris sight: 110° × 70°) — free cables stay out of it
 const VIEW_HALF_Y := deg_to_rad(35.0)
 const BEND_K := 0.93             # one-sided bending: node i ↔ i+2 at least 2·seg·BEND_K apart (the app's rule)
 const WIRES := 6
 const WIRE_R := 0.0095
 const BUNDLE_R := 0.021
-const RING := 6
+## ★ 11-12 (Zeke: "your arms look low-poly even up close"): each wire was a 6-sided tube everywhere. Now 14 sides near
+## (smooth radial normals), the old 6 past CABLE_LOD_M from the camera (a 9.5 mm wire's facets don't read at 3 m).
+const RING := 14
+const RING_FAR := 6
+const CABLE_LOD_M := 3.0
 const SAMPLES := 34
 ## ★ 10-25 MY CABLES ARE FELT (Zeke in VR: "my hand pretty much passes through your arms"): every peer's copy of my
 ## cables is pushed aside by the hands it knows — everyone else's hands (the remote_hand colliders: the real hand box)
@@ -83,6 +99,7 @@ void fragment() {
 }
 """
 static var _cable_mesh: ArrayMesh
+static var _cable_mesh_far: ArrayMesh
 static var _cable_shader: Shader
 var light_color := Color("#6aa3ff")      # my strips' glow (follows my mood later)
 var _eye: Node3D
@@ -356,8 +373,10 @@ var _head_prev := Transform3D()
 var _goal_prev := {}
 
 ## the tube: a STATIC mesh (6 wires twisting round the bundle, straight along "u"), bent on the GPU onto my nodes
-static func _cable() -> ArrayMesh:
-	if _cable_mesh: return _cable_mesh
+static func _cable(far := false) -> ArrayMesh:
+	if far and _cable_mesh_far: return _cable_mesh_far
+	if not far and _cable_mesh: return _cable_mesh
+	var ring: int = RING_FAR if far else RING
 	var am := ArrayMesh.new()
 	for strip in [false, true]:
 		var V := PackedVector3Array(); var Nn := PackedVector3Array(); var UV := PackedVector2Array(); var I := PackedInt32Array()
@@ -368,20 +387,21 @@ static func _cable() -> ArrayMesh:
 				var u := float(si) / (SAMPLES - 1)
 				var ang := TAU * w / WIRES + u * 1.2                     # a gentle twist along the bundle
 				var cen := Vector2(cos(ang), sin(ang)) * BUNDLE_R
-				for rr in RING:
-					var ra := TAU * rr / RING
+				for rr in ring:
+					var ra := TAU * rr / ring
 					var n2 := Vector2(cos(ra), sin(ra))
 					var o := cen + n2 * WIRE_R
 					V.append(Vector3(o.x, o.y, 0.0)); Nn.append(Vector3(n2.x, n2.y, 0.0)); UV.append(Vector2(u, 0.0))
 			for si in SAMPLES - 1:
-				for rr in RING:
-					var a0 := base + si * RING + rr; var b0 := base + si * RING + (rr + 1) % RING
-					var c0 := base + (si + 1) * RING + rr; var d0 := base + (si + 1) * RING + (rr + 1) % RING
+				for rr in ring:
+					var a0 := base + si * ring + rr; var b0 := base + si * ring + (rr + 1) % ring
+					var c0 := base + (si + 1) * ring + rr; var d0 := base + (si + 1) * ring + (rr + 1) % ring
 					I.append_array([a0, b0, c0, b0, d0, c0])
 		var arr := []; arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = V; arr[Mesh.ARRAY_NORMAL] = Nn; arr[Mesh.ARRAY_TEX_UV] = UV; arr[Mesh.ARRAY_INDEX] = I
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	_cable_mesh = am
+	if far: _cable_mesh_far = am
+	else: _cable_mesh = am
 	return am
 
 func _cable_mat(c: Color, metal: float, rough: float, strip: bool) -> ShaderMaterial:
@@ -396,9 +416,16 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 	var t_us := Time.get_ticks_usec() if _probe_f else 0
 	_t += delta; _head = head
 	var draw_now := false
+	var cam_d := 0.0
 	if not _headless:
 		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
-		draw_now = cam == null or cam.global_position.distance_to(head.origin) < 30.0     # every frame now (GPU bends it)
+		cam_d = cam.global_position.distance_to(head.origin) if cam else 0.0
+		draw_now = cam == null or cam_d < 30.0     # every frame now (GPU bends it)
+	if draw_now:                                  # (11-12) round wires near, the cheap 6-sided ones far
+		var far := cam_d > CABLE_LOD_M
+		if far != _far_mesh:
+			_far_mesh = far
+			for k in _arms: (_arms[k].mesh as MeshInstance3D).mesh = _cable(far)
 	_eye.global_transform = head
 	if _eye_body: _eye_body.global_transform = head
 	if _block_body:
@@ -406,12 +433,16 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		_block_body.collision_layer = Layers.BODY_BLOCK if block_on else 0
 	if _nozzle: _tick_thruster(head, delta)
 	if _gun_heat_vis: _tick_heat_vis(delta)
-	var goals := {"L": left, "R": right, "U": up, "D": down}
+	var ext := {"L": left, "R": right, "U": up, "D": down}     # what my bot asked for (null = not in use)
 	_pushers = _gather_pushers(head.origin)
 	_pins.clear()
 	for cp in cable_pulls():
 		if not _pins.has(cp[0]): _pins[cp[0]] = {}
 		_pins[cp[0]][cp[1]] = cp[2]
+	# (11-12) an unused top cable FLOATS at its rest pose behind my head; grabbed, it hangs free again (so it can be pulled out)
+	var goals := ext.duplicate()
+	_u_floating = up == null and not _pins.has("U")
+	if _u_floating: goals["U"] = Transform3D(Basis(), head * u_float_local(_t))
 	# equal substeps (≤ SUB_MAX) over this frame; the root (my head) and the hand targets are interpolated across them
 	var first := (_arms["L"].p as Array).is_empty() or _head_prev.origin.distance_to(head.origin) > 1.5
 	if first: _head_prev = head; _goal_prev = goals.duplicate(); _h_prev = 0.0
@@ -448,7 +479,7 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 		var tip_dir: Vector3 = (p[N - 1] as Vector3) - (p[N - 2] as Vector3)
 		tip_dir = tip_dir.normalized() if tip_dir.length() > 1e-5 else -head.basis.z
 		var tb := Basis.looking_at(tip_dir, Vector3.UP if abs(tip_dir.y) < 0.95 else Vector3.FORWARD)
-		var tip_target = goals[key]
+		var tip_target = ext[key]                  # the floating top cable's tip just follows its cable (no imposed basis)
 		if tip_target is Transform3D: tb = (tip_target as Transform3D).basis.orthonormalized()
 		(a.tip as Node3D).global_transform = Transform3D(tb, p[N - 1])
 		if a.body:
@@ -457,10 +488,17 @@ func drive(head: Transform3D, left: Transform3D, right: Transform3D, delta: floa
 				(a.body as AnimatableBody3D).collision_layer = Layers.REMOTE_HAND if tip_target != null else 0
 	if _probe_f: _probe_write(head, Time.get_ticks_usec() - t_us)
 
+var _far_mesh := false
+var _u_floating := false
+## the floating top cable's tip (head frame) at time t: U_FLOAT + a slow breath
+static func u_float_local(t: float) -> Vector3:
+	return U_FLOAT + Vector3(U_BOB.x * sin(t * 0.55), U_BOB.y * sin(t * 0.41 + 1.0), U_BOB.z * sin(t * 0.47 + 2.0))
+
 func tip_target_for(key: String, up, down) -> bool:
 	return (key == "U" and up != null) or (key == "D" and down != null)
 
 func _seg_rest(key: String, held: bool) -> float:
+	if key == "U" and _u_floating: return ARM_LEN * U_FLOAT_LEN / (N - 1)
 	return (ARM_LEN if (key in ["L", "R"] or held) else ARM_LEN * 0.55) / (N - 1)
 
 func _reset_arm(key: String, head: Transform3D) -> void:
@@ -478,14 +516,14 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 	var free := goal == null
 	var root: Vector3 = head * ((a.dir as Vector3) * EYE_SIZE * 0.5 * 0.95)
 	var out: Vector3 = (head.basis * (a.dir as Vector3)).normalized()
-	var keep := exp(-(DAMP_FREE if free else DAMP_HELD) * h)
+	var keep := exp(-((DAMP_D if key == "D" else DAMP_FREE) if free else DAMP_HELD) * h)
+	var floating := key == "U" and _u_floating
 	var ratio: float = h / _h_prev if _h_prev > 1e-6 else 1.0            # time-corrected Verlet (frames aren't all the same length)
 	for i in range(1, N):
 		var cur: Vector3 = p[i]; var prev: Vector3 = pp[i]
-		var acc := Vector3(0, -G_HELD, 0)                          # everything sags (cables, not rods)
+		var acc := Vector3(0, -(G_FLOAT if floating else G_HELD), 0)   # everything sags (cables, not rods); the floating top barely
 		if free:                                                   # a hanging cable sags + breathes, slowly
-			acc = Vector3(0, -G_FREE, 0) + (head.basis * Vector3(sin(_t * 0.9 + i * 0.35), 0.3 * sin(_t * 0.6 + i * 0.5), cos(_t * 0.7 + i * 0.3))) * (0.9 * i / (N - 1))
-			if key == "U": acc += head.basis * Vector3(0, 0, U_BACK)     # (10-31, Zeke: "keep it up + behind the head")
+			acc = Vector3(0, -G_FREE, 0) + (head.basis * Vector3(sin(_t * 0.9 + i * 0.35), 0.3 * sin(_t * 0.6 + i * 0.5), cos(_t * 0.7 + i * 0.3))) * (0.9 * i / (N - 1) * (D_BREATH if key == "D" else 1.0))
 		pp[i] = cur
 		p[i] = cur + (cur - prev) * (keep * ratio) + acc * h * h
 	pp[0] = p[0]
@@ -547,9 +585,9 @@ func _substep(a: Dictionary, key: String, head: Transform3D, goal, h: float) -> 
 		# …AND OUT OF MY EYE'S VIEW (Zeke 10-29 after that fix: "sometimes it still HANGS IN FRONT OF YOUR EYE" — my camera
 		# sees 110° × 70°, −Z forward): a FREE top/bottom cable node inside that cone is lifted (top) / dropped (bottom) to its
 		# edge — looking down, the top cable used to fall forward over the eye. Hands and used cables may reach into view.
-		if free and key in ["U", "D"]:
+		if (free and key in ["U", "D"]) or floating:              # (the floating top's rest pose is behind me: a safety net only)
 			var ib := head.basis.orthonormalized(); var sgn := 1.0 if key == "U" else -1.0
-			for i in range(2, N):
+			for i in range(2, N if free else N - 1):
 				if pin_at.has(i): continue
 				var q: Vector3 = ib.inverse() * ((p[i] as Vector3) - ec)
 				var fwd := -q.z

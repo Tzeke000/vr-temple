@@ -19,7 +19,7 @@ func _ready() -> void:
 	for id in HOMES: Slimes.spawn(self, id, "runny" if id.ends_with("runny") else "putty", to_global(HOMES[id]))
 	var ped := Node3D.new(); ped.set_script(load("res://scripts/pedestal.gd"))
 	ped.label = "RESET\nSLIME"; ped.action = "slime_reset"; ped.position = Vector3(0.75, 0, 0.35); add_child(ped)
-	var sign_ := Label3D.new(); sign_.text = "SLIME — grab it, squish it, pull it apart\ngreen = runny · pink = putty"
+	var sign_ := Label3D.new(); sign_.text = "SLIME — grab it, squish it, pull it apart\ngreen = runny · pink = putty"; TextBoard.board(sign_)
 	sign_.pixel_size = 0.0018; sign_.font_size = 38; sign_.outline_size = 8; sign_.position = Vector3(0, 1.35, -0.3)
 	sign_.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; add_child(sign_)
 

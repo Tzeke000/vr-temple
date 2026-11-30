@@ -1,16 +1,60 @@
 {
-  "_about": "FIRE (fire-1104): game-tuned fire numbers per FAMILY, research/fire_physics_research_2026-11-04.md §3. Not the 193-entry materials DB — a prop's material id maps to a family here; anything not listed never burns (metal, stone, glass, ceramic, plastic…).",
+  "_about": "FIRE (fire-1104): game-tuned fire numbers per FAMILY, research/fire_physics_research_2026-11-04.md §3. Not the 193-entry materials DB — a prop's material id maps to a family here; anything not listed never burns (metal, stone, glass, ceramic, rubber…). (props-1105) + plastic (Zeke 11-04: 'different types of fires depending on what's burning'): thermoplastics need more flux to start (PE/PP/PS q_crit ≈ 15 kW/m², Tewarson / SFPE Handbook) but burn hot, tall and very sooty.",
   "_units": "q_crit, q_rad: kW/m² (q_crit = the least flux that heats it toward ignition; q_rad = what a fully grown fire of it puts on a surface right next to it) · ign_e: kJ/m² (heat over q_crit to ignite: t_ignite = ign_e / (q − q_crit)) · burn_s: s a fully fuelled one burns · douse_l: litres of water that put a burning one out",
   "families": {
-    "paper":     {"q_crit": 4.0,  "ign_e": 18.0,  "q_rad": 18.0, "burn_s": 9.0,  "douse_l": 0.05},
-    "cardboard": {"q_crit": 6.0,  "ign_e": 40.0,  "q_rad": 22.0, "burn_s": 22.0, "douse_l": 0.10},
-    "cloth":     {"q_crit": 8.0,  "ign_e": 40.0,  "q_rad": 20.0, "burn_s": 15.0, "douse_l": 0.10},
-    "wood":      {"q_crit": 12.0, "ign_e": 130.0, "q_rad": 28.0, "burn_s": 62.0, "douse_l": 0.15}
+    "paper": {
+      "q_crit": 4.0,
+      "ign_e": 18.0,
+      "q_rad": 18.0,
+      "burn_s": 9.0,
+      "douse_l": 0.05
+    },
+    "cardboard": {
+      "q_crit": 6.0,
+      "ign_e": 40.0,
+      "q_rad": 22.0,
+      "burn_s": 22.0,
+      "douse_l": 0.1
+    },
+    "cloth": {
+      "q_crit": 8.0,
+      "ign_e": 40.0,
+      "q_rad": 20.0,
+      "burn_s": 15.0,
+      "douse_l": 0.1
+    },
+    "wood": {
+      "q_crit": 12.0,
+      "ign_e": 130.0,
+      "q_rad": 28.0,
+      "burn_s": 62.0,
+      "douse_l": 0.15
+    },
+    "plastic": {
+      "q_crit": 15.0,
+      "ign_e": 160.0,
+      "q_rad": 34.0,
+      "burn_s": 40.0,
+      "douse_l": 0.2
+    }
   },
   "materials": {
     "paper": "paper",
-    "cardboard": "cardboard", "cardboard_corrugated": "cardboard",
+    "cardboard": "cardboard",
+    "cardboard_corrugated": "cardboard",
     "cotton_fabric": "cloth",
-    "wood": "wood", "wood_pine": "wood", "wood_oak": "wood", "wood_maple": "wood", "wood_balsa": "wood", "plywood": "wood", "plywood_birch": "wood"
+    "wood": "wood",
+    "wood_pine": "wood",
+    "wood_oak": "wood",
+    "wood_maple": "wood",
+    "wood_balsa": "wood",
+    "plywood": "wood",
+    "plywood_birch": "wood",
+    "plastic": "plastic",
+    "pet": "plastic",
+    "polystyrene": "plastic",
+    "polypropylene": "plastic",
+    "abs": "plastic",
+    "eps_foam": "plastic"
   }
 }

@@ -20,6 +20,7 @@ var last_session := "ok"                  ## (perf-1104) how the last session en
 var hang_dir := "user://hang_reports"     ## (= hang_watchdog.gd reports_dir)
 var crash_report := ""
 var governor: Node
+var mem_trace: Node                       ## (7A perf, p7a-perf-1115) mem_trace.gd: VRAM + object/pool counts every 30 s, climb check
 var mem_warned := false
 var _mem_t := 0.0
 
@@ -30,6 +31,7 @@ func _ready() -> void:
 	var gb := int(get_tree().root.get_node("Settings").gpu.get("vram_gb", 0)) if get_tree().root.has_node("Settings") else 0
 	if gb > 0: vram_budget_mb = gb * 1024.0 * 0.85
 	start_session()
+	mem_trace = Node.new(); mem_trace.set_script(load("res://scripts/mem_trace.gd")); add_child(mem_trace)   # (7A perf) the session trace
 
 func start_session() -> void:
 	_check_last_session()

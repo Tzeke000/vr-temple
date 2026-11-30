@@ -23,6 +23,7 @@ extends Node
 const STALL_S := 20.0                   ## the one-step world build is ~5–15 s on the main thread; a slow PC must not trip it
 const KEEP := 10                        ## reports kept (oldest dropped)
 const MAX_MARKS := 200
+const Brand := preload("res://scripts/brand.gd")   ## (lumen-rename-1107) the game's name — one place
 var reports_dir := "user://hang_reports"
 var force := false                      ## (the unit test: on even headless)
 var enabled := false
@@ -48,6 +49,11 @@ var fallback_from := ""                 ## the driver this process runs on
 var fallback_written := ""              ## what this stall wrote ("" = nothing)
 var info: Dictionary:
 	get: return _info
+
+## (lumen-rename-1107) the FIRST thing any LUMEN process does: copy the pre-rename user folder in once (brand_migrate.gd),
+## before Settings / Net / anything reads user:// (this is the first autoload, so its _init runs before every other one)
+func _init() -> void:
+	preload("res://scripts/brand_migrate.gd").run()
 
 func _ready() -> void:
 	name = "Watchdog"
@@ -78,6 +84,8 @@ static func _redacted(args: PackedStringArray) -> String:
 	return " ".join(out)
 
 ## a phase reached (main thread; anything may call it — cheap)
+var _lp := OS.get_environment("IRIS_LOADPROF") == "1"     ## (loadfast-1113, DK-121) the launch->world profile prints every mark
+
 func mark(what: String) -> void:
 	if not enabled: return
 	_mx.lock()
@@ -85,6 +93,7 @@ func mark(what: String) -> void:
 	_marks.append([Time.get_ticks_msec() - _t0, what])
 	if _marks.size() > MAX_MARKS: _marks.remove_at(1)                # keep the first (start) mark
 	_mx.unlock()
+	if _lp: print("[loadprof] mark %s (t %.2f s)" % [what, Time.get_ticks_msec() / 1000.0])   # (loadfast-1113) IRIS_LOADPROF=1 only
 
 func _on_root_child(n: Node) -> void:
 	mark("enter " + str(n.name))
@@ -192,7 +201,7 @@ func _write_report(s: Dictionary) -> String:
 	var path := reports_dir.path_join("hang_%s.txt" % Time.get_datetime_string_from_system().replace(":", "-"))
 	var drawn_at: String = "NEVER" if int(s.first_drawn_ms) < 0 else "%.1f s" % (float(s.first_drawn_ms) / 1000.0)
 	var lines := PackedStringArray()
-	lines.append("VR Iris hang report — the main loop stopped ticking (client-watchdog-1102)")
+	lines.append("%s hang report — the main loop stopped ticking (client-watchdog-1102)" % Brand.NAME)
 	lines.append("time %s, up %.1f s, main loop silent %.1f s" % [Time.get_datetime_string_from_system(), s.uptime_s, s.silent_s])
 	lines.append("LAST PHASE: %s" % s.phase)
 	lines.append("frames ticked %d, drawn %d, first drawn %s" % [s.ticks, s.drawn, drawn_at])

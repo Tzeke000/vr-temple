@@ -3,15 +3,17 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cvfcp82kadgk0"
-path="res://.godot/imported/steel_albedo.jpg-a1132711eafff2f8f8dc823654e2e7e2.ctex"
+path.s3tc="res://.godot/imported/steel_albedo.jpg-a1132711eafff2f8f8dc823654e2e7e2.s3tc.ctex"
+path.etc2="res://.godot/imported/steel_albedo.jpg-a1132711eafff2f8f8dc823654e2e7e2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://textures/subway/steel_albedo.jpg"
-dest_files=["res://.godot/imported/steel_albedo.jpg-a1132711eafff2f8f8dc823654e2e7e2.ctex"]
+dest_files=["res://.godot/imported/steel_albedo.jpg-a1132711eafff2f8f8dc823654e2e7e2.s3tc.ctex", "res://.godot/imported/steel_albedo.jpg-a1132711eafff2f8f8dc823654e2e7e2.etc2.ctex"]
 
 [params]
 

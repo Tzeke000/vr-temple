@@ -22,6 +22,19 @@ extends Node
 ##     is left alone), player_height_offset takes up the difference
 ##   3 view: the head's world yaw + floor position go back to where they were before it came off (the last head-like
 ##     sample: level-ish, steady) — what he was looking at is in front of him again
+## FALSE TRIGGERS (batch3safety-1107, Zeke 11-06 21:52 + 21:53, "repeating ~1/min", he never took it off — the notice
+## "Headset back on — view restored" yanked his view). Three ways the old code started an episode on a headset that stayed ON:
+##  · the JUMP test measured yaw as atan2(fwd.x, fwd.z): looking DOWN (feet, hands — he was checking his pigeon-toe feet
+##    right then) puts the forward near vertical and that yaw spins through 100°+ from a few degrees of real motion ⇒ "jump".
+##    Now the jump uses the true rotation angle between the two poses (a quaternion angle — no singularity).
+##  · the jump test was per POSE CHANGE with no time in it: one render hitch (a city chunk loading) while shaking the head
+##    = 30°+ / 30 cm+ between two poses. Now a jump must ALSO be faster than any head (JUMP_MPS / JUMP_DPS) over the real
+##    wall time between the poses.
+##  · head tracking lost > 0.3 s (Link/AirLink hiccups) ended as a "re-mount" and restored the view to wherever the last
+##    still, level sample was — seconds earlier. Now an OFF shorter than MIN_OFF_S is a DROPOUT: nothing is re-anchored
+##    (nobody takes a headset off and puts it back on in under 2.5 s). And the pose that comes back after ANY gap is never
+##    compared with the frozen one before it (the head really turned meanwhile — that is not a tracking jump).
+## And a real tracking jump is undone by EXACTLY the jump (the pose just before vs just after it), never by an old sample.
 ## Manual paths: Settings ▸ Comfort "I'm standing" (rig_xr.calibrate("standing") — instant re-baseline) and the wrist
 ## menu's Calib (full guided calibration).
 var rig: Node3D                     ## rig_xr.gd
@@ -45,6 +58,13 @@ var _w := 0.0
 var _ring_t := 0.0
 var _stand_t := 0.0
 var _busy := false
+var _off_t := 0.0                   ## (b3s) wall time the current OFF episode began
+var _prev_global = null             ## (b3s) the camera's world transform at the last physics tick
+var _prev_wall := 0.0               ## (b3s) wall time of the last physics tick
+var _post = null                    ## (b3s) a JUMP: the camera's world transform right after the jump (the reference to undo it from)
+var _held := {}
+var dropouts := 0                   ## (tests) OFF episodes too short to be a real off → on (ignored)
+var episodes := 0                   ## (tests) re-anchor episodes begun ("remount" / "jump")
 
 const STEADY_V := 0.35              ## m/s — head speed below which it counts as "on and still"
 const STEADY_W := 50.0              ## °/s
@@ -52,6 +72,9 @@ const SETTLE := 0.75                ## s steady before re-anchoring
 const JUMP_XZ := 0.30               ## m in one physics tick (~21 m/s at 72 Hz — no head moves like that)
 const JUMP_YAW := 30.0              ## ° in one physics tick (~2100 °/s)
 const FIX_MIN := 0.08               ## m — smaller height differences are just posture
+const JUMP_MPS := 8.0               ## (b3s) m/s — and faster than any head moves (over the real time between the poses)
+const JUMP_DPS := 1500.0            ## (b3s) °/s — a hard head shake peaks ~600–800 °/s
+const MIN_OFF_S := 2.5              ## (b3s) an OFF shorter than this is a tracking DROPOUT, not a headset taken off and put back
 
 func _ready() -> void:
 	_xr = XRServer.find_interface("OpenXR") as OpenXRInterface
@@ -72,17 +95,35 @@ func _set_off(reason: String, on: bool) -> void:
 	if w == worn: return
 	worn = w
 	print("[headset] %s (%s)" % ["back ON" if worn else "OFF", reason])
+	var now := Time.get_ticks_msec() / 1000.0
 	if not worn:
-		_pre = _last_head_like()
-		_pending = ""
+		_held = {"pending": _pending, "pre": _pre, "post": _post}   # (b3s) a dropout gives back an episode already pending
+		_pre = _last_head_like() if _pending == "" else _pre
+		_pending = ""; _post = null
+		_off_t = now
+	elif now - _off_t < MIN_OFF_S:
+		dropouts += 1                                    # (b3s) a dropout: the head never left — nothing new to restore
+		_pending = _held.get("pending", ""); _pre = _held.get("pre") if _pending != "" else null; _post = _held.get("post")
+		print("[headset] %.1f s dropout (%s) — not a re-mount, view left alone" % [now - _off_t, reason])
 	else:
 		_begin("remount")
 
 func _begin(kind: String) -> void:
 	if _pre == null: _pre = _last_head_like()           # (an OFF already took it, before the headset left his face)
-	_pending = kind; _pending_t = 0.0; _settle = 0.0
+	_pending = kind; _pending_t = 0.0; _settle = 0.0; episodes += 1
 
 func _yaw(b: Basis) -> float: return atan2(b.z.x, b.z.z)
+
+## (b3s) the yaw (about UP) of the rotation that carries basis `from` onto `to` — stable even looking straight down
+func _yaw_between(from: Basis, to: Basis) -> float:
+	var r: Basis = to.orthonormalized() * from.orthonormalized().inverse()
+	var a := r * Vector3(0, 0, 1); var b := r * Vector3(1, 0, 0)
+	var y1 := atan2(a.x, a.z); var y2 := atan2(-b.z, b.x)
+	return y1 if Vector2(a.x, a.z).length() >= Vector2(b.x, b.z).length() else y2
+
+## (b3s) the full rotation angle between two poses (degrees) — no gimbal singularity
+func _angle(a: Basis, b: Basis) -> float:
+	return rad_to_deg(a.orthonormalized().get_rotation_quaternion().angle_to(b.orthonormalized().get_rotation_quaternion()))
 
 func _head_like(xf: Transform3D) -> bool:
 	return absf((-xf.basis.z).y) < 0.57                 # looking within ±35° of level (a headset in a hand / on a desk isn't)
@@ -104,8 +145,11 @@ func stand_eye() -> float:
 		return s[int(s.size() * 0.9)]
 	return float(Settings.get_value("profile", "height_m")) * 0.935
 
-func eye_now() -> float:
-	return rig.camera.position.y + float(rig.body.player_height_offset)
+func eye_now() -> float:     ## (avatarscale-1105) REAL metres: the tracked camera ÷ my tracking scale + the floor offset
+	return rig.camera.position.y / _ts() + float(rig.body.player_height_offset)
+func _ts() -> float:
+	var s = rig.get("tracking_scale") if rig else null
+	return maxf(float(s), 0.01) if s != null else 1.0
 
 func _physics_process(delta: float) -> void:
 	if rig == null or rig.camera == null or _busy: return
@@ -114,24 +158,32 @@ func _physics_process(delta: float) -> void:
 	if _xr and _xr.is_initialized():
 		var st := _xr.get_session_state()
 		_set_off("session", st < OpenXRInterface.SESSION_STATE_VISIBLE or st > OpenXRInterface.SESSION_STATE_FOCUSED)
+	var was_lost := _lost > 0.0
 	_lost = 0.0 if _head_tracked() else _lost + delta
+	if was_lost or _lost > 0.0: _prev_local = null     # (b3s) never measure a "jump" ACROSS a tracking gap: the head moved meanwhile
 	_set_off("tracking", _lost > 0.3)
 	var loc: Transform3D = cam.transform
 	var v := _v; var w := _w
 	_acc += delta
 	# the camera updates once per RENDER frame, physics may tick 1–3× in it (and ticks_msec barely moves between those):
 	# measure over the physics time since the pose last CHANGED
+	var wall := Time.get_ticks_usec() / 1000000.0
 	if _prev_local != null and not loc.is_equal_approx(_prev_local):
-		var dt := _acc
-		var d: Vector3 = loc.origin - _prev_local.origin
-		var dyaw := rad_to_deg(absf(wrapf(_yaw(loc.basis) - _yaw(_prev_local.basis), -PI, PI)))
-		v = d.length() / dt; w = dyaw / dt
-		if worn and jump_detect and _pending == "" and (Vector2(d.x, d.z).length() > JUMP_XZ or dyaw > JUMP_YAW):
-			print("[headset] tracking JUMP %.2f m / %.0f° in one tick — re-anchoring once it's still" % [Vector2(d.x, d.z).length(), dyaw])
+		var dt := maxf(_acc, 0.001)
+		var wdt := maxf(wall - _prev_wall, 0.001)            # (b3s) REAL time since the last tick: a render hitch = a long gap
+		var d: Vector3 = (loc.origin - _prev_local.origin) / _ts()      # (real metres: a giant's head moves ×s)
+		var dang := _angle(loc.basis, _prev_local.basis)
+		v = d.length() / dt; w = dang / dt
+		var dxz := Vector2(d.x, d.z).length()
+		if worn and jump_detect and _pending == "" and ((dxz > JUMP_XZ and dxz / wdt > JUMP_MPS) or (dang > JUMP_YAW and dang / wdt > JUMP_DPS)):
+			print("[headset] tracking JUMP %.2f m / %.0f° in %.0f ms — re-anchoring once it's still" % [dxz, dang, wdt * 1000.0])
+			var before = _prev_global
 			_begin("jump")
+			if before != null: _pre = {"xf": before, "ok": true, "eye": eye_now()}; _post = cam.global_transform
 		_v = v; _w = w; _acc = 0.0
 	elif _acc > 0.1: _v = 0.0; _w = 0.0; v = 0.0; w = 0.0      # no new pose for 0.1 s = not moving
 	if _prev_local == null: _acc = 0.0
+	_prev_global = cam.global_transform; _prev_wall = wall
 	_prev_local = loc
 	var steady := v < STEADY_V and w < STEADY_W
 	if worn and _pending == "":
@@ -169,16 +221,18 @@ func _reanchor() -> void:
 	out["offset_after"] = snappedf(rig.body.player_height_offset, 0.001)
 	if _pre != null:
 		var cam: XRCamera3D = rig.camera
-		var dyaw := wrapf(_yaw(_pre.xf.basis) - _yaw(cam.global_basis), -PI, PI)
+		# (b3s) a JUMP is undone by the jump itself (before → just after); a re-mount by the last head-like pose → now
+		var ref: Transform3D = _post if _post != null else cam.global_transform
+		var dyaw := _yaw_between(ref.basis, _pre.xf.basis)
 		if absf(rad_to_deg(dyaw)) > 10.0:
 			rig.body.rotate_player(-dyaw)                    # XR Tools: rotates the origin about the camera (angle about DOWN)
 			msg.append("view")
-		var dp: Vector3 = (_pre.xf.origin - cam.global_position) * Vector3(1, 0, 1)
+		var dp: Vector3 = (_pre.xf.origin - ref.origin) * Vector3(1, 0, 1)
 		if dp.length() > 0.25:
-			rig.body.teleport(Transform3D(rig.body.global_basis, rig.body.global_position + dp))
+			Teleport.go(rig, rig.body.global_position + dp, Vector3.INF, "reanchor", {"keep_basis": true})   # (telesafe-1106)
 			if not "view" in msg: msg.append("view")
 		out["yaw_fix_deg"] = snappedf(rad_to_deg(dyaw), 0.1); out["move_fix"] = snappedf(dp.length(), 0.001)
-	_pre = null
+	_pre = null; _post = null
 	last = out
 	print("[headset] re-anchored: ", out)
 	if not msg.is_empty() and rig.has_method("show_notice"):

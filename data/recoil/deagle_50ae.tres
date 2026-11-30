@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="RecoilProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/recoil_profile.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+name = "deagle_50ae"
+impulse_ns = 11.6
+gun_kg = 2.0
+rise_deg = 30.0
+kick_m = 0.04
+peak_s = 0.08
+two_hand_scale = 0.5
+haptic = 1.0
+haptic_s = 0.09

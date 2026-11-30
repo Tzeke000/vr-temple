@@ -39,7 +39,7 @@ func _ready() -> void:
 	base.set_meta("surface", "metal")
 	arm = RigidBody3D.new(); arm.set_script(load("res://scripts/prop.gd"))
 	arm.prop_id = id + "_arm"; arm.model_path = GLB; arm.model_part = "lever_arm"
-	arm.material_name = "metal"; arm.mass_kg = 3.0; arm.jointed = true
+	arm.material_name = "metal"; arm.mass_kg = 3.0; arm.set("mass_why", "a hollow lever arm (a solid steel bar would be ~40 kg)"); arm.jointed = true
 	arm.grips = [{"at": GRIP, "curl": Vector2(0.95, 0.9), "reach": 0.14}]
 	arm.transform = Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-THROW_DEG)), HINGE)       # starts OFF (leaning away)
 	add_child(arm); Props.register(arm)
@@ -73,7 +73,7 @@ func _physics_process(_delta: float) -> void:
 	var w: float = arm.angular_velocity.dot(ax)
 	var t: float = DETENT_NM * (1.0 if a > THROW_DEG * 0.5 else -1.0)
 	if (a < 1.0 and t < 0.0 or a > THROW_DEG - 1.0 and t > 0.0) and abs(w) < 0.05: return    # resting on a stop: let it sleep
-	arm.apply_torque(ax * (t - DAMP_NMS * w))
+	PhysSafe.torque(arm, ax * (t - DAMP_NMS * w), "floor_lever.gd:_physics_process")
 
 func _process(_delta: float) -> void:
 	if _piston == null or arm == null: return

@@ -17,6 +17,16 @@ triangles where the original was larger, textures ≤ 1024 px. Each also has a `
 | raven.glb | car 4 | "Hover Car" https://sketchfab.com/3d-models/hover-car-6271fd53935241398adb496b5bee14f5 | ReiSakisaka | CC BY 4.0 | 16.4k → 13.7k / 4.0k |
 | wedge.glb | car 5 | "Floating Futuristic Cyber Car JFG" https://sketchfab.com/3d-models/floating-futuristic-cyber-car-jfg-7d7f9ca7082d4df0aecb7c4ac692d8d1 | Jesus Fernandez Garcia | CC BY 4.0 | 2.9k → 2.9k / 1.2k |
 | davis.glb | car 6 | "Futuristic Car" https://sketchfab.com/3d-models/futuristic-car-61f388fc0abd44d4b811de0e5aeebf51 | Dev Anand | CC BY 4.0 | 21.6k → 13.7k / 1.2k |
+| firefighter.glb | through traffic (flycars-1110) | Zeke's own model (Meshy AI, 11-08) `assets_in/flying_cars_zeke/flying_firefighter_ca.glb` | Zeke | own work | 20.5k → 13.7k / 1.2k |
+| police.glb | through traffic (flycars-1110) | Zeke's own model (Meshy AI, 11-08) `assets_in/flying_cars_zeke/flying_police_car_god.glb` | Zeke | own work | 20.0k → 13.7k / 1.2k |
 
 CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ — credited in ../../CREDITS.txt (settings ▸ credits).
 `flycars_built.json` = the build's own record (sizes, triangle counts, source metadata).
+
+(flycars-1110, VR-230) Zeke's two Meshy cars are built by the same script, now tracked at `tools/flycars/build_flycars.py`
+(copied from `world_objects/flycars/`): `blender -b --factory-startup -P tools/flycars/build_flycars.py -- build props/flycars
+firefighter police`. Both sources were ~1.9 m long with the nose on −X; scaled to Zeke's sizes (fire 7.0 m long → 4.4 × 7.0 ×
+3.72 m; police 5.0 m → 3.97 × 5.0 × 1.21 m), nose to −Z like the rest. Meshy bakes ONE material with no emission: the build
+adds an emission map = the base colour's bright blue/cyan texels (hover-pad rings, thrusters, light-bar blues), strength 3,
+and a warm-white HEAD-LAMP material on the near-white forward-facing nose faces (fire 4 faces, police 18). No red tail lamps
+(the red can't be told from the fire car's paint).

@@ -163,7 +163,7 @@ func build(b: Dictionary) -> void:
 		if street and h0 < 1.0 and not door_done and L >= 4.0:
 			door_done = true
 	city.shell_roof(cell, ring, top_h, P)
-	if h0 > 0.5: city.shell_floor(cell, ring, h0, P)
+	city.shell_floor(cell, ring, h0, P)                                 # (holes-1105: every shell closed underneath, not only a raised part)
 	city.shell_collider(cell, ring, h0, h)
 	# ---- parapet + cornice (all exposed edges) → colliders merged per edge
 	# ---- roof parts
@@ -255,6 +255,7 @@ func _edge_modules(b: Dictionary, P: Dictionary, rng: RandomNumberGenerator, a: 
 					var ac := Vector3(p.x, minf(gh - 0.6, 3.2), p.y) + out * 0.65
 					var tilt := Basis(right, deg_to_rad(-18.0))
 					city.add("box", "awning", Transform3D(tilt * Basis(right * bay * 0.92, Vector3.UP * 0.06, out * 1.3), ac), AWNING_COLS[rng.randi() % AWNING_COLS.size()], 1)
+					city.solid_box(ac, Vector3(bay * 0.92, 0.06, 1.3), tilt * Basis(right, Vector3.UP, out))   # (holes-1105: you stood on it + fell 3 m)
 			else:
 				city.add(mod, "trim", Transform3D(gb, Vector3(p.x, 0, p.y)), trim, 0)
 		if P.shop:                                                               # the sign band above the shops

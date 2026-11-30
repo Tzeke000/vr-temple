@@ -141,6 +141,16 @@ func vantage_table() -> Dictionary:                   ## (kit_view.gd overrides)
 		var c: PackedFloat64Array = args.cam.split_floats(",")
 		var at := Vector3(c[0], c[1] + 1.7, c[2])
 		t["cam"] = [at, at + Vector3(-sin(c[3]), 0, -cos(c[3])) * 50.0]
+	if args.has("signs"):                               ## (street-1105 W11) --signs: close looks at a few corner poles' blades
+		var sg: Array = city.get("signs") if city.get("signs") != null else []
+		for i in [0, sg.size() / 3, sg.size() * 2 / 3]:
+			if i >= sg.size(): continue
+			var s: Dictionary = sg[i]; var p: Vector3 = s.p; var d: Vector3 = s.d[0]
+			var n := d.cross(Vector3.UP).normalized()
+			t["sign_%d" % i] = [p + n * 2.0 + Vector3.UP * 2.6 - d * 0.6, p + Vector3.UP * 2.95 - d * 0.6]
+		if not sg.is_empty():
+			var s0: Dictionary = sg[0]
+			t["sign_corner"] = [s0.p + (s0.d[0] + s0.d[1]) * -9.0 + Vector3.UP * 1.7, s0.p + Vector3.UP * 2.5]
 	return t
 
 ## --hitch[=async|sync|both]: the worst frame while a district builds (trees prefetched + 4 s settle, as destinations.gd

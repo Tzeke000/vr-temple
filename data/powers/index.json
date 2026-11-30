@@ -1,0 +1,15 @@
+{
+ "order": [
+  "web",
+  "flight",
+  "fire",
+  "water",
+  "earth",
+  "wind",
+  "electricity",
+  "light",
+  "shadow",
+  "telekinesis"
+ ],
+ "note": "Menu order. A power file not listed here is ignored (and flagged by the registry check)."
+}

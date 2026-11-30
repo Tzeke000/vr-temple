@@ -13,13 +13,13 @@ class_name GpuProfile
 ## A 6 GB card's VRAM is also our own floor (client_guard.gd budget) — MSAA 4× + a high mirror cost render-target memory.
 
 const PRESETS := {
-	"low": {"render_scale": 0.8, "msaa": 1, "mirror_quality": "low"},
-	"medium": {"render_scale": 0.9, "msaa": 1, "mirror_quality": "low"},
-	"high": {"render_scale": 1.0, "msaa": 2, "mirror_quality": "medium"},
-	"ultra": {"render_scale": 1.2, "msaa": 2, "mirror_quality": "high"},
-}
+	"low": {"render_scale": 0.8, "msaa": 1, "mirror_quality": "low", "shadows": "low"},
+	"medium": {"render_scale": 0.9, "msaa": 1, "mirror_quality": "low", "shadows": "medium"},
+	"high": {"render_scale": 1.0, "msaa": 2, "mirror_quality": "medium", "shadows": "medium"},
+	"ultra": {"render_scale": 1.2, "msaa": 2, "mirror_quality": "high", "shadows": "high"},
+}   ## shadows (shadows-1110): shadow_quality.gd — "medium" is the default, the level that keeps the temple under its draw budget
 const ORDER := ["low", "medium", "high", "ultra"]
-const PRESET_KEYS := ["render_scale", "msaa", "mirror_quality"]
+const PRESET_KEYS := ["render_scale", "msaa", "mirror_quality", "shadows"]
 const RENDERERS := ["auto", "vulkan", "d3d12"]          ## d3d12 = Windows only (the 11-02 deadlock never hit it)
 
 ## [regex on the lower-cased adapter name, tier (0 low … 3 ultra), VRAM GB of the common model (0 = unknown), laptop row?] —
@@ -132,6 +132,7 @@ static func recommend(info: Dictionary) -> Array:
 ## Below the README minimum (4 threads / 8 GB) → low; under the recommended (8 threads / 16 GB) → at most medium.
 ## → [tier cap (3 = none), why]
 const MIN_THREADS := 4
+const Brand := preload("res://scripts/brand.gd")   ## (lumen-rename-1107) the game's name — one place
 const REC_THREADS := 8
 const MIN_RAM_GB := 8.0
 const REC_RAM_GB := 16.0
@@ -197,7 +198,7 @@ const AUTO_TAG := "; auto-fallback"
 ## the override file's text for a driver ("" = no file: the project default, Vulkan). `auto_note` marks an automatic fallback.
 static func override_text(driver: String, auto_note := "") -> String:
 	if driver != "d3d12" and driver != "vulkan": return ""
-	var lines := PackedStringArray(["; VR Iris renderer choice (Settings ▸ Graphics ▸ Renderer) — read by the engine at start"])
+	var lines := PackedStringArray(["; %s renderer choice (Settings ▸ Graphics ▸ Renderer) — read by the engine at start" % Brand.NAME])
 	if auto_note != "": lines.append("%s: %s" % [AUTO_TAG, auto_note])
 	lines.append("[rendering]")
 	lines.append("rendering_device/driver.windows=\"%s\"" % driver)
